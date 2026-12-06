@@ -316,13 +316,7 @@ class LabDashboardActivity : BaseActivity() {
             text(getString(R.string.lab_backup_intro), 15, R.color.lab_muted)
             action(R.string.import_settings) { openSettings(backup = "import") }
             action(R.string.export_settings) { openSettings(backup = "export") }
-            action(R.string.ne_reset) {
-                AlertDialog.Builder(this@LabDashboardActivity).setMessage(R.string.ne_reset_confirm)
-                    .setNeutralButton(R.string.export_settings) { _, _ -> openSettings(backup = "export") }
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(android.R.string.ok) { _, _ -> openSettings(backup = "reset") }
-                    .show()
-            }
+            action(R.string.ne_reset) { openSettings(backup = "reset") }
         })
         addPanel(card(R.string.diagnostics) {
             action(R.string.ne_latency) { openDiagnostics(false) }

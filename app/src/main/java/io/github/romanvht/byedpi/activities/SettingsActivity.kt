@@ -85,7 +85,7 @@ class SettingsActivity : BaseActivity() {
                     when (backupAction) {
                         "import" -> openFile(FileActivity.MODE_OPEN)
                         "export" -> showExportDialog()
-                        "reset" -> SettingsUtils.resetSettings(this@SettingsActivity) { recreate() }
+                        "reset" -> showResetDialog()
                     }
                 }
             }
@@ -111,9 +111,7 @@ class SettingsActivity : BaseActivity() {
         }
 
         R.id.action_reset_settings -> {
-            SettingsUtils.resetSettings(this) {
-                recreate()
-            }
+            showResetDialog()
             true
         }
 
@@ -161,6 +159,20 @@ class SettingsActivity : BaseActivity() {
                 file != null -> SettingsUtils.exportSettings(this, file, exportSections)
             }
         }
+    }
+
+    private fun showResetDialog() {
+        AlertDialog.Builder(this).setMessage(R.string.ne_reset_confirm)
+            .setNeutralButton(R.string.export_settings) { _, _ -> showExportDialog() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                if (io.github.romanvht.byedpi.services.TestService.isRunning ||
+                    io.github.romanvht.byedpi.services.NativeEngine.running(this) != null) {
+                    android.widget.Toast.makeText(this, R.string.settings_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    SettingsUtils.resetSettings(this) { recreate() }
+                }
+            }.show()
     }
 
     private fun showExportDialog() {
