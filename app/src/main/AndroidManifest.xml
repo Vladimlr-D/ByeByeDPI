@@ -23,9 +23,9 @@
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:logo="@mipmap/ic_launcher"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:logo="@mipmap/netevolve_launcher"
+        android:icon="@mipmap/netevolve_launcher"
+        android:roundIcon="@mipmap/netevolve_launcher_round"
         android:banner="@mipmap/ic_banner"
         android:label="@string/app_name"
         android:supportsRtl="true"
@@ -45,9 +45,13 @@
         </activity>
 
         <activity
+            android:label="@string/lab_dns"
             android:name=".activities.DnsBenchmarkActivity"
             android:exported="false"
             android:theme="@style/Theme.Lab" />
+
+        <activity android:name=".activities.StrategyLibraryActivity" android:exported="false" android:theme="@style/Theme.Lab" />
+        <activity android:name=".activities.NetworkDiagnosticsActivity" android:exported="false" android:theme="@style/Theme.Lab" />
 
         <activity
             android:name=".activities.MainActivity"

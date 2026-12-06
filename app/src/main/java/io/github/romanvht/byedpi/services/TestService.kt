@@ -31,6 +31,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.SystemClock
+import io.github.romanvht.byedpi.lab.StrategyTrial
+import io.github.romanvht.byedpi.lab.dnsBenchmarkDomain
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+
 class TestService : Service() {
 
     companion object {
@@ -44,7 +52,15 @@ class TestService : Service() {
         val isRunning: Boolean
             get() = state.value.isRunning
 
-        fun start(context: Context) {
+        fun start(context: Context) = startService(context, Intent(context, TestService::class.java))
+
+        internal fun startTrial(context: Context, seed: Long, baseline: String, hosts: List<String>, improvement: Boolean) {
+            startService(context, Intent(context, TestService::class.java)
+                .putExtra("trial", true).putExtra("seed", seed).putExtra("baseline", baseline)
+                .putExtra("improvement", improvement).putStringArrayListExtra("hosts", ArrayList(hosts)))
+        }
+
+        private fun startService(context: Context, intent: Intent) {
             if (isRunning) return
             ServiceManager.refresh(context)
             val previous = state.value
@@ -57,7 +73,7 @@ class TestService : Service() {
                 wasInterrupted = false,
             )
             try {
-                ContextCompat.startForegroundService(context, Intent(context, TestService::class.java).setAction(START_ACTION))
+                ContextCompat.startForegroundService(context, intent.setAction(START_ACTION))
             } catch (e: Exception) {
                 mutableState.value = previous.copy(failed = true)
                 Log.e(TAG, "Failed to start proxy tests", e)
@@ -130,7 +146,7 @@ class TestService : Service() {
                         stopForeground(true)
                         stopSelfResult(startId)
                     } else if (testJob == null) {
-                        startTesting()
+                        startTesting(intent)
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to show proxy test notification", e)
@@ -158,7 +174,7 @@ class TestService : Service() {
         super.onDestroy()
     }
 
-    private fun startTesting() {
+    private fun startTesting(intent: Intent) {
         val previous = state.value.copy(isRunning = false, isStopping = false)
         testJob = scope.launch(start = CoroutineStart.LAZY) {
             val testingJob = coroutineContext.job
@@ -167,6 +183,11 @@ class TestService : Service() {
             var prepared = false
             var failed = false
             val strategies = mutableListOf<StrategyResult>()
+            val trial = intent.getBooleanExtra("trial", false)
+            val trialResultFile = if (intent.getBooleanExtra("improvement", false)) "improvement_latest.json" else "creation_latest.json"
+            val seed = intent.getLongExtra("seed", 0)
+            val baseline = intent.getStringExtra("baseline").orEmpty()
+            val startedAt = SystemClock.elapsedRealtime()
             val stopWatcher = launch {
                 try {
                     state.first { it.isStopping }
@@ -180,7 +201,26 @@ class TestService : Service() {
                 if (state.value.isStopping) {
                     throw CancellationException("Proxy test stopped")
                 }
-                val options = withContext(Dispatchers.IO) { loadSettings() }
+                val connectivity = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                fun activeNetwork() = if (android.os.Build.VERSION.SDK_INT >= 23) connectivity.activeNetwork else null
+                val trialNetwork = if (trial) activeNetwork() else null
+                val trialCaps = trialNetwork?.let(connectivity::getNetworkCapabilities)
+                val search = if (trial) StrategyTrial(seed, baseline) else null
+                val options = if (trial) {
+                    check(android.os.Build.VERSION.SDK_INT >= 23 && trialNetwork != null &&
+                        trialCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == false && NativeEngine.running(this@TestService) == null)
+                    val hosts = intent.getStringArrayListExtra("hosts").orEmpty()
+                    require(hosts.size in 1..5 && hosts.all { it == dnsBenchmarkDomain(it) })
+                    val port = withContext(Dispatchers.IO) {
+                        ServerSocket().use {
+                            it.bind(InetSocketAddress("127.0.0.1", 0))
+                            it.localPort
+                        }
+                    }
+                    TestSettings(hosts, checkNotNull(search).initial(), "127.0.0.1", port, 0, 2, 3, 5, true)
+                } else {
+                    withContext(Dispatchers.IO) { loadSettings() }
+                }
                 settings = options
                 if (options.sites.isEmpty()) {
                     Toast.makeText(this@TestService, R.string.test_settings_domain_empty, Toast.LENGTH_LONG).show()
@@ -190,27 +230,39 @@ class TestService : Service() {
                 prepared = true
                 getPreferences().edit(commit = true) { putBoolean("is_test_running", true) }
                 publish(strategies, 0)
-                ServiceManager.waitStop()
-                val configurations = withContext(Dispatchers.IO) {
-                    options.commands.map { command ->
-                        runCatching { testConfiguration(this@TestService, command, options.host, options.port) }
-                    }
-                }
-
-                for ((index, strategy) in strategies.withIndex()) {
+                if (!trial) ServiceManager.waitStop()
+                val initialCount = strategies.size
+                var index = 0
+                while (index < strategies.size) {
                     ensureActive()
+                    if (trial && (activeNetwork() != trialNetwork ||
+                            connectivity.getNetworkCapabilities(trialNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != false ||
+                            SystemClock.elapsedRealtime() - startedAt >= 90_000)) break
+                    val strategy = strategies[index]
                     currentStrategy = strategy
                     strategy.totalRequests = options.sites.size * options.requestsCount
                     publish(strategies, index + 1)
-                    val configuration = configurations[index].getOrNull()
-                    if (configuration == null || !checkStrategy(strategy, strategies, configuration, options)) {
+                    val configuration = withContext(Dispatchers.IO) {
+                        runCatching { testConfiguration(this@TestService, strategy.command, options.host, options.port) }.getOrNull()
+                    }
+                    if (configuration == null || !checkStrategy(strategy, strategies, configuration, options) ||
+                        trial && activeNetwork() != trialNetwork) {
                         resetStrategyResult(strategy, options)
                     }
                     strategy.isCompleted = true
                     publish(strategies)
-                    saveResults(strategies)
+                    if (trial) saveTrial(trialResultFile, seed, baseline, options.sites, strategies)
+                    else saveResults(strategies)
                     stopEngine()
                     currentStrategy = null
+                    index++
+                    if (index == initialCount && search != null) {
+                        val parent = strategies.filter { it.currentProgress == it.totalRequests }
+                            .maxByOrNull { it.successCount }
+                        if (parent != null) {
+                            strategies.addAll(search.refine(parent.command).map { StrategyResult(command = it) })
+                        }
+                    }
                     delay(options.delaySec * 500L)
                 }
             } catch (e: CancellationException) {
@@ -231,7 +283,8 @@ class TestService : Service() {
                     stopEngine()
                     if (prepared) {
                         try {
-                            saveResults(strategies)
+                            if (trial) saveTrial(trialResultFile, seed, baseline, settings?.sites.orEmpty(), strategies)
+                            else saveResults(strategies)
                         } catch (e: Exception) {
                             Log.e(TAG, "Failed to save proxy test results", e)
                             failed = true
@@ -277,6 +330,7 @@ class TestService : Service() {
                         requestTimeout = settings.requestTimeout,
                         concurrentRequests = settings.requestLimit,
                         fullLog = true,
+                        requireSuccessStatus = settings.requireSuccessStatus,
                         onSiteChecked = { site, successCount, countRequests ->
                             withContext(Dispatchers.Main.immediate) {
                                 strategy.currentProgress += countRequests
@@ -360,6 +414,22 @@ class TestService : Service() {
 
     private fun snapshot(strategies: List<StrategyResult>): List<StrategyResult> =
         strategies.map { it.copy(siteResults = it.siteResults.toMutableList()) }
+
+    private suspend fun saveTrial(
+        file: String, seed: Long, baseline: String, hosts: List<String>, strategies: List<StrategyResult>,
+    ) = withContext(Dispatchers.IO) {
+        val entry = mapOf("version" to 1, "seed" to seed, "baseline" to baseline,
+            "domains" to hosts, "candidates" to snapshot(strategies))
+        val atomic = AtomicFile(File(filesDir, file))
+        val stream = atomic.startWrite()
+        try {
+            stream.write(gson.toJson(entry).toByteArray())
+            atomic.finishWrite(stream)
+        } catch (e: Exception) {
+            atomic.failWrite(stream)
+            throw e
+        }
+    }
 
     private suspend fun saveResults(strategies: List<StrategyResult>) {
         val results = snapshot(strategies)

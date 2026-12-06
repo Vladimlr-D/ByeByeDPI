@@ -1,25 +1,16 @@
 package io.github.romanvht.byedpi.fragments
 
-import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
-import android.util.Log
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.edit
 import androidx.preference.*
 import io.github.romanvht.byedpi.R
-import io.github.romanvht.byedpi.BuildConfig
-import io.github.romanvht.byedpi.activities.TestActivity
 import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.PrivateDnsState
 import io.github.romanvht.byedpi.utility.*
-import androidx.core.net.toUri
 
 class MainSettingsFragment : PreferenceFragmentCompat() {
-    companion object {
-        private val TAG: String = MainSettingsFragment::class.java.simpleName
-    }
-
     private val preferenceListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             updatePreferences()
@@ -34,20 +25,13 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
 
         findPreferenceNotNull<ListPreference>("language")
             .setOnPreferenceChangeListener { _, newValue ->
-                SettingsUtils.setLang(newValue as String)
+                SettingsUtils.setLang(requireContext(), newValue as String)
                 true
             }
 
         findPreferenceNotNull<ListPreference>("app_theme")
             .setOnPreferenceChangeListener { _, newValue ->
                 SettingsUtils.setTheme(newValue as String)
-                true
-            }
-
-        findPreferenceNotNull<Preference>("proxy_test")
-            .setOnPreferenceClickListener {
-                val intent = Intent(context, TestActivity::class.java)
-                startActivity(intent)
                 true
             }
 
@@ -60,12 +44,6 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         findPreferenceNotNull<Preference>("storage_access")
             .setOnPreferenceClickListener {
                 PermissionUtils.requestStorageAccess(this)
-                true
-            }
-
-        findPreferenceNotNull<Preference>("donate")
-            .setOnPreferenceClickListener {
-                showDonateDialog()
                 true
             }
 
@@ -86,8 +64,6 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
                 true
             }
 
-        findPreferenceNotNull<Preference>("version").summary = BuildConfig.VERSION_NAME
-        findPreferenceNotNull<Preference>("byedpi_version").summary = "0.17.3 (ba53229)"
 
         updatePreferences()
     }
@@ -104,7 +80,7 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
     }
 
     private fun updatePreferences() {
-        val cmdEnable = findPreferenceNotNull<SwitchPreference>("byedpi_enable_cmd_settings").isChecked
+        val cmdEnable = sharedPreferences?.getCmdEnable() ?: true
         val mode = findPreferenceNotNull<ListPreference>("byedpi_mode").value.let { Mode.fromString(it) }
         val dns = findPreferenceNotNull<Preference>("dns_ip_picker")
         val dnsEdit = findPreferenceNotNull<EditTextPreference>("dns_ip")
@@ -113,14 +89,9 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         val ipv6 = findPreferenceNotNull<SwitchPreference>("ipv6_enable")
         val proxy = findPreferenceNotNull<PreferenceCategory>("byedpi_proxy_category")
 
-        val applistType = findPreferenceNotNull<ListPreference>("applist_type")
-        val selectedApps = findPreferenceNotNull<Preference>("selected_apps")
         val batteryOptimization = findPreferenceNotNull<Preference>("battery_optimization")
         val storageAccess = findPreferenceNotNull<Preference>("storage_access")
 
-        val uiSettings = findPreferenceNotNull<Preference>("byedpi_ui_settings")
-        val cmdSettings = findPreferenceNotNull<Preference>("byedpi_cmd_settings")
-        val proxyTest = findPreferenceNotNull<Preference>("proxy_test")
 
         if (cmdEnable) {
             val (cmdIp, cmdPort) = sharedPreferences?.checkIpAndPortInCmd() ?: Pair(null, null)
@@ -129,9 +100,6 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
             proxy.isVisible = true
         }
 
-        uiSettings.isEnabled = !cmdEnable
-        cmdSettings.isEnabled = cmdEnable
-        proxyTest.isEnabled = cmdEnable
 
         dns.summary = dnsSummary()
         dnsEdit.isVisible = false
@@ -143,28 +111,11 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
                 dns.isVisible = privateDnsState !is PrivateDnsState.Configured
                 ipv6.isVisible = true
 
-                when (applistType.value) {
-                    "disable" -> {
-                        applistType.isVisible = true
-                        selectedApps.isVisible = false
-                    }
-                    "blacklist", "whitelist" -> {
-                        applistType.isVisible = true
-                        selectedApps.isVisible = true
-                    }
-                    else -> {
-                        applistType.isVisible = true
-                        selectedApps.isVisible = false
-                        Log.w(TAG, "Unexpected applistType value: ${applistType.value}")
-                    }
-                }
             }
 
             Mode.Proxy -> {
                 dns.isVisible = false
                 ipv6.isVisible = false
-                applistType.isVisible = false
-                selectedApps.isVisible = false
             }
         }
 
@@ -216,32 +167,4 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
             .show()
     }
 
-    private fun showDonateDialog() {
-        val context = requireContext()
-
-        val items = arrayOf(
-            getString(R.string.donate_message),
-            getString(R.string.donate_cloudtips),
-            getString(R.string.donate_boosty),
-            getString(R.string.donate_telegram_bot),
-            getString(R.string.donate_thanks),
-        )
-
-        AlertDialog.Builder(context)
-            .setTitle(getString(R.string.donate))
-            .setItems(items) { _, which ->
-                when (which) {
-                    1 -> openUrl("https://pay.cloudtips.ru/p/92c754db")
-                    2 -> openUrl("https://boosty.to/romanvht/donate")
-                    3 -> openUrl("https://t.me/romanvht_donate_bot")
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun openUrl(url: String) {
-        val intent = Intent(Intent.ACTION_VIEW, url.toUri())
-        startActivity(intent)
-    }
 }

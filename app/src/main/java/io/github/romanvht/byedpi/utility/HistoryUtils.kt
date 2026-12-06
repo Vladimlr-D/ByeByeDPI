@@ -17,7 +17,7 @@ class HistoryUtils(context: Context) {
         if (command.isBlank()) return
 
         val history = getHistory().toMutableList()
-        val unpinned = history.filter { !it.pinned }
+        val unpinned = history.filter { !it.pinned && it.folderId == null }
         val search = history.find { it.text == command }
 
         if (search == null) {
@@ -86,7 +86,7 @@ class HistoryUtils(context: Context) {
     }
 
     fun clearUnpinnedHistory() {
-        val history = getHistory().filter { it.pinned }
+        val history = getHistory().filter { it.pinned || it.folderId != null }
         saveHistory(history)
     }
 }

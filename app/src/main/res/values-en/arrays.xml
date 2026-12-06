@@ -4,13 +4,9 @@
         <item name="system">Auto</item>
         <item name="ru">Русский</item>
         <item name="en">English</item>
-        <item name="tr">Türkçe</item>
-        <item name="kk">Қазақша</item>
-        <item name="vi">Tiếng Việt</item>
     </array>
 
     <array name="themes">
-        <item name="system">System</item>
         <item name="light">Light</item>
         <item name="dark">Dark</item>
     </array>

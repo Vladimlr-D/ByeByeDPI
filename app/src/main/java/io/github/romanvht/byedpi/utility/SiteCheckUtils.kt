@@ -27,6 +27,7 @@ class SiteCheckUtils(
         requestTimeout: Long,
         concurrentRequests: Int = 20,
         fullLog: Boolean,
+        requireSuccessStatus: Boolean = false,
         onSiteChecked: (suspend (String, Int, Int) -> Unit)? = null
     ): List<Pair<String, Int>> {
         val semaphore = Semaphore(concurrentRequests)
@@ -34,7 +35,7 @@ class SiteCheckUtils(
             sites.map { site ->
                 async {
                     semaphore.withPermit {
-                        val successCount = checkSiteAccess(site, requestsCount, requestTimeout)
+                        val successCount = checkSiteAccess(site, requestsCount, requestTimeout, requireSuccessStatus)
                         coroutineContext.ensureActive()
                         if (fullLog) {
                             onSiteChecked?.invoke(site, successCount, requestsCount)
@@ -49,7 +50,8 @@ class SiteCheckUtils(
     private suspend fun checkSiteAccess(
         site: String,
         requestsCount: Int,
-        timeout: Long
+        timeout: Long,
+        requireSuccessStatus: Boolean,
     ): Int = withContext(Dispatchers.IO) {
         var responseCount = 0
 
@@ -74,10 +76,14 @@ class SiteCheckUtils(
                 connection = url.openConnection(proxy) as HttpURLConnection
                 connection.connectTimeout = (timeout * 1000).toInt()
                 connection.readTimeout = (timeout * 1000).toInt()
-                connection.instanceFollowRedirects = true
+                connection.instanceFollowRedirects = !requireSuccessStatus
                 connection.setRequestProperty("Connection", "close")
 
                 val responseCode = connection.responseCode
+                if (requireSuccessStatus) {
+                    if (responseCode in 200..299) responseCount++
+                    return@repeat
+                }
                 val declaredLength = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
                     connection.contentLengthLong
                 } else {

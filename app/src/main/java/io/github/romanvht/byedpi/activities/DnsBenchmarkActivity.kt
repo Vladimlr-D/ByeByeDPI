@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.SystemClock
 import android.widget.LinearLayout
+import android.widget.Spinner
+import android.widget.ArrayAdapter
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
@@ -21,6 +23,9 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.lab.DnsStatistics
+import io.github.romanvht.byedpi.lab.DnsWire
+import io.github.romanvht.byedpi.lab.DnsTransport
+import io.github.romanvht.byedpi.lab.exchangeDns
 import io.github.romanvht.byedpi.lab.dnsBenchmarkDomain
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,11 +35,35 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.net.InetAddress
+import java.net.URL
+import java.net.SocketTimeoutException
+import javax.net.ssl.HttpsURLConnection
 import kotlin.coroutines.resume
 
 class DnsBenchmarkActivity : BaseActivity() {
     private enum class Outcome { ADDRESS, EMPTY, RCODE, ERROR, TIMEOUT }
     private data class Sample(val outcome: Outcome, val millis: Long, val rcode: Int = 0)
+    private enum class Resolver(
+        val id: String,
+        val provider: String = "",
+        val url: String? = null,
+        val transport: DnsTransport? = null,
+        val address: String? = null,
+        val tlsHostname: String? = null,
+    ) {
+        SYSTEM("android_system"),
+        CLOUDFLARE("cloudflare_doh", "Cloudflare", url = "https://cloudflare-dns.com/dns-query"),
+        GOOGLE("google_doh", "Google", url = "https://dns.google/dns-query"),
+        CLOUDFLARE_UDP("cloudflare_udp_v4", "Cloudflare", transport = DnsTransport.UDP, address = "1.1.1.1"),
+        CLOUDFLARE_TCP("cloudflare_tcp_v4", "Cloudflare", transport = DnsTransport.TCP, address = "1.1.1.1"),
+        CLOUDFLARE_DOT("cloudflare_dot_v4", "Cloudflare", transport = DnsTransport.DOT,
+            address = "1.1.1.1", tlsHostname = "one.one.one.one"),
+        GOOGLE_DOT("google_dot_v4", "Google", transport = DnsTransport.DOT,
+            address = "8.8.8.8", tlsHostname = "dns.google"),
+        GOOGLE_DOT_V6("google_dot_v6", "Google", transport = DnsTransport.DOT,
+            address = "2001:4860:4860::8888", tlsHostname = "dns.google"),
+    }
+    private lateinit var resolverInput: Spinner
     private lateinit var input: TextInputLayout
     private lateinit var domain: TextInputEditText
     private lateinit var status: TextView
@@ -80,6 +109,20 @@ class DnsBenchmarkActivity : BaseActivity() {
         val panel = findViewById<LinearLayout>(R.id.lab_content)
         panel.text(getString(R.string.lab_dns_intro), 20)
         panel.text(getString(R.string.lab_dns_method), 15, R.color.lab_muted)
+        resolverInput = Spinner(this).also {
+            val choices = Resolver.entries.map { resolver ->
+                when {
+                    resolver == Resolver.SYSTEM -> getString(R.string.dns_system)
+                    resolver.url != null -> "${resolver.provider} · DoH"
+                    else -> "${resolver.provider} · ${if (resolver.transport == DnsTransport.DOT) "DoT" else resolver.transport} · ${resolver.address}"
+                }
+            }
+            it.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, choices)
+            it.contentDescription = getString(R.string.ne_resolver)
+            it.minimumHeight = dp(48)
+            it.setSelection(savedInstanceState?.getInt("resolver") ?: 0)
+            panel.addView(it, LinearLayout.LayoutParams(-1, -2))
+        }
         input = TextInputLayout(this).also {
             it.hint = getString(R.string.lab_dns_hint)
             panel.addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(15) })
@@ -127,6 +170,7 @@ class DnsBenchmarkActivity : BaseActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("domain", domain.text?.toString())
         outState.putString("report_csv", reportCsv)
+        outState.putInt("resolver", resolverInput.selectedItemPosition.coerceAtLeast(0))
         super.onSaveInstanceState(outState)
     }
 
@@ -142,6 +186,8 @@ class DnsBenchmarkActivity : BaseActivity() {
         }
         val samples = listOf(mutableListOf<Sample>(), mutableListOf())
         val startedAt = System.currentTimeMillis()
+        val resolver = Resolver.entries[resolverInput.selectedItemPosition.coerceAtLeast(0)]
+        resolverInput.isEnabled = false
         reportCsv = null
         export.isVisible = false
         action.setText(R.string.lab_dns_stop)
@@ -157,7 +203,11 @@ class DnsBenchmarkActivity : BaseActivity() {
                             return@launch
                         }
                         val type = if (index == 0) DnsResolver.TYPE_A else DnsResolver.TYPE_AAAA
-                        val sample = measure(network, hostname, type)
+                        val sample = when {
+                            resolver.url != null -> measureDoh(network, hostname, type, resolver.url)
+                            resolver.transport != null -> measureExplicit(network, hostname, type, resolver)
+                            else -> measure(network, hostname, type)
+                        }
                         if (networkManager.activeNetwork != network) {
                             status.setText(R.string.lab_dns_network_change)
                             return@launch
@@ -172,6 +222,7 @@ class DnsBenchmarkActivity : BaseActivity() {
             } finally {
                 action.setText(R.string.lab_dns_start)
                 input.isEnabled = true
+                resolverInput.isEnabled = true
                 if (samples.any { it.isNotEmpty() }) {
                     reportCsv = buildString {
                         appendLine("started_at_ms,domain,resolver,query_type,attempt,outcome,latency_ms,rcode")
@@ -182,7 +233,7 @@ class DnsBenchmarkActivity : BaseActivity() {
                                     Outcome.ADDRESS, Outcome.EMPTY, Outcome.RCODE -> sample.rcode.toString()
                                     else -> ""
                                 }
-                                appendLine("$startedAt,$hostname,android_system,$type,${attempt + 1},${sample.outcome},${sample.millis},$rcode")
+                                appendLine("$startedAt,$hostname,${resolver.id},$type,${attempt + 1},${sample.outcome},${sample.millis},$rcode")
                             }
                         }
                     }
@@ -191,6 +242,88 @@ class DnsBenchmarkActivity : BaseActivity() {
             }
         }
     }
+
+    @RequiresApi(Build.VERSION_CODES.M)
+    private suspend fun measureExplicit(network: Network, host: String, type: Int, resolver: Resolver): Sample =
+        withContext(Dispatchers.IO) {
+            val start = SystemClock.elapsedRealtime()
+            fun elapsed() = SystemClock.elapsedRealtime() - start
+            val query = DnsWire.question(host, type, kotlin.random.Random.nextInt(65536))
+            try {
+                val response = exchangeDns(network, checkNotNull(resolver.transport),
+                    checkNotNull(resolver.address), resolver.tlsHostname, query)
+                val (rcode, address) = DnsWire.answer(response, query, type)
+                val outcome = when {
+                    rcode != 0 -> Outcome.RCODE
+                    address -> Outcome.ADDRESS
+                    else -> Outcome.EMPTY
+                }
+                Sample(outcome, elapsed(), rcode)
+            } catch (_: SocketTimeoutException) {
+                Sample(Outcome.TIMEOUT, elapsed())
+            } catch (_: IOException) {
+                Sample(Outcome.ERROR, elapsed())
+            } catch (_: IllegalArgumentException) {
+                Sample(Outcome.ERROR, elapsed())
+            } catch (_: IndexOutOfBoundsException) {
+                Sample(Outcome.ERROR, elapsed())
+            }
+        }
+
+    private suspend fun measureDoh(network: Network, host: String, type: Int, url: String): Sample =
+        withContext(Dispatchers.IO) {
+            val start = SystemClock.elapsedRealtime()
+            fun elapsed() = SystemClock.elapsedRealtime() - start
+            val query = DnsWire.question(host, type, kotlin.random.Random.nextInt(65536))
+            val connection = try {
+                network.openConnection(URL(url)) as HttpsURLConnection
+            } catch (_: IOException) {
+                return@withContext Sample(Outcome.ERROR, elapsed())
+            }
+            try {
+                connection.connectTimeout = 3_000
+                connection.readTimeout = 3_000
+                connection.instanceFollowRedirects = false
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.useCaches = false
+                connection.setRequestProperty("Content-Type", "application/dns-message")
+                connection.setRequestProperty("Accept", "application/dns-message")
+                connection.setFixedLengthStreamingMode(query.size)
+                connection.outputStream.use { it.write(query) }
+                if (connection.responseCode != 200 ||
+                    connection.contentType?.substringBefore(';')?.lowercase() != "application/dns-message") {
+                    return@withContext Sample(Outcome.ERROR, elapsed())
+                }
+                val bytes = connection.inputStream.use { stream ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(512)
+                    while (output.size() <= DnsWire.maxMessageSize) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                val (rcode, address) = DnsWire.answer(bytes, query, type)
+                val outcome = when {
+                    rcode != 0 -> Outcome.RCODE
+                    address -> Outcome.ADDRESS
+                    else -> Outcome.EMPTY
+                }
+                Sample(outcome, elapsed(), rcode)
+            } catch (_: SocketTimeoutException) {
+                Sample(Outcome.TIMEOUT, elapsed())
+            } catch (_: IOException) {
+                Sample(Outcome.ERROR, elapsed())
+            } catch (_: IllegalArgumentException) {
+                Sample(Outcome.ERROR, elapsed())
+            } catch (_: IndexOutOfBoundsException) {
+                Sample(Outcome.ERROR, elapsed())
+            } finally {
+                connection.disconnect()
+            }
+        }
 
     @RequiresApi(Build.VERSION_CODES.Q)
     private suspend fun measure(network: Network, hostname: String, type: Int): Sample {

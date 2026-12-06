@@ -35,25 +35,31 @@ object SettingsUtils {
         return locales[0]?.language ?: java.util.Locale.getDefault().language
     }
 
-    fun setLang(lang: String) {
-        val appLocale = localeByName(lang) ?: LocaleListCompat.getEmptyLocaleList()
-
-        if (AppCompatDelegate.getApplicationLocales().toLanguageTags() != appLocale.toLanguageTags()) {
+    fun setLang(context: Context, lang: String) {
+        val systemLanguage = android.content.res.Resources.getSystem().configuration
+            .let { androidx.core.os.ConfigurationCompat.getLocales(it)[0]?.language }
+        val appLocale = when (lang) {
+            "ru", "en" -> LocaleListCompat.forLanguageTags(lang)
+            else -> if (systemLanguage == "ru" || systemLanguage == "en") {
+                LocaleListCompat.getEmptyLocaleList()
+            } else {
+                LocaleListCompat.forLanguageTags("en")
+            }
+        }
+        if (AppCompatDelegate.getApplicationLocales() != appLocale) {
             AppCompatDelegate.setApplicationLocales(appLocale)
         }
     }
 
-    private fun localeByName(lang: String): LocaleListCompat? = when (lang) {
-        "system" -> LocaleListCompat.getEmptyLocaleList()
-        "ru" -> LocaleListCompat.forLanguageTags("ru")
-        "en" -> LocaleListCompat.forLanguageTags("en")
-        "tr" -> LocaleListCompat.forLanguageTags("tr")
-        "kk" -> LocaleListCompat.forLanguageTags("kk")
-        "vi" -> LocaleListCompat.forLanguageTags("vi")
-        else -> {
-            Log.w(TAG, "Invalid value for language: $lang")
-            null
-        }
+    fun migrateTheme(context: Context): String {
+        val preferences = context.getPreferences()
+        val theme = preferences.getString("app_theme", null)
+        if (theme == "light" || theme == "dark") return theme
+        val systemNight = android.content.res.Resources.getSystem().configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        val chosen = if (systemNight == android.content.res.Configuration.UI_MODE_NIGHT_YES) "dark" else "light"
+        preferences.edit().putString("app_theme", chosen).apply()
+        return chosen
     }
 
     fun setTheme(name: String) {
@@ -245,7 +251,7 @@ object SettingsUtils {
             if (Section.SETTINGS in sections) {
                 val newLang = prefs.getString("language", "system") ?: "system"
                 val newTheme = prefs.getString("app_theme", "system") ?: "system"
-                setLang(newLang)
+                setLang(context, newLang)
                 setTheme(newTheme)
             }
 
@@ -271,7 +277,7 @@ object SettingsUtils {
             HistoryUtils(context).saveHistory(emptyList())
             DomainListUtils.resetLists(context)
 
-            setLang("system")
+            setLang(context, "system")
             setTheme("system")
 
             Handler(Looper.getMainLooper()).post {

@@ -5,9 +5,9 @@
     <string name="lab_data">Данные</string>
     <string name="lab_connection">Подключение</string>
     <string name="lab_vpn">Управление VPN и прокси</string>
-    <string name="lab_vpn_active">VPN Lab активен</string>
-    <string name="lab_proxy_active">Прокси Lab активен</string>
-    <string name="lab_disconnected">Lab отключён</string>
+    <string name="lab_vpn_active">VPN NetEvolve активен</string>
+    <string name="lab_proxy_active">Прокси NetEvolve активен</string>
+    <string name="lab_disconnected">NetEvolve отключён</string>
     <string name="lab_transport_wifi">Wi‑Fi</string>
     <string name="lab_transport_cellular">Мобильная сеть</string>
     <string name="lab_transport_ethernet">Ethernet</string>
@@ -28,17 +28,17 @@
     <string name="lab_apps_allow">Выбранные пакеты проходят через VPN</string>
     <string name="lab_apps_deny">Выбранные пакеты обходят VPN</string>
     <string name="lab_apps_disabled">Фильтр приложений выключен</string>
-    <string name="lab_select_apps">Выбрать приложения</string>
+    <string name="lab_select_apps">Настроить маршрутизацию</string>
     <string name="lab_backup_title">Резервная копия настроек</string>
     <string name="lab_backup_intro">Перенесите настройки, список приложений, историю команд и домены через JSON.</string>
     <string name="lab_open_results">Показать результаты</string>
     <string name="lab_dns">DNS Benchmark</string>
-    <string name="lab_dns_intro">Измерьте, как быстро системный DNS возвращает адреса домена на текущем подключении.</string>
+    <string name="lab_dns_intro">Измерьте, как быстро выбранный DNS возвращает адреса домена на текущем подключении.</string>
     <string name="lab_dns_start">Измерить DNS</string>
     <string name="lab_dns_stop">Отменить измерение</string>
     <string name="lab_dns_hint">Домен, например example.org</string>
     <string name="lab_dns_invalid">Введите домен без URL и порта</string>
-    <string name="lab_dns_method">Системный резолвер Android · A и AAAA · по 5 запросов без локального кэша резолвера</string>
+    <string name="lab_dns_method">A и AAAA · по 5 запросов. Android DNS без обращения к локальному кэшу либо выбранный UDP, TCP, DoT или DoH.</string>
     <string name="lab_dns_explanation" formatted="false">P50 — медиана. В P95 укладывается не менее 95% ответов с IP.</string>
     <string name="lab_dns_progress">%1$s · %2$d из %3$d измерений</string>
     <string name="lab_dns_cancelled">Измерение отменено</string>

@@ -16,6 +16,7 @@ import io.github.romanvht.byedpi.fragments.AppSelectionFragment
 import io.github.romanvht.byedpi.fragments.ByeDpiCMDSettingsFragment
 import io.github.romanvht.byedpi.fragments.ByeDpiUISettingsFragment
 import io.github.romanvht.byedpi.fragments.MainSettingsFragment
+import io.github.romanvht.byedpi.fragments.MovedSettingsFragment
 import io.github.romanvht.byedpi.utility.SettingsUtils
 import io.github.romanvht.byedpi.utility.SettingsUtils.Section
 import kotlinx.coroutines.launch
@@ -40,6 +41,12 @@ class SettingsActivity : BaseActivity() {
             val openFragment = intent.getStringExtra("open_fragment")
 
             when (openFragment) {
+                "routing", "strategies" -> {
+                    val fragment = MovedSettingsFragment().apply {
+                        arguments = Bundle().apply { putBoolean("routing", openFragment == "routing") }
+                    }
+                    supportFragmentManager.beginTransaction().replace(R.id.settings, fragment).commit()
+                }
                 "apps" -> {
                     supportFragmentManager
                         .beginTransaction()
@@ -78,6 +85,7 @@ class SettingsActivity : BaseActivity() {
                     when (backupAction) {
                         "import" -> openFile(FileActivity.MODE_OPEN)
                         "export" -> showExportDialog()
+                        "reset" -> SettingsUtils.resetSettings(this@SettingsActivity) { recreate() }
                     }
                 }
             }
@@ -93,8 +101,7 @@ class SettingsActivity : BaseActivity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
-        menuInflater.inflate(R.menu.menu_settings, menu)
-        return true
+        return false
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {

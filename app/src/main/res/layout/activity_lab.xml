@@ -11,6 +11,7 @@
         android:layout_height="?attr/actionBarSize"
         android:paddingHorizontal="16dp"
         app:title="@string/app_name"
+        app:logo="@drawable/netevolve_mark"
         app:titleTextColor="@color/lab_text" />
 
     <androidx.core.widget.NestedScrollView

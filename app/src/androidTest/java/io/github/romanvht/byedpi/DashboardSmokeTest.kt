@@ -18,7 +18,7 @@ class DashboardSmokeTest {
     @Test
     fun opensDnsFromLabAndShowsNetworkScope() {
         ActivityScenario.launch(LabDashboardActivity::class.java).use {
-            onView(withId(R.id.lab_tools)).perform(click())
+            onView(withId(R.id.ne_dns_tab)).perform(click())
             onView(withText(R.string.lab_dns_start)).perform(scrollTo(), click())
             onView(withText(R.string.lab_dns_method)).check(matches(isDisplayed()))
         }
@@ -29,8 +29,8 @@ class DashboardSmokeTest {
         ActivityScenario.launch(LabDashboardActivity::class.java).use {
             onView(withId(R.id.lab_data)).perform(click())
             onView(withText(R.string.lab_backup_title)).check(matches(isDisplayed()))
-            onView(withId(R.id.lab_apps)).perform(click())
-            onView(withText(R.string.lab_select_apps)).check(matches(isDisplayed()))
+            onView(withId(R.id.lab_home)).perform(click())
+            onView(withText(R.string.lab_select_apps)).perform(scrollTo()).check(matches(isDisplayed()))
         }
     }
 }

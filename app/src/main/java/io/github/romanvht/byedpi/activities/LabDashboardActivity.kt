@@ -8,6 +8,9 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.VpnService
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -36,12 +39,41 @@ import io.github.romanvht.byedpi.services.appStatus
 import io.github.romanvht.byedpi.services.appStatusState
 import io.github.romanvht.byedpi.utility.getPreferences
 import io.github.romanvht.byedpi.utility.getSelectedApps
+import io.github.romanvht.byedpi.utility.mode
+import io.github.romanvht.byedpi.utility.getCmdEnable
+import io.github.romanvht.byedpi.utility.getCmdArgs
+import io.github.romanvht.byedpi.lab.StrategyTrial
+import io.github.romanvht.byedpi.lab.dnsBenchmarkDomain
+import io.github.romanvht.byedpi.services.NativeEngine
+import android.widget.EditText
+import kotlin.random.Random
 import kotlinx.coroutines.launch
 
 class LabDashboardActivity : BaseActivity() {
     private lateinit var content: LinearLayout
     private lateinit var navigation: BottomNavigationView
+    private val diagnosticExport = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { file ->
+        if (file != null) {
+            val (status, mode) = appStatus
+            val report = "product=NetEvolve\nversion=${io.github.romanvht.byedpi.BuildConfig.VERSION_NAME}\n" +
+                "android_api=${Build.VERSION.SDK_INT}\nconnection=$status\nmode=$mode\n" +
+                "test_running=${TestService.isRunning}\ntest_stopping=${TestService.state.value.isStopping}\n"
+            lifecycleScope.launch {
+                val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        checkNotNull(contentResolver.openOutputStream(file)).bufferedWriter().use { it.write(report) }
+                    }.isSuccess
+                }
+                Toast.makeText(this@LabDashboardActivity,
+                    if (saved) R.string.lab_dns_exported else R.string.ne_export_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     private var connection: TextView? = null
+    private var power: MaterialButton? = null
+    private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK) ServiceManager.start(this, Mode.VPN)
+    }
     private var transport: TextView? = null
     private var metrics: LinearLayout? = null
     private val networkManager by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
@@ -68,6 +100,10 @@ class LabDashboardActivity : BaseActivity() {
             true
         }
         navigation.selectedItemId = savedInstanceState?.getInt("section", R.id.lab_home) ?: R.id.lab_home
+        if (savedInstanceState == null && getPreferences().getBoolean("auto_connect", false) &&
+            NativeEngine.running(this) == null && appStatus.first == AppStatus.Halted && !TestService.isRunning) {
+            toggleConnection()
+        }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -109,11 +145,16 @@ class LabDashboardActivity : BaseActivity() {
     private fun renderPage(section: Int) {
         content.removeAllViews()
         connection = null
+        power = null
         transport = null
         metrics = null
 
         when (section) {
-            R.id.lab_apps -> showApps()
+            R.id.ne_dns_tab -> addPanel(dnsCard())
+            R.id.ne_allowlist_tab -> addPanel(card(R.string.ne_allowlist) {
+                text(getString(R.string.ne_allowlist_help), 16, R.color.lab_muted)
+                action(R.string.ne_begin) { openDiagnostics(true) }
+            })
             R.id.lab_tools -> showTools()
             R.id.lab_data -> showData()
             else -> showHome()
@@ -126,7 +167,24 @@ class LabDashboardActivity : BaseActivity() {
         val link = card(R.string.lab_connection) {
             connection = text("", 24, bold = true)
             transport = text("", 15, R.color.lab_muted)
-            action(R.string.lab_vpn) { startActivity(Intent(this@LabDashboardActivity, MainActivity::class.java)) }
+            power = MaterialButton(context).apply {
+                setText(R.string.service_start_btn)
+                isAllCaps = false
+                cornerRadius = dp(54)
+                setIconResource(R.drawable.ic_power)
+                iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+                setTextColor(color(R.color.lab_background))
+                backgroundTintList = ColorStateList.valueOf(color(R.color.lab_accent))
+                iconTint = ColorStateList.valueOf(color(R.color.lab_background))
+                setOnClickListener { toggleConnection() }
+            }
+            addView(power, LinearLayout.LayoutParams(dp(184), dp(92)).apply {
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+                topMargin = dp(8)
+            })
+            if (getPreferences().getCmdEnable()) {
+                text(getPreferences().getCmdArgs(), 15, R.color.lab_muted)
+            }
         }
         val test = testCard()
         if (resources.configuration.screenWidthDp >= 720) {
@@ -139,12 +197,39 @@ class LabDashboardActivity : BaseActivity() {
             addPanel(link)
             addPanel(test)
         }
-        addPanel(dnsCard())
+        showApps()
+        addPanel(card(R.string.ne_strategies) {
+            action(R.string.ne_folders) {
+                startActivity(Intent(this@LabDashboardActivity, StrategyLibraryActivity::class.java))
+            }
+            action(R.string.command_line_editor) { openSettings(fragment = "strategies") }
+        })
+    }
+
+    private fun toggleConnection() {
+        if (appStatus.first == AppStatus.Running) {
+            ServiceManager.stop()
+            return
+        }
+        if (TestService.isRunning) {
+            Toast.makeText(this, R.string.test_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val mode = getPreferences().mode()
+        val consent = if (mode == Mode.VPN) VpnService.prepare(this) else null
+        if (consent == null) ServiceManager.start(this, mode) else vpnPermission.launch(consent)
     }
 
     private fun showTools() {
+        addPanel(card(R.string.ne_create) {
+            text(getString(R.string.ne_trial_help), 15, R.color.lab_muted)
+            action(R.string.ne_create) { openTrial(false) }
+        })
+        addPanel(card(R.string.ne_improve) {
+            text(getString(R.string.ne_trial_baseline_help), 15, R.color.lab_muted)
+            action(R.string.ne_improve) { openTrial(true) }
+        })
         addPanel(testCard())
-        addPanel(dnsCard())
         addPanel(card(R.string.domain_lists) {
             text(getString(R.string.domain_lists_summary), 15, R.color.lab_muted)
             action(R.string.domain_lists) {
@@ -152,6 +237,61 @@ class LabDashboardActivity : BaseActivity() {
                     .putExtra("open_fragment", "domain_lists"))
             }
         })
+    }
+
+    private fun openTrial(improvement: Boolean) {
+        val caps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            networkManager.getNetworkCapabilities(networkManager.activeNetwork)
+        } else null
+        if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+            TestService.isRunning || NativeEngine.running(this) != null) {
+            Toast.makeText(this, R.string.ne_trial_busy, Toast.LENGTH_LONG).show()
+            return
+        }
+        val fields = column().apply { setPadding(dp(20), 0, dp(20), 0) }
+        val domains = EditText(this).apply {
+            setHint(R.string.ne_trial_domains)
+            setText(getPreferences().getString("netevolve_trial_domains", ""))
+        }
+        val seedInput = EditText(this).apply {
+            setHint(R.string.ne_seed)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+        }
+        val baselineInput = EditText(this).apply {
+            setHint(R.string.ne_baseline)
+            if (improvement) setText(getPreferences().getCmdArgs())
+        }
+        fields.addView(domains)
+        fields.addView(seedInput)
+        if (improvement) fields.addView(baselineInput)
+        val dialog = AlertDialog.Builder(this).setTitle(if (improvement) R.string.ne_improve else R.string.ne_create)
+            .setView(fields).setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.ne_begin, null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val hosts = domains.text.toString().trim().split(Regex("[,;\\s]+")).map(::dnsBenchmarkDomain)
+                if (hosts.size !in 1..5 || hosts.any { it == null }) {
+                    domains.error = getString(R.string.ne_trial_domains)
+                    return@setOnClickListener
+                }
+                val seedText = seedInput.text.toString().trim()
+                val seed = if (seedText.isBlank()) Random.nextLong() else seedText.toLongOrNull()
+                if (seed == null) {
+                    seedInput.error = getString(R.string.ne_seed)
+                    return@setOnClickListener
+                }
+                val baseline = baselineInput.text.toString().trim().replace(Regex("\\s+"), " ")
+                if (improvement && (baseline.isBlank() || runCatching { StrategyTrial(seed, baseline) }.isFailure)) {
+                    baselineInput.error = getString(R.string.ne_trial_baseline_help)
+                    return@setOnClickListener
+                }
+                getPreferences().edit().putString("netevolve_trial_domains", domains.text.toString()).apply()
+                TestService.startTrial(this, seed, baseline, hosts.filterNotNull().distinct(), improvement)
+                dialog.dismiss()
+                startActivity(Intent(this, TestActivity::class.java))
+            }
+        }
+        dialog.show()
     }
 
     private fun showApps() {
@@ -165,7 +305,7 @@ class LabDashboardActivity : BaseActivity() {
             }
             text(getString(filter), 21, bold = true)
             text(getString(R.string.lab_apps_help), 15, R.color.lab_muted)
-            action(R.string.lab_select_apps) { openSettings(fragment = "apps") }
+            action(R.string.lab_select_apps) { openSettings(fragment = "routing") }
             if (packages.isEmpty()) text(getString(R.string.lab_apps_none), 15, R.color.lab_muted)
             for (name in packages) addView(packageRow(name))
         })
@@ -176,8 +316,41 @@ class LabDashboardActivity : BaseActivity() {
             text(getString(R.string.lab_backup_intro), 15, R.color.lab_muted)
             action(R.string.import_settings) { openSettings(backup = "import") }
             action(R.string.export_settings) { openSettings(backup = "export") }
+            action(R.string.ne_reset) {
+                AlertDialog.Builder(this@LabDashboardActivity).setMessage(R.string.ne_reset_confirm)
+                    .setNeutralButton(R.string.export_settings) { _, _ -> openSettings(backup = "export") }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(android.R.string.ok) { _, _ -> openSettings(backup = "reset") }
+                    .show()
+            }
         })
-        addPanel(testCard(R.string.lab_open_results))
+        addPanel(card(R.string.diagnostics) {
+            action(R.string.ne_latency) { openDiagnostics(false) }
+            action(R.string.ne_export_diagnostics) { diagnosticExport.launch("netevolve-diagnostics.txt") }
+            action(R.string.lab_vpn) { startActivity(Intent(this@LabDashboardActivity, MainActivity::class.java)) }
+            action(R.string.ne_source) {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/romanvht/ByeByeDPI")))
+            }
+        })
+        addPanel(card(R.string.close_app) {
+            action(R.string.close_app) {
+                AlertDialog.Builder(this@LabDashboardActivity)
+                    .setMessage(R.string.ne_stop_confirmation)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        TestService.stop()
+                        lifecycleScope.launch {
+                            TestService.awaitStopped()
+                            ServiceManager.waitStop()
+                            finishAffinity()
+                        }
+                    }.show()
+            }
+        })
+    }
+
+    private fun openDiagnostics(allowlist: Boolean) {
+        startActivity(Intent(this, NetworkDiagnosticsActivity::class.java).putExtra("allowlist", allowlist))
     }
 
     private fun testCard(@StringRes button: Int = R.string.lab_test_open) = card(R.string.lab_test_title) {
@@ -223,6 +396,7 @@ class LabDashboardActivity : BaseActivity() {
     @Suppress("DEPRECATION")
     private fun renderConnection() {
         val (status, mode) = appStatus
+        power?.setText(if (status == AppStatus.Running) R.string.vpn_disconnect else R.string.service_start_btn)
         connection?.setText(when {
             status != AppStatus.Running -> R.string.lab_disconnected
             mode == Mode.VPN -> R.string.lab_vpn_active

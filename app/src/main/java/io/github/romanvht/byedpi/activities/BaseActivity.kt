@@ -1,10 +1,8 @@
 package io.github.romanvht.byedpi.activities
 
-import android.os.Build
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.color.DynamicColors
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.utility.SettingsUtils
 import io.github.romanvht.byedpi.utility.getPreferences
@@ -16,14 +14,13 @@ abstract class BaseActivity : AppCompatActivity() {
         val prefs = getPreferences()
 
         val lang = prefs.getStringNotNull("language", "system")
-        SettingsUtils.setLang(lang)
+        val selected = if (lang in setOf("ru", "en", "system")) lang else "system"
+        if (selected != lang) prefs.edit().putString("language", selected).apply()
+        SettingsUtils.setLang(this, selected)
 
-        val theme = prefs.getStringNotNull("app_theme", "system")
+        val theme = SettingsUtils.migrateTheme(this)
         SettingsUtils.setTheme(theme)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            DynamicColors.applyToActivityIfAvailable(this)
-        }
 
         super.onCreate(savedInstanceState)
     }

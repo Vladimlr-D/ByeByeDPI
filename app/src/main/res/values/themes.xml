@@ -1,18 +1,21 @@
 <resources>
     <style name="Theme.ByeDPI" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="colorPrimary">#5976DF</item>
-        <item name="colorPrimaryVariant">#3C52A3</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimary">@color/lab_accent</item>
+        <item name="colorPrimaryVariant">@color/lab_surface</item>
+        <item name="colorOnPrimary">@color/lab_background</item>
 
-        <item name="colorSecondary">#5976DF</item>
-        <item name="colorSecondaryVariant">#3C52A3</item>
-        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondary">@color/lab_success</item>
+        <item name="colorSecondaryVariant">@color/lab_border</item>
+        <item name="colorOnSecondary">@color/lab_background</item>
 
-        <item name="android:statusBarColor">#3C52A3</item>
+        <item name="android:statusBarColor">@color/lab_background</item>
 
-        <item name="colorSurface">#F5F5F5</item>
-        <item name="colorOnSurface">#212121</item>
+        <item name="colorSurface">@color/lab_surface</item>
+        <item name="colorOnSurface">@color/lab_text</item>
 
+        <item name="android:windowBackground">@color/lab_background</item>
+        <item name="android:navigationBarColor">@color/lab_background</item>
+        <item name="android:windowLightStatusBar">@bool/netevolve_light</item>
         <item name="materialCardViewStyle">@style/SmallShadowCard</item>
     </style>
 
