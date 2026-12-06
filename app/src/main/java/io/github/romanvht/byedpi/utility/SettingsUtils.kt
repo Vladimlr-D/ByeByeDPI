@@ -17,6 +17,7 @@ import java.io.File
 
 object SettingsUtils {
     private const val TAG = "SettingsUtils"
+    private const val UPSTREAM_APPLICATION_ID = "io.github.romanvht.byedpi"
     private val separatePreferenceKeys = setOf("byedpi_command_history", "selected_apps")
 
     enum class Section {
@@ -140,7 +141,9 @@ object SettingsUtils {
 
     private fun parseSettings(context: Context, json: String): AppSettings? {
         val settings = Gson().fromJson(json, AppSettings::class.java)
-        if (settings?.app == BuildConfig.APPLICATION_ID) return settings
+        if (settings != null && settings.app in setOf(BuildConfig.APPLICATION_ID, UPSTREAM_APPLICATION_ID)) {
+            return settings
+        }
 
         Toast.makeText(context, R.string.import_failed, Toast.LENGTH_LONG).show()
         return null

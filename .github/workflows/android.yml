@@ -1,0 +1,43 @@
+name: Android Lab
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      ANDROID_USER_HOME: ${{ runner.temp }}/byedpi-lab-android
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
+        with:
+          distribution: temurin
+          java-version: '21.0.9+10'
+      - name: Install Android toolchain
+        run: |
+          mkdir -p "$ANDROID_USER_HOME"
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+      - name: Build debug and unsigned release
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+      - name: Check APK package and signature
+        run: |
+          debug=app/build/outputs/apk/debug/app-universal-debug.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/aapt" dump badging "$debug" > "$RUNNER_TEMP/lab-apk.txt"
+          grep "^package: name='io.github.romanvht.byedpi.lab'" "$RUNNER_TEMP/lab-apk.txt"
+          "$tools/apksigner" verify "$debug"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ByeByeDPI-Lab-debug
+          path: app/build/outputs/apk/debug/app-universal-debug.apk
+          if-no-files-found: error

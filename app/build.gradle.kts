@@ -11,9 +11,11 @@ android {
     namespace = "io.github.romanvht.byedpi"
     //noinspection GradleDependency
     compileSdk = 36
+    buildToolsVersion = "35.0.0"
+    ndkVersion = "27.1.12297006"
 
     defaultConfig {
-        applicationId = "io.github.romanvht.byedpi"
+        applicationId = "io.github.romanvht.byedpi.lab"
         minSdk = 21
         //noinspection OldTargetApi
         targetSdk = 34
