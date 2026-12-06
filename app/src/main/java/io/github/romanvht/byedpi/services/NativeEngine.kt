@@ -82,6 +82,8 @@ internal class NativeEngine(
     }
 
     private val application = context.applicationContext as Application
+    private val engineService = if (foreground) serviceClass(mode) else ByeDpiTestProxyService::class.java
+    private val engineProcessName = application.packageName + if (foreground) ":native" else ":test_native"
     private val hello = CompletableDeferred<Unit>()
     private val configured = CompletableDeferred<Unit>()
     private val started = CompletableDeferred<Unit>()
@@ -182,11 +184,11 @@ internal class NativeEngine(
             connecting = true
             if (launchService && foreground) {
                 ContextCompat.startForegroundService(application,
-                    Intent(application, serviceClass(mode)).setAction(START_ACTION))
+                    Intent(application, engineService).setAction(START_ACTION))
                 serviceStarted = true
             }
             bound = application.bindService(
-                Intent(application, serviceClass(mode)).setAction(
+                Intent(application, engineService).setAction(
                     if (foreground) EngineProtocol.CONTROL_ACTION else EngineProtocol.BOUND_CONTROL_ACTION),
                 connection,
                 if (foreground) 0 else Context.BIND_AUTO_CREATE,
@@ -251,7 +253,7 @@ internal class NativeEngine(
             }
         }
         withTimeout(5_000) { awaitStopped() }
-        if (foreground && serviceStarted) application.stopService(Intent(application, serviceClass(mode)))
+        if (foreground && serviceStarted) application.stopService(Intent(application, engineService))
         unbind()
     }
 
@@ -290,7 +292,7 @@ internal class NativeEngine(
             val sameProcess = if (processStartTime != null && startTime != null) {
                 processStartTime == startTime
             } else manager.runningAppProcesses.orEmpty().any {
-                it.pid == pid && it.uid == Process.myUid() && it.processName == "${application.packageName}:native"
+                it.pid == pid && it.uid == Process.myUid() && it.processName == engineProcessName
             }
             if (sameProcess) Process.killProcess(pid)
         }
@@ -301,9 +303,9 @@ internal class NativeEngine(
         if (pid > 0 || processStopped) return
         val manager = application.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         pid = manager.getRunningServices(Int.MAX_VALUE).firstOrNull {
-            it.uid == Process.myUid() && it.pid > 0 && it.service.className == serviceClass(mode).name
+            it.uid == Process.myUid() && it.pid > 0 && it.service.className == engineService.name
         }?.pid ?: manager.runningAppProcesses.orEmpty().firstOrNull {
-            it.uid == Process.myUid() && it.processName == "${application.packageName}:native"
+            it.uid == Process.myUid() && it.processName == engineProcessName
         }?.pid ?: 0
         if (pid > 0) processStartTime = readProcessStartTime()
     }
@@ -311,10 +313,10 @@ internal class NativeEngine(
     @Suppress("DEPRECATION")
     private fun cancelUnconnectedStart() {
         unbind()
-        if (foreground) application.stopService(Intent(application, serviceClass(mode)))
+        if (foreground) application.stopService(Intent(application, engineService))
         val manager = application.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val process = manager.runningAppProcesses.orEmpty().firstOrNull {
-            it.uid == Process.myUid() && it.processName == "${application.packageName}:native"
+            it.uid == Process.myUid() && it.processName == engineProcessName
         }
         if (process != null && process.pid > 0) {
             pid = process.pid
@@ -322,7 +324,7 @@ internal class NativeEngine(
             return
         }
         val pending = manager.getRunningServices(Int.MAX_VALUE).any {
-            it.uid == Process.myUid() && it.service.className == serviceClass(mode).name
+            it.uid == Process.myUid() && it.service.className == engineService.name
         }
         if (!pending && process == null) {
             serviceStarted = false

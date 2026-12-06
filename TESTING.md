@@ -5,12 +5,25 @@
 ```sh
 git submodule update --init --recursive
 sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
-./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
 "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-universal-debug.apk
 "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-universal-debug.apk
 ```
 
 Debug пригоден для установки после проверки подписи. Release собирается без ключа. Конфигурация закрепляет версии инструментов и исходников. Побайтовое совпадение APK между Linux-средами и независимыми debug-ключами не проверено.
+
+## Результаты в Cloud
+
+- Сборка прошла с Temurin 21.0.13.1+2. CI закреплён на Temurin 21.0.9+10. Выполнены `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:assembleRelease`, `:app:assembleDebugAndroidTest`. JVM: 1 тест, 0 ошибок.
+- Универсальный debug APK содержит `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`. Проверены `aapt dump badging`, `apksigner verify` и `zipalign -P 16 -c 4`. SHA-256 локального APK — `3b727b6cc81b4942cc9dc3425744bedb6c49568705e1c5c442c87d506a15629f`.
+- `aapt dump xmltree` подтвердил манифестный сервис `:test_native` в debug APK. Инструментальные тесты собраны, запуск на Android и прогоны ASARTA/T2 ещё не проведены.
+- `.github/workflows/android.yml` прошёл actionlint 1.7.7. Запуск на GitHub требует публикации ветки.
+
+## Изоляция ядра
+
+- На Linux собран ByeDPI `ba532298` через GCC без изменений исходников. Два процесса пересылали запросы через разные loopback SOCKS-порты к локальному HTTP-серверу. После SIGKILL тестового процесса его endpoint перестал отвечать, рабочий сохранил доступ, а повторный запуск тестового процесса занял тот же порт.
+- `NativeIsolationTest` проверяет аналогичный сценарий с Android-сервисами и локальным TCP-ресурсом. Запускать на чистой установке Lab с выключенным автозапуском рабочего режима. Команда для подключённого устройства: `./gradlew :app:connectedDebugAndroidTest`.
+- Проверка чтения экспорта оригинала добавлена в `ExampleInstrumentedTest`.
 
 ## План устройств
 

@@ -12,8 +12,6 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    env:
-      ANDROID_USER_HOME: ${{ runner.temp }}/byedpi-lab-android
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
@@ -25,10 +23,12 @@ jobs:
           java-version: '21.0.9+10'
       - name: Install Android toolchain
         run: |
+          export ANDROID_USER_HOME="$RUNNER_TEMP/byedpi-lab-android"
           mkdir -p "$ANDROID_USER_HOME"
+          echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
       - name: Build debug and unsigned release
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
       - name: Check APK package and signature
         run: |
           debug=app/build/outputs/apk/debug/app-universal-debug.apk

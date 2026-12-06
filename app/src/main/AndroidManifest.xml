@@ -99,6 +99,11 @@
         </service>
 
         <service
+            android:name=".services.ByeDpiTestProxyService"
+            android:process=":test_native"
+            android:exported="false" />
+
+        <service
             android:name=".services.TestService"
             android:foregroundServiceType="dataSync"
             android:exported="false" />
