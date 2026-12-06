@@ -8,13 +8,17 @@ import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withStarted
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.data.AppSettings
+import io.github.romanvht.byedpi.fragments.AppSelectionFragment
 import io.github.romanvht.byedpi.fragments.ByeDpiCMDSettingsFragment
 import io.github.romanvht.byedpi.fragments.ByeDpiUISettingsFragment
 import io.github.romanvht.byedpi.fragments.MainSettingsFragment
 import io.github.romanvht.byedpi.utility.SettingsUtils
 import io.github.romanvht.byedpi.utility.SettingsUtils.Section
+import kotlinx.coroutines.launch
 import java.io.File
 
 class SettingsActivity : BaseActivity() {
@@ -36,6 +40,12 @@ class SettingsActivity : BaseActivity() {
             val openFragment = intent.getStringExtra("open_fragment")
 
             when (openFragment) {
+                "apps" -> {
+                    supportFragmentManager
+                        .beginTransaction()
+                        .replace(R.id.settings, AppSelectionFragment())
+                        .commit()
+                }
                 "cmd" -> {
                     supportFragmentManager
                         .beginTransaction()
@@ -58,6 +68,20 @@ class SettingsActivity : BaseActivity() {
         }
 
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        if (intent.getStringExtra("open_fragment") == "apps") {
+            supportActionBar?.setTitle(R.string.lab_apps)
+        }
+        val backupAction = intent.getStringExtra("backup_action")
+        if (savedInstanceState == null && backupAction != null) {
+            lifecycleScope.launch {
+                lifecycle.withStarted {
+                    when (backupAction) {
+                        "import" -> openFile(FileActivity.MODE_OPEN)
+                        "export" -> showExportDialog()
+                    }
+                }
+            }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -87,13 +111,7 @@ class SettingsActivity : BaseActivity() {
         }
 
         R.id.action_export_settings -> {
-            showSectionSelectionDialog(
-                title = R.string.export_settings,
-                availableSections = Section.entries.toSet()
-            ) { sections ->
-                exportSections = sections
-                openFile(FileActivity.MODE_CREATE)
-            }
+            showExportDialog()
             true
         }
 
@@ -135,6 +153,13 @@ class SettingsActivity : BaseActivity() {
                 uri != null -> SettingsUtils.exportSettings(this, uri, exportSections)
                 file != null -> SettingsUtils.exportSettings(this, file, exportSections)
             }
+        }
+    }
+
+    private fun showExportDialog() {
+        showSectionSelectionDialog(R.string.export_settings, Section.entries.toSet()) { sections ->
+            exportSections = sections
+            openFile(FileActivity.MODE_CREATE)
         }
     }
 

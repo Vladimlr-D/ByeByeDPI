@@ -1,0 +1,6 @@
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/lab_home" android:icon="@drawable/ic_network" android:title="@string/lab_home" />
+    <item android:id="@+id/lab_apps" android:icon="@drawable/ic_apps" android:title="@string/lab_apps" />
+    <item android:id="@+id/lab_tools" android:icon="@drawable/ic_speed" android:title="@string/lab_tools" />
+    <item android:id="@+id/lab_data" android:icon="@drawable/ic_folder" android:title="@string/lab_data" />
+</menu>

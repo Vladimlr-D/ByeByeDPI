@@ -1,0 +1,20 @@
+<resources>
+    <color name="lab_background">#101722</color>
+    <color name="lab_surface">#1A2534</color>
+    <color name="lab_border">#304157</color>
+    <color name="lab_text">#F1F6FD</color>
+    <color name="lab_muted">#B4C3D7</color>
+    <color name="lab_accent">#A5BEFF</color>
+    <color name="lab_success">#8CE0BA</color>
+    <style name="Theme.Lab" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">@color/lab_accent</item>
+        <item name="colorOnPrimary">@color/lab_background</item>
+        <item name="colorSecondary">@color/lab_success</item>
+        <item name="colorSurface">@color/lab_surface</item>
+        <item name="colorOnSurface">@color/lab_text</item>
+        <item name="android:windowBackground">@color/lab_background</item>
+        <item name="android:colorBackground">@color/lab_background</item>
+        <item name="android:statusBarColor">@color/lab_background</item>
+        <item name="android:navigationBarColor">@color/lab_background</item>
+    </style>
+</resources>
