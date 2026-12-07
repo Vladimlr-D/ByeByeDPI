@@ -35,4 +35,5 @@
     <string name="audit_network_rating">Network rating %1$s/100</string>
     <string name="audit_rating_unavailable">Rating unavailable</string>
     <string name="audit_latency_protocols">Measurements cover DNS, TCP, TLS and HTTP. ICMP is unavailable on this screen.</string>
+    <string name="audit_operator_inherit">Use network profile default</string>
 </resources>

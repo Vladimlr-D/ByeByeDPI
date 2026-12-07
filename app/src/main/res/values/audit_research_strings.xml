@@ -35,4 +35,5 @@
     <string name="audit_network_rating">Сетевой рейтинг %1$s/100</string>
     <string name="audit_rating_unavailable">Рейтинг недоступен</string>
     <string name="audit_latency_protocols">Замеры DNS, TCP, TLS и HTTP. ICMP на этом экране недоступен.</string>
+    <string name="audit_operator_inherit">По сетевому профилю</string>
 </resources>

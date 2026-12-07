@@ -61,6 +61,7 @@ class LabResearchActivity : BaseActivity() {
     private var selectedLists = linkedSetOf<String>()
     private var availableLists = emptyList<DomainList>()
     private var chosenProfile: ResearchProfile? = null
+    private var testProfileOverride = false
     private var customProfiles = emptyList<ResearchProfile>()
     private var exportReport: ResearchReport? = null
     private var latest: ResearchReport? = null
@@ -93,6 +94,7 @@ class LabResearchActivity : BaseActivity() {
         }.getOrDefault(emptyList())
         chosenProfile = savedInstanceState?.getString("profile")
             ?.let { runCatching { gson.fromJson(it, ResearchProfile::class.java) }.getOrNull() }
+        testProfileOverride = savedInstanceState?.getBoolean("test_profile_override") ?: false
         targetPackage = savedInstanceState?.getString("target_package")
         operatorProfileId = savedInstanceState?.getString("operator_profile")
         expert = savedInstanceState?.getString("expert")?.let {
@@ -175,6 +177,7 @@ class LabResearchActivity : BaseActivity() {
         outState.putString("expert", expert?.let(gson::toJson))
         if (improve) outState.putString("command", commandField.text.toString())
         outState.putString("profile", chosenProfile?.let { gson.toJson(it) })
+        outState.putBoolean("test_profile_override", testProfileOverride)
         outState.putString("goal", goalField.text.toString())
         outState.putString("seed", seedField.text.toString())
         outState.putString("duration", durationField.text.toString())
@@ -250,15 +253,23 @@ class LabResearchActivity : BaseActivity() {
         customProfiles.firstOrNull { it.name == base.name } ?: base
     } + customProfiles.filter { custom -> ResearchProfile.builtIns.none { it.name == custom.name } }
 
+    private fun effectiveTestProfile(network: ResearchNetworkProfile?): ResearchProfile? =
+        if (testProfileOverride) chosenProfile else network?.defaultTest
+
     private fun updateProfileLabel() {
-        profileButton.text = chosenProfile?.let { "${profileLabel(it)} · ${it.repeats} ×" } ?: getString(R.string.r2_profile_auto)
+        val network = selectedNetworkProfile(TestService.researchNetwork(this))
+        profileButton.text = effectiveTestProfile(network)
+            ?.let { "${profileLabel(it)} · ${it.repeats} ×" } ?: getString(R.string.r2_profile_auto)
     }
 
     private fun chooseProfile() {
         val profiles = allProfiles()
+        val options = listOf(getString(R.string.audit_operator_inherit), getString(R.string.r2_profile_auto)) +
+            profiles.map(::profileLabel)
         AlertDialog.Builder(this).setTitle(R.string.r2_profile_manage)
-            .setItems((listOf(getString(R.string.r2_profile_auto)) + profiles.map(::profileLabel)).toTypedArray()) { _, row ->
-                chosenProfile = profiles.getOrNull(row - 1)
+            .setItems(options.toTypedArray()) { _, row ->
+                testProfileOverride = row != 0
+                chosenProfile = profiles.getOrNull(row - 2)
                 updateProfileLabel()
                 updateResourceLabel()
             }.show()
@@ -277,6 +288,7 @@ class LabResearchActivity : BaseActivity() {
                         .setPositiveButton(android.R.string.ok) { _, _ ->
                             saveProfiles(emptyList())
                             chosenProfile = null
+                            testProfileOverride = false
                             updateProfileLabel()
                         }.show()
                     else -> editProfile(profiles[row - 1])
@@ -320,6 +332,7 @@ class LabResearchActivity : BaseActivity() {
                 val profile = ResearchProfile(title, wait, count, limit, seconds, host)
                 saveProfiles(customProfiles.filterNot { it.name == title } + profile)
                 chosenProfile = profile
+                testProfileOverride = true
                 updateProfileLabel()
                 updateResourceLabel()
                 shown.dismiss()
@@ -370,7 +383,7 @@ class LabResearchActivity : BaseActivity() {
             return
         }
         seedField.setText(seed.toString())
-        val profile = chosenProfile ?: selectedNetworkProfile?.defaultTest
+        val profile = effectiveTestProfile(selectedNetworkProfile)
         val templates = if (improve) emptyList() else HistoryUtils(this).getHistory().map { it.text } +
             assets.open("proxytest_strategies.list").bufferedReader().useLines { it.filter(String::isNotBlank).take(100).toList() }
         val plan = ResearchPlan(improve, baseline, seed, resources, options.map(::listLabel), profile,
@@ -498,6 +511,7 @@ class LabResearchActivity : BaseActivity() {
         val profile = selectedNetworkProfile(connection)
         networkButton.text = getString(R.string.audit_operator_active,
             profile?.name ?: connection?.label ?: getString(R.string.r2_metric_empty))
+        updateProfileLabel()
         bindButton.isEnabled = targetPackage != null
         appButton.text = targetPackage?.let { getString(R.string.audit_target_selected, it) }
             ?: getString(R.string.audit_target_app)
