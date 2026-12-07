@@ -41,4 +41,9 @@
     <string name="r3_data_other">Другие данные</string>
     <string name="r3_data_candidates">Просроченный кэш: %1$d файлов, %2$s.</string>
     <string name="r3_data_result">Удалено файлов: %1$d. Размер удалённых файлов: %2$s.</string>
+    <string name="r3_list_import">Импорт списка</string>
+    <string name="r3_list_export">Экспорт списка</string>
+    <string name="r3_list_io">Не удалось открыть или сохранить список</string>
+    <string name="r3_list_reset_confirm">Восстановить заводские списки? Пользовательские списки будут сохранены.</string>
+    <string name="r3_list_delete_confirm">Удалить этот список из каталога?</string>
 </resources>

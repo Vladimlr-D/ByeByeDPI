@@ -21,6 +21,11 @@ object DomainListUtils {
         "cloudflare_universal" to "Cloudflare Universal",
     )
 
+    private fun factoryId(file: String): String {
+        val id = file.removePrefix("proxytest_").removeSuffix(".sites")
+        return if (id == "turkiye") "türkiye" else id
+    }
+
     @Synchronized
     fun syncLists(context: Context) {
         val currentLists = readLists(context) ?: return
@@ -34,9 +39,7 @@ object DomainListUtils {
         } ?: emptyList()
 
         for (assetFile in assetFiles) {
-            val id = assetFile
-                .removePrefix("proxytest_")
-                .removeSuffix(".sites")
+            val id = factoryId(assetFile)
 
             val domains = context.assets.open(assetFile)
                 .bufferedReader()
@@ -216,7 +219,7 @@ object DomainListUtils {
         val lists = readLists(context) ?: return
         val supplied = context.assets.list("").orEmpty().filter {
             it.startsWith("proxytest_") && it.endsWith(".sites")
-        }.map { it.removePrefix("proxytest_").removeSuffix(".sites") }.toSet()
+        }.map(::factoryId).toSet()
         saveLists(context, lists.filterNot { it.isBuiltIn && it.id in supplied })
         syncLists(context)
     }

@@ -8,4 +8,6 @@
         android:icon="@drawable/ic_autorenew"
         app:showAsAction="ifRoom|withText" />
 
+    <item android:id="@+id/action_r3_import_list" android:title="@string/r3_list_import" app:showAsAction="never" />
+    <item android:id="@+id/action_r3_export_list" android:title="@string/r3_list_export" app:showAsAction="never" />
 </menu>

@@ -10,6 +10,14 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.lifecycleScope
+import io.github.romanvht.byedpi.lab.ResourceKind
+import io.github.romanvht.byedpi.lab.ResourceList
+import io.github.romanvht.byedpi.lab.resourceListEditor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.MenuProvider
 import androidx.fragment.app.Fragment
@@ -26,6 +34,44 @@ class DomainListsFragment : Fragment() {
 
     private lateinit var recyclerView: RecyclerView
     private lateinit var adapter: DomainListAdapter
+    private var pendingExport: String? = null
+    private val openList = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val context = requireContext()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                        val buffer = CharArray(65_537)
+                        var size = 0
+                        while (size < buffer.size) {
+                            val count = reader.read(buffer, size, buffer.size - size)
+                            if (count < 0) break
+                            size += count
+                        }
+                        if (size == buffer.size) null else String(buffer, 0, size)
+                    }
+                }.getOrNull()
+            }
+            if (text == null) Toast.makeText(context, R.string.r3_list_io, Toast.LENGTH_SHORT).show()
+            else showEditor(initial = text)
+        }
+    }
+
+    private val saveList = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val text = pendingExport
+        pendingExport = null
+        if (uri == null || text == null) return@registerForActivityResult
+        val context = requireContext()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val written = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(text) } != null }
+                    .getOrDefault(false)
+            }
+            if (!written) Toast.makeText(context, R.string.r3_list_io, Toast.LENGTH_SHORT).show()
+        }
+    }
+
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -46,11 +92,16 @@ class DomainListsFragment : Fragment() {
             override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
                 return when (menuItem.itemId) {
                     R.id.action_reset_lists -> {
-                        DomainListUtils.resetLists(requireContext())
-                        Toast.makeText(requireContext(), R.string.domain_list_reset_done, Toast.LENGTH_SHORT).show()
-                        refreshLists()
+                        AlertDialog.Builder(requireContext()).setMessage(R.string.r3_list_reset_confirm)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(android.R.string.ok) { _, _ ->
+                                DomainListUtils.resetLists(requireContext())
+                                refreshLists()
+                            }.show()
                         true
                     }
+                    R.id.action_r3_import_list -> { openList.launch(arrayOf("text/plain")); true }
+                    R.id.action_r3_export_list -> { chooseExport(); true }
                     else -> false
                 }
             }
@@ -60,7 +111,7 @@ class DomainListsFragment : Fragment() {
         recyclerView = view.findViewById(R.id.domain_lists_recycler)
 
         view.findViewById<View>(R.id.add_new_list_button).setOnClickListener {
-            showAddDialog()
+            showEditor()
         }
 
         adapter = DomainListAdapter(
@@ -69,11 +120,15 @@ class DomainListsFragment : Fragment() {
                 refreshLists()
             },
             onEdit = { domainList ->
-                showEditDialog(domainList)
+                showEditor(domainList)
             },
             onDelete = { domainList ->
-                DomainListUtils.deleteList(requireContext(), domainList.id)
-                refreshLists()
+                AlertDialog.Builder(requireContext()).setMessage(R.string.r3_list_delete_confirm)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        DomainListUtils.deleteList(requireContext(), domainList.id)
+                        refreshLists()
+                    }.show()
             },
             onCopy = { domainList ->
                 copyDomainsToClipboard(domainList)
@@ -97,107 +152,54 @@ class DomainListsFragment : Fragment() {
         Toast.makeText(requireContext(), R.string.toast_copied, Toast.LENGTH_SHORT).show()
     }
 
-    private fun showAddDialog() {
+    private fun showEditor(list: DomainList? = null, initial: String = "") {
         val context = requireContext()
+        val margin = (20 * resources.displayMetrics.density).toInt()
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(50, 40, 50, 10)
+            setPadding(margin, 0, margin, 0)
         }
-
-        val nameInput = EditText(context).apply {
+        val name = EditText(context).apply {
             hint = getString(R.string.domain_list_name_hint)
+            setSingleLine()
+            setText(list?.name.orEmpty())
         }
-
-        val domainsInput = EditText(context).apply {
+        val domains = resourceListEditor(context, list?.domains?.joinToString("\n") ?: initial).apply {
             hint = getString(R.string.domain_list_domains_hint)
-            minLines = 5
-            gravity = android.view.Gravity.BOTTOM
         }
-
-        layout.addView(nameInput)
-        layout.addView(domainsInput)
-
-        AlertDialog.Builder(context, R.style.CustomAlertDialog)
-            .setTitle(R.string.domain_list_add_new)
-            .setView(layout)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val name = nameInput.text.toString().trim()
-                val domainsText = domainsInput.text.toString()
-                val domains = domainsText.lines()
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-
-                if (name.isEmpty()) {
-                    Toast.makeText(context, R.string.domain_list_name_empty, Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-
-                if (domains.isEmpty()) {
-                    Toast.makeText(context, R.string.domain_list_domains_empty, Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-
-                if (DomainListUtils.addList(context, name, domains)) {
-                    Toast.makeText(context, R.string.domain_list_added, Toast.LENGTH_SHORT).show()
-                    refreshLists()
-                } else {
-                    Toast.makeText(context, R.string.domain_list_already_exists, Toast.LENGTH_SHORT).show()
+        layout.addView(name)
+        layout.addView(domains)
+        val dialog = AlertDialog.Builder(context).setTitle(if (list == null) R.string.domain_list_add_new else R.string.domain_list_edit)
+            .setView(layout).setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok, null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val title = name.text.toString().trim()
+                val parsed = ResourceList.parse(domains.text.toString(), ResourceKind.HTTP)
+                when {
+                    title.isEmpty() -> name.error = getString(R.string.domain_list_name_empty)
+                    parsed.invalidLines.isNotEmpty() -> domains.error = getString(R.string.r2_diag_invalid_lines,
+                        parsed.invalidLines.joinToString(", "))
+                    parsed.entries.isEmpty() -> domains.error = getString(R.string.domain_list_domains_empty)
+                    else -> {
+                        val success = if (list == null) DomainListUtils.addList(context, title, parsed.entries)
+                            else DomainListUtils.updateList(context, list.id, title, parsed.entries)
+                        if (!success) name.error = getString(R.string.domain_list_update_failed)
+                        else { refreshLists(); dialog.dismiss() }
+                    }
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }
+        dialog.show()
     }
 
-    private fun showEditDialog(domainList: DomainList) {
-        val context = requireContext()
-        val layout = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(50, 40, 50, 10)
-        }
-
-        val nameInput = EditText(context).apply {
-            hint = getString(R.string.domain_list_name_hint)
-            setText(domainList.name)
-        }
-
-        val domainsInput = EditText(context).apply {
-            hint = getString(R.string.domain_list_domains_hint)
-            minLines = 5
-            gravity = android.view.Gravity.BOTTOM
-            setText(domainList.domains.joinToString("\n"))
-        }
-
-        layout.addView(nameInput)
-        layout.addView(domainsInput)
-
-        AlertDialog.Builder(context, R.style.CustomAlertDialog)
-            .setTitle(R.string.domain_list_edit)
-            .setView(layout)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val name = nameInput.text.toString().trim()
-                val domainsText = domainsInput.text.toString()
-                val domains = domainsText.lines()
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-
-                if (name.isEmpty()) {
-                    Toast.makeText(context, R.string.domain_list_name_empty, Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-
-                if (domains.isEmpty()) {
-                    Toast.makeText(context, R.string.domain_list_domains_empty, Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-
-                if (DomainListUtils.updateList(context, domainList.id, name, domains)) {
-                    Toast.makeText(context, R.string.domain_list_updated, Toast.LENGTH_SHORT).show()
-                    refreshLists()
-                } else {
-                    Toast.makeText(context, R.string.domain_list_update_failed, Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+    private fun chooseExport() {
+        val lists = DomainListUtils.getLists(requireContext())
+        if (lists.isEmpty()) return
+        AlertDialog.Builder(requireContext()).setTitle(R.string.r3_list_export)
+            .setItems(lists.map { it.name }.toTypedArray()) { _, index ->
+                pendingExport = lists[index].domains.joinToString("\n", postfix = "\n")
+                saveList.launch("NetEvolve-domains.txt")
+            }.setNegativeButton(android.R.string.cancel, null).show()
     }
 }

@@ -41,4 +41,9 @@
     <string name="r3_data_other">Other data</string>
     <string name="r3_data_candidates">Expired cache: %1$d files, %2$s.</string>
     <string name="r3_data_result">Files removed: %1$d. Size of removed files: %2$s.</string>
+    <string name="r3_list_import">Import list</string>
+    <string name="r3_list_export">Export list</string>
+    <string name="r3_list_io">Could not open or save the list</string>
+    <string name="r3_list_reset_confirm">Restore factory lists? Custom lists will be kept.</string>
+    <string name="r3_list_delete_confirm">Remove this list from the catalog?</string>
 </resources>
