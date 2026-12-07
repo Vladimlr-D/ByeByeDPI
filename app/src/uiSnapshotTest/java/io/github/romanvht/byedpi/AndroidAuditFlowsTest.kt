@@ -2,6 +2,13 @@ package io.github.romanvht.byedpi
 
 import android.content.Intent
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.TextView
+import io.github.romanvht.byedpi.activities.TestActivity
+import io.github.romanvht.byedpi.lab.ResearchProfile
+import io.github.romanvht.byedpi.utility.getPreferences
 import androidx.appcompat.app.AlertDialog
 import io.github.romanvht.byedpi.activities.SettingsActivity
 import io.github.romanvht.byedpi.lab.ResearchOutcome
@@ -92,13 +99,50 @@ class AndroidAuditFlowsTest {
         app.getSharedPreferences(app.packageName + "_preferences", 0).edit().putString("app_theme", "dark").apply()
         assertEquals("dark", settings.migrateTheme(app))
         util.syncLists(app)
-        val factory = util.getLists(app).filter { it.id in util.universalNames }
+        val factory = util.catalog(util.getLists(app))
         assertEquals(setOf(22, 19, 10, 8), factory.map { it.domains.size }.toSet())
         assertEquals(6, factory.size)
         assertEquals(79, factory.sumOf { it.domains.size })
+        assertEquals(listOf("system", "light", "dark"), app.resources.getStringArray(R.array.themes_entries).toList())
+        assertEquals(3, app.resources.getStringArray(R.array.themes).size)
+        assertTrue(app.getString(R.string.r2_diag_jitter, 1.25).contains(Regex("1[,.]3")))
+
+        val legacy = util.getLists(app).first { it.id == "youtube" }
+        assertFalse(factory.any { it.id == legacy.id })
+        assertEquals(legacy, util.catalog(util.getLists(app), setOf(legacy.id)).first { it.id == legacy.id })
+        assertTrue(util.updateList(app, legacy.id, "Personal archive", listOf("private.example")))
         assertTrue(util.addList(app, "My lists", listOf("example.org")))
         util.resetLists(app)
-        assertTrue(util.getLists(app).any { it.name == "My lists" && it.domains == listOf("example.org") })
+        val reset = util.catalog(util.getLists(app))
+        assertEquals(6, reset.count { it.id in util.universalNames })
+        assertTrue(reset.any { it.id == legacy.id && it.name == "Personal archive" && it.domains == listOf("private.example") })
+        assertTrue(reset.any { it.name == "My lists" && it.domains == listOf("example.org") })
+    }
+
+    @Test fun manualTesterOpensSharedProfileManagerInPlaceAndKeepsInput() {
+        val app = RuntimeEnvironment.getApplication()
+        val userProfile = ResearchProfile.balanced.copy(name = "Personal", repeats = 7)
+        app.getPreferences().edit().putString("r2_profiles", Gson().toJson(listOf(userProfile))).commit()
+        Robolectric.buildActivity(TestActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val root = activity.findViewById<View>(R.id.lab_content)
+            val input = descendants(root).filterIsInstance<EditText>().first()
+            input.setText("-d1 -s6+s")
+            val manage = descendants(root).filterIsInstance<TextView>()
+                .first { it.text == activity.getText(R.string.r2_profile_manage) }
+            manage.performClick()
+            val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+            assertTrue(dialog.isShowing)
+            assertNull(shadowOf(activity).nextStartedActivity)
+            assertTrue((0 until dialog.listView.count).any { dialog.listView.adapter.getItem(it) == "Personal" })
+            dialog.cancel()
+            assertEquals("-d1 -s6+s", input.text.toString())
+        }
+    }
+
+    private fun descendants(view: View): Sequence<View> = sequence {
+        yield(view)
+        if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
     }
 
     private fun report(created: Long, improve: Boolean, outcome: ResearchOutcome?): ResearchReport {

@@ -34,6 +34,16 @@
         android:layout_height="1dp"
         android:background="?android:attr/listDivider" />
 
+    <androidx.appcompat.widget.AppCompatEditText
+        android:id="@+id/domain_lists_search"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:hint="@string/r4_domain_search"
+        android:inputType="text"
+        android:minHeight="48dp"
+        android:singleLine="true" />
+
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/domain_lists_recycler"
         android:layout_width="match_parent"

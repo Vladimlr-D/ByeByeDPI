@@ -134,6 +134,55 @@ class ResearchRunnerTest {
         assertEquals(ResearchProfile.precise, result.confirmed.single().profile)
     }
 
+    @Test fun independentlyEnablesTimeAndStabilityGoalsWithoutLegacyBudgets() = runBlocking {
+        suspend fun run(target: Int?, seconds: Int?, succeed: Boolean): ResearchReport {
+            var clock = 0L
+            val newPlan = plan.copy(maxProbes = 1, durationSeconds = 0, targetPercent = 1,
+                expert = ResearchExpert(responseBudgetKiB = 16), stopRules = ResearchStopRules(target, seconds))
+            return runner({ clock }, { _, _ -> clock += 50; succeed }).run(report().copy(plan = newPlan))
+        }
+        assertEquals(ResearchOutcome.TARGET, run(995, null, true).outcome)
+        assertEquals(ResearchOutcome.TARGET, run(995, 10, true).outcome)
+        val timeOnly = run(null, 3, true)
+        assertEquals(ResearchOutcome.TIME, timeOnly.outcome)
+        assertTrue(timeOnly.probesUsed > 2)
+        assertTrue(timeOnly.confirmed.isNotEmpty())
+        assertEquals(ResearchOutcome.TIME, run(995, 1, false).outcome)
+    }
+
+    @Test fun disabledGoalsContinueUntilExplicitCancellationAndPreserveCompletedWork() = runBlocking {
+        val noGoals = plan.copy(maxProbes = 1, durationSeconds = 0, stopRules = ResearchStopRules(null, null))
+        val roundTrip = com.google.gson.Gson().let { gson ->
+            gson.fromJson(gson.toJson(noGoals), ResearchPlan::class.java)
+        }
+        assertNull(roundTrip.targetStability)
+        assertNull(roundTrip.timeLimitSeconds)
+        var calls = 0
+        val runner = runner({ 0L }, { _, _ ->
+            if (++calls == 50) throw CancellationException("Test stop")
+            true
+        })
+        assertTrue(runCatching { runner.run(report().copy(plan = roundTrip)) }.exceptionOrNull() is CancellationException)
+        val saved = checkNotNull(runner.current)
+        assertNull(saved.outcome)
+        assertEquals(49, saved.probesUsed)
+        assertTrue(saved.confirmed.isNotEmpty())
+    }
+
+    @Test fun newStabilityGoalRequiresEveryRepeatForEachStableResource() {
+        val profile = ResearchProfile.balanced
+        val newPlan = plan.copy(profile = profile, stopRules = ResearchStopRules(800, null))
+        val probes = (0..5).map { index ->
+            val url = "https://example.org/${index / 3}"
+            ResearchProbe(url, "web", 7, index != 2)
+        }
+        val measured = ResearchMeasurement("-s1", null, 1, ResearchPhase.VALIDATION, profile, probes, "test", 0)
+        assertTrue(measured.meets(80))
+        assertFalse(measured.meetsTarget(newPlan))
+        assertTrue(measured.meetsTarget(newPlan.copy(stopRules = ResearchStopRules(500, null))))
+        assertFalse(measured.copy(probes = probes.take(2)).meetsTarget(newPlan))
+    }
+
     private fun report() = ResearchReport("run", 0, plan)
 
     private fun runner(

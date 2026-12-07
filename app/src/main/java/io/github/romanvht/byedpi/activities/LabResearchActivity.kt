@@ -16,12 +16,14 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.TestProfileManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import io.github.romanvht.byedpi.R
@@ -66,12 +68,14 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var seedField: EditText
     private lateinit var goalField: EditText
     private lateinit var durationField: EditText
-    private lateinit var maxProbesField: EditText
+    private lateinit var goalSwitch: MaterialSwitch
+    private lateinit var durationSwitch: MaterialSwitch
+    private lateinit var stopSummary: TextView
     private var selectedLists = linkedSetOf<String>()
     private var availableLists = emptyList<DomainList>()
     private var chosenProfile: ResearchProfile? = null
     private var testProfileOverride = false
-    private var customProfiles = emptyList<ResearchProfile>()
+    private val profileManager by lazy { TestProfileManager(this) }
     private var exportReport: ResearchReport? = null
     private var latest: ResearchReport? = null
     private var preparing = false
@@ -99,9 +103,6 @@ class LabResearchActivity : BaseActivity() {
         status = column().also(panel::addView)
         form = column().also(panel::addView)
         val prefs = getPreferences()
-        customProfiles = runCatching {
-            gson.fromJson(prefs.getString("r2_profiles", "[]"), Array<ResearchProfile>::class.java).toList()
-        }.getOrDefault(emptyList())
         chosenProfile = savedInstanceState?.getString("profile")
             ?.let { runCatching { gson.fromJson(it, ResearchProfile::class.java) }.getOrNull() }
         testProfileOverride = savedInstanceState?.getBoolean("test_profile_override") ?: false
@@ -162,20 +163,47 @@ class LabResearchActivity : BaseActivity() {
             right.button(R.string.r2_random_seed) { seedField.setText(Random.nextLong().toString()) }
         }
         advanced.pair { left, right ->
-            goalField = left.field(R.string.r2_goal, savedInstanceState?.getString("goal") ?: prefs.getString("r3_last_goal_$improve", "90").orEmpty())
-            durationField = right.field(R.string.r2_duration_minutes, savedInstanceState?.getString("duration") ?: prefs.getString("r3_last_duration_$improve", "10").orEmpty())
+            goalSwitch = MaterialSwitch(this).apply {
+                setText(R.string.r4_goal_enable)
+                isChecked = savedInstanceState?.getBoolean("goal_enabled")
+                    ?: prefs.getBoolean("r4_goal_enabled_$improve", true)
+                ui.add(left, this)
+            }
+            goalField = left.field(R.string.r4_stability_target,
+                savedInstanceState?.getString("goal") ?: prefs.getString("r3_last_goal_$improve", "90").orEmpty())
+            goalField.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            durationSwitch = MaterialSwitch(this).apply {
+                setText(R.string.r4_time_enable)
+                isChecked = savedInstanceState?.getBoolean("time_enabled")
+                    ?: prefs.getBoolean("r4_time_enabled_$improve", true)
+                ui.add(right, this)
+            }
+            durationField = right.field(R.string.r2_duration_minutes,
+                savedInstanceState?.getString("duration") ?: prefs.getString("r3_last_duration_$improve", "10").orEmpty())
         }
-        advanced.pair { left, right ->
-            maxProbesField = left.field(R.string.r2_probe_budget, savedInstanceState?.getString("probes") ?: prefs.getString("r3_last_probes_$improve", "1200").orEmpty())
-            right.button(R.string.audit_expert) { editExpert() }
-        }
+        ui.add(advanced, ui.row().apply {
+            for ((index, minutes) in listOf(10, 30, 60, 180).withIndex()) {
+                ui.equal(this, MaterialButton(this@LabResearchActivity).apply {
+                    ui.styleR3Button(this, primary = false)
+                    text = minutes.toString()
+                    contentDescription = getString(R.string.r3_smart_minutes, minutes.toString())
+                    setOnClickListener {
+                        durationSwitch.isChecked = true
+                        durationField.setText(minutes.toString())
+                    }
+                }, if (index == 0) 0 else 4)
+            }
+        }, 4)
+        stopSummary = ui.label("", 13, R.color.lab_muted).also { ui.add(advanced, it, 6) }
+        goalSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
+        durationSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
+        advanced.button(R.string.audit_expert) { editExpert() }
         ui.add(advanced, ui.label(getText(R.string.r2_metric_contract), 12, R.color.lab_muted), 6)
         advanced.button(R.string.audit_history_retention) { editRetention() }
         ui.add(form, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r2_history)) { showHistory() }, 9)
         goalField.doAfterTextChanged { updateSmartMetrics() }
         durationField.doAfterTextChanged { updateSmartMetrics() }
         updateSmartMetrics()
-        if (savedInstanceState == null && intent.getBooleanExtra("manage_profiles", false)) panel.post { manageProfiles() }
         updateTargetLabels()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -219,7 +247,8 @@ class LabResearchActivity : BaseActivity() {
         outState.putString("goal", goalField.text.toString())
         outState.putString("seed", seedField.text.toString())
         outState.putString("duration", durationField.text.toString())
-        outState.putString("probes", maxProbesField.text.toString())
+        outState.putBoolean("goal_enabled", goalSwitch.isChecked)
+        outState.putBoolean("time_enabled", durationSwitch.isChecked)
         super.onSaveInstanceState(outState)
     }
 
@@ -232,13 +261,14 @@ class LabResearchActivity : BaseActivity() {
     }
 
     private fun chooseLists() {
-        if (availableLists.isEmpty()) return
+        val catalog = DomainListUtils.catalog(availableLists, selectedLists)
+        if (catalog.isEmpty()) return
         val current = selectedLists.toMutableSet()
         AlertDialog.Builder(this).setTitle(R.string.r2_resource_lists).setMultiChoiceItems(
-            availableLists.map { "${listLabel(it)} · ${it.domains.size}" }.toTypedArray(),
-            availableLists.map { it.id in selectedLists }.toBooleanArray(),
+            catalog.map { "${listLabel(it)} · ${it.domains.size}" }.toTypedArray(),
+            catalog.map { it.id in selectedLists }.toBooleanArray(),
         ) { _, position, checked ->
-            val id = availableLists[position].id
+            val id = catalog[position].id
             if (checked) current.add(id) else current.remove(id)
         }.setPositiveButton(android.R.string.ok) { _, _ ->
             selectedLists = current.toCollection(linkedSetOf())
@@ -280,21 +310,11 @@ class LabResearchActivity : BaseActivity() {
                     ResearchResource(url, category)
                 }
             }
-        }.distinctBy { it.category to it.url }
+        }.uniqueGetTargets()
 
-    private fun profileLabel(profile: ResearchProfile) : String {
-        return getString(when (profile.name) {
-        "quick" -> R.string.r2_profile_quick
-        "balanced" -> R.string.r2_profile_balanced
-        "precise" -> R.string.r2_profile_precise
-        "exploratory" -> R.string.r2_profile_exploratory
-        else -> return profile.name
-        })
-    }
+    private fun profileLabel(profile: ResearchProfile) = profileManager.label(profile)
 
-    private fun allProfiles(): List<ResearchProfile> = ResearchProfile.builtIns.map { base ->
-        customProfiles.firstOrNull { it.name == base.name } ?: base
-    } + customProfiles.filter { custom -> ResearchProfile.builtIns.none { it.name == custom.name } }
+    private fun allProfiles() = profileManager.profiles()
 
     private fun effectiveTestProfile(network: ResearchNetworkProfile?): ResearchProfile? =
         if (testProfileOverride) chosenProfile else network?.defaultTest
@@ -320,74 +340,14 @@ class LabResearchActivity : BaseActivity() {
     }
 
     private fun manageProfiles() {
-        val profiles = allProfiles()
-        val create = getString(R.string.r2_profile_new)
-        val reset = getString(R.string.r2_profile_reset)
-        AlertDialog.Builder(this).setTitle(R.string.r2_profile_manage)
-            .setItems((listOf(create) + profiles.map(::profileLabel) + reset).toTypedArray()) { _, row ->
-                when (row) {
-                    0 -> editProfile(null)
-                    profiles.size + 1 -> AlertDialog.Builder(this).setMessage(R.string.r2_profile_reset)
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(android.R.string.ok) { _, _ ->
-                            saveProfiles(emptyList())
-                            chosenProfile = null
-                            testProfileOverride = false
-                            updateProfileLabel()
-                        }.show()
-                    else -> editProfile(profiles[row - 1])
-                }
-            }.show()
-    }
-
-    private fun editProfile(existing: ResearchProfile?) {
-        val preset = existing ?: ResearchProfile.balanced
-        val layout = column().apply { setPadding(dp(20), 0, dp(20), 0) }
-        val name = layout.field(R.string.r2_profile_name, existing?.name.orEmpty(), numeric = false)
-        val delay = layout.field(R.string.r2_profile_delay, preset.delaySeconds.toString())
-        val repeats = layout.field(R.string.r2_profile_repeats, preset.repeats.toString())
-        val parallel = layout.field(R.string.r2_profile_parallel, preset.parallelism.toString())
-        val timeout = layout.field(R.string.r2_profile_timeout, preset.timeoutSeconds.toString())
-        val sni = layout.field(R.string.r2_profile_sni, preset.sni, numeric = false)
-        val scroll = android.widget.ScrollView(this).also { it.addView(layout) }
-        val dialog = AlertDialog.Builder(this).setView(scroll).setPositiveButton(android.R.string.ok, null)
-            .setNegativeButton(android.R.string.cancel, null)
-        if (existing != null && ResearchProfile.builtIns.none { it.name == existing.name }) {
-            dialog.setNeutralButton(R.string.r2_remove) { _, _ ->
-                saveProfiles(customProfiles.filterNot { it.name == existing.name })
-                if (chosenProfile?.name == existing.name) chosenProfile = null
-                updateProfileLabel()
+        profileManager.show { previous, updated ->
+            if (updated != null || previous == null || chosenProfile?.name == previous) {
+                chosenProfile = updated
+                testProfileOverride = updated != null
             }
+            updateProfileLabel()
+            updateResourceLabel()
         }
-        val shown = dialog.create()
-        shown.setOnShowListener {
-            shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val title = name.text.toString().trim()
-                val wait = delay.text.toString().toIntOrNull()?.takeIf { it in 0..30 }
-                val count = repeats.text.toString().toIntOrNull()?.takeIf { it in 1..10 }
-                val limit = parallel.text.toString().toIntOrNull()?.takeIf { it in 1..16 }
-                val seconds = timeout.text.toString().toIntOrNull()?.takeIf { it in 1..30 }
-                val host = ResourceList.parse(sni.text.toString(), ResourceKind.HOST).entries.singleOrNull()
-                if (title.isBlank() || title.length > 40 || wait == null || count == null || limit == null ||
-                    seconds == null || host == null) {
-                    Toast.makeText(this, R.string.r2_invalid, Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-                val profile = ResearchProfile(title, wait, count, limit, seconds, host)
-                saveProfiles(customProfiles.filterNot { it.name == title } + profile)
-                chosenProfile = profile
-                testProfileOverride = true
-                updateProfileLabel()
-                updateResourceLabel()
-                shown.dismiss()
-            }
-        }
-        shown.show()
-    }
-
-    private fun saveProfiles(profiles: List<ResearchProfile>) {
-        customProfiles = profiles
-        getPreferences().edit().putString("r2_profiles", gson.toJson(profiles)).apply()
     }
 
     private fun start() {
@@ -415,10 +375,12 @@ class LabResearchActivity : BaseActivity() {
         }
         val seedInput = seedField.text.toString().trim()
         val seed = if (seedInput.isEmpty()) Random.nextLong() else seedInput.toLongOrNull()
-        val goal = goalField.text.toString().toIntOrNull()?.takeIf { it in 1..100 }
+        val goalTenths = goalField.text.toString().trim().replace(',', '.').toBigDecimalOrNull()
+            ?.let { runCatching { it.movePointRight(1).intValueExact() }.getOrNull() }?.takeIf { it in 500..1000 }
         val duration = durationField.text.toString().toIntOrNull()?.takeIf { it in 1..1440 }
-        val maxProbes = maxProbesField.text.toString().toIntOrNull()?.takeIf { it in 2..12_000 }
-        if (seed == null || goal == null || duration == null || maxProbes == null) {
+        val byGoal = goalSwitch.isChecked
+        val byTime = durationSwitch.isChecked
+        if (seed == null || byGoal && goalTenths == null || byTime && duration == null) {
             Toast.makeText(this, R.string.r2_invalid, Toast.LENGTH_LONG).show()
             return
         }
@@ -431,11 +393,13 @@ class LabResearchActivity : BaseActivity() {
         val profile = effectiveTestProfile(selectedNetworkProfile)
         val templates = if (improve) emptyList() else HistoryUtils(this).getHistory().map { it.text } +
             assets.open("proxytest_strategies.list").bufferedReader().useLines { it.filter(String::isNotBlank).take(100).toList() }
+        val stopRules = ResearchStopRules(goalTenths?.takeIf { byGoal }, duration?.takeIf { byTime }?.times(60))
         val plan = ResearchPlan(improve, baseline, seed, resources, options.map(::listLabel), profile,
-            goal, duration * 60, maxProbes, network.label, network.handle, templates,
-            availableLists.associate { it.name to it.domains }, profile?.sni ?: "google.com", expert,
+            goalTenths?.div(10) ?: 90, duration?.times(60) ?: 600, 0, network.label, network.handle, templates,
+            availableLists.associate { it.name to it.domains }, profile?.sni ?: "google.com",
+            expert?.copy(responseBudgetKiB = null),
             ResearchContext(targetPackage, selectedNetworkProfile?.id, selectedNetworkProfile?.name,
-                network.carrierCode, options.map(DomainList::id)))
+                network.carrierCode, options.map(DomainList::id)), stopRules = stopRules)
         preparing = true
         lifecycleScope.launch {
             try {
@@ -443,9 +407,10 @@ class LabResearchActivity : BaseActivity() {
                 val report = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(),
                     plan.copy(priorCommands = known.takeIf { it.isNotEmpty() }))
                 if (TestService.startResearch(this@LabResearchActivity, report)) {
-                    getPreferences().edit().putString("r3_last_goal_$improve", goal.toString())
-                        .putString("r3_last_duration_$improve", duration.toString())
-                        .putString("r3_last_probes_$improve", maxProbes.toString())
+                    getPreferences().edit().putString("r3_last_goal_$improve", goalField.text.toString())
+                        .putString("r3_last_duration_$improve", durationField.text.toString())
+                        .putBoolean("r4_goal_enabled_$improve", byGoal)
+                        .putBoolean("r4_time_enabled_$improve", byTime)
                         .putString("r3_last_target_$improve", targetPackage)
                         .putString("r3_last_network_$improve", operatorProfileId)
                         .putString("r2_last_lists", selectedLists.joinToString(",")).apply()
@@ -468,10 +433,13 @@ class LabResearchActivity : BaseActivity() {
         status.label(getString(R.string.r2_network, report.plan.networkLabel))
         report.plan.context?.networkProfileName?.let { status.label(getString(R.string.audit_operator_active, it)) }
         report.plan.context?.targetPackage?.let { status.label(getString(R.string.audit_target_selected, it)) }
-        status.label(getString(R.string.r2_research_summary, report.candidatesChecked, report.probesUsed,
-            report.elapsedMs / 1000L, report.plan.durationSeconds, report.plan.targetPercent))
-        status.addView(LinearProgressIndicator(this).apply {
-            max = report.plan.durationSeconds
+        val limit = report.plan.timeLimitSeconds
+        val target = report.plan.targetStability?.let { localizedResearchPercent(it) }
+            ?: getString(R.string.r4_maximum_stability)
+        status.label(getString(R.string.r4_research_summary, report.candidatesChecked, report.probesUsed,
+            report.elapsedMs / 1000L, limit?.let { "$it" } ?: "∞", target))
+        if (limit != null) status.addView(LinearProgressIndicator(this).apply {
+            max = limit
             progress = (report.elapsedMs / 1000L).toInt().coerceIn(0, max)
             contentDescription = getString(R.string.r2_duration)
         }, LinearLayout.LayoutParams(-1, dp(6)))
@@ -688,7 +656,6 @@ class LabResearchActivity : BaseActivity() {
         val parents = column.field(R.string.audit_parent_count, current.parentCount.toString())
         val finalists = column.field(R.string.audit_finalist_count, current.finalistCount.toString())
         val flags = column.field(R.string.audit_fixed_flags, current.fixedFlags, numeric = false)
-        val budget = column.field(R.string.audit_response_budget, current.responseBudgetKiB?.toString().orEmpty())
         val dialog = AlertDialog.Builder(this).setTitle(R.string.audit_expert)
             .setView(ScrollView(this).apply { addView(column) })
             .setNeutralButton(R.string.r2_profile_reset) { _, _ -> expert = null }
@@ -699,9 +666,8 @@ class LabResearchActivity : BaseActivity() {
                 fun EditText.number() = text.toString().toIntOrNull()
                 val value = ResearchExpert(avail.number() ?: -1, repeat.number() ?: -1, latency.number() ?: -1,
                     generation.number(), parents.number() ?: -1, finalists.number() ?: -1,
-                    flags.text.toString().filterNot(Char::isWhitespace), budget.number())
-                if (!value.isValid() || (generation.text.isNotBlank() && generation.number() == null) ||
-                    (budget.text.isNotBlank() && budget.number() == null)) {
+                    flags.text.toString().filterNot(Char::isWhitespace))
+                if (!value.isValid() || generation.text.isNotBlank() && generation.number() == null) {
                     Toast.makeText(this, R.string.audit_expert_invalid, Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
@@ -777,9 +743,25 @@ class LabResearchActivity : BaseActivity() {
 
     private fun updateSmartMetrics() {
         val goal = goalField.text.toString()
-        summaryGoal.text = if (goal.isBlank()) "—" else "$goal%"
         val time = durationField.text.toString()
-        summaryTime.text = if (time.isBlank()) "—" else getString(R.string.r3_smart_minutes, time)
+        goalField.isEnabled = goalSwitch.isChecked
+        durationField.isEnabled = durationSwitch.isChecked
+        summaryGoal.text = when {
+            !goalSwitch.isChecked -> getText(R.string.r4_maximum_stability)
+            goal.isBlank() -> "—"
+            else -> "$goal%"
+        }
+        summaryTime.text = when {
+            !durationSwitch.isChecked -> "∞"
+            time.isBlank() -> "—"
+            else -> getString(R.string.r3_smart_minutes, time)
+        }
+        stopSummary.setText(when {
+            goalSwitch.isChecked && durationSwitch.isChecked -> R.string.r4_stop_either
+            goalSwitch.isChecked -> R.string.r4_stop_target
+            durationSwitch.isChecked -> R.string.r4_stop_time
+            else -> R.string.r4_stop_manually
+        })
     }
 
     private fun LinearLayout.pair(content: (LinearLayout, LinearLayout) -> Unit) {

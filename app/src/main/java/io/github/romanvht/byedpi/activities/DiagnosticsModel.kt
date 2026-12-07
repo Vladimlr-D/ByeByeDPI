@@ -14,6 +14,9 @@ import androidx.lifecycle.viewModelScope
 import com.google.gson.Gson
 import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.lab.ALLOWLIST_PRESET_VERSION
+import io.github.romanvht.byedpi.lab.ALLOWLIST_CLASSIFIER_VERSION
+import io.github.romanvht.byedpi.lab.AllowlistFinding
+import io.github.romanvht.byedpi.lab.classifyAllowlist
 import io.github.romanvht.byedpi.lab.DiagnosticExit
 import io.github.romanvht.byedpi.lab.DiagnosticGroup
 import io.github.romanvht.byedpi.lab.DiagnosticRoute
@@ -108,14 +111,17 @@ internal class DiagnosticsModel(private val app: Application) : AndroidViewModel
             }
         }
         if (requests.isEmpty()) return false
-        val initial = DiagnosticRun(System.currentTimeMillis(), route, groups, attempts, timeoutMs, intervalMs, method, presetVersion)
+        var initial = DiagnosticRun(System.currentTimeMillis(), route, groups, attempts, timeoutMs, intervalMs, method,
+            presetVersion, classifierVersion = ALLOWLIST_CLASSIFIER_VERSION.takeIf { presetVersion != null })
         live.value = initial
         running = viewModelScope.launch {
             val samples = mutableListOf<DiagnosticSample>()
             var exit = DiagnosticExit.DONE
             try {
-                for (attempt in 1..attempts) {
-                    for ((batchIndex, batch) in requests.chunked(parallelism).withIndex()) {
+                val batches = requests.chunked(parallelism)
+                var attempt = 1
+                while (attempt <= initial.attempts) {
+                    for ((batchIndex, batch) in batches.withIndex()) {
                         assertRoute(network, route)
                         coroutineScope {
                             batch.map { (group, resource, target) ->
@@ -127,10 +133,18 @@ internal class DiagnosticsModel(private val app: Application) : AndroidViewModel
                                 }
                             }.forEach { it.await() }
                         }
-                        if (intervalMs > 0 && (attempt < attempts || batchIndex < requests.lastIndex)) {
+                        if (intervalMs > 0 && (attempt < initial.attempts || batchIndex < batches.lastIndex)) {
                             delay(intervalMs.toLong())
                         }
                     }
+                    assertRoute(network, route)
+                    if (presetVersion != null && route.directAllowlistRoute && attempt == 2 &&
+                        classifyAllowlist(initial.copy(samples = samples.toList(), exit = DiagnosticExit.DONE)) ==
+                        AllowlistFinding.INSUFFICIENT) {
+                        initial = initial.copy(attempts = 3)
+                        live.value = initial.copy(samples = samples.toList())
+                    }
+                    attempt++
                 }
             } catch (_: RouteChanged) {
                 exit = DiagnosticExit.NETWORK_CHANGED

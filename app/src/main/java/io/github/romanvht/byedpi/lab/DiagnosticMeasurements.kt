@@ -16,6 +16,8 @@ internal data class DiagnosticRoute(
     val localProxy: Boolean,
 ) {
     val verifiedCellular: Boolean get() = transport == DiagnosticTransport.CELLULAR && !localProxy
+    val directAllowlistRoute: Boolean get() = !localProxy &&
+        (transport == DiagnosticTransport.CELLULAR || transport == DiagnosticTransport.WIFI)
 }
 
 @Keep
@@ -44,6 +46,7 @@ internal data class DiagnosticRun(
     val presetVersion: String?,
     val samples: List<DiagnosticSample> = emptyList(),
     val exit: DiagnosticExit? = null,
+    val classifierVersion: String? = null,
 ) {
     val expectedCount: Int get() = groups.sumOf { it.resources.size } * attempts
 }
@@ -51,11 +54,17 @@ internal data class DiagnosticRun(
 internal enum class AllowlistFinding { INSUFFICIENT, OFFLINE, SELECTIVE, REACHABLE }
 
 internal const val ALLOWLIST_PRESET_VERSION = "2026-12-07-r3"
+internal const val ALLOWLIST_CLASSIFIER_VERSION = "r4-1"
 
 /** Requires two observations per built-in resource on the same eligible route. */
 internal fun classifyAllowlist(run: DiagnosticRun): AllowlistFinding {
-    if (run.exit != DiagnosticExit.DONE || !run.route.verifiedCellular || run.attempts < 2 ||
+    val adaptive = run.classifierVersion == ALLOWLIST_CLASSIFIER_VERSION
+    val eligible = if (adaptive) run.route.directAllowlistRoute else run.route.verifiedCellular
+    if (run.exit != DiagnosticExit.DONE || !eligible || run.attempts < 2 ||
         run.groups.size < 3 || run.groups.take(3).any { it.resources.size < 2 }) return AllowlistFinding.INSUFFICIENT
+    if (adaptive && (run.method != ProbeStage.HTTP || run.groups.take(3).map { it.resources.size } != listOf(32, 33, 55))) {
+        return AllowlistFinding.INSUFFICIENT
+    }
 
     val samples = run.samples.groupBy(DiagnosticSample::attempt)
     val findings = (1..run.attempts).map { attempt ->
@@ -68,7 +77,12 @@ internal fun classifyAllowlist(run: DiagnosticRun): AllowlistFinding {
             }
             selected.map(DiagnosticSample::result)
         }
-        val reachable = results.map { group -> group.count(ProbeResult::accessible).toDouble() / group.size }
+        val reachable = results.map { group ->
+            group.count {
+                if (adaptive) it.failedStage == null && it.status in 200..299 && ProbeStage.TLS in it.times
+                else it.accessible
+            }.toDouble() / group.size
+        }
         val transportFailures = results.map { group -> group.count {
             it.failedStage in setOf(ProbeStage.TCP, ProbeStage.TLS) && it.error in setOf(ProbeError.TIMEOUT, ProbeError.IO)
         }.toDouble() / group.size }
@@ -83,7 +97,12 @@ internal fun classifyAllowlist(run: DiagnosticRun): AllowlistFinding {
             else -> AllowlistFinding.INSUFFICIENT
         }
     }
-    return findings.distinct().singleOrNull() ?: AllowlistFinding.INSUFFICIENT
+    if (!adaptive) return findings.distinct().singleOrNull() ?: AllowlistFinding.INSUFFICIENT
+    // Allow a third full round to corroborate a borderline series. Conflicting
+    // verdicts, mixed technical outages and a single decisive round stay unresolved.
+    val conclusive = findings.filterNot { it == AllowlistFinding.INSUFFICIENT }
+    return conclusive.firstOrNull()?.takeIf { conclusive.size >= 2 && conclusive.all { result -> result == it } }
+        ?: AllowlistFinding.INSUFFICIENT
 }
 
 internal data class DiagnosticStats(

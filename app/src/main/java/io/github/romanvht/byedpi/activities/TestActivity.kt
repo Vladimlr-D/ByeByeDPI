@@ -26,6 +26,7 @@ import io.github.romanvht.byedpi.data.DomainList
 import io.github.romanvht.byedpi.lab.*
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.TestProfileManager
 import io.github.romanvht.byedpi.utility.DomainListUtils
 import io.github.romanvht.byedpi.utility.getCmdArgs
 import io.github.romanvht.byedpi.utility.getPreferences
@@ -42,6 +43,7 @@ class TestActivity : BaseActivity() {
     private val store by lazy { ResearchStore(this) }
     private val prefs by lazy { getPreferences() }
     private val gson = Gson()
+    private val profileManager by lazy { TestProfileManager(this) }
     private lateinit var start: MaterialButton
     private lateinit var commands: AppCompatEditText
     private lateinit var catalog: LinearLayout
@@ -112,7 +114,15 @@ class TestActivity : BaseActivity() {
         planned = ui.label("", 13, R.color.lab_muted)
         ui.add(profiles, profileButton)
         ui.add(profiles, button(R.string.r2_profile_manage) {
-            startActivity(Intent(this, LabResearchActivity::class.java).putExtra("manage_profiles", true))
+            profileManager.show { previous, updated ->
+                if (previous == profile.name && updated != null) {
+                    profile = updated
+                } else if (updated == null && (previous == null || previous == profile.name)) {
+                    profile = profileManager.profiles().firstOrNull { it.name == profile.name }
+                        ?: ResearchProfile.balanced
+                }
+                updatePlan()
+            }
         })
         ui.add(profiles, planned)
         ui.add(panel, profiles, 9)
@@ -153,10 +163,7 @@ class TestActivity : BaseActivity() {
     private fun renderCatalog() {
         catalog.removeAllViews()
         ui.add(catalog, ui.label(getText(R.string.r2_resource_lists), bold = true))
-        val order = DomainListUtils.universalNames.keys.toList()
-        val visible = lists.filter { list ->
-            !list.isBuiltIn || list.id in order || list.isModified || list.id in picked
-        }.sortedBy { list -> order.indexOf(list.id).takeIf { it >= 0 } ?: order.size }
+        val visible = DomainListUtils.catalog(lists, picked)
         for (pair in visible.chunked(2)) {
             ui.add(catalog, ui.row().apply {
                 for ((index, list) in pair.withIndex()) {
@@ -180,12 +187,7 @@ class TestActivity : BaseActivity() {
     }
 
     private fun selectProfile() {
-        val edited = runCatching {
-            gson.fromJson(prefs.getString("r2_profiles", "[]"), Array<ResearchProfile>::class.java).toList()
-        }.getOrDefault(emptyList()).associateBy { it.name }
-        val available = ResearchProfile.builtIns.map { edited[it.name] ?: it } + edited.values.filter {
-            value -> ResearchProfile.builtIns.none { it.name == value.name }
-        }
+        val available = profileManager.profiles()
         AlertDialog.Builder(this).setTitle(R.string.r3_manual_profile)
             .setItems(available.map(::profileLabel).toTypedArray()) { _, index ->
                 profile = available[index]
@@ -194,13 +196,7 @@ class TestActivity : BaseActivity() {
     }
 
     private fun profileLabel(item: ResearchProfile): String {
-        val name = when (item.name) {
-            "quick" -> getString(R.string.r2_profile_quick)
-            "balanced" -> getString(R.string.r2_profile_balanced)
-            "precise" -> getString(R.string.r2_profile_precise)
-            "exploratory" -> getString(R.string.r2_profile_exploratory)
-            else -> item.name
-        }
+        val name = profileManager.label(item)
         return "$name · ${item.delaySeconds}/${item.repeats}/${item.parallelism}/${item.timeoutSeconds}"
     }
 
@@ -219,7 +215,7 @@ class TestActivity : BaseActivity() {
             } else list.id
             ResearchResource(url, category)
         }
-    }.distinctBy { it.url }
+    }.uniqueGetTargets()
 
     private fun updatePlan() {
         val count = selectedResources().size

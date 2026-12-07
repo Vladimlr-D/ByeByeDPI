@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.MenuProvider
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -34,6 +35,7 @@ class DomainListsFragment : Fragment() {
 
     private lateinit var recyclerView: RecyclerView
     private lateinit var adapter: DomainListAdapter
+    private var query = ""
     private var pendingExport: String? = null
     private val openList = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
@@ -138,12 +140,18 @@ class DomainListsFragment : Fragment() {
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
         recyclerView.adapter = adapter
 
+        view.findViewById<EditText>(R.id.domain_lists_search).apply {
+            setText(query)
+            doAfterTextChanged { query = it.toString().trim(); refreshLists() }
+        }
         refreshLists()
     }
 
     private fun refreshLists() {
-        val lists = DomainListUtils.getLists(requireContext())
-        adapter.submitList(lists.sortedBy { it.name.lowercase() })
+        val lists = DomainListUtils.catalog(DomainListUtils.getLists(requireContext()))
+        adapter.submitList(lists.filter { list ->
+            list.name.contains(query, ignoreCase = true) || list.domains.any { it.contains(query, ignoreCase = true) }
+        })
     }
 
     private fun copyDomainsToClipboard(domainList: DomainList) {
@@ -194,7 +202,7 @@ class DomainListsFragment : Fragment() {
     }
 
     private fun chooseExport() {
-        val lists = DomainListUtils.getLists(requireContext())
+        val lists = DomainListUtils.catalog(DomainListUtils.getLists(requireContext()))
         if (lists.isEmpty()) return
         AlertDialog.Builder(requireContext()).setTitle(R.string.r3_list_export)
             .setItems(lists.map { it.name }.toTypedArray()) { _, index ->

@@ -581,16 +581,17 @@ class TestService : Service() {
     private fun notification(): Notification {
         val value = state.value
         val active = research.value.takeIf { it.running }?.report
+        val timeLimit = active?.plan?.timeLimitSeconds
         val destination = if (active == null || active.isManual) TestActivity::class.java else LabResearchActivity::class.java
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(if (active == null || active.isManual) R.string.r3_manual_title else R.string.r2_research_title))
             .setContentText(if (active == null) getString(R.string.test_process, value.currentStrategy, value.strategies.size)
                 else getString(R.string.r2_research_notification, active.candidatesChecked, active.probesUsed))
-            .setProgress(if (active == null) value.strategies.size else active.plan.durationSeconds,
+            .setProgress(if (active == null) value.strategies.size else timeLimit ?: 0,
                 if (active == null) value.strategies.count { it.isCompleted }
-                else (active.elapsedMs / 1000).toInt().coerceAtMost(active.plan.durationSeconds),
-                active == null && value.currentStrategy == 0)
+                else timeLimit?.let { (active.elapsedMs / 1000L).coerceIn(0, it.toLong()).toInt() } ?: 0,
+                if (active == null) value.currentStrategy == 0 else timeLimit == null)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)

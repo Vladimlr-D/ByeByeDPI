@@ -1,0 +1,23 @@
+<resources>
+    <string name="r4_domain_search">Поиск по названию или домену</string>
+    <string name="r4_diagnostic_reports">Диагностические отчёты</string>
+    <string name="r4_diagnostic_subtitle">Экспорт технических данных приложения</string>
+    <string name="r4_diagnostic_summary">Сводка</string>
+    <string name="r4_diagnostic_summary_hint">Общее состояние</string>
+    <string name="r4_diagnostic_journal">Журнал</string>
+    <string name="r4_diagnostic_journal_hint">Подробные логи</string>
+    <string name="r4_diagnostic_full">Экспортировать полный отчёт</string>
+    <string name="r4_goal_enable">Цель по стабильности</string>
+    <string name="r4_time_enable">Лимит времени</string>
+    <string name="r4_stability_target">Стабильность, 50–100 %</string>
+    <string name="r4_maximum_stability">Максимально возможная</string>
+    <string name="r4_stop_either">Остановка при подтверждении цели или окончании времени</string>
+    <string name="r4_stop_target">Остановка при подтверждении цели</string>
+    <string name="r4_stop_time">Остановка по окончании времени</string>
+    <string name="r4_stop_manually">Непрерывное исследование до ручной остановки</string>
+    <string name="r4_research_summary">Стратегий %1$d · проб %2$d · время %3$d/%4$s с · цель %5$s</string>
+    <string name="r4_white_incomplete">Тест не завершён</string>
+    <string name="r4_white_direct_required">Для вывода нужен прямой маршрут по Wi-Fi или мобильной сети. Проверьте VPN и прокси.</string>
+    <string name="r4_white_reachable_detail">Как минимум два раунда подтвердили доступность контрольных групп в проверенной выборке.</string>
+    <string name="r4_white_selective_detail">Как минимум два раунда показали выборочную доступность. Пороги модели ещё требуют проверки в реальных сетях.</string>
+</resources>

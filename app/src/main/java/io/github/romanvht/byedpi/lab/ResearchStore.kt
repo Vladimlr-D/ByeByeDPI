@@ -72,5 +72,5 @@ internal fun compatibleResearchLeaders(history: List<ResearchReport>, plan: Rese
             report.plan.context?.targetPackage == plan.context?.targetPackage &&
             report.plan.resources == plan.resources && report.plan.profile == plan.profile
     }.take(12).flatMap { report ->
-        report.confirmed.asSequence().filter { it.meets(plan.targetPercent) }.map { it.command }
+        report.confirmed.asSequence().filter { plan.targetStability == null || it.meetsTarget(plan) }.map { it.command }
     }.distinct().take(6).toList()

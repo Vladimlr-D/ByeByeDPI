@@ -1,0 +1,23 @@
+<resources>
+    <string name="r4_domain_search">Search by name or domain</string>
+    <string name="r4_diagnostic_reports">Diagnostic reports</string>
+    <string name="r4_diagnostic_subtitle">Export technical data from the app</string>
+    <string name="r4_diagnostic_summary">Summary</string>
+    <string name="r4_diagnostic_summary_hint">Overall status</string>
+    <string name="r4_diagnostic_journal">Journal</string>
+    <string name="r4_diagnostic_journal_hint">Detailed logs</string>
+    <string name="r4_diagnostic_full">Export full report</string>
+    <string name="r4_goal_enable">Stability target</string>
+    <string name="r4_time_enable">Time limit</string>
+    <string name="r4_stability_target">Stability, 50–100%</string>
+    <string name="r4_maximum_stability">Best possible</string>
+    <string name="r4_stop_either">Stops when the target is confirmed or time runs out</string>
+    <string name="r4_stop_target">Stops when the target is confirmed</string>
+    <string name="r4_stop_time">Stops when time runs out</string>
+    <string name="r4_stop_manually">Research continues until manually stopped</string>
+    <string name="r4_research_summary">Strategies %1$d · probes %2$d · time %3$d/%4$s s · target %5$s</string>
+    <string name="r4_white_incomplete">Test inconclusive</string>
+    <string name="r4_white_direct_required">A verdict requires a direct Wi-Fi or mobile route. Check the VPN and proxy settings.</string>
+    <string name="r4_white_reachable_detail">At least two rounds found the control groups reachable in this sample.</string>
+    <string name="r4_white_selective_detail">At least two rounds showed selective access. The model thresholds still need validation on real networks.</string>
+</resources>

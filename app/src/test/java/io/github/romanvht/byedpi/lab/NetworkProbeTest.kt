@@ -38,6 +38,56 @@ class NetworkProbeTest {
         assertEquals(AllowlistFinding.INSUFFICIENT, classifyAllowlist(first.copy(exit = DiagnosticExit.NETWORK_CHANGED)))
     }
 
+    @Test fun adaptiveRunsUseDirectWifiAndCellularAndExcludeTheUserGroup() {
+        val ok = ProbeResult(mapOf(ProbeStage.TLS to 4), 200)
+        val blocked = ProbeResult(emptyMap(), failedStage = ProbeStage.TCP, error = ProbeError.TIMEOUT)
+        val run = adaptiveRun(listOf(ok, ok, ok), listOf(ok, ok, ok))
+        assertEquals(AllowlistFinding.REACHABLE, classifyAllowlist(run))
+        val mobile = run.copy(route = run.route.copy(transport = DiagnosticTransport.CELLULAR))
+        assertEquals(AllowlistFinding.REACHABLE, classifyAllowlist(mobile))
+        val proxy = run.copy(route = run.route.copy(localProxy = true))
+        assertEquals(AllowlistFinding.INSUFFICIENT, classifyAllowlist(proxy))
+        val vpn = run.copy(route = run.route.copy(transport = DiagnosticTransport.VPN))
+        assertEquals(AllowlistFinding.INSUFFICIENT, classifyAllowlist(vpn))
+        val selective = adaptiveRun(listOf(ok, blocked, blocked), listOf(ok, blocked, blocked))
+        assertEquals(AllowlistFinding.SELECTIVE, classifyAllowlist(selective))
+        assertEquals(AllowlistFinding.INSUFFICIENT,
+            classifyAllowlist(selective.copy(exit = DiagnosticExit.NETWORK_CHANGED)))
+    }
+
+    @Test fun adaptiveThirdRoundCanCorroborateButCannotOverrideContradictionsOrHttpRedirects() {
+        val ok = ProbeResult(mapOf(ProbeStage.TLS to 4), 200)
+        val redirect = ProbeResult(mapOf(ProbeStage.TLS to 4), 302)
+        val blocked = ProbeResult(emptyMap(), failedStage = ProbeStage.TCP, error = ProbeError.TIMEOUT)
+        val reach = listOf(ok, ok, ok)
+        val ambiguous = listOf(redirect, redirect, redirect)
+        val restricted = listOf(ok, blocked, blocked)
+        assertEquals(AllowlistFinding.INSUFFICIENT, classifyAllowlist(adaptiveRun(reach, ambiguous)))
+        assertEquals(AllowlistFinding.REACHABLE, classifyAllowlist(adaptiveRun(reach, ambiguous, reach)))
+        assertEquals(AllowlistFinding.INSUFFICIENT, classifyAllowlist(adaptiveRun(reach, restricted, reach)))
+        assertEquals(AllowlistFinding.OFFLINE, classifyAllowlist(adaptiveRun(
+            List(3) { blocked }, List(3) { blocked },
+        )))
+    }
+
+    private fun adaptiveRun(vararg rounds: List<ProbeResult>): DiagnosticRun {
+        val groups = listOf(32, 33, 55, 1).mapIndexed { index, count ->
+            DiagnosticGroup(List(count) { "site-$index-$it.example" })
+        }
+        val samples = rounds.flatMapIndexed { index, results ->
+            groups.flatMapIndexed { group, catalog ->
+                catalog.resources.map { host ->
+                    DiagnosticSample(group, host, index + 1, results.getOrElse(group) {
+                        ProbeResult(emptyMap(), status = 403)
+                    })
+                }
+            }
+        }
+        return DiagnosticRun(0, DiagnosticRoute(DiagnosticTransport.WIFI, null, true, emptyList(), false),
+            groups, rounds.size, 3000, 0, ProbeStage.HTTP, ALLOWLIST_PRESET_VERSION, samples, DiagnosticExit.DONE,
+            classifierVersion = ALLOWLIST_CLASSIFIER_VERSION)
+    }
+
     private fun run(results: List<ProbeResult>): DiagnosticRun {
         val groups = List(3) { index -> DiagnosticGroup(List(2) { "site-$index-$it.example" }) }
         val samples = groups.flatMapIndexed { index, group ->

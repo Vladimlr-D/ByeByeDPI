@@ -50,6 +50,23 @@ internal object ResourceList {
     }
 }
 
+/** Mirrors the request target and default port used by the strategy probe. */
+internal fun List<ResearchResource>.uniqueGetTargets(): List<ResearchResource> {
+    data class Target(val scheme: String, val host: String, val port: Int, val path: String, val query: String?)
+    val targets = linkedMapOf<Target, ResearchResource>()
+    val typedCategories = setOf("core", "images", "video")
+    for (resource in this) {
+        val uri = URI(resource.url)
+        val port = if (uri.port >= 0) uri.port else if (uri.scheme == "https") 443 else 80
+        val key = Target(uri.scheme, uri.host, port, uri.rawPath.ifEmpty { "/" }, uri.rawQuery)
+        val previous = targets[key]
+        if (previous == null || previous.category !in typedCategories && resource.category in typedCategories) {
+            targets[key] = resource
+        }
+    }
+    return targets.values.toList()
+}
+
 /** These factory endpoints need DNS or QUIC measurements of their own. */
 internal fun unsupportedHttpControls(list: io.github.romanvht.byedpi.data.DomainList): Set<String> =
     if (list.id == "cloudflare_universal" && list.isBuiltIn && !list.isModified) {

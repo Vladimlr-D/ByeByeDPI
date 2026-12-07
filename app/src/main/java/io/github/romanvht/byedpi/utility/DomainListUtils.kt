@@ -40,14 +40,16 @@ object DomainListUtils {
 
         for (assetFile in assetFiles) {
             val id = factoryId(assetFile)
+            val existing = builtInMap[id]
+            // Keep legacy assets addressable for old references and imports.
+            if (existing != null && id !in universalNames) continue
+            if (currentLists.any { it.id == id && !it.isBuiltIn }) continue
 
             val domains = context.assets.open(assetFile)
                 .bufferedReader()
                 .useLines { it.toList() }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
-
-            val existing = builtInMap[id]
 
             when {
                 existing == null -> {
@@ -101,6 +103,12 @@ object DomainListUtils {
     fun getLists(context: Context): List<DomainList> {
         return getAllLists(context).filter { !it.isDeleted }
     }
+
+    fun catalog(lists: List<DomainList>, retainedIds: Set<String> = emptySet()): List<DomainList> =
+        lists.filter { !it.isDeleted && (!it.isBuiltIn || it.isModified || it.id in universalNames || it.id in retainedIds) }
+            .sortedWith(compareBy<DomainList> { !it.isBuiltIn || it.isModified }
+                .thenBy { universalNames.keys.indexOf(it.id).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 
     fun getActiveDomains(context: Context): List<String> {
         return getLists(context).filter { it.isActive }.flatMap { it.domains }.distinct()
@@ -217,10 +225,7 @@ object DomainListUtils {
     @Synchronized
     fun resetLists(context: Context) {
         val lists = readLists(context) ?: return
-        val supplied = context.assets.list("").orEmpty().filter {
-            it.startsWith("proxytest_") && it.endsWith(".sites")
-        }.map(::factoryId).toSet()
-        saveLists(context, lists.filterNot { it.isBuiltIn && it.id in supplied })
+        saveLists(context, lists.filterNot { it.isBuiltIn && !it.isModified && it.id in universalNames })
         syncLists(context)
     }
 }

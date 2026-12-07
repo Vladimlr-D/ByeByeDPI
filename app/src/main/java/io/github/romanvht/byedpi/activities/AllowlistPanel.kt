@@ -163,13 +163,22 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
             DiagnosticExit.FAILED -> renderFinding(R.string.r2_diag_failed, R.color.lab_muted, false)
             DiagnosticExit.DONE -> when (classifyAllowlist(run)) {
                 AllowlistFinding.REACHABLE -> renderFinding(R.string.r2_diag_reachable, R.color.lab_success, true,
-                    R.string.r3_white_reachable_detail)
+                    if (run.classifierVersion == null) R.string.r3_white_reachable_detail else R.string.r4_white_reachable_detail)
                 AllowlistFinding.SELECTIVE -> renderFinding(R.string.r2_diag_selective, R.color.r2_danger, false,
-                    R.string.r3_white_selective_detail)
-                AllowlistFinding.OFFLINE -> renderFinding(R.string.r2_diag_insufficient, R.color.r2_diag_warning, false,
-                    R.string.r2_diag_offline)
-                AllowlistFinding.INSUFFICIENT -> renderFinding(R.string.r2_diag_insufficient, R.color.r2_diag_warning, false,
-                    if (run.route.verifiedCellular) R.string.r3_white_inconclusive else R.string.r3_white_noncellular)
+                    if (run.classifierVersion == null) R.string.r3_white_selective_detail else R.string.r4_white_selective_detail)
+                AllowlistFinding.OFFLINE -> renderFinding(
+                    if (run.classifierVersion == null) R.string.r2_diag_insufficient else R.string.r4_white_incomplete,
+                    R.color.r2_diag_warning, false, R.string.r2_diag_offline)
+                AllowlistFinding.INSUFFICIENT -> {
+                    val archive = run.classifierVersion == null
+                    val reason = when {
+                        archive && !run.route.verifiedCellular -> R.string.r3_white_noncellular
+                        !archive && !run.route.directAllowlistRoute -> R.string.r4_white_direct_required
+                        else -> R.string.r3_white_inconclusive
+                    }
+                    renderFinding(if (archive) R.string.r2_diag_insufficient else R.string.r4_white_incomplete,
+                        R.color.r2_diag_warning, false, reason)
+                }
             }
         }
 
@@ -206,7 +215,7 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
         val builder = AlertDialog.Builder(activity).setTitle(R.string.r2_diag_history)
             .setNegativeButton(android.R.string.cancel, null)
         if (history.isEmpty()) builder.setMessage(R.string.r2_diag_no_measurements)
-        else builder.setItems(history.map { "${date(it.startedAt)} · ${it.route.transport}" }.toTypedArray()) { _, index ->
+        else builder.setItems(history.map { "${date(it.startedAt)} · ${it.route.transport}${it.route.operator?.let { name -> " · $name" }.orEmpty()}" }.toTypedArray()) { _, index ->
             if (!active && current?.let { it.exit == null } != true) render(history[index])
         }
         builder.show()
@@ -410,7 +419,7 @@ internal open class DiagnosticViews(protected val activity: BaseActivity) {
         }
         panel.addView(label(routeLabel(route), 14f, true))
         if (route.dns.isNotEmpty()) panel.addView(label(activity.getString(R.string.r2_diag_dns, route.dns.joinToString(", ")), 12f).muted())
-        if (!route.verifiedCellular) panel.addView(label(activity.getString(R.string.r2_diag_path_warning), 12f).apply {
+        if (!route.directAllowlistRoute) panel.addView(label(activity.getString(R.string.r4_white_direct_required), 12f).apply {
             setTextColor(color(R.color.r2_diag_warning))
         })
         if (measured != null) {

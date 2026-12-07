@@ -34,7 +34,7 @@ internal class ResearchRunner(
         val expert = plan.expert ?: ResearchExpert()
         require(expert.isValid())
         val initialElapsed = checkpoint.elapsedMs
-        val deadline = plan.durationSeconds * 1000L
+        val deadline = plan.timeLimitSeconds?.times(1000L)
         val started = now()
         var report = checkpoint.copy(outcome = null, issue = null)
         current = report
@@ -43,11 +43,11 @@ internal class ResearchRunner(
 
         suspend fun record(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int): ResearchMeasurement {
             currentCoroutineContext().ensureActive()
-            if (initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
+            if (deadline != null && initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
             val planned = plan.resources.size * profile.repeats
-            if (report.reservedProbes + planned > plan.maxProbes) throw Finished(ResearchOutcome.BUDGET)
+            if (plan.stopRules == null && report.reservedProbes + planned > plan.maxProbes) throw Finished(ResearchOutcome.BUDGET)
             val reservation = planned.toLong() * ResearchExpert.MAX_HTTP_BYTES_PER_PROBE
-            val responseBudget = expert.responseBudgetKiB?.times(1024L)
+            val responseBudget = expert.responseBudgetKiB?.takeIf { plan.stopRules == null }?.times(1024L)
             if (responseBudget != null && report.reservedHttpBytes + reservation > responseBudget) {
                 throw Finished(ResearchOutcome.RESPONSE_BUDGET)
             }
@@ -77,6 +77,8 @@ internal class ResearchRunner(
             }
             return validations
         }
+
+        val target = plan.targetStability
 
         suspend fun searchUntilDone(): ResearchOutcome {
             val manual = plan.manualCommands
@@ -117,17 +119,17 @@ internal class ResearchRunner(
                     val precheck = if (selection == screen) measured
                         else cached(candidate, selection, ResearchPhase.COMPARISON, generation)
                     if (precheck.score <= 0 ||
-                        !precheck.meets(plan.targetPercent) && (rank != 0 || report.confirmed.isNotEmpty())
+                        target != null && !precheck.meetsTarget(plan) && (rank != 0 || report.confirmed.isNotEmpty())
                     ) continue
                     val validations = validate(candidate, advanced, generation)
-                    if (validations.any { !it.meets(plan.targetPercent) }) continue
+                    if (target == null || validations.any { !it.meetsTarget(plan) }) continue
                     // Borderline automatic finalists get a separate, longer pair of tests.
                     val floor = validations.mapNotNull(ResearchMeasurement::weakestCategoryReachability).minOrNull()
                     val needsExploration = modern && plan.profile == null && floor != null &&
-                        floor < 100.0 && floor <= plan.targetPercent + 3
+                        floor < 100.0 && floor <= target + 3
                     val finalProfile = if (needsExploration) ResearchProfile.exploratory else advanced
                     val finalResults = if (needsExploration) validate(candidate, finalProfile, generation) else validations
-                    if (finalResults.any { !it.meets(plan.targetPercent) }) continue
+                    if (finalResults.any { !it.meetsTarget(plan) }) continue
                     if (!plan.improve) return ResearchOutcome.TARGET
                     val comparison = cached(baseline, finalProfile, ResearchPhase.COMPARISON, generation)
                     if (!modern && finalResults.minOf { it.score } > comparison.score) return ResearchOutcome.TARGET
@@ -138,7 +140,8 @@ internal class ResearchRunner(
         }
 
         val outcome = try {
-            withTimeoutOrNull((deadline - initialElapsed).coerceAtLeast(0L)) { searchUntilDone() } ?: ResearchOutcome.TIME
+            if (deadline == null) searchUntilDone()
+            else withTimeoutOrNull((deadline - initialElapsed).coerceAtLeast(0L)) { searchUntilDone() } ?: ResearchOutcome.TIME
         } catch (done: Finished) {
             done.reason
         }

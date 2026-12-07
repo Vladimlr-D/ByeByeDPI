@@ -30,6 +30,13 @@ internal data class ResearchProfile(
     }
 }
 
+internal fun localizedResearchPercent(percent: Double): String = java.text.NumberFormat.getPercentInstance().apply {
+    maximumFractionDigits = 1
+}.format(percent / 100.0)
+
+/** An absent object identifies pre-R4 plans and preserves their saved limits. */
+internal data class ResearchStopRules(val stabilityTenths: Int?, val timeSeconds: Int?)
+
 internal data class ResearchPlan(
     val improve: Boolean,
     val baseline: String,
@@ -49,7 +56,12 @@ internal data class ResearchPlan(
     val context: ResearchContext? = null,
     val manualCommands: List<String>? = null,
     val priorCommands: List<String>? = null,
-)
+    val stopRules: ResearchStopRules? = null,
+) {
+    val targetStability: Double? get() =
+        if (stopRules == null) targetPercent.toDouble() else stopRules.stabilityTenths?.div(10.0)
+    val timeLimitSeconds: Int? get() = if (stopRules == null) durationSeconds else stopRules.timeSeconds
+}
 
 internal data class ResearchContext(
     val targetPackage: String?,
@@ -86,6 +98,16 @@ internal data class ResearchMeasurement(
     fun meets(goal: Int): Boolean = total > 0 && probes.groupBy { it.category }.values.all { group ->
         group.count { it.success } * 100L >= goal.toLong() * group.size
     }
+    fun meetsTarget(plan: ResearchPlan): Boolean {
+        if (plan.stopRules == null) return meets(plan.targetPercent)
+        val target = plan.stopRules.stabilityTenths ?: return false
+        return probes.isNotEmpty() && probes.groupBy { it.category }.values.all { category ->
+            val series = category.groupBy { it.url }.values
+            val stable = series.count { it.size == profile.repeats && it.all(ResearchProbe::success) }
+            stable * 1000L >= target.toLong() * series.size
+        }
+    }
+
     val medianMs: Long? get() = probes.filter { it.success }.map { it.elapsedMs }.sorted()
         .let { durations -> durations.getOrNull((durations.size - 1) / 2) }
 }

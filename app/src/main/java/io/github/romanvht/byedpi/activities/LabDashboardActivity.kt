@@ -29,6 +29,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.R
@@ -42,6 +43,7 @@ import io.github.romanvht.byedpi.lab.MonitorCycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import io.github.romanvht.byedpi.lab.assessment
+import io.github.romanvht.byedpi.lab.localizedResearchPercent
 import io.github.romanvht.byedpi.lab.canResume
 import io.github.romanvht.byedpi.lab.weakestCategoryReachability
 import io.github.romanvht.byedpi.lab.ResearchProfile
@@ -57,6 +59,8 @@ import io.github.romanvht.byedpi.ui.R2PowerBackdrop
 import io.github.romanvht.byedpi.ui.R2TrendView
 import io.github.romanvht.byedpi.ui.R2Ui
 import io.github.romanvht.byedpi.utility.HistoryUtils
+import io.github.romanvht.byedpi.utility.DiagnosticExport
+import java.io.OutputStream
 import io.github.romanvht.byedpi.utility.ClipboardUtils
 import io.github.romanvht.byedpi.utility.getCmdArgs
 import io.github.romanvht.byedpi.utility.getCmdEnable
@@ -95,24 +99,15 @@ class LabDashboardActivity : BaseActivity() {
     }
 
     private val diagnosticExport = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { file ->
-        if (file != null) {
-            val (status, mode) = appStatus
-            val report = "product=NetEvolve\nversion=${BuildConfig.VERSION_NAME}\n" +
-                "android_api=${Build.VERSION.SDK_INT}\nconnection=$status\nmode=$mode\n" +
-                "test_running=${TestService.isRunning}\ntest_stopping=${TestService.state.value.isStopping}\n"
-            saveReport(file) { report }
-        }
+        if (file != null) saveReport(file) { it.write(diagnosticSummary().toByteArray(Charsets.UTF_8)) }
     }
 
     private val logsExport = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { file ->
-        if (file != null) saveReport(file) {
-            val process = ProcessBuilder("logcat", "*:D", "-d", "-t", "2000").redirectErrorStream(true).start()
-            try {
-                process.inputStream.bufferedReader().use { reader -> reader.readText() }
-            } finally {
-                process.destroy()
-            }
-        }
+        if (file != null) saveReport(file) { it.write(DiagnosticExport.journal().toByteArray(Charsets.UTF_8)) }
+    }
+
+    private val fullExport = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { file ->
+        if (file != null) saveReport(file) { DiagnosticExport.writeZip(it, diagnosticSummary(), DiagnosticExport.journal()) }
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -452,8 +447,24 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(actions, ui.actionRow(R.drawable.ic_speed, getText(R.string.ne_latency), getText(R.string.r2_latency_subtitle)) {
             startActivity(Intent(this, NetworkDiagnosticsActivity::class.java))
         }, 6)
-        ui.add(actions, ui.actionRow(R.drawable.ic_description, getText(R.string.r2_save_summary), getText(R.string.r2_summary_subtitle)) {
-            diagnosticExport.launch("netevolve-diagnostics.txt")
+        ui.add(actions, ui.panel(padding = 10).apply {
+            ui.add(this, ui.label(getText(R.string.r4_diagnostic_reports), 15, bold = true))
+            ui.add(this, ui.label(getText(R.string.r4_diagnostic_subtitle), 12, R.color.lab_muted), 2)
+            ui.add(this, ui.row().apply {
+                ui.equal(this, ui.tile(R.drawable.ic_description,
+                    "${getString(R.string.r4_diagnostic_summary)}\n${getString(R.string.r4_diagnostic_summary_hint)}") {
+                    diagnosticExport.launch("netevolve-diagnostics.txt")
+                })
+                ui.equal(this, ui.tile(R.drawable.ic_documentation,
+                    "${getString(R.string.r4_diagnostic_journal)}\n${getString(R.string.r4_diagnostic_journal_hint)}") {
+                    logsExport.launch("netevolve-logs.txt")
+                }, 6)
+            }, 8)
+            ui.add(this, MaterialButton(this@LabDashboardActivity).apply {
+                setText(R.string.r4_diagnostic_full)
+                ui.styleR3Button(this, primary = true)
+                setOnClickListener { fullExport.launch("netevolve-diagnostic-report.zip") }
+            }, 8)
         }, 6)
         ui.add(reference, ui.actionRow(R.drawable.ic_computer, getText(R.string.lab_vpn), getText(R.string.r2_connection_subtitle)) {
             startActivity(Intent(this, ConnectionControlsActivity::class.java))
@@ -461,7 +472,6 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(reference, ui.actionRow(R.drawable.ic_code, getText(R.string.ne_source), getText(R.string.r2_licenses_subtitle)) {
             startActivity(Intent(this, ToolsDetailsActivity::class.java).putExtra("licenses", true))
         }, 6)
-        ui.add(reference, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r2_save_logs)) { confirmLogsExport() }, 6)
         ui.add(reference, ui.actionRow(
             R.drawable.ic_close, getText(R.string.close_app), trailing = "", danger = true,
         ) { confirmStop() }, 14)
@@ -559,7 +569,8 @@ class LabDashboardActivity : BaseActivity() {
         val elapsedSeconds = report.elapsedMs.coerceAtLeast(0) / 1000
         val bestText = best?.weakestCategoryReachability()?.let { java.text.NumberFormat.getPercentInstance().format(it / 100.0) }
             ?: getString(R.string.r2_metric_empty)
-        val targetText = java.text.NumberFormat.getPercentInstance().format(report.plan.targetPercent / 100.0)
+        val targetText = report.plan.targetStability?.let(::localizedResearchPercent)
+            ?: getString(R.string.r4_maximum_stability)
         val duration = android.text.format.DateUtils.formatElapsedTime(elapsedSeconds)
         val stat = ui.row().apply {
             gravity = Gravity.TOP
@@ -569,17 +580,22 @@ class LabDashboardActivity : BaseActivity() {
             ui.equal(this, researchMetric(getText(R.string.r2_elapsed), duration), 4)
         }
         ui.add(card, stat, 8)
-        val elapsedProgress = LinearProgressIndicator(this).apply {
-            max = report.plan.durationSeconds.coerceAtLeast(1)
-            progress = elapsedSeconds.coerceAtMost(max.toLong()).toInt()
-            trackColor = ui.color(R.color.lab_border)
-            setIndicatorColor(ui.color(R.color.lab_accent), ui.color(R.color.r2_secondary))
-            trackCornerRadius = ui.dp(3)
-            trackThickness = ui.dp(6)
-            contentDescription = getString(R.string.r2_elapsed_budget, duration, android.text.format.DateUtils.formatElapsedTime(max.toLong()))
+        val timeLimit = report.plan.timeLimitSeconds
+        if (timeLimit == null) {
+            ui.add(card, ui.label(getString(R.string.r2_elapsed_budget, duration, "∞"), 12, R.color.lab_muted), 7)
+        } else {
+            val elapsedProgress = LinearProgressIndicator(this).apply {
+                max = timeLimit.coerceAtLeast(1)
+                progress = elapsedSeconds.coerceAtMost(max.toLong()).toInt()
+                trackColor = ui.color(R.color.lab_border)
+                setIndicatorColor(ui.color(R.color.lab_accent), ui.color(R.color.r2_secondary))
+                trackCornerRadius = ui.dp(3)
+                trackThickness = ui.dp(6)
+                contentDescription = getString(R.string.r2_elapsed_budget, duration, android.text.format.DateUtils.formatElapsedTime(max.toLong()))
+            }
+            ui.add(card, ui.label(elapsedProgress.contentDescription, 12, R.color.lab_muted), 7)
+            ui.add(card, elapsedProgress, 4)
         }
-        ui.add(card, ui.label(elapsedProgress.contentDescription, 12, R.color.lab_muted), 7)
-        ui.add(card, elapsedProgress, 4)
         ui.add(card, ui.label(getString(R.string.r2_generation_probes, research.generation, report.probesUsed),
             12, R.color.lab_muted), 7)
         research.phase?.let { phase ->
@@ -705,25 +721,38 @@ class LabDashboardActivity : BaseActivity() {
             .putExtra("open_fragment", fragment).putExtra("backup_action", backup))
     }
 
-    private fun saveReport(uri: android.net.Uri, content: () -> String) {
+    private fun diagnosticSummary(): String {
+        val (status, mode) = appStatus
+        val capabilities = networkManager.activeNetwork?.let(networkManager::getNetworkCapabilities)
+        val transports = listOf(NetworkCapabilities.TRANSPORT_WIFI to "wifi",
+            NetworkCapabilities.TRANSPORT_CELLULAR to "cellular", NetworkCapabilities.TRANSPORT_ETHERNET to "ethernet",
+            NetworkCapabilities.TRANSPORT_VPN to "vpn")
+        val enabled = transports.filter { capabilities?.hasTransport(it.first) == true }.joinToString(",") { it.second }
+        val test = TestService.research.value
+        return buildString {
+            appendLine("product=NetEvolve")
+            appendLine("version=${BuildConfig.VERSION_NAME}")
+            appendLine("android_api=${Build.VERSION.SDK_INT}")
+            appendLine("connection=$status")
+            appendLine("mode=$mode")
+            appendLine("transport=${enabled.ifEmpty { "unknown" }}")
+            appendLine("validated=${capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)}")
+            appendLine("test_running=${TestService.isRunning}")
+            appendLine("test_stopping=${TestService.state.value.isStopping || test.stopping}")
+            appendLine("research_outcome=${test.report?.outcome ?: "none"}")
+            appendLine("research_candidates=${test.report?.candidatesChecked ?: 0}")
+            appendLine("research_probes=${test.report?.probesUsed ?: 0}")
+        }
+    }
+
+    private fun saveReport(uri: android.net.Uri, write: (OutputStream) -> Unit) {
         lifecycleScope.launch {
             val saved = withContext(Dispatchers.IO) {
-                runCatching {
-                    val value = content()
-                    checkNotNull(contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(value) }
-                }.isSuccess
+                runCatching { checkNotNull(contentResolver.openOutputStream(uri)).use(write) }.isSuccess
             }
             Toast.makeText(this@LabDashboardActivity,
                 if (saved) R.string.lab_dns_exported else R.string.ne_export_failed, Toast.LENGTH_SHORT).show()
         }
-    }
-
-    private fun confirmLogsExport() {
-        AlertDialog.Builder(this).setTitle(R.string.r2_save_logs)
-            .setMessage(R.string.r2_logs_confirm)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.r2_export) { _, _ -> logsExport.launch("netevolve-logs.txt") }
-            .show()
     }
 
     private fun confirmStop() {

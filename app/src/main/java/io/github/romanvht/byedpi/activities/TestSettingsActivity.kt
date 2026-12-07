@@ -11,6 +11,9 @@ class TestSettingsActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_test_settings)
         setupToolbar()
+        if (intent.getStringExtra("open_fragment") == "domain_lists") {
+            supportActionBar?.setTitle(R.string.domain_lists)
+        }
 
         if (savedInstanceState == null) {
             val openFragment = intent.getStringExtra("open_fragment")
