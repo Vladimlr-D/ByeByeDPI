@@ -265,8 +265,8 @@ class LabResearchActivity : BaseActivity() {
     private fun selectedResources(): List<ResearchResource> = availableLists.filter { it.id in selectedLists }
         .flatMap { list ->
             val unsupported = unsupportedHttpControls(list)
-        list.domains.mapIndexedNotNull { index, value ->
-            if (value in unsupported) return@mapIndexedNotNull null
+            list.domains.mapIndexedNotNull { index, value ->
+                if (value in unsupported) return@mapIndexedNotNull null
                 // Keep original category boundaries only for the unmodified supplied preset.
                 val category = if (list.id == "youtube_universal" && list.isBuiltIn && !list.isModified) {
                     when (index) {
