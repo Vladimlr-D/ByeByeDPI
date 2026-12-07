@@ -78,6 +78,7 @@
         <activity
             android:name=".activities.SettingsActivity"
             android:label="@string/title_settings"
+            android:theme="@style/Theme.Lab"
             android:exported="true"/>
 
         <activity

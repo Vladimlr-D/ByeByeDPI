@@ -19,7 +19,7 @@ internal class ResearchRunner(
         val initialElapsed = checkpoint.elapsedMs
         val deadline = plan.durationSeconds * 1000L
         val started = now()
-        val search = AdaptiveSearch(plan)
+        val search = AdaptiveSearch(plan, checkpoint.algorithmVersion)
         var report = checkpoint.copy(outcome = null, issue = null)
         current = report
         val screen = plan.profile ?: ResearchProfile.quick

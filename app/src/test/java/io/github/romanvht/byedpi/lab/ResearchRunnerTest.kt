@@ -1,5 +1,6 @@
 package io.github.romanvht.byedpi.lab
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -37,6 +38,43 @@ class ResearchRunnerTest {
         assertEquals(ResearchOutcome.TIME, result.outcome)
         assertTrue(result.measurements.isEmpty())
         assertEquals(1, result.reservedProbes)
+    }
+
+    @Test fun keepsExplorationSlotsEvenWithManyParentsAndTemplates() {
+        val templates = (100..115).map { "-s${it}+s" }
+        val search = AdaptiveSearch(plan.copy(templates = templates))
+        val first = search.generation(1, emptyList())
+        assertTrue(first.count { it.args.original in templates } <= 3)
+        assertNotEquals(first, AdaptiveSearch(plan.copy(seed = 42, templates = templates)).generation(1, emptyList()))
+        val measurements = (10..14).map {
+            ResearchMeasurement("-s$it+s -d${it + 10}+s -o${it + 20}+s", null, 1, ResearchPhase.SCREENING,
+                ResearchProfile.quick, listOf(ResearchProbe("https://example.org/", "web", 7, true)), "engine", 12)
+        }
+        val following = search.generation(2, measurements)
+        assertTrue(following.any { it.parent != null })
+        assertTrue(following.any { it.parent == null && it.args.original !in templates })
+        assertEquals(following.size, following.map { it.args.key() }.distinct().size)
+    }
+
+    @Test fun resumesCompletedBatchesWithoutReissuingThem() = runBlocking {
+        val invoked = mutableListOf<String>()
+        val first = runner({ 0L }, { candidate, phase ->
+            if (phase == ResearchPhase.SCREENING && invoked.size == 2) throw CancellationException()
+            invoked.add(candidate.args.original)
+            false
+        })
+        assertTrue(runCatching { first.run(report()) }.exceptionOrNull() is CancellationException)
+        val checkpoint = checkNotNull(first.current)
+        assertEquals(2, checkpoint.probesUsed)
+        assertEquals(3, checkpoint.reservedProbes)
+        val resumed = mutableListOf<String>()
+        val result = runner({ 0L }, { candidate, _ ->
+            resumed.add(candidate.args.original)
+            false
+        }).run(checkpoint)
+        assertEquals(ResearchOutcome.BUDGET, result.outcome)
+        assertTrue(resumed.none { it in invoked })
+        assertEquals(plan.maxProbes - 1, result.probesUsed)
     }
 
     @Test fun handlesRelativeSyntaxAndRetainsNonMutableOptions() {

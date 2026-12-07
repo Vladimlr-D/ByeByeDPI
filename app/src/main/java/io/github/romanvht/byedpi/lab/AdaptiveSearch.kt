@@ -4,7 +4,10 @@ import kotlin.random.Random
 
 internal data class Candidate(val args: StrategyArguments, val parent: String? = null)
 
-internal class AdaptiveSearch(private val plan: ResearchPlan) {
+internal class AdaptiveSearch(
+    private val plan: ResearchPlan,
+    private val algorithmVersion: Int = ResearchReport.CURRENT_ALGORITHM,
+) {
     private val baseline = StrategyArguments.parse(plan.baseline)
     private val templatePool = plan.templates.distinct().mapNotNull { template ->
         runCatching { StrategyArguments.parse(template) }.getOrNull()?.takeIf { it.blockedFlags.isEmpty() }
@@ -27,10 +30,14 @@ internal class AdaptiveSearch(private val plan: ResearchPlan) {
             val operation = (index + rank) % 5
             parsed.variations(random, operation).take(4).forEach { add(it, parsed.original) }
         }
+        val localCount = candidates.size
+        val templateCount: Int
         if (plan.improve) {
             for (step in 0..4) baseline.variations(random, (index + step) % 5).forEach { add(it, baseline.original) }
+            templateCount = localCount
         } else {
             templatePool.shuffled(random).take(if (index == 1) 16 else 5).forEach { add(it, null) }
+            templateCount = candidates.size
             val offset = random.nextInt(1, 96)
             val probes = listOf(
                 "-s$offset+s", "-d$offset+s", "-o$offset+s", "-q$offset+s",
@@ -39,6 +46,15 @@ internal class AdaptiveSearch(private val plan: ResearchPlan) {
             )
             probes.shuffled(random).forEach { add(StrategyArguments.parse(it), null) }
         }
-        return candidates.take(if (index == 1) 6 else 5)
+        val slots = if (index == 1) 6 else 5
+        if (algorithmVersion < 3) return candidates.take(slots)
+
+        // Keep room for exploration even when the strongest parents produce enough variants.
+        val local = candidates.subList(0, localCount)
+        val templates = candidates.subList(localCount, templateCount)
+        val exploratory = candidates.subList(templateCount, candidates.size)
+        val primary = local.take(3) + templates.take(if (index == 1) 3 else 1) +
+            exploratory.take(if (index == 1) 3 else 1)
+        return (primary + candidates).distinct().take(slots)
     }
 }

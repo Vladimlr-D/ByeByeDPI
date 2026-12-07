@@ -1,13 +1,18 @@
 package io.github.romanvht.byedpi
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Environment
 import android.os.Looper
 import android.view.View.MeasureSpec
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import io.github.romanvht.byedpi.activities.LabDashboardActivity
+import io.github.romanvht.byedpi.activities.LabResearchActivity
+import io.github.romanvht.byedpi.activities.NetworkDiagnosticsActivity
 import io.github.romanvht.byedpi.activities.SettingsActivity
+import io.github.romanvht.byedpi.activities.StrategyLibraryActivity
 import io.github.romanvht.byedpi.utility.getPreferences
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,7 +23,10 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowEnvironment
 import java.io.File
 
 /**
@@ -26,7 +34,7 @@ import java.io.File
  * Results represent an offline launch without measurement fixtures.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidUiSnapshotTest {
@@ -47,8 +55,9 @@ class AndroidUiSnapshotTest {
     fun tabletLandscape() = capture("tablet-landscape", 1280, 840)
 
     private fun capture(device: String, width: Int, height: Int) {
+        val application = RuntimeEnvironment.getApplication()
         for (theme in listOf("light", "dark")) {
-            RuntimeEnvironment.getApplication().getPreferences().edit()
+            application.getPreferences().edit()
                 .putString("app_theme", theme)
                 .putString("language", "ru")
                 .commit()
@@ -68,6 +77,29 @@ class AndroidUiSnapshotTest {
                 activity.supportFragmentManager.executePendingTransactions()
                 captureView(activity, "$device-$theme-settings", width, height)
             }
+
+            val screens = mapOf(
+                "research" to Intent(application, LabResearchActivity::class.java),
+                "library" to StrategyLibraryActivity.searchIntent(application),
+                "latency" to Intent(application, NetworkDiagnosticsActivity::class.java),
+                "routing" to Intent(application, SettingsActivity::class.java).putExtra("open_fragment", "routing"),
+            )
+            for ((key, intent) in screens) {
+                val type = Class.forName(checkNotNull(intent.component).className).asSubclass(Activity::class.java)
+                Robolectric.buildActivity(type, intent).setup().use { controller ->
+                    captureView(controller.get(), "$device-$theme-$key", width, height)
+                }
+            }
+        }
+    }
+
+    @Implements(Environment::class)
+    class SnapshotEnvironment : ShadowEnvironment() {
+        companion object {
+            // Host snapshots have no Android-managed public storage volume or granted access.
+            @JvmStatic
+            @Implementation(minSdk = 30)
+            fun isExternalStorageManager() = false
         }
     }
 

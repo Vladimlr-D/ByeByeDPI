@@ -16,7 +16,6 @@
     <string name="r2_diag_ethernet">Ethernet</string>
     <string name="r2_diag_external">Neutral international resources</string>
     <string name="r2_diag_failed">Test failed</string>
-    <string name="r2_diag_group">%1$s · %2$s %3$s</string>
     <string name="r2_diag_group_count">Reachable %1$d of %2$d · total %3$d</string>
     <string name="r2_diag_in_progress">Test running</string>
     <string name="r2_diag_insufficient">Insufficient data</string>

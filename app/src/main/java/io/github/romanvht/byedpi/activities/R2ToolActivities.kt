@@ -37,7 +37,7 @@ class ConnectionControlsActivity : BaseActivity() {
         val panel = ui.panel(padding = 14)
         val label = ui.label("", 20, bold = true)
         ui.add(panel, label)
-        for ((mode, title) in listOf(Mode.VPN to R.string.lab_vpn_active, Mode.Proxy to R.string.lab_proxy_active)) {
+        for ((mode, title) in listOf(Mode.VPN to R.string.r2_start_vpn, Mode.Proxy to R.string.r2_start_proxy)) {
             ui.add(panel, ui.actionRow(R.drawable.ic_power, getText(title)) { startIfIdle(mode) }, 8)
         }
         ui.add(panel, ui.actionRow(R.drawable.ic_close, getText(R.string.vpn_disconnect), danger = true) {

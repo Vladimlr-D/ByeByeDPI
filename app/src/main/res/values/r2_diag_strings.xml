@@ -16,7 +16,6 @@
     <string name="r2_diag_ethernet">Ethernet</string>
     <string name="r2_diag_external">Нейтральные зарубежные ресурсы</string>
     <string name="r2_diag_failed">Проверка не завершена</string>
-    <string name="r2_diag_group">%1$s · %2$s %3$s</string>
     <string name="r2_diag_group_count">Доступно %1$d из %2$d · всего %3$d</string>
     <string name="r2_diag_in_progress">Проверка выполняется</string>
     <string name="r2_diag_insufficient">Недостаточно данных</string>

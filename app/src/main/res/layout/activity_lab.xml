@@ -58,6 +58,7 @@
         app:itemTextAppearanceInactive="@style/R2NavLabel"
         app:itemIconTint="@color/lab_navigation"
         app:itemTextColor="@color/lab_navigation"
+        app:labelMaxLines="2"
         app:labelVisibilityMode="labeled"
         app:menu="@menu/menu_lab" />
 </LinearLayout>

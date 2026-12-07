@@ -245,7 +245,21 @@ private class AllowlistGroupView(
     activity: BaseActivity, private val index: Int, resources: List<String>,
 ) : DiagnosticViews(activity) {
     val card = card()
-    private val header = label("", 15f, true)
+    private val title = label(activity.getString(groupNames[index]), 15f, true)
+    private val count = label("", 12f).muted()
+    private val disclosure = label("", 18f, true).apply {
+        gravity = Gravity.CENTER
+        setTextColor(color(R.color.lab_accent))
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private val header = LinearLayout(activity).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        addView(column().apply {
+            addView(title)
+            addView(count)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(disclosure, LinearLayout.LayoutParams(dp(26), -2))
+    }
     private val details = column().apply { isVisible = false }
     private var expanded = false
     private var openResource: String? = null
@@ -253,8 +267,7 @@ private class AllowlistGroupView(
     private var previous: List<DiagnosticSample> = emptyList()
 
     init {
-        header.minimumHeight = dp(34)
-        header.gravity = Gravity.CENTER_VERTICAL
+        header.minimumHeight = dp(40)
         header.setOnClickListener {
             expanded = !expanded
             details.isVisible = expanded
@@ -285,8 +298,8 @@ private class AllowlistGroupView(
         val counts = if (unique.isEmpty()) activity.getString(R.string.r2_diag_resource_count, resources.size) else {
             activity.getString(R.string.r2_diag_group_count, unique.values.count { all -> all.all { it.result.accessible } }, unique.size, resources.size)
         }
-        val title = activity.getString(groupNames[index])
-        header.text = activity.getString(R.string.r2_diag_group, title, counts, if (expanded) "−" else "+")
+        count.text = counts
+        disclosure.text = if (expanded) "⌄" else "›"
     }
 
     private fun drawResources() {

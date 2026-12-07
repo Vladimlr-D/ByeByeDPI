@@ -80,7 +80,7 @@ internal data class ResearchReport(
     val outcome: ResearchOutcome? = null,
     val issue: String? = null,
     val engineVersion: String = "ba53229",
-    val algorithmVersion: Int = 2,
+    val algorithmVersion: Int = CURRENT_ALGORITHM,
     val reservedProbes: Int = 0,
 ) {
     val confirmed: List<ResearchMeasurement> get() = measurements
@@ -92,6 +92,10 @@ internal data class ResearchReport(
     val probesUsed: Int get() = measurements.sumOf { it.total }
     val candidatesChecked: Int get() = measurements.filter { it.phase != ResearchPhase.CONTROL }
         .map { it.command }.distinct().size
+
+    companion object {
+        const val CURRENT_ALGORITHM = 3
+    }
 }
 
 internal data class ResearchStatus(

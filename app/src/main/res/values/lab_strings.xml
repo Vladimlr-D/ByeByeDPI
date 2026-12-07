@@ -7,6 +7,8 @@
     <string name="lab_vpn">Управление VPN и прокси</string>
     <string name="lab_vpn_active">VPN NetEvolve активен</string>
     <string name="lab_proxy_active">Прокси NetEvolve активен</string>
+    <string name="r2_start_vpn">Запустить VPN</string>
+    <string name="r2_start_proxy">Запустить прокси</string>
     <string name="lab_disconnected">NetEvolve отключён</string>
     <string name="lab_transport_wifi">Wi‑Fi</string>
     <string name="lab_transport_cellular">Мобильная сеть</string>

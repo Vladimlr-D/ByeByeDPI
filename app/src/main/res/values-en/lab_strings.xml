@@ -7,6 +7,8 @@
     <string name="lab_vpn">VPN and proxy controls</string>
     <string name="lab_vpn_active">NetEvolve VPN is active</string>
     <string name="lab_proxy_active">NetEvolve proxy is active</string>
+    <string name="r2_start_vpn">Start VPN</string>
+    <string name="r2_start_proxy">Start proxy</string>
     <string name="lab_disconnected">NetEvolve is disconnected</string>
     <string name="lab_transport_wifi">Wi‑Fi</string>
     <string name="lab_transport_cellular">Mobile network</string>

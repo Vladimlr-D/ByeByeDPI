@@ -579,6 +579,10 @@ class DnsBenchmarkFragment : Fragment() {
             it.text = value
             it.isAllCaps = false
             it.minimumHeight = dp(48)
+            if (perRow) {
+                it.minWidth = 0
+                it.setPaddingRelative(dp(6), it.paddingTop, dp(6), it.paddingBottom)
+            }
             it.setOnClickListener { click() }
             addView(it, LinearLayout.LayoutParams(if (perRow) 0 else -1, -2, if (perRow) 1f else 0f))
         }
