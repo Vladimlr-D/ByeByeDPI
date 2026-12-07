@@ -2,6 +2,8 @@
 
 ## NetEvolve R4
 
+Текущая ветка использует утверждённый интерфейс 1825.
+
 Последний срез разработки — [NetEvolve R4](docs/R4_PROGRESS.md). Предыдущие результаты сохранены в документах соответствующих раундов.
 
 - Подтверждён форк `Vladimlr-D/ByeByeDPI` с родителем `romanvht/ByeByeDPI`. `lab/dashboard` продолжает `lab/bootstrap` от upstream `e0061427e7d1fea14b4178c908c5f8c2d60d8b3f`. Подмодули получены рекурсивно.

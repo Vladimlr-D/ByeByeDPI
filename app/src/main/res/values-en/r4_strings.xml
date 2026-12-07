@@ -69,16 +69,4 @@
     <string name="r4_guide_tests">Network tests</string>
     <string name="r4_guide_help">Context help</string>
     <string name="r4_guide_full">Full article</string>
-    <string name="r4_back_to_home">Back to Home</string>
-    <string name="r4_tools_data">Database, history, and cache cleanup</string>
-    <string name="r4_tools_diagnostics">Check the network and app</string>
-    <string name="r4_tools_latency">Test connection quality</string>
-    <string name="r4_tools_source">About the project</string>
-    <string name="r4_tools_guide">Features, terms, and settings</string>
-    <string name="r4_tools_stop">Stop application</string>
-    <string name="r4_home_monitor">Connection monitoring</string>
-    <plurals name="r4_folder_count">
-        <item quantity="one">%d strategy</item>
-        <item quantity="other">%d strategies</item>
-    </plurals>
 </resources>
