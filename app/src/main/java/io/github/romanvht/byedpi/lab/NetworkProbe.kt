@@ -23,7 +23,6 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -137,25 +136,21 @@ private suspend fun exchange(
     lastStage: ProbeStage,
     progress: ProbeProgress,
 ): ProbeResult = suspendCancellableCoroutine { continuation ->
-    val activeSocket = AtomicReference<Socket>()
-    continuation.invokeOnCancellation { activeSocket.getAndSet(null)?.closeQuietly() }
+    val owner = ProbeSocket()
+    continuation.invokeOnCancellation { owner.cancel() }
     try {
         probeExecutor.execute {
-            fun own(socket: Socket): Socket {
-                activeSocket.set(socket)
-                if (!continuation.isActive) {
-                    activeSocket.getAndSet(null)?.closeQuietly()
-                    throw SocketTimeoutException()
-                }
-                return socket
-            }
+            var raw: Socket? = null
+            var tls: SSLSocket? = null
             try {
                 progress.stage = ProbeStage.TCP
                 val tcpStart = SystemClock.elapsedRealtime()
                 var connected: Socket? = null
                 var lastError: IOException = SocketTimeoutException()
                 for ((index, address) in addresses.withIndex()) {
-                    val candidate = own(network.socketFactory.createSocket())
+                    val candidate = network.socketFactory.createSocket()
+                    if (!owner.acquire(candidate)) return@execute
+                    raw = candidate
                     try {
                         val remaining = progress.remaining()
                         // Leave time for an IPv4 fallback if the first address times out.
@@ -165,7 +160,8 @@ private suspend fun exchange(
                         break
                     } catch (failure: IOException) {
                         lastError = failure
-                        candidate.closeQuietly()
+                        owner.release(candidate)
+                        raw = null
                     }
                 }
                 val socket = connected ?: throw lastError
@@ -175,7 +171,8 @@ private suspend fun exchange(
                         progress.stage = ProbeStage.TLS
                         val tlsStart = SystemClock.elapsedRealtime()
                         val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-                        val ssl = own(factory.createSocket(socket, target.host, target.port, true)) as SSLSocket
+                        val ssl = factory.createSocket(socket, target.host, target.port, false) as SSLSocket
+                        tls = ssl
                         ssl.soTimeout = progress.remaining()
                         ssl.startHandshake()
                         if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(target.host, ssl.session)) {
@@ -198,7 +195,8 @@ private suspend fun exchange(
             } catch (failure: SecurityException) {
                 continuation.resume(progress.failure(ProbeError.IO))
             } finally {
-                activeSocket.getAndSet(null)?.closeQuietly()
+                try { tls?.close() } catch (_: IOException) { } catch (_: RuntimeException) { }
+                raw?.let(owner::release)
             }
         }
     } catch (_: RejectedExecutionException) {
@@ -221,10 +219,6 @@ private fun readHttpStatus(socket: Socket, target: ProbeTarget, progress: ProbeP
         line.append(value.toChar())
     }
     return null
-}
-
-private fun Socket.closeQuietly() {
-    try { close() } catch (_: IOException) { }
 }
 
 private fun IOException.asProbeError(): ProbeError = when {

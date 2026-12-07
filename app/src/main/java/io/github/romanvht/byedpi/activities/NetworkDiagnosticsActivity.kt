@@ -282,7 +282,7 @@ private class LatencyPanel(
             )
             results.addView(label(line, 13f, true).apply { setTextColor(plot.phaseColor(stage)) })
             val jitter = statistics.meanSuccessiveDifference
-            if (jitter != null) {
+            if (jitter?.isFinite() == true) {
                 results.addView(label(activity.getString(R.string.r2_diag_jitter, jitter), 12f).muted())
             }
         }

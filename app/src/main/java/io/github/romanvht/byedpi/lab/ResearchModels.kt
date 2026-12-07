@@ -2,6 +2,13 @@ package io.github.romanvht.byedpi.lab
 
 internal enum class ResearchPhase { CONTROL, SCREENING, VALIDATION, COMPARISON, MANUAL }
 internal enum class ResearchOutcome { TARGET, MANUAL_COMPLETE, TIME, BUDGET, RESPONSE_BUDGET, EXHAUSTED, STOPPED, NETWORK_CHANGED, INFRASTRUCTURE, INTERRUPTED }
+internal fun requireIsolatedProbeBatch(probes: List<ResearchProbe>, manual: Boolean) {
+    val socksFailures = probes.count { it.failure == ProbeFailure.SOCKS }
+    check(probes.isNotEmpty() && if (manual) socksFailures < probes.size else socksFailures == 0) {
+        "Isolated worker SOCKS protocol failures: $socksFailures/${probes.size} probes"
+    }
+}
+
 internal enum class ProbeFailure { SOCKS, CONNECT, DNS, TLS, CERTIFICATE, TIMEOUT, HTTP_STATUS, RESPONSE, IO }
 
 internal data class ResearchResource(val url: String, val category: String)

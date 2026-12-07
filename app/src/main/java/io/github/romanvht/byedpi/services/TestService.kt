@@ -396,7 +396,7 @@ class TestService : Service() {
                             }
                         }
                         if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
-                        check(probes.any { it.failure != ProbeFailure.SOCKS }) { "No probes reached the isolated SOCKS listener" }
+                        requireIsolatedProbeBatch(probes, manual = phase == ResearchPhase.MANUAL)
                         ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
                             probes, argv.joinToString(" "), applied.processId)
                     } finally {

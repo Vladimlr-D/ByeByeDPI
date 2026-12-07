@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { createServer as tcpServer } from 'node:net';
+import { createConnection, createServer as tcpServer } from 'node:net';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -43,6 +44,36 @@ async function request(proxyPort, endpointPort, resolveAtProxy = false) {
     assert.equal(stdout, 'NetEvolve local control');
 }
 
+async function checkConnectFraming(proxyPort, endpointPort, split) {
+    const client = createConnection(proxyPort, '127.0.0.1');
+    const data = client[Symbol.asyncIterator]();
+    client.setTimeout(3000, () => client.destroy(new Error('SOCKS framing control timed out')));
+    try {
+        await once(client, 'connect');
+        client.write(Buffer.from([5, 1, 0]));
+        const greeting = await data.next();
+        assert.deepEqual(greeting.value, Buffer.from([5, 0]));
+        const hostname = Buffer.from('localhost');
+        const address = Buffer.from([endpointPort >> 8, endpointPort & 255]);
+        const header = Buffer.from([5, 1, 0, 3, hostname.length]);
+        client.write(split ? header : Buffer.concat([header, hostname, address]));
+        const reply = await data.next();
+        if (split) {
+            assert.ok(reply.done || (reply.value?.[0] === 5 && reply.value?.[1] === 1),
+                'Pinned parser accepted a partial CONNECT frame');
+        } else {
+            assert.equal(reply.value?.[0], 5);
+            assert.equal(reply.value?.[1], 0);
+            client.write('GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n');
+            const chunks = [];
+            for await (const chunk of client) chunks.push(chunk);
+            assert.match(Buffer.concat(chunks).toString(), /NetEvolve local control/);
+        }
+    } finally {
+        client.destroy();
+    }
+}
+
 async function start(port, endpoint, flags) {
     const child = spawn(binary, ['--ip', '127.0.0.1', '--port', String(port), ...flags], { stdio: 'ignore' });
     workers.push(child);
@@ -77,6 +108,8 @@ try {
     const relative = ['-d1', '-s6+s', '-s15+s', '-s20+s', '-s30+s'];
     const first = await start(candidate, endpoint, relative);
     await request(candidate, endpoint, true);
+    await checkConnectFraming(candidate, endpoint, true);
+    await checkConnectFraming(candidate, endpoint, false);
     await stop(first, 'SIGKILL');
     await assert.rejects(request(candidate, endpoint));
     await request(working, endpoint, true);
@@ -87,7 +120,7 @@ try {
     await assert.rejects(request(candidate, endpoint, true));
     await request(working, endpoint, true);
     await stop(next, 'SIGTERM');
-    console.log('PASS relative arguments, SOCKS routing, changed candidate, endpoint reuse, worker isolation');
+    console.log('PASS relative arguments, SOCKS routing and CONNECT framing, changed candidate, endpoint reuse, worker isolation');
 } finally {
     await Promise.all(workers.map(worker => stop(worker, 'SIGKILL')));
     server.close();

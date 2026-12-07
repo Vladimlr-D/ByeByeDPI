@@ -58,7 +58,7 @@
     <string name="r2_diag_failures">Неудачи: %1$d из %2$d (%3$d%%)</string>
     <string name="r2_diag_history">История измерений</string>
     <string name="r2_diag_interval">Интервал, мс</string>
-    <string name="r2_diag_jitter">Джиттер %1$d мс</string>
+    <string name="r2_diag_jitter">Джиттер %1$.1f мс</string>
     <string name="r2_diag_jitter_formula">Джиттер — средняя абсолютная разница соседних успешных замеров.</string>
     <string name="r2_diag_latency_results">Результаты задержек</string>
     <string name="r2_diag_latency_run">Измерить задержки</string>

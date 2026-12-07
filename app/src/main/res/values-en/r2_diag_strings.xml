@@ -58,7 +58,7 @@
     <string name="r2_diag_failures">Failures: %1$d of %2$d (%3$d%%)</string>
     <string name="r2_diag_history">Measurement history</string>
     <string name="r2_diag_interval">Interval, ms</string>
-    <string name="r2_diag_jitter">Jitter %1$d ms</string>
+    <string name="r2_diag_jitter">Jitter %1$.1f ms</string>
     <string name="r2_diag_jitter_formula">Jitter is the mean absolute difference between consecutive successful samples.</string>
     <string name="r2_diag_latency_results">Latency results</string>
     <string name="r2_diag_latency_run">Measure latency</string>
