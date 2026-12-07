@@ -46,4 +46,5 @@
     <string name="r3_list_io">Не удалось открыть или сохранить список</string>
     <string name="r3_list_reset_confirm">Восстановить заводские списки? Пользовательские списки будут сохранены.</string>
     <string name="r3_list_delete_confirm">Удалить этот список из каталога?</string>
+    <string name="r3_list_service_unsupported">Требуют отдельной проверки DNS или QUIC: %1$s. HTTP-пробы исключены.</string>
 </resources>

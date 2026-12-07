@@ -46,4 +46,5 @@
     <string name="r3_list_io">Could not open or save the list</string>
     <string name="r3_list_reset_confirm">Restore factory lists? Custom lists will be kept.</string>
     <string name="r3_list_delete_confirm">Remove this list from the catalog?</string>
+    <string name="r3_list_service_unsupported">Require a separate DNS or QUIC test: %1$s. HTTP probes are excluded.</string>
 </resources>

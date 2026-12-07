@@ -50,6 +50,13 @@ internal object ResourceList {
     }
 }
 
+/** These factory endpoints need DNS or QUIC measurements of their own. */
+internal fun unsupportedHttpControls(list: io.github.romanvht.byedpi.data.DomainList): Set<String> =
+    if (list.id == "cloudflare_universal" && list.isBuiltIn && !list.isModified) {
+        setOf("cloudflare-dns.com", "one.one.one.one", "h3.speed.cloudflare.com", "cloudflare-quic.com")
+            .intersect(list.domains.toSet())
+    } else emptySet()
+
 internal fun resourceListEditor(context: Context, initial: String): AppCompatEditText =
     AppCompatEditText(context).apply {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or

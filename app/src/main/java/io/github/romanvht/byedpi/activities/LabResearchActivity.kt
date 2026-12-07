@@ -49,6 +49,7 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var summaryTime: TextView
     private lateinit var summaryProfile: TextView
     private lateinit var connectionLine: TextView
+    private lateinit var exclusions: TextView
     private lateinit var panel: LinearLayout
     private lateinit var form: LinearLayout
     private lateinit var status: LinearLayout
@@ -117,6 +118,8 @@ class LabResearchActivity : BaseActivity() {
         ui.add(intro, connectionLine, 5)
         ui.add(form, intro, 8)
         appButton = form.button(R.string.audit_target_app) { chooseTargetApplication() }
+        exclusions = ui.label("", 12, R.color.lab_muted).apply { isVisible = false }
+        ui.add(form, exclusions, 4)
         ui.add(form, ui.row().apply {
             ui.equal(this, smartMetric(R.string.r2_goal, { summaryGoal = it }, ::revealAdvanced))
             ui.equal(this, smartMetric(R.string.r2_duration_minutes, { summaryTime = it }, ::revealAdvanced), 6)
@@ -254,11 +257,16 @@ class LabResearchActivity : BaseActivity() {
     private fun updateResourceLabel() {
         listButton.text = getString(R.string.r2_resources_count, availableLists.count { it.id in selectedLists },
             selectedResources().size)
+        val excluded = availableLists.filter { it.id in selectedLists }.flatMap { unsupportedHttpControls(it) }.distinct()
+        exclusions.isVisible = excluded.isNotEmpty()
+        if (excluded.isNotEmpty()) exclusions.text = getString(R.string.r3_list_service_unsupported, excluded.joinToString(", "))
     }
 
     private fun selectedResources(): List<ResearchResource> = availableLists.filter { it.id in selectedLists }
         .flatMap { list ->
-            list.domains.mapIndexedNotNull { index, value ->
+            val unsupported = unsupportedHttpControls(list)
+        list.domains.mapIndexedNotNull { index, value ->
+            if (value in unsupported) return@mapIndexedNotNull null
                 // Keep original category boundaries only for the unmodified supplied preset.
                 val category = if (list.id == "youtube_universal" && list.isBuiltIn && !list.isModified) {
                     when (index) {

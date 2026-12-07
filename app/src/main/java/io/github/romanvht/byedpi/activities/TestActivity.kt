@@ -198,7 +198,9 @@ class TestActivity : BaseActivity() {
     private fun requestedCommands() = commands.text?.toString().orEmpty().lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
 
     private fun selectedResources() = lists.filter { it.id in picked }.flatMap { list ->
+        val unsupported = unsupportedHttpControls(list)
         list.domains.mapIndexedNotNull { index, value ->
+            if (value in unsupported) return@mapIndexedNotNull null
             val resource = ResourceList.parse(value, ResourceKind.HTTP).entries.singleOrNull() ?: return@mapIndexedNotNull null
             val url = if (resource.startsWith("http://") || resource.startsWith("https://")) resource else "https://$resource"
             val category = if (list.id == "youtube_universal" && !list.isModified) when (index) {
@@ -213,7 +215,9 @@ class TestActivity : BaseActivity() {
     private fun updatePlan() {
         val count = selectedResources().size
         profileButton.text = profileLabel(profile)
-        planned.text = getString(R.string.r3_manual_plan, count, count * profile.repeats, requestedCommands().size)
+        val excluded = lists.filter { it.id in picked }.flatMap { unsupportedHttpControls(it) }.distinct()
+        val totals = getString(R.string.r3_manual_plan, count, count * profile.repeats, requestedCommands().size)
+        planned.text = if (excluded.isEmpty()) totals else "$totals\n${getString(R.string.r3_list_service_unsupported, excluded.joinToString(", "))}"
     }
 
     private fun startOrStop() {
