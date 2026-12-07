@@ -204,7 +204,7 @@ internal class NativeSession(
                 val engine = withContext(Dispatchers.IO) { ByeDpiProxy() }
                 proxy = engine
                 proxyThread = runNative("ByeDPI") { engine.startProxy(config.args.toTypedArray()) }
-                withTimeout(START_TIMEOUT) { awaitProxy(config.host, config.port) }
+                withTimeout(START_TIMEOUT) { awaitProxy(engine, config.host, config.port) }
                 createTunnel?.let { create ->
                     val fd = create(config)
                     tunFd = fd
@@ -245,21 +245,23 @@ internal class NativeSession(
         handler.post { if (state != EngineProtocol.STATE_STOPPING) fail(error) }
     }
 
-    private suspend fun awaitProxy(host: String, port: Int) {
-        val address = when (host) {
+    private suspend fun awaitProxy(engine: ByeDpiProxy, host: String, port: Int) {
+        val listenAddress = host.removeSurrounding("[", "]")
+        val address = when (listenAddress) {
             "0.0.0.0" -> "127.0.0.1"
-            "::", "[::]" -> "::1"
-            else -> host
+            "::" -> "::1"
+            else -> listenAddress
         }
         while (true) {
             val ready = withContext(Dispatchers.IO) {
+                if (!engine.ownsListener(listenAddress, port)) return@withContext false
                 try {
                     Socket().use { socket ->
                         socket.connect(InetSocketAddress(address, port), PROBE_TIMEOUT)
                         socket.soTimeout = PROBE_TIMEOUT
                         socket.getOutputStream().write(byteArrayOf(5, 1, 0))
                         val input = socket.getInputStream()
-                        input.read() == 5 && input.read() == 0
+                        input.read() == 5 && input.read() == 0 && engine.ownsListener(listenAddress, port)
                     }
                 } catch (_: IOException) {
                     false

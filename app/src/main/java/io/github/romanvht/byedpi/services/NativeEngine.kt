@@ -202,6 +202,11 @@ internal class NativeEngine(
 
     suspend fun start(configuration: Configuration) {
         connect(launchService = !serviceStarted)
+        // A test handle belongs to one configuration. A live previous worker
+        // acknowledging HELLO cannot stand in for the candidate being measured.
+        check(foreground || state == EngineProtocol.STATE_IDLE && !startSent) {
+            "The isolated test worker already has a configuration"
+        }
         if (state == EngineProtocol.STATE_IDLE && !startSent) {
             require(configuration.args.isNotEmpty()) { "Proxy arguments are empty" }
             validateEndpoint(configuration.host, configuration.port)
