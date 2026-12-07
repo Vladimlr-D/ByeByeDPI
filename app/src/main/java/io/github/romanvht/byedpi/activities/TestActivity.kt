@@ -153,14 +153,23 @@ class TestActivity : BaseActivity() {
     private fun renderCatalog() {
         catalog.removeAllViews()
         ui.add(catalog, ui.label(getText(R.string.r2_resource_lists), bold = true))
-        for (list in lists) {
-            if (list.isBuiltIn && list.id !in DomainListUtils.universalNames && !list.isModified && list.id !in picked) continue
-            catalog.addView(CheckBox(this).apply {
-                text = "${list.name} · ${list.domains.size}"
-                isChecked = list.id in picked
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked) picked.add(list.id) else picked.remove(list.id)
-                    updatePlan()
+        val order = DomainListUtils.universalNames.keys.toList()
+        val visible = lists.filter { list ->
+            !list.isBuiltIn || list.id in order || list.isModified || list.id in picked
+        }.sortedBy { list -> order.indexOf(list.id).takeIf { it >= 0 } ?: order.size }
+        for (pair in visible.chunked(2)) {
+            ui.add(catalog, ui.row().apply {
+                for ((index, list) in pair.withIndex()) {
+                    ui.equal(this, CheckBox(this@TestActivity).apply {
+                        text = "${list.name} · ${list.domains.size}"
+                        textSize = 12f
+                        minHeight = ui.dp(44)
+                        isChecked = list.id in picked
+                        setOnCheckedChangeListener { _, checked ->
+                            if (checked) picked.add(list.id) else picked.remove(list.id)
+                            updatePlan()
+                        }
+                    }, if (index == 0) 0 else 6)
                 }
             })
         }
@@ -341,6 +350,7 @@ class TestActivity : BaseActivity() {
     private fun button(title: Int, action: () -> Unit) = MaterialButton(this).apply {
         setText(title)
         isAllCaps = false
+        ui.styleR3Button(this, primary = title == R.string.test_start)
         setOnClickListener { action() }
     }
 

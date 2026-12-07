@@ -87,6 +87,34 @@ internal class R2Ui(private val context: Context) {
         }
     }
 
+    fun styleR3Button(button: com.google.android.material.button.MaterialButton, primary: Boolean) {
+        val dark = !context.resources.getBoolean(R.bool.netevolve_light)
+        button.cornerRadius = dp(9)
+        button.strokeWidth = dp(1)
+        val fill = color(if (primary) R.color.r2_highlight_surface else R.color.lab_surface)
+        val stroke = color(if (primary) R.color.r2_highlight_border else R.color.lab_border)
+        val ink = color(if (primary) R.color.lab_accent else R.color.lab_text)
+        val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
+        if (!dark && primary) {
+            button.backgroundTintList = null
+            val gradient = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(0, 143, 157), Color.rgb(103, 88, 197))).apply { cornerRadius = dp(9).toFloat() }
+            val blocked = GradientDrawable().apply {
+                cornerRadius = dp(9).toFloat()
+                setColor(color(R.color.lab_surface))
+            }
+            button.background = android.graphics.drawable.StateListDrawable().apply {
+                addState(states[0], blocked)
+                addState(states[1], RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), gradient, null))
+            }
+            button.setTextColor(ColorStateList(states, intArrayOf(color(R.color.lab_muted), Color.WHITE)))
+        } else {
+            button.strokeColor = ColorStateList.valueOf(stroke)
+            button.backgroundTintList = ColorStateList(states, intArrayOf(color(R.color.lab_surface), fill))
+            button.setTextColor(ColorStateList(states, intArrayOf(color(R.color.lab_muted), ink)))
+        }
+    }
+
     fun clickable(view: View, action: () -> Unit) {
         view.isFocusable = true
         view.isClickable = true

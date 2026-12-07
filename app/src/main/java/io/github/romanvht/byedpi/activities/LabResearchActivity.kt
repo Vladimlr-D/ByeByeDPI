@@ -798,6 +798,7 @@ class LabResearchActivity : BaseActivity() {
         MaterialButton(this@LabResearchActivity).apply {
             setText(resource)
             isAllCaps = false
+            ui.styleR3Button(this, primary = resource == R.string.r3_start_create || resource == R.string.r3_start_improve)
             setOnClickListener { click() }
             this@button.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
