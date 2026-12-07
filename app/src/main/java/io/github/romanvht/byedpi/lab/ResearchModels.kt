@@ -90,6 +90,8 @@ internal data class ResearchMeasurement(
     val probes: List<ResearchProbe>,
     val engine: String,
     val activePid: Int,
+    val expectedResources: List<ResearchResource>? = null,
+    val scoringVersion: Int? = null,
 ) {
     val successes: Int get() = probes.count { it.success }
     val total: Int get() = probes.size
@@ -98,24 +100,17 @@ internal data class ResearchMeasurement(
     fun meets(goal: Int): Boolean = total > 0 && probes.groupBy { it.category }.values.all { group ->
         group.count { it.success } * 100L >= goal.toLong() * group.size
     }
-    val completeResourceStability: Double? get() {
-        val series = probes.groupBy { it.category to it.url }.values
-        if (series.isEmpty() || series.any { it.size != profile.repeats }) return null
-        return series.count { it.all(ResearchProbe::success) } * 100.0 / series.size
-    }
+    val completeResourceStability: Double? get() = assessment().stability
 
     fun meetsTarget(plan: ResearchPlan): Boolean {
+        val expected = expectedResources ?: plan.resources
+        val weakest = assessment(expected = expected).weakestCategoryStability ?: return false
         if (plan.stopRules == null) return meets(plan.targetPercent)
-        val target = plan.stopRules.stabilityTenths ?: return false
-        return probes.isNotEmpty() && probes.groupBy { it.category }.values.all { category ->
-            val series = category.groupBy { it.url }.values
-            val stable = series.count { it.size == profile.repeats && it.all(ResearchProbe::success) }
-            stable * 1000L >= target.toLong() * series.size
-        }
+        val threshold = plan.stopRules.stabilityTenths ?: return false
+        return weakest * 10 >= threshold
     }
 
-    val medianMs: Long? get() = probes.filter { it.success }.map { it.elapsedMs }.sorted()
-        .let { durations -> durations.getOrNull((durations.size - 1) / 2) }
+    val medianMs: Long? get() = assessment().latencyP50Ms
 }
 
 internal data class ResearchReport(
@@ -133,10 +128,21 @@ internal data class ResearchReport(
     val updatedAt: Long? = null,
     val manualPending: ResearchMeasurement? = null,
 ) {
-    fun ranking(measurement: ResearchMeasurement): Double =
-        if (algorithmVersion < MULTIFACTOR_ALGORITHM) measurement.score
-        else measurement.assessment(plan.expert ?: ResearchExpert()).networkRating
-            ?: measurement.weakestCategoryReachability() ?: 0.0
+    fun assessment(measurement: ResearchMeasurement): ResearchAssessment {
+        val expected = measurement.expectedResources ?: if (
+            measurement.phase == ResearchPhase.SCREENING && algorithmVersion >= STRATIFIED_ALGORITHM && plan.stopRules != null
+        ) {
+            screeningResources(plan.resources, plan.seed, measurement.generation)
+        } else plan.resources
+        return measurement.assessment(plan.expert ?: ResearchExpert(), expected)
+    }
+
+    fun ranking(measurement: ResearchMeasurement): Double {
+        val result = assessment(measurement)
+        if (result.validity != MeasurementValidity.VALID) return Double.NEGATIVE_INFINITY
+        return if (algorithmVersion < MULTIFACTOR_ALGORITHM) measurement.score
+        else result.networkRating ?: Double.NEGATIVE_INFINITY
+    }
 
     val comparisonProfile: ResearchProfile get() = plan.profile ?: ResearchProfile.precise
 
@@ -144,7 +150,8 @@ internal data class ResearchReport(
 
     val confirmed: List<ResearchMeasurement> get() = measurements
         .filter { it.phase == ResearchPhase.VALIDATION &&
-            (algorithmVersion < MULTIFACTOR_ALGORITHM || it.profile == comparisonProfile) }
+            (algorithmVersion < MULTIFACTOR_ALGORITHM || it.profile == comparisonProfile) &&
+            assessment(it).validity == MeasurementValidity.VALID }
         .groupBy { Triple(it.command, it.generation, it.profile) }.values.filter { it.size >= 2 }.map { attempts ->
             attempts.takeLast(2).minBy(::ranking)
         }.sortedWith(compareByDescending<ResearchMeasurement>(::ranking).thenBy { it.medianMs ?: Long.MAX_VALUE })
@@ -157,7 +164,7 @@ internal data class ResearchReport(
     companion object {
         const val MULTIFACTOR_ALGORITHM = 4
         const val STRATIFIED_ALGORITHM = 5
-        const val CURRENT_ALGORITHM = STRATIFIED_ALGORITHM
+        const val CURRENT_ALGORITHM = 6
     }
 }
 
@@ -171,6 +178,9 @@ internal data class ResearchStatus(
     val manualProgress: ResearchMeasurement? = null,
     val workerPid: Int? = null,
     val pausing: Boolean = false,
+    val resetting: Boolean = false,
+    val lastResetId: String? = null,
+    val stopConfirmed: Boolean = true,
 )
 
 internal val ResearchReport.canResume: Boolean get() = when (outcome) {

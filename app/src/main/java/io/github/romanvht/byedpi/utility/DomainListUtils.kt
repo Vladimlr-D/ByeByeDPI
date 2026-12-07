@@ -12,13 +12,13 @@ object DomainListUtils {
 
     private val gson = Gson()
 
-    val universalNames = linkedMapOf(
-        "youtube_universal" to "YouTube Universal",
-        "telegram_universal" to "Telegram Universal",
-        "discord_universal" to "Discord Universal",
-        "instagram_universal" to "Instagram Universal",
-        "speedtest_universal" to "Speedtest Universal",
-        "cloudflare_universal" to "Cloudflare Universal",
+    val factoryNames = linkedMapOf(
+        "youtube_universal" to "YouTube",
+        "telegram_universal" to "Telegram",
+        "discord_universal" to "Discord",
+        "instagram_universal" to "Instagram",
+        "speedtest_universal" to "Speedtest",
+        "cloudflare_universal" to "Cloudflare",
     )
 
     private fun factoryId(file: String): String {
@@ -42,7 +42,7 @@ object DomainListUtils {
             val id = factoryId(assetFile)
             val existing = builtInMap[id]
             // Keep legacy assets addressable for old references and imports.
-            if (existing != null && id !in universalNames) continue
+            if (existing != null && id !in factoryNames) continue
             if (currentLists.any { it.id == id && !it.isBuiltIn }) continue
 
             val domains = context.assets.open(assetFile)
@@ -56,7 +56,7 @@ object DomainListUtils {
                     currentLists.add(
                         DomainList(
                             id = id,
-                            name = universalNames[id] ?: id.replaceFirstChar { it.uppercase() },
+                            name = factoryNames[id] ?: id.replaceFirstChar { it.uppercase() },
                             domains = domains,
                             isActive = id == "youtube_universal",
                             isBuiltIn = true
@@ -76,7 +76,7 @@ object DomainListUtils {
                     val index = currentLists.indexOfFirst { it.id == id }
 
                     currentLists[index] = existing.copy(
-                        name = universalNames[id] ?: existing.name,
+                        name = factoryNames[id]?.takeIf { existing.name == "$it Universal" } ?: existing.name,
                         domains = domains
                     )
                 }
@@ -105,10 +105,26 @@ object DomainListUtils {
     }
 
     fun catalog(lists: List<DomainList>, retainedIds: Set<String> = emptySet()): List<DomainList> =
-        lists.filter { !it.isDeleted && (!it.isBuiltIn || it.isModified || it.id in universalNames || it.id in retainedIds) }
+        lists.filter { !it.isDeleted && (!it.isBuiltIn || it.isModified || it.id in factoryNames || it.id in retainedIds) }
             .sortedWith(compareBy<DomainList> { !it.isBuiltIn || it.isModified }
-                .thenBy { universalNames.keys.indexOf(it.id).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE }
+                .thenBy { factoryNames.keys.indexOf(it.id).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+
+    /** Preserve old name references and allow unambiguous references by factory ID. */
+    internal fun hostListReferences(lists: List<DomainList>): Map<String, List<String>> = buildMap {
+        val active = lists.filterNot(DomainList::isDeleted)
+        active.sortedBy { it.isBuiltIn && !it.isModified && it.id in factoryNames }.forEach { list ->
+            putIfAbsent(list.name, list.domains)
+        }
+        active.forEach { list ->
+            putIfAbsent(list.id, list.domains)
+            val former = factoryNames[list.id]?.takeIf { list.isBuiltIn }?.let { "$it Universal" }
+            if (former != null) putIfAbsent(former, list.domains)
+        }
+    }
+
+    internal fun resolveHostList(references: Map<String, List<String>>, name: String): List<String> =
+        references.entries.firstOrNull { it.key.equals(name.trim(), ignoreCase = true) }?.value.orEmpty()
 
     fun getActiveDomains(context: Context): List<String> {
         return getLists(context).filter { it.isActive }.flatMap { it.domains }.distinct()
@@ -225,7 +241,7 @@ object DomainListUtils {
     @Synchronized
     fun resetLists(context: Context) {
         val lists = readLists(context) ?: return
-        saveLists(context, lists.filterNot { it.isBuiltIn && !it.isModified && it.id in universalNames })
+        saveLists(context, lists.filterNot { it.isBuiltIn && !it.isModified && it.id in factoryNames })
         syncLists(context)
     }
 }

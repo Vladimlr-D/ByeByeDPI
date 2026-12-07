@@ -256,7 +256,7 @@ class TestActivity : BaseActivity() {
             .putStringSet("r3_manual_lists", picked.toSet()).putString("r3_manual_profile", gson.toJson(profile)).apply()
         val plan = ResearchPlan(false, "", 0, resources, selected.map(DomainList::name), profile, 100,
             1_800, (count * 2).coerceAtMost(12_000).toInt(), network.label, network.handle,
-            emptyList(), lists.associate { it.name to it.domains }, profile.sni,
+            emptyList(), DomainListUtils.hostListReferences(lists), profile.sni,
             context = ResearchContext(null, null, null, network.carrierCode, selected.map(DomainList::id)),
             manualCommands = input)
         val report = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(), plan)
@@ -298,6 +298,12 @@ class TestActivity : BaseActivity() {
             val expected = report.plan.resources.size * row.profile.repeats
             ui.add(card, ui.label(row.command, 13, bold = true).apply { typeface = Typeface.MONOSPACE })
             ui.add(card, ui.label(getString(R.string.r3_manual_results, row.total, expected, row.successes), 13), 5)
+            val assessment = report.assessment(row)
+            if (assessment.validity == MeasurementValidity.VALID) {
+                val stability = assessment.stability?.let(::localizedResearchPercent).orEmpty()
+                val availability = assessment.availability?.let(::localizedResearchPercent).orEmpty()
+                ui.add(card, ui.label(getString(R.string.r5_manual_scoring, stability, availability), 12, R.color.lab_muted), 2)
+            }
             ui.add(card, LinearProgressIndicator(this).apply {
                 max = expected.coerceAtLeast(1)
                 progress = row.total.coerceIn(0, max)

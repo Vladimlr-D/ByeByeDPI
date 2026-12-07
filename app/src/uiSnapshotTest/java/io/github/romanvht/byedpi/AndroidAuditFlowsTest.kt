@@ -117,7 +117,7 @@ class AndroidAuditFlowsTest {
         assertTrue(util.addList(app, "My lists", listOf("example.org")))
         util.resetLists(app)
         val reset = util.catalog(util.getLists(app))
-        assertEquals(6, reset.count { it.id in util.universalNames })
+        assertEquals(6, reset.count { it.id in util.factoryNames })
         assertTrue(reset.any { it.id == legacy.id && it.name == "Personal archive" && it.domains == listOf("private.example") })
         assertTrue(reset.any { it.name == "My lists" && it.domains == listOf("example.org") })
     }
@@ -159,6 +159,59 @@ class AndroidAuditFlowsTest {
             activity.finish()
             assertEquals(selected, app.getPreferences().getStringSet("selected_apps", emptySet()))
         }
+    }
+
+    @Test fun factoryNamesMigrateWithoutBreakingHistoricReferences() {
+        val context = RuntimeEnvironment.getApplication()
+        val catalog = io.github.romanvht.byedpi.utility.DomainListUtils
+        catalog.syncLists(context)
+        val before = catalog.getAllLists(context)
+        val factory = before.filter { it.id in catalog.factoryNames }
+        assertEquals(catalog.factoryNames.values.toSet(), factory.map { it.name }.toSet())
+        val youtube = factory.single { it.id == "youtube_universal" }
+        val export = before.map {
+            when (it.id) {
+                youtube.id -> it.copy(name = "YouTube Universal")
+                "telegram_universal" -> it.copy(name = "My Telegram", isModified = true)
+                else -> it
+            }
+        }
+        catalog.saveLists(context, export)
+        repeat(2) { catalog.syncLists(context) }
+        val migrated = catalog.getLists(context)
+        assertEquals(before.map { it.id }, migrated.map { it.id })
+        assertEquals(before.map { it.domains }, migrated.map { it.domains })
+        assertEquals("YouTube", migrated.single { it.id == youtube.id }.name)
+        assertEquals("My Telegram", migrated.single { it.id == "telegram_universal" }.name)
+        val refs = catalog.hostListReferences(migrated)
+        assertEquals(youtube.domains, catalog.resolveHostList(refs, "YouTube Universal"))
+        assertEquals(youtube.domains, catalog.resolveHostList(refs, "youtube_universal"))
+        assertEquals(migrated.single { it.id == "youtube" }.domains, catalog.resolveHostList(refs, "YouTube"))
+    }
+
+    @Test fun researchResetClearsOnlyCurrentDraftAndDoesNotRestoreOlderRuns() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val store = ResearchStore(app)
+        val time = System.currentTimeMillis()
+        val archived = report(time - 500, improve = false, ResearchOutcome.TARGET)
+        val draft = report(time - 100, improve = false, ResearchOutcome.PAUSED)
+        val improvement = report(time - 50, improve = true, ResearchOutcome.STOPPED)
+        listOf(archived, draft, improvement).forEach { store.write(it) }
+        store.resetCurrent(draft)
+
+        val reopened = ResearchStore(app)
+        assertTrue(reopened.history(false, currentOnly = true).isEmpty())
+        assertEquals(archived.id, reopened.history(false).single().id)
+        assertEquals(improvement.id, reopened.history(true, currentOnly = true).single().id)
+        reopened.write(draft)
+        assertEquals(archived.id, reopened.history(false).single().id)
+
+        val next = report(time + 100, improve = false, ResearchOutcome.TIME)
+        reopened.write(next)
+        assertEquals(next.id, reopened.history(false, currentOnly = true).single().id)
+        reopened.resetCurrent(next, now = time + 10_000)
+        assertTrue(reopened.history(false, currentOnly = true).isEmpty())
+        assertEquals(setOf(archived.id, next.id), reopened.history(false).map { it.id }.toSet())
     }
 
     private fun descendants(view: View): Sequence<View> = sequence {

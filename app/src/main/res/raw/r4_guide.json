@@ -208,12 +208,12 @@
     "ru": {
       "title": "Фильтр приложений и каталоги",
       "summary": "Фильтр VPN задаёт набор приложений, а каталог доменов определяет ресурсы исследования.",
-      "details": "Morphe автоматически получает предложение YouTube Universal. Явная привязка имеет приоритет. Выбор нескольких приложений в фильтре сохраняется после подтверждения. Параллельное применение разных стратегий по UID ещё требуется реализовать и проверить."
+      "details": "Morphe автоматически получает предложение YouTube. Явная привязка имеет приоритет. Выбор нескольких приложений в фильтре сохраняется после подтверждения. Параллельное применение разных стратегий по UID ещё требуется реализовать и проверить."
     },
     "en": {
       "title": "App filters and domain catalogs",
       "summary": "The VPN filter selects apps, while a domain catalog determines research targets.",
-      "details": "Morphe receives YouTube Universal as its default suggestion. Explicit mappings take priority. Changes to the multi-app filter are saved on confirmation. Applying different strategies simultaneously by UID still requires implementation and verification."
+      "details": "Morphe receives YouTube as its default suggestion. Explicit mappings take priority. Changes to the multi-app filter are saved on confirmation. Applying different strategies simultaneously by UID still requires implementation and verification."
     }
   },
   {

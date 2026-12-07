@@ -120,7 +120,7 @@ class ConnectionAnalyticsActivity : BaseActivity() {
                         fun label(value: Double?) = value?.let { percent.format(it / 100) } ?: "—"
                         ui.add(results, ui.label("${newest.network} · ${DateFormat.getDateTimeInstance().format(Date(newest.capturedAt))}"))
                         ui.add(results, ui.label(getString(R.string.r3_monitor_statistics, label(info.availability),
-                            label(newest.measured.completeResourceStability), info.latencyP50Ms?.toString() ?: "—", info.latencyP95Ms?.toString() ?: "—")), 5)
+                            label(info.stability), info.latencyP50Ms?.toString() ?: "—", info.latencyP95Ms?.toString() ?: "—")), 5)
                         ui.add(results, ui.label(getString(R.string.r3_manual_results, newest.measured.total,
                             newest.measured.total, newest.measured.successes), 13), 5)
                         val sameWorker = cycles.filter { it.workerPid == newest.workerPid && it.networkHandle == newest.networkHandle &&

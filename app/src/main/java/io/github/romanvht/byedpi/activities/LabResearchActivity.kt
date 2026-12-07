@@ -218,11 +218,12 @@ class LabResearchActivity : BaseActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 TestService.research.collect { state ->
+                    if (latest?.id == state.lastResetId) latest = null
                     if (state.report?.isManual == false && state.report.plan.improve == improve) {
                         latest = state.report
                         renderStatus(state)
                     } else {
-                        renderStatus(ResearchStatus(latest, running = state.running, stopping = state.stopping))
+                        renderStatus(ResearchStatus(latest, running = state.running, stopping = state.stopping, resetting = state.resetting))
                     }
                 }
             }
@@ -239,7 +240,7 @@ class LabResearchActivity : BaseActivity() {
             updateResourceLabel()
             updateTargetLabels()
             if (latest == null) {
-                latest = loadHistory().firstOrNull()
+                latest = store.history(improve, currentOnly = true).firstOrNull()?.afterProcessRestart()
                 if (!TestService.isRunning) renderStatus(ResearchStatus(latest))
             }
         }
@@ -275,7 +276,7 @@ class LabResearchActivity : BaseActivity() {
         if (catalog.isEmpty()) return
         val current = selectedLists.toMutableSet()
         AlertDialog.Builder(this).setTitle(R.string.r2_resource_lists).setMultiChoiceItems(
-            catalog.map { "${listLabel(it)} · ${it.domains.size}" }.toTypedArray(),
+            catalog.map { "${it.name} · ${it.domains.size}" }.toTypedArray(),
             catalog.map { it.id in selectedLists }.toBooleanArray(),
         ) { _, position, checked ->
             val id = catalog[position].id
@@ -287,12 +288,6 @@ class LabResearchActivity : BaseActivity() {
         }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
-    private fun listLabel(list: DomainList) = if (list.isBuiltIn && !list.isModified) when (list.id) {
-        "youtube_universal" -> "YouTube Universal"
-        "telegram_universal" -> "Telegram Universal"
-        "speedtest_universal" -> "Speedtest Universal"
-        else -> list.name
-    } else list.name
 
     private fun updateResourceLabel() {
         listButton.text = getString(R.string.r2_resources_count, availableLists.count { it.id in selectedLists },
@@ -404,9 +399,9 @@ class LabResearchActivity : BaseActivity() {
         val templates = if (improve) emptyList() else HistoryUtils(this).getHistory().map { it.text } +
             assets.open("proxytest_strategies.list").bufferedReader().useLines { it.filter(String::isNotBlank).take(100).toList() }
         val stopRules = ResearchStopRules(goalTenths?.takeIf { byGoal }, duration?.takeIf { byTime }?.times(60))
-        val plan = ResearchPlan(improve, baseline, seed, resources, options.map(::listLabel), profile,
+        val plan = ResearchPlan(improve, baseline, seed, resources, options.map(DomainList::name), profile,
             goalTenths?.div(10) ?: 90, duration?.times(60) ?: 600, 0, network.label, network.handle, templates,
-            availableLists.associate { it.name to it.domains }, profile?.sni ?: "google.com",
+            DomainListUtils.hostListReferences(availableLists), profile?.sni ?: "google.com",
             expert?.copy(responseBudgetKiB = null),
             ResearchContext(targetPackage, selectedNetworkProfile?.id, selectedNetworkProfile?.name,
                 network.carrierCode, options.map(DomainList::id)), stopRules = stopRules)
@@ -534,11 +529,13 @@ class LabResearchActivity : BaseActivity() {
                 }
             }
         }
+        status.button(R.string.r5_research_reset) { confirmReset(report) }
+            .isEnabled = !value.resetting && (!value.running || TestService.research.value.report?.id == report.id)
         ui.add(status, ui.label(getText(R.string.r2_best_candidates), 14, bold = true), 8)
         if (leaders.isEmpty()) status.label(getString(R.string.r2_no_confirmed))
         for (leader in leaders.take(3)) {
             ui.add(status, ui.panel(padding = 10).apply {
-                label(getString(R.string.r2_leader, leader.successes, leader.total, leader.score))
+                label(getString(R.string.r2_leader, leader.successes, leader.total, report.assessment(leader).successfulTrialRate ?: leader.score))
                 label(assessmentLabel(leader, report))
                 label(leader.command)
                 pair { left, right ->
@@ -563,6 +560,19 @@ class LabResearchActivity : BaseActivity() {
         ResearchPhase.COMPARISON -> R.string.r2_comparison
         ResearchPhase.MANUAL -> R.string.r3_manual_title
     })
+
+    private fun confirmReset(report: ResearchReport) {
+        AlertDialog.Builder(this).setTitle(R.string.r5_research_reset)
+            .setMessage(R.string.r5_research_reset_confirm)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.r5_research_reset) { _, _ ->
+                lifecycleScope.launch {
+                    if (!TestService.resetResearch(this@LabResearchActivity, report)) {
+                        Toast.makeText(this@LabResearchActivity, R.string.r5_research_reset_failed, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.show()
+    }
 
     private fun outcomeString(value: ResearchOutcome?): Int = when (value) {
         ResearchOutcome.TARGET -> R.string.r2_target
@@ -608,7 +618,7 @@ class LabResearchActivity : BaseActivity() {
                             lifecycleScope.launch {
                                 store.delete(report)
                                 if (latest?.id == report.id && !TestService.isRunning) {
-                                    latest = loadHistory().firstOrNull()
+                                    latest = store.history(improve, currentOnly = true).firstOrNull()?.afterProcessRestart()
                                     renderStatus(ResearchStatus(latest))
                                 }
                             }
@@ -786,7 +796,7 @@ class LabResearchActivity : BaseActivity() {
                         preferences.setRetentionDays(improve, days[index])
                         lifecycleScope.launch {
                             if (!TestService.isRunning) {
-                                latest = loadHistory().firstOrNull()
+                                latest = store.history(improve, currentOnly = true).firstOrNull()?.afterProcessRestart()
                                 renderStatus(ResearchStatus(latest))
                             }
                         }
@@ -795,10 +805,10 @@ class LabResearchActivity : BaseActivity() {
     }
 
     private fun assessmentLabel(measurement: ResearchMeasurement, report: ResearchReport): String {
-        val result = measurement.assessment(report.plan.expert ?: ResearchExpert())
+        val result = report.assessment(measurement)
         val number = java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
         fun percent(value: Double?) = value?.let { "${number.format(it)}%" } ?: getString(R.string.r2_metric_empty)
-        return getString(R.string.audit_assessment, percent(result.availability), percent(result.repeatability),
+        return getString(R.string.audit_assessment, percent(result.availability), percent(result.stability),
             result.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: getString(R.string.r2_metric_empty),
             percent(result.networkRating))
     }
@@ -808,9 +818,8 @@ class LabResearchActivity : BaseActivity() {
         val json = writer.toJsonTree(report).asJsonObject
         val policy = report.plan.expert ?: ResearchExpert()
         json.add("networkAssessmentPolicy", writer.toJsonTree(policy))
-        json.add("networkAssessments", writer.toJsonTree(report.measurements.map { measurement ->
-            measurement.assessment(policy)
-        }))
+        json.addProperty("adaptiveScoringVersion", ADAPTIVE_SCORING_VERSION)
+        json.add("networkAssessments", writer.toJsonTree(report.measurements.map(report::assessment)))
         json.add("functionalStability", com.google.gson.JsonNull.INSTANCE)
         json.add("throughput", com.google.gson.JsonNull.INSTANCE)
         return writer.toJson(json)

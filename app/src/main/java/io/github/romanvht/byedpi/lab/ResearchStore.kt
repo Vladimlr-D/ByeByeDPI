@@ -12,26 +12,30 @@ internal class ResearchStore(context: Context) {
     private val preferences = ResearchPreferences(context)
     private val gson = Gson()
 
+    private data class ResetMarker(val through: Long, val discarded: String?)
+
     suspend fun write(report: ResearchReport) = withContext(Dispatchers.IO) {
         synchronized(lock) {
             check(directory.isDirectory || directory.mkdirs())
-            val file = AtomicFile(reportFile(report.id))
-            val output = file.startWrite()
-            try {
-                output.write(gson.toJson(report.copy(updatedAt = System.currentTimeMillis())).toByteArray(Charsets.UTF_8))
-                file.finishWrite(output)
-            } catch (exception: Exception) {
-                file.failWrite(output)
-                throw exception
+            val boundary = if (report.isManual) null else marker(report.plan.improve)
+            if (boundary?.discarded != report.id) {
+                val timestamp = maxOf(System.currentTimeMillis(), (boundary?.through ?: 0L) + 1)
+                writeAtomically(AtomicFile(reportFile(report.id)), report.copy(updatedAt = timestamp))
             }
         }
     }
 
-    suspend fun history(improve: Boolean?, activeId: String? = null, manual: Boolean = false): List<ResearchReport> = withContext(Dispatchers.IO) {
+    suspend fun history(
+        improve: Boolean?,
+        activeId: String? = null,
+        manual: Boolean = false,
+        currentOnly: Boolean = false,
+    ): List<ResearchReport> = withContext(Dispatchers.IO) {
         synchronized(lock) {
             val files = directory.listFiles().orEmpty().map { it.name.removeSuffix(".bak") }
                 .filter { it.endsWith(".json") }.distinct()
             val now = System.currentTimeMillis()
+            val reset = if (manual) emptyMap() else listOf(false, true).associateWith(::marker)
             files.mapNotNull { name ->
                 val file = AtomicFile(File(directory, name))
                 val report = runCatching {
@@ -39,17 +43,63 @@ internal class ResearchStore(context: Context) {
                     gson.fromJson(json, ResearchReport::class.java)
                         ?.takeIf { it.isManual == manual && (improve == null || it.plan.improve == improve) &&
                             name == "${it.id}.json" }
-                }.getOrNull()
-                if (report != null && report.id != activeId && report.isExpired(now, if (manual) 30 else preferences.retentionDays(report.plan.improve))) {
-                    file.delete()
-                    null
-                } else report
+                }.getOrNull() ?: return@mapNotNull null
+                val boundary = reset[report.plan.improve]
+                when {
+                    boundary?.discarded == report.id -> null
+                    report.id != activeId && report.isExpired(now, if (manual) 30 else preferences.retentionDays(report.plan.improve)) -> {
+                        file.delete()
+                        null
+                    }
+                    currentOnly && boundary != null && (report.updatedAt ?: report.createdAt) <= boundary.through -> null
+                    else -> report
+                }
             }.sortedByDescending { it.createdAt }
+        }
+    }
+
+    /** Completed reports stay in history. A resumable draft is hidden durably before unlinking it. */
+    suspend fun resetCurrent(report: ResearchReport, now: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+        require(!report.isManual)
+        synchronized(lock) {
+            check(directory.isDirectory || directory.mkdirs())
+            val mode = report.plan.improve
+            val priorMarker = marker(mode)
+            priorMarker?.discarded?.let { previous ->
+                val previousFile = reportFile(previous)
+                AtomicFile(previousFile).delete()
+                check(!previousFile.exists())
+            }
+            val discard = report.canResume || report.outcome == ResearchOutcome.INFRASTRUCTURE
+            writeAtomically(markerFile(mode), ResetMarker(maxOf(now, priorMarker?.through ?: 0), report.id.takeIf { discard }))
+            if (discard) AtomicFile(reportFile(report.id)).delete()
         }
     }
 
     suspend fun delete(report: ResearchReport) = withContext(Dispatchers.IO) {
         synchronized(lock) { AtomicFile(reportFile(report.id)).delete() }
+    }
+
+    private fun markerFile(improve: Boolean) = AtomicFile(File(directory, if (improve) "reset-improve" else "reset-create"))
+
+    private fun marker(improve: Boolean): ResetMarker? {
+        val file = markerFile(improve)
+        return try {
+            file.openRead().bufferedReader().use { gson.fromJson(it, ResetMarker::class.java) }
+        } catch (_: java.io.FileNotFoundException) {
+            null
+        }
+    }
+
+    private fun writeAtomically(file: AtomicFile, value: Any) {
+        val output = file.startWrite()
+        try {
+            output.write(gson.toJson(value).toByteArray(Charsets.UTF_8))
+            file.finishWrite(output)
+        } catch (exception: Exception) {
+            file.failWrite(output)
+            throw exception
+        }
     }
 
     private fun reportFile(id: String): File {

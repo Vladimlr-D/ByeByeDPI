@@ -1,0 +1,6 @@
+<resources>
+    <string name="r5_manual_scoring">Stability %1$s · availability %2$s</string>
+    <string name="r5_research_reset">Reset research</string>
+    <string name="r5_research_reset_confirm">This clears the current unfinished run, including its queue, probes, and checkpoint. Saved history, the original strategy, catalogs, profiles, and settings are kept.</string>
+    <string name="r5_research_reset_failed">Reset could not complete. The checkpoint was kept.</string>
+</resources>

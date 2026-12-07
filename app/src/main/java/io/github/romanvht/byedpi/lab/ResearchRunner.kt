@@ -23,8 +23,7 @@ internal class ResearchRunner(
             }) return false
         val baselineScore = baseline.assessment(expert).networkRating
         val resultScore = result.assessment(expert).networkRating
-        return if (baselineScore == null || resultScore == null) result.score > baseline.score
-        else resultScore - baselineScore >= 0.5
+        return baselineScore != null && resultScore != null && resultScore - baselineScore >= 0.5
     }
 
     private class Finished(val reason: ResearchOutcome) : RuntimeException()
@@ -66,8 +65,9 @@ internal class ResearchRunner(
             current = report
             // Reserve the entire batch before starting it so cancellation cannot create a fresh budget.
             save(report)
-            val result = measure(candidate, profile, phase, generation, resources)
-            require(result.probes.size == planned)
+            val result = measure(candidate, profile, phase, generation, resources).copy(
+                expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION,
+            )
             report = report.copy(measurements = report.measurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
             current = report
             save(report)
@@ -129,11 +129,11 @@ internal class ResearchRunner(
                 // A zero score is a legitimate resource result; keep exploring once infrastructure is established.
                 for ((rank, entry) in ranked.take(expert.finalistCount).withIndex()) {
                     val (candidate, measured) = entry
-                    if (measured.score <= 0) continue
+                    if (report.assessment(measured).successfulTrialRate?.let { it > 0 } != true) continue
                     val selection = plan.profile ?: ResearchProfile.balanced
                     val precheck = if (selection == screen && screenResources == plan.resources) measured
                         else cached(candidate, selection, ResearchPhase.COMPARISON, generation)
-                    if (precheck.score <= 0 ||
+                    if (report.assessment(precheck).successfulTrialRate?.let { it > 0 } != true ||
                         target != null && !precheck.meetsTarget(plan) && (rank != 0 || report.confirmed.isNotEmpty())
                     ) continue
                     val validations = validate(candidate, advanced, generation)

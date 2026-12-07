@@ -56,7 +56,7 @@ class TestService : Service() {
         private val mutableResearch = MutableStateFlow(ResearchStatus())
         internal val research = mutableResearch.asStateFlow()
         val isRunning: Boolean
-            get() = state.value.isRunning || research.value.running
+            get() = state.value.isRunning || research.value.running || research.value.resetting
 
         internal fun researchNetwork(context: Context): ResearchConnection? {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
@@ -98,7 +98,7 @@ class TestService : Service() {
 
         internal suspend fun restoreResearch(context: Context) {
             if (isRunning || research.value.report != null) return
-            val latest = ResearchStore(context.applicationContext).history(improve = null)
+            val latest = ResearchStore(context.applicationContext).history(improve = null, currentOnly = true)
                 .maxByOrNull { it.updatedAt ?: it.createdAt } ?: return
             if (!isRunning && research.value.report == null) {
                 mutableResearch.value = ResearchStatus(latest.afterProcessRestart())
@@ -146,6 +146,30 @@ class TestService : Service() {
                 mutableResearch.value = current.copy(pausing = true)
             }
         }
+
+        internal suspend fun resetResearch(context: Context, requested: ResearchReport): Boolean =
+            withContext(Dispatchers.Main.immediate + NonCancellable) {
+                val previous = research.value
+                if (requested.isManual || previous.resetting ||
+                    previous.running && previous.report?.id != requested.id) return@withContext false
+                mutableResearch.value = previous.copy(resetting = true, stopping = previous.running)
+                try {
+                    val stopped = withTimeoutOrNull(12_000) { research.first { !it.running } }
+                        ?: return@withContext false
+                    val current = stopped.report?.takeIf { it.id == requested.id } ?: requested
+                    if (stopped.report?.id == current.id && !stopped.stopConfirmed) return@withContext false
+                    ResearchStore(context.applicationContext).resetCurrent(current)
+                    mutableResearch.value = if (stopped.report?.id == current.id) {
+                        ResearchStatus(lastResetId = current.id)
+                    } else stopped.copy(resetting = false, lastResetId = current.id)
+                    true
+                } catch (error: Exception) {
+                    Log.e(TAG, "Checkpoint reset failed", error)
+                    false
+                } finally {
+                    if (research.value.resetting) mutableResearch.value = research.value.copy(resetting = false)
+                }
+            }
 
         suspend fun awaitStopped() {
             state.combine(research) { manual, lab -> manual.isRunning || lab.running }.first { !it }
@@ -285,8 +309,9 @@ class TestService : Service() {
                         runCatching {
                             val args = StrategyArguments.parse(strategy.command)
                             Configuration(args.isolatedArgv(options.port, "google.com") { name ->
-                                DomainListUtils.getLists(this@TestService).firstOrNull { it.name.equals(name, true) }
-                                    ?.domains.orEmpty()
+                                DomainListUtils.resolveHostList(
+                                    DomainListUtils.hostListReferences(DomainListUtils.getLists(this@TestService)), name,
+                                )
                             }, options.host, options.port)
                         }.getOrNull()
                     }
@@ -350,6 +375,7 @@ class TestService : Service() {
         testJob = scope.launch(start = CoroutineStart.LAZY) {
             val owner = coroutineContext.job
             val startedAt = SystemClock.elapsedRealtime()
+            var stoppedCleanly = true
             val stopWatcher = launch {
                 research.first { it.stopping }
                 owner.cancel()
@@ -370,7 +396,7 @@ class TestService : Service() {
                     if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                     val port = withContext(Dispatchers.IO) { unusedLoopbackPort() }
                     val argv = candidate.args.isolatedArgv(port, profile.sni) { name ->
-                        plan.hostLists.entries.firstOrNull { it.key.equals(name, true) }?.value.orEmpty()
+                        DomainListUtils.resolveHostList(plan.hostLists, name)
                     }
                     try {
                         val applied = startEngine(Configuration(argv, "127.0.0.1", port))
@@ -385,7 +411,8 @@ class TestService : Service() {
                                         if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                                         partial.add(probe)
                                         val progress = ResearchMeasurement(candidate.args.original, null, generation, phase,
-                                            profile, partial.toList(), argv.joinToString(" "), applied.processId)
+                                            profile, partial.toList(), argv.joinToString(" "), applied.processId,
+                                            expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION)
                                         mutableResearch.value = research.value.copy(manualProgress = progress)
                                         if (partial.size % 8 == 0) {
                                             val checkpoint = checkNotNull(research.value.report)
@@ -409,8 +436,8 @@ class TestService : Service() {
                         ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
                             probes, argv.joinToString(" "), applied.processId)
                     } finally {
+                        if (!stopEngine()) stoppedCleanly = false
                         mutableResearch.value = research.value.copy(workerPid = null)
-                        stopEngine()
                     }
                 },
             )
@@ -430,7 +457,7 @@ class TestService : Service() {
             } finally {
                 stopWatcher.cancel()
                 withContext(NonCancellable) {
-                    stopEngine()
+                    if (!stopEngine()) stoppedCleanly = false
                     val checkpoint = runner.current ?: initial
                     val report = checkpoint.copy(outcome = outcome,
                         manualPending = if (initial.isManual) research.value.manualProgress ?: checkpoint.manualPending else null,
@@ -440,7 +467,8 @@ class TestService : Service() {
                         store.write(report)
                         store.history(report.plan.improve, report.id, manual = report.isManual)
                     }.onFailure { Log.e(TAG, "Checkpoint save failed", it) }
-                    mutableResearch.value = ResearchStatus(report = report)
+                    mutableResearch.value = ResearchStatus(report = report,
+                        resetting = research.value.resetting, stopConfirmed = stoppedCleanly)
                     testJob = null
                     @Suppress("DEPRECATION")
                     stopForeground(true)
@@ -518,18 +546,19 @@ class TestService : Service() {
         return current
     }
 
-    private suspend fun stopEngine() = withContext(NonCancellable) {
+    private suspend fun stopEngine(): Boolean = withContext(NonCancellable) {
         engineMutex.withLock {
-            val current = engine ?: return@withLock
-            try {
+            val current = engine ?: return@withLock true
+            val stopped = try {
                 current.stop()
+                true
             } catch (exception: Exception) {
                 Log.e(TAG, "Failed to stop proxy test engine", exception)
                 runCatching { current.abort() }
-                runCatching { withTimeout(1_500) { current.awaitStopped() } }
-            } finally {
-                engine = null
+                runCatching { withTimeout(1_500) { current.awaitStopped() } }.isSuccess
             }
+            engine = null
+            stopped
         }
     }
 

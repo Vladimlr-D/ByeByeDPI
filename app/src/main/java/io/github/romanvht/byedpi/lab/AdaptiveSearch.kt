@@ -30,9 +30,11 @@ internal class AdaptiveSearch(
                 if (parsed != null && parsed.blockedFlags.isEmpty()) add(parsed, null)
             }
         }
-        val screens = measured.filter { it.phase == ResearchPhase.SCREENING }
+        val screens = measured.filter {
+            it.phase == ResearchPhase.SCREENING && it.assessment().validity == MeasurementValidity.VALID
+        }
         val parents = screens.sortedWith(compareByDescending<ResearchMeasurement> {
-            if (modern) it.assessment(expert).networkRating ?: it.weakestCategoryReachability() ?: 0.0 else it.score
+            if (modern) it.assessment(expert).networkRating ?: 0.0 else it.score
         }.thenBy { it.medianMs ?: Long.MAX_VALUE }).take(expert.parentCount)
         for ((rank, parent) in parents.shuffled(random).withIndex()) {
             val parsed = StrategyArguments.parse(parent.command)

@@ -12,7 +12,7 @@ class ResearchAssessmentTest {
         )
         val assessment = measurement.assessment()
         assertEquals(100.0, assessment.availability!!, 0.0001)
-        assertEquals(2 * 100.0 / 3, assessment.repeatability!!, 0.0001)
+        assertEquals(2 * 100.0 / 3, assessment.stability!!, 0.0001)
         assertEquals(80L, assessment.latencyP50Ms)
         assertEquals(100L, assessment.latencyP95Ms)
         assertEquals(600L, assessment.inspectedHttpBytes)
@@ -24,12 +24,15 @@ class ResearchAssessmentTest {
     @Test fun missingReadingsAreNotRecordedAsZero() {
         val empty = measure().assessment()
         assertNull(empty.availability)
-        assertNull(empty.repeatability)
+        assertNull(empty.stability)
         assertNull(empty.networkRating)
-        val quick = measure(probe("a", "core", true, 20)).assessment()
-        assertEquals(100.0, quick.availability!!, 0.0001)
-        assertNull(quick.repeatability)
-        assertNull(quick.networkRating)
+        val partial = measure(probe("a", "core", true, 20)).assessment()
+        assertEquals(MeasurementValidity.INCOMPLETE, partial.validity)
+        assertNull(partial.availability)
+        assertNull(partial.stability)
+        assertNull(partial.networkRating)
+        val quick = measure(probe("a", "core", true, 20)).copy(profile = ResearchProfile.quick).assessment()
+        assertEquals(100.0, quick.stability!!, 0.0001)
     }
 
     @Test fun normalizedLatencyAndWeightsChangeComparableRanking() {
@@ -70,8 +73,25 @@ class ResearchAssessmentTest {
         assertFalse(cellular.copy(handle = 94).matches(plan))
     }
 
+    @Test fun missingEntireResourceAndSocksFailuresRemainUnscored() {
+        val first = probe("a", "core", true, 10)
+        val valid = measure(first, first)
+        assertEquals(MeasurementValidity.VALID, valid.assessment().validity)
+        val expected = listOf(ResearchResource(first.url, first.category),
+            ResearchResource("https://absent.example.org/", "video"))
+        assertEquals(MeasurementValidity.INCOMPLETE, valid.assessment(expected = expected).validity)
+        val invalid = first.copy(success = false, failure = ProbeFailure.SOCKS)
+        val assessment = measure(first, invalid).assessment()
+        assertEquals(MeasurementValidity.INFRASTRUCTURE, assessment.validity)
+        assertNull(assessment.successfulTrialRate)
+        assertNull(assessment.latencyP95Ms)
+        assertNull(assessment.networkRating)
+        assertEquals(2, assessment.totalProbes)
+        assertEquals(1, assessment.successfulProbes)
+    }
+
     private fun measure(vararg probes: ResearchProbe) =
-        ResearchMeasurement("-s6+s", null, 1, ResearchPhase.VALIDATION, ResearchProfile.balanced,
+        ResearchMeasurement("-s6+s", null, 1, ResearchPhase.VALIDATION, ResearchProfile.balanced.copy(repeats = 2),
             probes.toList(), "test", 1)
 
     private fun probe(id: String, kind: String, success: Boolean, elapsedMs: Long) =

@@ -171,7 +171,8 @@ class ResearchRunnerTest {
 
     @Test fun newStabilityGoalRequiresEveryRepeatForEachStableResource() {
         val profile = ResearchProfile.balanced
-        val newPlan = plan.copy(profile = profile, stopRules = ResearchStopRules(800, null))
+        val newPlan = plan.copy(profile = profile, stopRules = ResearchStopRules(800, null),
+            resources = (0..1).map { ResearchResource("https://example.org/$it", "web") })
         val probes = (0..5).map { index ->
             val url = "https://example.org/${index / 3}"
             ResearchProbe(url, "web", 7, index != 2)

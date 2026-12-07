@@ -37,7 +37,6 @@ import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.TestState
 import io.github.romanvht.byedpi.lab.ResearchOutcome
-import io.github.romanvht.byedpi.lab.ResearchExpert
 import io.github.romanvht.byedpi.lab.ConnectionMonitorStore
 import io.github.romanvht.byedpi.lab.MonitorCycle
 import kotlinx.coroutines.delay
@@ -510,7 +509,7 @@ class LabDashboardActivity : BaseActivity() {
         fun renderPercent(ring: R2MetricRing?, value: Double?) {
             ring?.setMeasurement(value?.let { percent.format(it / 100) } ?: empty, value?.toFloat()?.div(100))
         }
-        renderPercent(repeatabilityMetric, fresh?.measured?.completeResourceStability)
+        renderPercent(repeatabilityMetric, metrics?.stability)
         renderPercent(responseMetric, metrics?.availability)
         val latency = metrics?.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: empty
         latencyMetric?.setMeasurement(latency)
@@ -628,7 +627,7 @@ class LabDashboardActivity : BaseActivity() {
         for (measurement in report.measurements.filter {
             it.phase == ResearchPhase.VALIDATION && it.profile == report.comparisonProfile
         }) {
-            val rating = measurement.assessment(report.plan.expert ?: ResearchExpert()).networkRating ?: continue
+            val rating = report.assessment(measurement).networkRating ?: continue
             val key = Triple(measurement.command, measurement.generation, measurement.profile)
             val preceding = pending.remove(key)
             if (preceding == null) {
@@ -645,7 +644,7 @@ class LabDashboardActivity : BaseActivity() {
         if (report.confirmed.isNotEmpty()) {
             ui.add(card, ui.label(getText(R.string.r2_best_candidates), 14, bold = true), 8)
             for (measurement in report.confirmed.take(3)) {
-                val rating = measurement.assessment(report.plan.expert ?: ResearchExpert()).networkRating
+                val rating = report.assessment(measurement).networkRating
                 val score = rating?.let {
                     getString(R.string.audit_network_rating, java.text.NumberFormat.getNumberInstance().apply {
                         maximumFractionDigits = 1

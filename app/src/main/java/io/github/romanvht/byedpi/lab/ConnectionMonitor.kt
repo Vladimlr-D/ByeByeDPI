@@ -131,7 +131,8 @@ internal suspend fun monitorLiveConnection(
                         else -> "IP"
                     }
                     val pid = android.os.Process.myPid()
-                    val measured = ResearchMeasurement("", null, 0, ResearchPhase.CONTROL, profile, probes, "ByeDPI", pid)
+                    val measured = ResearchMeasurement("", null, 0, ResearchPhase.CONTROL, profile, probes, "ByeDPI", pid,
+                        expectedResources = targets, scoringVersion = ADAPTIVE_SCORING_VERSION)
                     store.record(MonitorCycle(System.currentTimeMillis(), pid, type, measured, handle,
                         strategy, settings.targetListIds?.sorted()))
                 }

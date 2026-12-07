@@ -43,11 +43,10 @@ class ByeDpiProxyCmdPreferences(val args: Array<String>) : ByeDpiProxyPreference
         private fun getLists(cmd: String, context: Context): String {
             return Regex("""\{list:([^}]+)\}""").replace(cmd) { matchResult ->
                 val listName = matchResult.groupValues[1].trim()
-                val lists = DomainListUtils.getLists(context)
-                val domainList = lists.find { it.name.equals(listName, ignoreCase = true) }
-
-                if (domainList != null && domainList.domains.isNotEmpty()) {
-                    domainList.domains.joinToString(" ")
+                val references = DomainListUtils.hostListReferences(DomainListUtils.getLists(context))
+                val domains = DomainListUtils.resolveHostList(references, listName)
+                if (domains.isNotEmpty()) {
+                    domains.joinToString(" ")
                 } else {
                     Log.w("ProxyPref", "List '$listName' not found or empty")
                     ""

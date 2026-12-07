@@ -114,7 +114,7 @@ internal class ApplicationPicker(
                     .map { app ->
                         val id = app.packageName
                         val label = runCatching { manager.getApplicationLabel(app).toString() }.getOrDefault(id)
-                        val catalogs = research.listsFor(id).mapNotNull { names[it] ?: DomainListUtils.universalNames[it] }
+                        val catalogs = research.listsFor(id).mapNotNull { names[it] ?: DomainListUtils.factoryNames[it] }
                         Entry(id, label, catalogs.joinToString(", "), app.flags and ApplicationInfo.FLAG_SYSTEM != 0)
                     }.distinctBy(Entry::id).toList()
             }
