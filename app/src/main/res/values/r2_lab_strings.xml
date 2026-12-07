@@ -5,6 +5,7 @@
     <string name="r2_control">Контроль</string>
     <string name="r2_copy">Копировать</string>
     <string name="r2_duration">Лимит времени, с</string>
+    <string name="r2_duration_minutes">Лимит времени, мин</string>
     <string name="r2_exhausted">Идеи для поиска исчерпаны</string>
     <string name="r2_generation">Поколение %1$d · %2$s</string>
     <string name="r2_history">История исследований</string>

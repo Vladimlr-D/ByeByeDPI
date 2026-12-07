@@ -14,7 +14,6 @@
         app:titleTextAppearance="@style/R2ToolbarTitle"
         app:navigationIconTint="@color/lab_text"
         app:title="@string/app_name"
-        app:logo="@drawable/netevolve_mark"
         app:titleTextColor="@color/lab_text" />
 
     <androidx.core.widget.NestedScrollView

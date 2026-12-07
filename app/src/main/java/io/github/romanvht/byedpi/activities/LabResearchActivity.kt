@@ -102,7 +102,7 @@ class LabResearchActivity : BaseActivity() {
         seedField = form.field(R.string.ne_seed, savedInstanceState?.getString("seed").orEmpty(), signed = true)
         form.button(R.string.r2_random_seed) { seedField.setText(Random.nextLong().toString()) }
         goalField = form.field(R.string.r2_goal, savedInstanceState?.getString("goal") ?: "90")
-        durationField = form.field(R.string.r2_duration, savedInstanceState?.getString("duration") ?: "10")
+        durationField = form.field(R.string.r2_duration_minutes, savedInstanceState?.getString("duration") ?: "10")
         maxProbesField = form.field(R.string.r2_probe_budget, savedInstanceState?.getString("probes") ?: "1200")
         form.label(getString(R.string.r2_metric_contract))
         form.button(R.string.ne_begin) { start() }

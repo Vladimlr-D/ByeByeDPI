@@ -5,6 +5,7 @@
     <string name="r2_control">Control</string>
     <string name="r2_copy">Copy</string>
     <string name="r2_duration">Time limit, s</string>
+    <string name="r2_duration_minutes">Time limit, min</string>
     <string name="r2_exhausted">Search space exhausted</string>
     <string name="r2_generation">Generation %1$d · %2$s</string>
     <string name="r2_history">Research history</string>
