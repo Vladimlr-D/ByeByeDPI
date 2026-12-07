@@ -460,7 +460,7 @@ class LabResearchActivity : BaseActivity() {
             appendLine(report.plan.listNames.joinToString(", "))
             if (report.plan.baseline.isNotBlank()) appendLine(report.plan.baseline)
             for (row in report.measurements.takeLast(20)) {
-                appendLine("G${row.generation} · ${row.successes}/${row.total} · ${row.command}")
+                appendLine("G${row.generation} · ${profileLabel(row.profile)} · ${row.successes}/${row.total} · ${row.command}")
                 if (row.phase == ResearchPhase.VALIDATION) appendLine(assessmentLabel(row, report))
             }
         }

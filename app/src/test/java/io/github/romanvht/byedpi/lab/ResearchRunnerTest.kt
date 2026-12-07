@@ -131,7 +131,7 @@ class ResearchRunnerTest {
         assertEquals(2, result.measurements.count {
             it.phase == ResearchPhase.VALIDATION && it.profile == ResearchProfile.exploratory
         })
-        assertEquals(ResearchProfile.exploratory, result.confirmed.single().profile)
+        assertEquals(ResearchProfile.precise, result.confirmed.single().profile)
     }
 
     private fun report() = ResearchReport("run", 0, plan)

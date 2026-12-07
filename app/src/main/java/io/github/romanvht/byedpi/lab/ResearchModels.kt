@@ -100,17 +100,16 @@ internal data class ResearchReport(
         else measurement.assessment(plan.expert ?: ResearchExpert()).networkRating
             ?: measurement.weakestCategoryReachability() ?: 0.0
 
-    val confirmed: List<ResearchMeasurement> get() {
-        val attempts = measurements.filter { it.phase == ResearchPhase.VALIDATION }
-            .groupBy { Triple(it.command, it.generation, it.profile) }.values.filter { it.size >= 2 }
-            .map { pair -> pair.takeLast(2).minBy(::ranking) }
-        val comparable = if (algorithmVersion < MULTIFACTOR_ALGORITHM) attempts
-        else attempts.groupBy { it.command to it.generation }.values.map { compared ->
-            compared.maxBy { it.profile.repeats }
-        }
-        return comparable.sortedWith(compareByDescending<ResearchMeasurement>(::ranking)
-            .thenBy { it.medianMs ?: Long.MAX_VALUE }).distinctBy { it.command }
-    }
+    val comparisonProfile: ResearchProfile get() = plan.profile ?: ResearchProfile.precise
+
+    val confirmed: List<ResearchMeasurement> get() = measurements
+        .filter { it.phase == ResearchPhase.VALIDATION &&
+            (algorithmVersion < MULTIFACTOR_ALGORITHM || it.profile == comparisonProfile) }
+        .groupBy { Triple(it.command, it.generation, it.profile) }.values.filter { it.size >= 2 }.map { attempts ->
+            attempts.takeLast(2).minBy(::ranking)
+        }.sortedWith(compareByDescending<ResearchMeasurement>(::ranking).thenBy { it.medianMs ?: Long.MAX_VALUE })
+        .distinctBy { it.command }
+
     val probesUsed: Int get() = measurements.sumOf { it.total }
     val candidatesChecked: Int get() = measurements.filter { it.phase != ResearchPhase.CONTROL }
         .map { it.command }.distinct().size

@@ -569,7 +569,9 @@ class LabDashboardActivity : BaseActivity() {
         val pending = mutableMapOf<Triple<String, Int, ResearchProfile>, Double>()
         val confirmedTrend = mutableListOf<Float>()
         var highScore = 0.0
-        for (measurement in report.measurements.filter { it.phase == ResearchPhase.VALIDATION }) {
+        for (measurement in report.measurements.filter {
+            it.phase == ResearchPhase.VALIDATION && it.profile == report.comparisonProfile
+        }) {
             val rating = measurement.assessment(report.plan.expert ?: ResearchExpert()).networkRating ?: continue
             val key = Triple(measurement.command, measurement.generation, measurement.profile)
             val preceding = pending.remove(key)
