@@ -68,6 +68,9 @@ class AndroidAuditFlowsTest {
         val app = RuntimeEnvironment.getApplication()
         val preferences = ResearchPreferences(app)
         assertEquals(setOf("youtube_universal"), preferences.listsFor("com.google.android.youtube"))
+        assertEquals(setOf("youtube_universal"), preferences.listsFor("app.morphe.android.youtube"))
+        preferences.bindLists("app.morphe.android.youtube", setOf("work"))
+        assertEquals(setOf("work"), ResearchPreferences(app).listsFor("app.morphe.android.youtube"))
         preferences.bindLists("com.google.android.youtube", emptySet())
         preferences.bindLists("org.telegram.messenger", setOf("work"))
         val reopened = ResearchPreferences(app)
@@ -137,6 +140,24 @@ class AndroidAuditFlowsTest {
             assertTrue((0 until dialog.listView.count).any { dialog.listView.adapter.getItem(it) == "Personal" })
             dialog.cancel()
             assertEquals("-d1 -s6+s", input.text.toString())
+        }
+    }
+
+    @Test fun cancellingRoutingSelectionPreservesTheCurrentFilter() {
+        val app = RuntimeEnvironment.getApplication()
+        val selected = setOf("com.android.settings", "org.example.archived")
+        app.getPreferences().edit().putStringSet("selected_apps", selected).commit()
+        val intent = Intent(app, SettingsActivity::class.java).putExtra("open_fragment", "apps")
+        Robolectric.buildActivity(SettingsActivity::class.java, intent).setup().use { controller ->
+            val activity = controller.get()
+            activity.supportFragmentManager.executePendingTransactions()
+            val root = activity.findViewById<View>(R.id.settings)
+            assertTrue(descendants(root).filterIsInstance<TextView>()
+                .any { it.text == activity.getText(R.string.r4_picker_confirm) })
+            assertTrue(descendants(root).filterIsInstance<TextView>()
+                .any { it.text == activity.getString(R.string.r4_picker_count, 2) })
+            activity.finish()
+            assertEquals(selected, app.getPreferences().getStringSet("selected_apps", emptySet()))
         }
     }
 

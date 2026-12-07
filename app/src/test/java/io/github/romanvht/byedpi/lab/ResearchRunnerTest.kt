@@ -117,7 +117,7 @@ class ResearchRunnerTest {
 
     @Test fun automaticBorderlineFinalistNeedsAnIndependentExploratoryPair() = runBlocking {
         val auto = plan.copy(profile = null, targetPercent = 80, maxProbes = 150)
-        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation ->
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, _ ->
             val probes = List(profile.repeats) { repeat ->
                 val failed = phase == ResearchPhase.CONTROL ||
                     profile == ResearchProfile.precise && repeat == 0
@@ -183,12 +183,60 @@ class ResearchRunnerTest {
         assertFalse(measured.copy(probes = probes.take(2)).meetsTarget(newPlan))
     }
 
+    @Test fun screeningSamplesEveryCategoryBeforeFullComparisonAndValidation() = runBlocking {
+        val categories = listOf("core", "images", "video")
+        val resources = categories.flatMap { category ->
+            (1..5).map { ResearchResource("https://example.org/$category/$it", category) }
+        }
+        val testPlan = plan.copy(resources = resources, stopRules = ResearchStopRules(950, null))
+        val byPhase = linkedMapOf<ResearchPhase, MutableList<List<ResearchResource>>>()
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, selected ->
+            byPhase.getOrPut(phase) { mutableListOf() }.add(selected)
+            val samples = selected.flatMap { row -> List(profile.repeats) {
+                ResearchProbe(row.url, row.category, 9L, phase != ResearchPhase.CONTROL)
+            } }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                samples, "test engine", 12)
+        }, {})
+        val result = runner.run(report().copy(plan = testPlan))
+        assertEquals(ResearchOutcome.TARGET, result.outcome)
+        val quick = byPhase.getValue(ResearchPhase.SCREENING)
+        assertTrue(quick.all { it.size == 6 && it.map(ResearchResource::category).toSet() == categories.toSet() })
+        assertTrue(quick.all { it == screeningResources(resources, testPlan.seed, 1) })
+        assertTrue(byPhase.getValue(ResearchPhase.COMPARISON).all { it == resources })
+        assertEquals(listOf(resources, resources), byPhase.getValue(ResearchPhase.VALIDATION))
+    }
+
+    @Test fun pauseSavesCompletedBatchAndResumeDoesNotRepeatIt() = runBlocking {
+        var requested = false
+        var controlCalls = 0
+        val first = ResearchRunner({ 0L }, { candidate, profile, phase, generation, selected ->
+            if (phase == ResearchPhase.CONTROL) controlCalls++
+            requested = true
+            val samples = selected.flatMap { row -> List(profile.repeats) {
+                ResearchProbe(row.url, row.category, 9L, false)
+            } }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                samples, "test engine", 12)
+        }, {}, pauseRequested = { requested })
+        val paused = first.run(report())
+        assertEquals(ResearchOutcome.PAUSED, paused.outcome)
+        assertTrue(paused.canResume)
+        assertEquals(1, paused.probesUsed)
+        val resumed = runner({ 0L }, { _, phase ->
+            if (phase == ResearchPhase.CONTROL) controlCalls++
+            true
+        }).run(paused)
+        assertEquals(ResearchOutcome.TARGET, resumed.outcome)
+        assertEquals(1, controlCalls)
+    }
+
     private fun report() = ResearchReport("run", 0, plan)
 
     private fun runner(
         now: () -> Long,
         success: suspend (Candidate, ResearchPhase) -> Boolean,
-    ) = ResearchRunner(now, { candidate, profile, phase, generation ->
+    ) = ResearchRunner(now, { candidate, profile, phase, generation, _ ->
         ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
             List(profile.repeats) { ResearchProbe(plan.resources.single().url, "web", 7, success(candidate, phase)) },
             "test engine", 12)

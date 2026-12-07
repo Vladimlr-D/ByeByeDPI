@@ -1,7 +1,7 @@
 package io.github.romanvht.byedpi.lab
 
 internal enum class ResearchPhase { CONTROL, SCREENING, VALIDATION, COMPARISON, MANUAL }
-internal enum class ResearchOutcome { TARGET, MANUAL_COMPLETE, TIME, BUDGET, RESPONSE_BUDGET, EXHAUSTED, STOPPED, NETWORK_CHANGED, INFRASTRUCTURE, INTERRUPTED }
+internal enum class ResearchOutcome { TARGET, MANUAL_COMPLETE, TIME, BUDGET, RESPONSE_BUDGET, EXHAUSTED, STOPPED, PAUSED, NETWORK_CHANGED, INFRASTRUCTURE, INTERRUPTED }
 internal fun requireIsolatedProbeBatch(probes: List<ResearchProbe>, manual: Boolean) {
     val socksFailures = probes.count { it.failure == ProbeFailure.SOCKS }
     check(probes.isNotEmpty() && if (manual) socksFailures < probes.size else socksFailures == 0) {
@@ -98,6 +98,12 @@ internal data class ResearchMeasurement(
     fun meets(goal: Int): Boolean = total > 0 && probes.groupBy { it.category }.values.all { group ->
         group.count { it.success } * 100L >= goal.toLong() * group.size
     }
+    val completeResourceStability: Double? get() {
+        val series = probes.groupBy { it.category to it.url }.values
+        if (series.isEmpty() || series.any { it.size != profile.repeats }) return null
+        return series.count { it.all(ResearchProbe::success) } * 100.0 / series.size
+    }
+
     fun meetsTarget(plan: ResearchPlan): Boolean {
         if (plan.stopRules == null) return meets(plan.targetPercent)
         val target = plan.stopRules.stabilityTenths ?: return false
@@ -150,7 +156,8 @@ internal data class ResearchReport(
 
     companion object {
         const val MULTIFACTOR_ALGORITHM = 4
-        const val CURRENT_ALGORITHM = MULTIFACTOR_ALGORITHM
+        const val STRATIFIED_ALGORITHM = 5
+        const val CURRENT_ALGORITHM = STRATIFIED_ALGORITHM
     }
 }
 
@@ -162,10 +169,12 @@ internal data class ResearchStatus(
     val candidate: String? = null,
     val generation: Int = 0,
     val manualProgress: ResearchMeasurement? = null,
+    val workerPid: Int? = null,
+    val pausing: Boolean = false,
 )
 
 internal val ResearchReport.canResume: Boolean get() = when (outcome) {
-    null, ResearchOutcome.STOPPED, ResearchOutcome.INTERRUPTED, ResearchOutcome.NETWORK_CHANGED -> true
+    null, ResearchOutcome.STOPPED, ResearchOutcome.PAUSED, ResearchOutcome.INTERRUPTED, ResearchOutcome.NETWORK_CHANGED -> true
     else -> false
 }
 

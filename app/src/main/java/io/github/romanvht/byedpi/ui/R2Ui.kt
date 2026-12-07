@@ -284,7 +284,11 @@ internal class R2PowerBackdrop(context: Context) : View(context) {
     }
 }
 
-internal class R2TrendView(context: Context, private val values: List<Float>) : View(context) {
+internal class R2TrendView(
+    context: Context,
+    private val values: List<Float>,
+    private val target: Float? = null,
+) : View(context) {
     private val ui = R2Ui(context)
     private val series = Path()
     private val area = Path()
@@ -300,6 +304,14 @@ internal class R2TrendView(context: Context, private val values: List<Float>) : 
         val padding = ui.dp(5).toFloat()
         val lastX = width - padding
         val bottom = height - padding
+        target?.let {
+            val y = bottom - (bottom - padding) * it.coerceIn(0f, 1f)
+            paint.color = ui.color(R.color.lab_muted)
+            paint.strokeWidth = ui.dp(1).toFloat()
+            paint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(ui.dp(5).toFloat(), ui.dp(4).toFloat()), 0f)
+            canvas.drawLine(padding, y, lastX, y, paint)
+            paint.pathEffect = null
+        }
         series.reset()
         for ((index, value) in values.withIndex()) {
             val x = padding + (lastX - padding) * index / values.lastIndex

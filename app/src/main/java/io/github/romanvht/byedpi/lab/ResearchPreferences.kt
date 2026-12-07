@@ -49,7 +49,7 @@ internal class ResearchPreferences(context: Context) {
 
     fun listsFor(packageId: String): Set<String> =
         preferences.getStringSet("research_domains_$packageId", null)?.toSet() ?: when (packageId) {
-            "com.google.android.youtube" -> setOf("youtube_universal")
+            "com.google.android.youtube", "app.morphe.android.youtube" -> setOf("youtube_universal")
             "org.telegram.messenger" -> setOf("telegram_universal")
             "org.zwanoo.android.speedtest" -> setOf("speedtest_universal")
             "com.discord" -> setOf("discord_universal")

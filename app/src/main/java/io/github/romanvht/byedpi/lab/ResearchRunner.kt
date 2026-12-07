@@ -6,8 +6,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal class ResearchRunner(
     private val now: () -> Long,
-    private val measure: suspend (Candidate, ResearchProfile, ResearchPhase, Int) -> ResearchMeasurement,
+    private val measure: suspend (Candidate, ResearchProfile, ResearchPhase, Int, List<ResearchResource>) -> ResearchMeasurement,
     private val save: suspend (ResearchReport) -> Unit,
+    private val pauseRequested: () -> Boolean = { false },
 ) {
     var current: ResearchReport? = null
         private set
@@ -38,13 +39,21 @@ internal class ResearchRunner(
         val started = now()
         var report = checkpoint.copy(outcome = null, issue = null)
         current = report
-        val screen = plan.profile ?: ResearchProfile.quick
+        val staged = checkpoint.algorithmVersion >= ResearchReport.STRATIFIED_ALGORITHM && plan.stopRules != null
+        val screen = plan.profile ?: if (staged) ResearchProfile.quick.copy(repeats = 2) else ResearchProfile.quick
         val advanced = plan.profile ?: ResearchProfile.precise
 
-        suspend fun record(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int): ResearchMeasurement {
+        suspend fun record(
+            candidate: Candidate,
+            profile: ResearchProfile,
+            phase: ResearchPhase,
+            generation: Int,
+            resources: List<ResearchResource>,
+        ): ResearchMeasurement {
             currentCoroutineContext().ensureActive()
+            if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
             if (deadline != null && initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
-            val planned = plan.resources.size * profile.repeats
+            val planned = resources.size * profile.repeats
             if (plan.stopRules == null && report.reservedProbes + planned > plan.maxProbes) throw Finished(ResearchOutcome.BUDGET)
             val reservation = planned.toLong() * ResearchExpert.MAX_HTTP_BYTES_PER_PROBE
             val responseBudget = expert.responseBudgetKiB?.takeIf { plan.stopRules == null }?.times(1024L)
@@ -57,23 +66,27 @@ internal class ResearchRunner(
             current = report
             // Reserve the entire batch before starting it so cancellation cannot create a fresh budget.
             save(report)
-            val result = measure(candidate, profile, phase, generation)
+            val result = measure(candidate, profile, phase, generation, resources)
             require(result.probes.size == planned)
             report = report.copy(measurements = report.measurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
             current = report
             save(report)
+            if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
             return result
         }
 
-        suspend fun cached(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int): ResearchMeasurement =
-            report.measurements.lastOrNull { it.command == candidate.args.original && it.profile == profile &&
-                it.phase == phase && it.generation == generation } ?: record(candidate, profile, phase, generation)
+        suspend fun cached(
+            candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
+            resources: List<ResearchResource> = plan.resources,
+        ): ResearchMeasurement = report.measurements.lastOrNull {
+            it.command == candidate.args.original && it.profile == profile && it.phase == phase && it.generation == generation
+        } ?: record(candidate, profile, phase, generation, resources)
 
         suspend fun validate(candidate: Candidate, profile: ResearchProfile, generation: Int): List<ResearchMeasurement> {
             val validations = report.measurements.filter { it.phase == ResearchPhase.VALIDATION &&
                 it.command == candidate.args.original && it.generation == generation && it.profile == profile }.toMutableList()
             while (validations.size < 2) {
-                validations.add(record(candidate, profile, ResearchPhase.VALIDATION, generation))
+                validations.add(record(candidate, profile, ResearchPhase.VALIDATION, generation, plan.resources))
             }
             return validations
         }
@@ -98,6 +111,7 @@ internal class ResearchRunner(
             var dryGenerations = 0
             while (true) {
                 currentCoroutineContext().ensureActive()
+                if (pauseRequested()) return ResearchOutcome.PAUSED
                 val older = report.measurements.filter { it.generation < generation }
                 val candidates = search.generation(generation, older)
                 if (candidates.isEmpty()) {
@@ -107,8 +121,9 @@ internal class ResearchRunner(
                     continue
                 }
                 dryGenerations = 0
+                val screenResources = if (staged) screeningResources(plan.resources, plan.seed, generation) else plan.resources
                 val ranked = candidates.map { candidate ->
-                    candidate to cached(candidate, screen, ResearchPhase.SCREENING, generation)
+                    candidate to cached(candidate, screen, ResearchPhase.SCREENING, generation, screenResources)
                 }.sortedWith(compareByDescending<Pair<Candidate, ResearchMeasurement>> { report.ranking(it.second) }
                     .thenBy { it.second.medianMs ?: Long.MAX_VALUE })
                 // A zero score is a legitimate resource result; keep exploring once infrastructure is established.
@@ -116,7 +131,7 @@ internal class ResearchRunner(
                     val (candidate, measured) = entry
                     if (measured.score <= 0) continue
                     val selection = plan.profile ?: ResearchProfile.balanced
-                    val precheck = if (selection == screen) measured
+                    val precheck = if (selection == screen && screenResources == plan.resources) measured
                         else cached(candidate, selection, ResearchPhase.COMPARISON, generation)
                     if (precheck.score <= 0 ||
                         target != null && !precheck.meetsTarget(plan) && (rank != 0 || report.confirmed.isNotEmpty())
@@ -150,4 +165,14 @@ internal class ResearchRunner(
             save(it)
         }
     }
+}
+
+/** Use a rotating deterministic sample shared by all candidates in the generation. */
+internal fun screeningResources(
+    resources: List<ResearchResource>,
+    seed: Long,
+    generation: Int,
+): List<ResearchResource> = resources.groupBy(ResearchResource::category).values.flatMapIndexed { index, group ->
+    val random = kotlin.random.Random(seed xor (generation.toLong() shl 32) xor index.toLong())
+    group.shuffled(random).take(2)
 }

@@ -37,7 +37,7 @@ class Round3Test {
         val commands = listOf("-d1 -s6+s -s15+s -s20+s -s30+s", "-s20+s")
         val plan = manualPlan(commands)
         val called = mutableListOf<String>()
-        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation ->
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, _ ->
             called += candidate.args.original
             assertEquals(ResearchPhase.MANUAL, phase)
             assertEquals(ResearchProfile.balanced, profile)

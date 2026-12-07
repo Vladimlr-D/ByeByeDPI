@@ -140,6 +140,13 @@ class TestService : Service() {
             else mutableState.value = state.value.copy(isStopping = true)
         }
 
+        internal fun pauseResearch() {
+            val current = research.value
+            if (current.running && !current.stopping && current.report?.isManual == false) {
+                mutableResearch.value = current.copy(pausing = true)
+            }
+        }
+
         suspend fun awaitStopped() {
             state.combine(research) { manual, lab -> manual.isRunning || lab.running }.first { !it }
         }
@@ -349,13 +356,14 @@ class TestService : Service() {
             }
             val runner = ResearchRunner(
                 now = SystemClock::elapsedRealtime,
+                pauseRequested = { research.value.pausing },
                 save = { checkpoint ->
                     mutableResearch.value = research.value.copy(report = checkpoint, manualProgress = null)
                     store.write(checkpoint)
                     if (!destroyed) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
                         .notify(NOTIFICATION_ID, notification())
                 },
-                measure = { candidate, profile, phase, generation ->
+                measure = { candidate, profile, phase, generation, resources ->
                     mutableResearch.value = research.value.copy(phase = phase, candidate = candidate.args.original,
                         generation = generation, manualProgress = null)
                     val plan = initial.plan
@@ -366,12 +374,13 @@ class TestService : Service() {
                     }
                     try {
                         val applied = startEngine(Configuration(argv, "127.0.0.1", port))
+                        mutableResearch.value = research.value.copy(workerPid = applied.processId)
                         val probes = supervisorScope {
                             val exit = async { applied.awaitExit() }
                             val measured = async {
                                 val partial = mutableListOf<ResearchProbe>()
                                 val checkpointWrites = Mutex()
-                                ResearchProbeClient(port).measure(plan.resources, profile) { probe ->
+                                ResearchProbeClient(port).measure(resources, profile) { probe ->
                                     if (phase == ResearchPhase.MANUAL) {
                                         if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                                         partial.add(probe)
@@ -400,6 +409,7 @@ class TestService : Service() {
                         ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
                             probes, argv.joinToString(" "), applied.processId)
                     } finally {
+                        mutableResearch.value = research.value.copy(workerPid = null)
                         stopEngine()
                     }
                 },

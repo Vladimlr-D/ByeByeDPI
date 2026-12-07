@@ -553,6 +553,7 @@ class LabDashboardActivity : BaseActivity() {
         title.addView(ui.label(getText(mode), 16, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
         val status = when {
             research.stopping -> R.string.r2_stopping
+            research.pausing -> R.string.r4_pausing
             research.running -> R.string.r2_running
             report.outcome == ResearchOutcome.INFRASTRUCTURE -> R.string.r2_failed
             report.outcome == ResearchOutcome.INTERRUPTED -> R.string.r2_interrupted

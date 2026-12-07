@@ -16,6 +16,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.R2MetricRing
+import io.github.romanvht.byedpi.ui.R2TrendView
+import io.github.romanvht.byedpi.ui.ApplicationPicker
 import io.github.romanvht.byedpi.ui.TestProfileManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -39,7 +42,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.util.Date
-import java.util.Locale
 import java.util.UUID
 import kotlin.random.Random
 
@@ -429,36 +431,94 @@ class LabResearchActivity : BaseActivity() {
             if (value.running) status.label(getString(R.string.r2_research_active))
             return
         }
-        status.label(getString(if (report.plan.improve) R.string.ne_improve else R.string.ne_create))
-        status.label(getString(R.string.r2_network, report.plan.networkLabel))
-        report.plan.context?.networkProfileName?.let { status.label(getString(R.string.audit_operator_active, it)) }
-        report.plan.context?.targetPackage?.let { status.label(getString(R.string.audit_target_selected, it)) }
+        val leaders = report.confirmed
         val limit = report.plan.timeLimitSeconds
-        val target = report.plan.targetStability?.let { localizedResearchPercent(it) }
-            ?: getString(R.string.r4_maximum_stability)
-        status.label(getString(R.string.r4_research_summary, report.candidatesChecked, report.probesUsed,
-            report.elapsedMs / 1000L, limit?.let { "$it" } ?: "∞", target))
-        if (limit != null) status.addView(LinearProgressIndicator(this).apply {
+        val target = report.plan.targetStability
+        val time = android.text.format.DateUtils.formatElapsedTime(report.elapsedMs / 1000)
+        val mode = getText(if (report.plan.improve) R.string.ne_improve else R.string.ne_create)
+        val phase = value.phase?.let(::phaseLabel)
+        val generation = value.generation.takeIf { it > 0 }
+            ?: report.measurements.maxOfOrNull(ResearchMeasurement::generation)
+        val best = leaders.mapNotNull(ResearchMeasurement::completeResourceStability).maxOrNull()
+        val state = when {
+            value.stopping -> R.string.r2_stopping
+            value.pausing -> R.string.r4_pausing
+            value.running -> R.string.r2_running
+            else -> outcomeString(report.outcome)
+        }
+        val header = ui.panel(padding = 10, emphasized = true)
+        ui.add(header, ui.row().apply {
+            addView(ui.icon(R.drawable.ne_flask), LinearLayout.LayoutParams(dp(26), dp(26)))
+            addView(ui.label(getText(R.string.r2_research_title), 17, bold = true),
+                LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+            addView(ui.label(getText(state), 12, R.color.lab_accent, bold = true))
+        })
+        val context = listOfNotNull(mode, report.plan.networkLabel, report.plan.context?.networkProfileName,
+            report.plan.context?.targetPackage?.let(::appName)).joinToString(" · ")
+        ui.add(header, ui.label(context, 12, R.color.lab_muted), 6)
+        if (report.plan.listNames.isNotEmpty()) {
+            ui.add(header, ui.label(report.plan.listNames.joinToString(" · "), 12, R.color.lab_muted), 3)
+        }
+        ui.add(header, ui.row().apply {
+            addView(R2MetricRing(this@LabResearchActivity).apply {
+                setMeasurement(best?.let(::localizedResearchPercent) ?: "—", best?.div(100.0)?.toFloat())
+            }, LinearLayout.LayoutParams(dp(108), dp(108)))
+            addView(ui.column().apply {
+                ui.add(this, ui.label(getText(R.string.r4_best_stability), 13, bold = true))
+                ui.add(this, ui.label(getString(R.string.r4_target_value,
+                    target?.let(::localizedResearchPercent) ?: getText(R.string.r4_maximum_stability)), 12), 4)
+                val limitLabel = limit?.let { android.text.format.DateUtils.formatElapsedTime(it.toLong()) } ?: "∞"
+                ui.add(this, ui.label(getString(R.string.r2_elapsed_budget, time, limitLabel), 12), 4)
+                if (phase != null) ui.add(this, ui.label(phase, 12, R.color.lab_accent, bold = true), 4)
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
+        }, 4)
+        if (limit != null) ui.add(header, LinearProgressIndicator(this).apply {
             max = limit
             progress = (report.elapsedMs / 1000L).toInt().coerceIn(0, max)
             contentDescription = getString(R.string.r2_duration)
-        }, LinearLayout.LayoutParams(-1, dp(6)))
-        val phase = value.phase
-        if (value.running && phase != null) {
-            val label = when (phase) {
-                ResearchPhase.CONTROL -> R.string.r2_control
-                ResearchPhase.SCREENING -> R.string.r2_screening
-                ResearchPhase.VALIDATION -> R.string.r2_validation
-                ResearchPhase.COMPARISON -> R.string.r2_comparison
-                ResearchPhase.MANUAL -> R.string.r3_manual_title
+        }, 6)
+        ui.add(status, header, 6)
+        ui.add(status, ui.row().apply {
+            ui.equal(this, progressMetric(R.string.r4_generation, generation?.toString() ?: "—"))
+            ui.equal(this, progressMetric(R.string.r2_checked_candidates, report.candidatesChecked.toString()), 6)
+            ui.equal(this, progressMetric(R.string.r4_probes, report.probesUsed.toString()), 6)
+        }, 6)
+        ui.add(status, ui.row().apply {
+            ui.equal(this, progressMetric(R.string.r4_workers, if (value.workerPid != null) "1" else "0"))
+            ui.equal(this, progressMetric(R.string.r4_duplicates, "—"), 6)
+            ui.equal(this, progressMetric(R.string.r4_reserve, "—"), 6)
+        }, 6)
+        val trend = report.measurements.filter { it.phase == ResearchPhase.VALIDATION && it.profile == report.comparisonProfile }
+            .groupBy { it.generation }.toSortedMap().values.mapNotNull { trials ->
+                trials.groupBy { it.command }.values.filter { it.size >= 2 }.mapNotNull { attempts ->
+                    val scores = attempts.takeLast(2).mapNotNull(ResearchMeasurement::completeResourceStability)
+                    scores.minOrNull()?.takeIf { scores.size == 2 }
+                }.maxOrNull()
             }
-            status.label(getString(R.string.r2_generation, value.generation, getString(label)))
-            if (!value.candidate.isNullOrBlank()) status.label(value.candidate)
+        if (trend.size >= 2) {
+            var highest = 0.0
+            val points = trend.map { highest = maxOf(highest, it); (highest / 100.0).toFloat() }
+            ui.add(status, ui.panel(padding = 10).apply {
+                ui.add(this, ui.label(getText(R.string.r4_stability_trend), 14, bold = true))
+                addView(R2TrendView(this@LabResearchActivity, points, target?.div(100.0)?.toFloat()),
+                    LinearLayout.LayoutParams(-1, dp(85)))
+            }, 6)
         }
         if (value.running) {
-            status.button(R.string.test_stop) { TestService.stop() }.isEnabled = !value.stopping
+            ui.add(status, ui.panel(padding = 10).apply {
+                ui.add(this, ui.label(getText(R.string.r4_worker_tasks), 14, bold = true))
+                val worker = if (value.workerPid == null) getText(R.string.r4_worker_starting)
+                    else getString(R.string.r4_worker_active, phase ?: "")
+                ui.add(this, ui.label(worker, 13, R.color.lab_muted), 4)
+                value.candidate?.takeIf(String::isNotBlank)?.let { ui.add(this, ui.label(it, 12), 4) }
+            }, 6)
+        }
+        if (value.running) {
+            status.pair { left, right ->
+                left.button(R.string.r4_pause) { TestService.pauseResearch() }.isEnabled = !value.stopping && !value.pausing
+                right.button(R.string.test_stop) { TestService.stop() }.isEnabled = !value.stopping
+            }
         } else {
-            status.label(getString(outcomeString(report.outcome)))
             if (!report.issue.isNullOrBlank()) status.label(report.issue)
             if (report.canResume) {
                 status.button(R.string.r2_resume) {
@@ -466,15 +526,35 @@ class LabResearchActivity : BaseActivity() {
                 }
             }
         }
-        if (report.confirmed.isEmpty()) status.label(getString(R.string.r2_no_confirmed))
-        for (leader in report.confirmed.take(3)) {
-            status.label(getString(R.string.r2_leader, leader.successes, leader.total, leader.score))
-            status.label(assessmentLabel(leader, report))
-            status.label(leader.command)
-            status.button(R.string.r2_copy) { copy(leader.command) }
-            status.button(R.string.r2_save_strategy) { startActivity(StrategyLibraryActivity.saveIntent(this, leader.command)) }
+        ui.add(status, ui.label(getText(R.string.r2_best_candidates), 14, bold = true), 8)
+        if (leaders.isEmpty()) status.label(getString(R.string.r2_no_confirmed))
+        for (leader in leaders.take(3)) {
+            ui.add(status, ui.panel(padding = 10).apply {
+                label(getString(R.string.r2_leader, leader.successes, leader.total, leader.score))
+                label(assessmentLabel(leader, report))
+                label(leader.command)
+                pair { left, right ->
+                    left.button(R.string.r2_copy) { copy(leader.command) }
+                    right.button(R.string.r2_save_strategy) {
+                        startActivity(StrategyLibraryActivity.saveIntent(this@LabResearchActivity, leader.command))
+                    }
+                }
+            }, 6)
         }
     }
+
+    private fun progressMetric(label: Int, value: String): View = ui.panel(padding = 7).apply {
+        ui.add(this, ui.label(value, 16, R.color.lab_accent, bold = true))
+        ui.add(this, ui.label(getText(label), 11, R.color.lab_muted), 2)
+    }
+
+    private fun phaseLabel(phase: ResearchPhase): CharSequence = getText(when (phase) {
+        ResearchPhase.CONTROL -> R.string.r2_control
+        ResearchPhase.SCREENING -> R.string.r2_screening
+        ResearchPhase.VALIDATION -> R.string.r2_validation
+        ResearchPhase.COMPARISON -> R.string.r2_comparison
+        ResearchPhase.MANUAL -> R.string.r3_manual_title
+    })
 
     private fun outcomeString(value: ResearchOutcome?): Int = when (value) {
         ResearchOutcome.TARGET -> R.string.r2_target
@@ -484,6 +564,7 @@ class LabResearchActivity : BaseActivity() {
         ResearchOutcome.RESPONSE_BUDGET -> R.string.audit_response_budget_reached
         ResearchOutcome.EXHAUSTED -> R.string.r2_exhausted
         ResearchOutcome.STOPPED -> R.string.r2_stopped
+        ResearchOutcome.PAUSED -> R.string.r2_paused
         ResearchOutcome.NETWORK_CHANGED -> R.string.r2_paused
         ResearchOutcome.INFRASTRUCTURE -> R.string.r2_infrastructure
         ResearchOutcome.INTERRUPTED, null -> R.string.r2_interrupted
@@ -546,30 +627,34 @@ class LabResearchActivity : BaseActivity() {
         networkButton.text = getString(R.string.audit_operator_active, connectionLine.text)
         updateProfileLabel()
         bindButton.isEnabled = targetPackage != null
-        appButton.text = targetPackage?.let { getString(R.string.audit_target_selected, it) }
+        appButton.text = targetPackage?.let { getString(R.string.audit_target_selected, appName(it)) }
             ?: getString(R.string.audit_target_app)
     }
 
-    private fun chooseTargetApplication() = lifecycleScope.launch {
-        val apps = withContext(Dispatchers.IO) {
-            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            packageManager.queryIntentActivities(launcher, 0)
-                .filterNot { it.activityInfo.packageName == packageName }
-                .distinctBy { it.activityInfo.packageName }
-                .sortedBy { it.loadLabel(packageManager).toString().lowercase(Locale.ROOT) }
-        }
-        val choices = listOf(getString(R.string.audit_target_none)) +
-            apps.map { "${it.loadLabel(packageManager)} · ${it.activityInfo.packageName}" }
-        AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.audit_target_app).setItems(choices.toTypedArray()) { _, i ->
-            targetPackage = apps.getOrNull(i - 1)?.activityInfo?.packageName
-            targetPackage?.let { packageId ->
-                selectedLists = preferences.listsFor(packageId).filter { id -> availableLists.any { it.id == id } }
+    private fun appName(id: String): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(id, 0)).toString()
+    }.getOrDefault(id)
+
+    private fun chooseTargetApplication() {
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.r4_picker_title)
+            .setNegativeButton(android.R.string.cancel, null).create()
+        val picker = ApplicationPicker(this, lifecycleScope, setOfNotNull(targetPackage), multiple = false) { chosen ->
+            dialog.dismiss()
+            val old = targetPackage
+            val next = chosen.singleOrNull()
+            targetPackage = next
+            getPreferences().edit().putString("r3_last_target_$improve", next).apply()
+            if (next != null && next != old) {
+                selectedLists = preferences.listsFor(next).filter { id -> availableLists.any { it.id == id } }
                     .toCollection(linkedSetOf())
                 if (selectedLists.isEmpty()) chooseLists()
             }
             updateTargetLabels()
             updateResourceLabel()
-        }.setNegativeButton(android.R.string.cancel, null).show()
+        }
+        val listHeight = ui.dp((resources.configuration.screenHeightDp - 292).coerceIn(56, 440))
+        dialog.setView(picker.view(listHeight))
+        dialog.show()
     }
 
     private fun bindApplicationLists() {
