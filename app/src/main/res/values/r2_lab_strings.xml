@@ -14,7 +14,7 @@
     <string name="r2_invalid_options">Опции нельзя изолировать: %1$s</string>
     <string name="r2_invalid_resources">Исправьте выбранные ресурсы</string>
     <string name="r2_leader">Проб успешно: %1$d/%2$d · %3$.1f%%</string>
-    <string name="r2_metric_contract">Цель измеряет повторяемость сетевых проб. Телеметрия стороннего приложения недоступна.</string>
+    <string name="r2_metric_contract">Цель — доля успешных проб в каждой категории. Телеметрия стороннего приложения недоступна.</string>
     <string name="r2_network">Сеть: %1$s</string>
     <string name="r2_no_confirmed">Подтверждённых кандидатов пока нет</string>
     <string name="r2_paused">На паузе</string>

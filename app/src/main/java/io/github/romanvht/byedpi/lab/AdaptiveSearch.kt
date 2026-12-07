@@ -8,6 +8,8 @@ internal class AdaptiveSearch(
     private val plan: ResearchPlan,
     private val algorithmVersion: Int = ResearchReport.CURRENT_ALGORITHM,
 ) {
+    private val expert = plan.expert ?: ResearchExpert()
+    private val modern = algorithmVersion >= ResearchReport.MULTIFACTOR_ALGORITHM
     private val baseline = StrategyArguments.parse(plan.baseline)
     private val templatePool = plan.templates.distinct().mapNotNull { template ->
         runCatching { StrategyArguments.parse(template) }.getOrNull()?.takeIf { it.blockedFlags.isEmpty() }
@@ -23,17 +25,18 @@ internal class AdaptiveSearch(
             if (seen.add(args.key())) candidates.add(Candidate(args, ancestor))
         }
         val screens = measured.filter { it.phase == ResearchPhase.SCREENING }
-        val parents = screens.sortedWith(compareByDescending<ResearchMeasurement> { it.score }
-            .thenBy { it.medianMs ?: Long.MAX_VALUE }).take(3)
+        val parents = screens.sortedWith(compareByDescending<ResearchMeasurement> {
+            if (modern) it.assessment(expert).networkRating ?: it.weakestCategoryReachability() ?: 0.0 else it.score
+        }.thenBy { it.medianMs ?: Long.MAX_VALUE }).take(expert.parentCount)
         for ((rank, parent) in parents.shuffled(random).withIndex()) {
             val parsed = StrategyArguments.parse(parent.command)
             val operation = (index + rank) % 5
-            parsed.variations(random, operation).take(4).forEach { add(it, parsed.original) }
+            parsed.variations(random, operation, expert.fixedFlags, !modern).take(4).forEach { add(it, parsed.original) }
         }
         val localCount = candidates.size
         val templateCount: Int
         if (plan.improve) {
-            for (step in 0..4) baseline.variations(random, (index + step) % 5).forEach { add(it, baseline.original) }
+            for (step in 0..4) baseline.variations(random, (index + step) % 5, expert.fixedFlags, !modern).forEach { add(it, baseline.original) }
             templateCount = localCount
         } else {
             templatePool.shuffled(random).take(if (index == 1) 16 else 5).forEach { add(it, null) }
@@ -46,7 +49,7 @@ internal class AdaptiveSearch(
             )
             probes.shuffled(random).forEach { add(StrategyArguments.parse(it), null) }
         }
-        val slots = if (index == 1) 6 else 5
+        val slots = expert.generationSize ?: if (index == 1) 6 else 5
         if (algorithmVersion < 3) return candidates.take(slots)
 
         // Keep room for exploration even when the strongest parents produce enough variants.

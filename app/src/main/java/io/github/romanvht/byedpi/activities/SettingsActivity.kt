@@ -203,6 +203,7 @@ class SettingsActivity : BaseActivity() {
         val intent = Intent(this, FileActivity::class.java)
         intent.putExtra(FileActivity.EXTRA_MODE, mode)
         intent.putExtra(FileActivity.EXTRA_TYPE, FileActivity.TYPE_SETTINGS)
+        if (backupAction != null) intent.putExtra(FileActivity.EXTRA_PREFER_SYSTEM, true)
         fileLauncher.launch(intent)
     }
 

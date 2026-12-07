@@ -36,6 +36,11 @@ import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.TestState
 import io.github.romanvht.byedpi.lab.ResearchOutcome
+import io.github.romanvht.byedpi.lab.ResearchExpert
+import io.github.romanvht.byedpi.lab.assessment
+import io.github.romanvht.byedpi.lab.canResume
+import io.github.romanvht.byedpi.lab.weakestCategoryReachability
+import io.github.romanvht.byedpi.lab.ResearchProfile
 import io.github.romanvht.byedpi.lab.ResearchPhase
 import io.github.romanvht.byedpi.lab.ResearchStatus
 import io.github.romanvht.byedpi.services.NativeEngine
@@ -70,6 +75,7 @@ class LabDashboardActivity : BaseActivity() {
     private var powerButton: View? = null
     private var powerBackdrop: R2PowerBackdrop? = null
     private var transport: TextView? = null
+    private var repeatabilityMetric: R2MetricRing? = null
     private var responseMetric: R2MetricRing? = null
     private var responseColumn: View? = null
     private var latencyMetric: R2MetricRing? = null
@@ -146,6 +152,7 @@ class LabDashboardActivity : BaseActivity() {
                     }
                 }
                 launch {
+                    TestService.restoreResearch(this@LabDashboardActivity)
                     TestService.research.collect { research ->
                         renderMetrics(TestService.state.value, research)
                     }
@@ -186,6 +193,7 @@ class LabDashboardActivity : BaseActivity() {
         powerButton = null
         powerBackdrop = null
         transport = null
+        repeatabilityMetric = null
         responseMetric = null
         responseColumn = null
         latencyMetric = null
@@ -244,7 +252,7 @@ class LabDashboardActivity : BaseActivity() {
         ) { openSettings(fragment = "strategies") }, 3)
 
         val rings = ui.row()
-        ui.equal(rings, metric(R.string.r2_stability))
+        ui.equal(rings, metric(R.string.audit_repeatability_short) { repeatabilityMetric = it })
         val response = metric(R.string.r2_availability, onRing = { responseMetric = it })
         responseColumn = response
         ui.equal(rings, response, 4)
@@ -445,23 +453,22 @@ class LabDashboardActivity : BaseActivity() {
     }
 
     private fun renderMetrics(snapshot: TestState, research: ResearchStatus = TestService.research.value) {
-        val current = getPreferences().getCmdArgs()
-        val measured = snapshot.strategies.firstOrNull {
-            it.command == current && it.isCompleted && it.totalRequests > 0 && it.currentProgress == it.totalRequests
+        val current = getPreferences().takeIf { it.getCmdEnable() }?.getCmdArgs()
+        val report = research.report
+        val confirmed = report?.confirmed?.firstOrNull { it.command == current }
+        val metrics = confirmed?.assessment(report.plan.expert ?: ResearchExpert())
+        val empty = getString(R.string.r2_metric_empty)
+        val percent = java.text.NumberFormat.getPercentInstance()
+        fun renderPercent(ring: R2MetricRing?, value: Double?) {
+            ring?.setMeasurement(value?.let { percent.format(it / 100) } ?: empty, value?.toFloat()?.div(100))
         }
-        val confirmed = research.report?.confirmed?.firstOrNull { it.command == current }
-        val ratio = confirmed?.let { it.score / 100 }
-            ?: measured?.let { it.successCount.toDouble() / it.totalRequests }
-        if (ratio != null) {
-            val value = java.text.NumberFormat.getPercentInstance().format(ratio)
-            responseMetric?.setMeasurement(value, ratio.toFloat())
-            responseColumn?.contentDescription = getString(R.string.r2_metric_result, getString(R.string.r2_availability), value)
-        }
-        confirmed?.medianMs?.let {
-            val value = getString(R.string.r2_milliseconds, it)
-            latencyMetric?.setMeasurement(value)
-            latencyColumn?.contentDescription = getString(R.string.r2_metric_result, getString(R.string.r2_latency), value)
-        }
+        renderPercent(repeatabilityMetric, metrics?.repeatability)
+        renderPercent(responseMetric, metrics?.availability)
+        val latency = metrics?.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: empty
+        latencyMetric?.setMeasurement(latency)
+        latencyColumn?.contentDescription = getString(R.string.r2_metric_result, getString(R.string.r2_latency), latency)
+        val availability = metrics?.availability?.let { percent.format(it / 100) } ?: empty
+        responseColumn?.contentDescription = getString(R.string.r2_metric_result, getString(R.string.r2_availability), availability)
         renderResearchStatus(snapshot, research)
     }
 
@@ -510,6 +517,7 @@ class LabDashboardActivity : BaseActivity() {
             report.outcome == ResearchOutcome.INTERRUPTED -> R.string.r2_interrupted
             report.outcome == ResearchOutcome.STOPPED -> R.string.r2_stopped
             report.outcome == ResearchOutcome.NETWORK_CHANGED -> R.string.lab_dns_network_change
+            report.canResume -> R.string.r2_paused
             report.outcome != null -> R.string.r2_finished
             else -> R.string.r2_idle
         }
@@ -518,13 +526,13 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(card, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 3)
         val best = report.confirmed.firstOrNull()
         val elapsedSeconds = report.elapsedMs.coerceAtLeast(0) / 1000
-        val bestText = best?.let { java.text.NumberFormat.getPercentInstance().format(it.score / 100.0) }
+        val bestText = best?.weakestCategoryReachability()?.let { java.text.NumberFormat.getPercentInstance().format(it / 100.0) }
             ?: getString(R.string.r2_metric_empty)
         val targetText = java.text.NumberFormat.getPercentInstance().format(report.plan.targetPercent / 100.0)
         val duration = android.text.format.DateUtils.formatElapsedTime(elapsedSeconds)
         val stat = ui.row().apply {
             gravity = Gravity.TOP
-            ui.equal(this, researchMetric(getText(R.string.r2_confirmed_probes), bestText))
+            ui.equal(this, researchMetric(getText(R.string.audit_weakest_category), bestText))
             ui.equal(this, researchMetric(getText(R.string.r2_goal), targetText), 4)
             ui.equal(this, researchMetric(getText(R.string.r2_checked_candidates), report.candidatesChecked.toString()), 4)
             ui.equal(this, researchMetric(getText(R.string.r2_elapsed), duration), 4)
@@ -558,12 +566,18 @@ class LabDashboardActivity : BaseActivity() {
                 ellipsize = TextUtils.TruncateAt.END
             }, 4)
         }
-        val completedValidations = mutableMapOf<String, Double>()
+        val pending = mutableMapOf<Triple<String, Int, ResearchProfile>, Double>()
         val confirmedTrend = mutableListOf<Float>()
         var highScore = 0.0
         for (measurement in report.measurements.filter { it.phase == ResearchPhase.VALIDATION }) {
-            val preceding = completedValidations.put(measurement.command, measurement.score) ?: continue
-            highScore = maxOf(highScore, minOf(preceding, measurement.score))
+            val rating = measurement.assessment(report.plan.expert ?: ResearchExpert()).networkRating ?: continue
+            val key = Triple(measurement.command, measurement.generation, measurement.profile)
+            val preceding = pending.remove(key)
+            if (preceding == null) {
+                pending[key] = rating
+                continue
+            }
+            highScore = maxOf(highScore, minOf(preceding, rating))
             confirmedTrend += (highScore / 100.0).toFloat()
         }
         if (confirmedTrend.size >= 2) {
@@ -573,7 +587,12 @@ class LabDashboardActivity : BaseActivity() {
         if (report.confirmed.isNotEmpty()) {
             ui.add(card, ui.label(getText(R.string.r2_best_candidates), 14, bold = true), 8)
             for (measurement in report.confirmed.take(3)) {
-                val score = java.text.NumberFormat.getPercentInstance().format(measurement.score / 100)
+                val rating = measurement.assessment(report.plan.expert ?: ResearchExpert()).networkRating
+                val score = rating?.let {
+                    getString(R.string.audit_network_rating, java.text.NumberFormat.getNumberInstance().apply {
+                        maximumFractionDigits = 1
+                    }.format(it))
+                } ?: getString(R.string.audit_rating_unavailable)
                 ui.add(card, ui.actionRow(
                     R.drawable.baseline_content_copy_24,
                     getString(R.string.r2_metric_result, score, "${measurement.successes}/${measurement.total}"),

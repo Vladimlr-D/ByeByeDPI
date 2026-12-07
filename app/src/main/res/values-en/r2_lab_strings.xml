@@ -14,7 +14,7 @@
     <string name="r2_invalid_options">Options cannot be isolated: %1$s</string>
     <string name="r2_invalid_resources">Correct the selected resources</string>
     <string name="r2_leader">Successful probes: %1$d/%2$d · %3$.1f%%</string>
-    <string name="r2_metric_contract">The target measures network probe repeatability. Third-party app telemetry is unavailable.</string>
+    <string name="r2_metric_contract">The target is the share of successful probes in each category. Third-party app telemetry is unavailable.</string>
     <string name="r2_network">Network: %1$s</string>
     <string name="r2_no_confirmed">No confirmed candidates yet</string>
     <string name="r2_paused">Paused</string>

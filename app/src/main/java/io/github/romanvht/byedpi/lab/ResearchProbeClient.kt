@@ -1,6 +1,5 @@
 package io.github.romanvht.byedpi.lab
 
-import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -25,7 +24,10 @@ import javax.net.ssl.SSLSocketFactory
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-internal class ResearchProbeClient(private val port: Int) {
+internal class ResearchProbeClient(
+    private val port: Int,
+    private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+) {
     suspend fun measure(resources: List<ResearchResource>, profile: ResearchProfile): List<ResearchProbe> =
         coroutineScope {
             val permits = Semaphore(profile.parallelism)
@@ -55,10 +57,10 @@ internal class ResearchProbeClient(private val port: Int) {
         }
 
     private fun probe(socket: Socket, resource: ResearchResource, timeoutMs: Int): ResearchProbe {
-        val started = SystemClock.elapsedRealtime()
+        val started = now()
         var bytes = 0
         var stage = ProbeFailure.SOCKS
-        fun elapsed() = SystemClock.elapsedRealtime() - started
+        fun elapsed() = now() - started
         fun fail(reason: ProbeFailure, code: Int? = null) =
             ResearchProbe(resource.url, resource.category, elapsed(), false, code, reason, bytes)
         fun timeout(target: Socket) {
@@ -113,10 +115,10 @@ internal class ResearchProbeClient(private val port: Int) {
                 val hostHeader = if (url.port < 0) host else "$host:${url.port}"
                 val request = "GET $path$query HTTP/1.1\r\nHost: $hostHeader\r\nConnection: close\r\nAccept-Encoding: identity\r\nRange: bytes=0-2047\r\n\r\n"
                 channel.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
-                val replyStream = channel.getInputStream().buffered()
+                val replyStream = channel.getInputStream()
                 fun line(): String {
                     val result = StringBuilder()
-                    while (bytes < 8192) {
+                    while (bytes < ResearchExpert.MAX_HTTP_BYTES_PER_PROBE) {
                         timeout(channel)
                         val char = replyStream.read()
                         if (char == -1) throw IOException("Incomplete HTTP header")
@@ -140,7 +142,9 @@ internal class ResearchProbeClient(private val port: Int) {
                     return fail(ProbeFailure.RESPONSE, status)
                 }
                 timeout(channel)
-                if (replyStream.read() == -1) return fail(ProbeFailure.RESPONSE, status)
+                if (bytes >= ResearchExpert.MAX_HTTP_BYTES_PER_PROBE || replyStream.read() == -1) {
+                    return fail(ProbeFailure.RESPONSE, status)
+                }
                 bytes++
                 return ResearchProbe(resource.url, resource.category, elapsed(), true, status, bytes = bytes)
             }

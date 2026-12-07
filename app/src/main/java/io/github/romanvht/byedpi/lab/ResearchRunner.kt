@@ -12,10 +12,27 @@ internal class ResearchRunner(
     var current: ResearchReport? = null
         private set
 
+    private fun improves(result: ResearchMeasurement, baseline: ResearchMeasurement, expert: ResearchExpert): Boolean {
+        val resultByCategory = result.probes.groupBy(ResearchProbe::category)
+        val baselineByCategory = baseline.probes.groupBy(ResearchProbe::category)
+        if (resultByCategory.keys != baselineByCategory.keys) return false
+        if (baselineByCategory.any { (category, before) ->
+                val after = resultByCategory.getValue(category)
+                after.size != before.size || after.count(ResearchProbe::success) < before.count(ResearchProbe::success)
+            }) return false
+        val baselineScore = baseline.assessment(expert).networkRating
+        val resultScore = result.assessment(expert).networkRating
+        return if (baselineScore == null || resultScore == null) result.score > baseline.score
+        else resultScore - baselineScore >= 0.5
+    }
+
     private class Finished(val reason: ResearchOutcome) : RuntimeException()
 
     suspend fun run(checkpoint: ResearchReport): ResearchReport {
         val plan = checkpoint.plan
+        val modern = checkpoint.algorithmVersion >= ResearchReport.MULTIFACTOR_ALGORITHM
+        val expert = plan.expert ?: ResearchExpert()
+        require(expert.isValid())
         val initialElapsed = checkpoint.elapsedMs
         val deadline = plan.durationSeconds * 1000L
         val started = now()
@@ -30,7 +47,13 @@ internal class ResearchRunner(
             if (initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
             val planned = plan.resources.size * profile.repeats
             if (report.reservedProbes + planned > plan.maxProbes) throw Finished(ResearchOutcome.BUDGET)
+            val reservation = planned.toLong() * ResearchExpert.MAX_HTTP_BYTES_PER_PROBE
+            val responseBudget = expert.responseBudgetKiB?.times(1024L)
+            if (responseBudget != null && report.reservedHttpBytes + reservation > responseBudget) {
+                throw Finished(ResearchOutcome.RESPONSE_BUDGET)
+            }
             report = report.copy(reservedProbes = report.reservedProbes + planned,
+                reservedHttpBytes = report.reservedHttpBytes + reservation,
                 elapsedMs = initialElapsed + now() - started)
             current = report
             // Reserve the entire batch before starting it so cancellation cannot create a fresh budget.
@@ -47,23 +70,39 @@ internal class ResearchRunner(
             report.measurements.lastOrNull { it.command == candidate.args.original && it.profile == profile &&
                 it.phase == phase && it.generation == generation } ?: record(candidate, profile, phase, generation)
 
+        suspend fun validate(candidate: Candidate, profile: ResearchProfile, generation: Int): List<ResearchMeasurement> {
+            val validations = report.measurements.filter { it.phase == ResearchPhase.VALIDATION &&
+                it.command == candidate.args.original && it.generation == generation && it.profile == profile }.toMutableList()
+            while (validations.size < 2) {
+                validations.add(record(candidate, profile, ResearchPhase.VALIDATION, generation))
+            }
+            return validations
+        }
+
         suspend fun searchUntilDone(): ResearchOutcome {
             val direct = Candidate(StrategyArguments.parse(""))
             val baseline = Candidate(StrategyArguments.parse(plan.baseline))
             cached(direct, screen, ResearchPhase.CONTROL, 0)
             if (plan.improve) cached(baseline, screen, ResearchPhase.CONTROL, 0)
             var generation = report.measurements.maxOfOrNull { it.generation }?.coerceAtLeast(1) ?: 1
+            var dryGenerations = 0
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val older = report.measurements.filter { it.generation < generation }
                 val candidates = search.generation(generation, older)
-                if (candidates.isEmpty()) return ResearchOutcome.EXHAUSTED
+                if (candidates.isEmpty()) {
+                    dryGenerations++
+                    if (!modern || dryGenerations >= 8) return ResearchOutcome.EXHAUSTED
+                    generation++
+                    continue
+                }
+                dryGenerations = 0
                 val ranked = candidates.map { candidate ->
                     candidate to cached(candidate, screen, ResearchPhase.SCREENING, generation)
-                }.sortedWith(compareByDescending<Pair<Candidate, ResearchMeasurement>> { it.second.score }
+                }.sortedWith(compareByDescending<Pair<Candidate, ResearchMeasurement>> { report.ranking(it.second) }
                     .thenBy { it.second.medianMs ?: Long.MAX_VALUE })
                 // A zero score is a legitimate resource result; keep exploring once infrastructure is established.
-                for ((rank, entry) in ranked.take(2).withIndex()) {
+                for ((rank, entry) in ranked.take(expert.finalistCount).withIndex()) {
                     val (candidate, measured) = entry
                     if (measured.score <= 0) continue
                     val selection = plan.profile ?: ResearchProfile.balanced
@@ -72,17 +111,19 @@ internal class ResearchRunner(
                     if (precheck.score <= 0 ||
                         !precheck.meets(plan.targetPercent) && (rank != 0 || report.confirmed.isNotEmpty())
                     ) continue
-                    val validations = report.measurements.filter { it.phase == ResearchPhase.VALIDATION &&
-                        it.command == candidate.args.original && it.generation == generation }.toMutableList()
-                    while (validations.size < 2) {
-                        validations.add(record(candidate, advanced, ResearchPhase.VALIDATION, generation))
-                    }
-                    if (validations.all { it.meets(plan.targetPercent) }) {
-                        if (!plan.improve) return ResearchOutcome.TARGET
-                        val comparison = cached(baseline, advanced, ResearchPhase.COMPARISON, generation)
-                        // A prior success must exceed the contemporaneous baseline, not just reach the target.
-                        if (validations.minOf { it.score } > comparison.score) return ResearchOutcome.TARGET
-                    }
+                    val validations = validate(candidate, advanced, generation)
+                    if (validations.any { !it.meets(plan.targetPercent) }) continue
+                    // Borderline automatic finalists get a separate, longer pair of tests.
+                    val floor = validations.mapNotNull(ResearchMeasurement::weakestCategoryReachability).minOrNull()
+                    val needsExploration = modern && plan.profile == null && floor != null &&
+                        floor < 100.0 && floor <= plan.targetPercent + 3
+                    val finalProfile = if (needsExploration) ResearchProfile.exploratory else advanced
+                    val finalResults = if (needsExploration) validate(candidate, finalProfile, generation) else validations
+                    if (finalResults.any { !it.meets(plan.targetPercent) }) continue
+                    if (!plan.improve) return ResearchOutcome.TARGET
+                    val comparison = cached(baseline, finalProfile, ResearchPhase.COMPARISON, generation)
+                    if (!modern && finalResults.minOf { it.score } > comparison.score) return ResearchOutcome.TARGET
+                    if (modern && finalResults.all { improves(it, comparison, expert) }) return ResearchOutcome.TARGET
                 }
                 generation++
             }

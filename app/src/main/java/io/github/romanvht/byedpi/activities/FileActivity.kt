@@ -29,6 +29,7 @@ import java.util.Locale
 
 class FileActivity : BaseActivity() {
     companion object {
+        const val EXTRA_PREFER_SYSTEM = "prefer_system_picker"
         const val EXTRA_MODE = "mode"
         const val EXTRA_TYPE = "type"
         const val EXTRA_PATH = "path"
@@ -119,6 +120,7 @@ class FileActivity : BaseActivity() {
 
         if (!externalRequestActive) {
             when {
+                intent.getBooleanExtra(EXTRA_PREFER_SYSTEM, false) && hasSystemFilePicker() -> openSystemFilePicker()
                 PermissionUtils.hasStorageAccess(this) -> showInitialDirectory(savedInstanceState)
                 hasSystemFilePicker() -> openSystemFilePicker()
                 else -> showStorageAccessDialog()

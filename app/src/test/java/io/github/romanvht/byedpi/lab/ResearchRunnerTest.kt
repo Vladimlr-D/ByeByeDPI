@@ -91,6 +91,49 @@ class ResearchRunnerTest {
         assertTrue(first.all { it.parent == source && it.args.options.last() == parsed.options.last() })
     }
 
+    @Test fun responseBudgetPersistsAcrossRecovery() = runBlocking {
+        val settings = ResearchExpert(responseBudgetKiB = 16)
+        val outcome = runner({ 0L }, { _, _ -> false }).run(report().copy(plan = plan.copy(expert = settings)))
+        assertEquals(ResearchOutcome.RESPONSE_BUDGET, outcome.outcome)
+        assertEquals(2, outcome.probesUsed)
+        assertEquals(16_384L, outcome.reservedHttpBytes)
+        val resumed = runner({ 0L }, { _, _ -> error("Budget must block this probe") }).run(outcome)
+        assertEquals(ResearchOutcome.RESPONSE_BUDGET, resumed.outcome)
+        assertEquals(outcome.measurements, resumed.measurements)
+    }
+
+    @Test fun reservedArgumentAndQuotedValuesSurviveGeneratedVariants() {
+        val source = """-s6+s -d9+s --hosts ":domain.example" -l ":C:\local dir\fallback" """
+        val baseline = StrategyArguments.parse(source)
+        val search = AdaptiveSearch(plan.copy(improve = true, baseline = source,
+            expert = ResearchExpert(fixedFlags = "s")))
+        val choices = (1..5).flatMap { search.generation(it, emptyList()) }
+        assertTrue(choices.isNotEmpty())
+        for (candidate in choices) {
+            assertEquals(baseline.options.filter { it.flag == 's' }, candidate.args.options.filter { it.flag == 's' })
+            assertEquals(candidate.args.options, StrategyArguments.parse(candidate.args.original).options)
+        }
+    }
+
+    @Test fun automaticBorderlineFinalistNeedsAnIndependentExploratoryPair() = runBlocking {
+        val auto = plan.copy(profile = null, targetPercent = 80, maxProbes = 150)
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation ->
+            val probes = List(profile.repeats) { repeat ->
+                val failed = phase == ResearchPhase.CONTROL ||
+                    profile == ResearchProfile.precise && repeat == 0
+                ResearchProbe(auto.resources.single().url, "web", 7, !failed)
+            }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                probes, "test engine", 12)
+        }, {})
+        val result = runner.run(report().copy(plan = auto))
+        assertEquals(ResearchOutcome.TARGET, result.outcome)
+        assertEquals(2, result.measurements.count {
+            it.phase == ResearchPhase.VALIDATION && it.profile == ResearchProfile.exploratory
+        })
+        assertEquals(ResearchProfile.exploratory, result.confirmed.single().profile)
+    }
+
     private fun report() = ResearchReport("run", 0, plan)
 
     private fun runner(

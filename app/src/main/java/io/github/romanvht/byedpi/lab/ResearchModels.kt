@@ -1,7 +1,7 @@
 package io.github.romanvht.byedpi.lab
 
 internal enum class ResearchPhase { CONTROL, SCREENING, VALIDATION, COMPARISON }
-internal enum class ResearchOutcome { TARGET, TIME, BUDGET, EXHAUSTED, STOPPED, NETWORK_CHANGED, INFRASTRUCTURE, INTERRUPTED }
+internal enum class ResearchOutcome { TARGET, TIME, BUDGET, RESPONSE_BUDGET, EXHAUSTED, STOPPED, NETWORK_CHANGED, INFRASTRUCTURE, INTERRUPTED }
 internal enum class ProbeFailure { SOCKS, CONNECT, DNS, TLS, CERTIFICATE, TIMEOUT, HTTP_STATUS, RESPONSE, IO }
 
 internal data class ResearchResource(val url: String, val category: String)
@@ -38,6 +38,16 @@ internal data class ResearchPlan(
     val templates: List<String>,
     val hostLists: Map<String, List<String>>,
     val sni: String,
+    val expert: ResearchExpert? = null,
+    val context: ResearchContext? = null,
+)
+
+internal data class ResearchContext(
+    val targetPackage: String?,
+    val networkProfileId: String?,
+    val networkProfileName: String?,
+    val carrierCode: String?,
+    val selectedListIds: List<String>,
 )
 
 internal data class ResearchProbe(
@@ -82,19 +92,32 @@ internal data class ResearchReport(
     val engineVersion: String = "ba53229",
     val algorithmVersion: Int = CURRENT_ALGORITHM,
     val reservedProbes: Int = 0,
+    val reservedHttpBytes: Long = 0,
+    val updatedAt: Long? = null,
 ) {
-    val confirmed: List<ResearchMeasurement> get() = measurements
-        .filter { it.phase == ResearchPhase.VALIDATION }
-        .groupBy { Triple(it.command, it.generation, it.profile) }.values.filter { it.size >= 2 }.map { attempts ->
-            attempts.takeLast(2).minBy { it.score }
-        }.sortedWith(compareByDescending<ResearchMeasurement> { it.score }.thenBy { it.medianMs ?: Long.MAX_VALUE })
-        .distinctBy { it.command }
+    fun ranking(measurement: ResearchMeasurement): Double =
+        if (algorithmVersion < MULTIFACTOR_ALGORITHM) measurement.score
+        else measurement.assessment(plan.expert ?: ResearchExpert()).networkRating
+            ?: measurement.weakestCategoryReachability() ?: 0.0
+
+    val confirmed: List<ResearchMeasurement> get() {
+        val attempts = measurements.filter { it.phase == ResearchPhase.VALIDATION }
+            .groupBy { Triple(it.command, it.generation, it.profile) }.values.filter { it.size >= 2 }
+            .map { pair -> pair.takeLast(2).minBy(::ranking) }
+        val comparable = if (algorithmVersion < MULTIFACTOR_ALGORITHM) attempts
+        else attempts.groupBy { it.command to it.generation }.values.map { compared ->
+            compared.maxBy { it.profile.repeats }
+        }
+        return comparable.sortedWith(compareByDescending<ResearchMeasurement>(::ranking)
+            .thenBy { it.medianMs ?: Long.MAX_VALUE }).distinctBy { it.command }
+    }
     val probesUsed: Int get() = measurements.sumOf { it.total }
     val candidatesChecked: Int get() = measurements.filter { it.phase != ResearchPhase.CONTROL }
         .map { it.command }.distinct().size
 
     companion object {
-        const val CURRENT_ALGORITHM = 3
+        const val MULTIFACTOR_ALGORITHM = 4
+        const val CURRENT_ALGORITHM = MULTIFACTOR_ALGORITHM
     }
 }
 
@@ -106,3 +129,14 @@ internal data class ResearchStatus(
     val candidate: String? = null,
     val generation: Int = 0,
 )
+
+internal val ResearchReport.canResume: Boolean get() = when (outcome) {
+    null, ResearchOutcome.STOPPED, ResearchOutcome.INTERRUPTED, ResearchOutcome.NETWORK_CHANGED -> true
+    else -> false
+}
+
+internal fun ResearchReport.isExpired(now: Long, retentionDays: Int): Boolean =
+    retentionDays > 0 && !canResume && now - (updatedAt ?: createdAt) >= retentionDays * 86_400_000L
+
+internal fun ResearchReport.afterProcessRestart(): ResearchReport =
+    if (outcome == null) copy(outcome = ResearchOutcome.INTERRUPTED) else this

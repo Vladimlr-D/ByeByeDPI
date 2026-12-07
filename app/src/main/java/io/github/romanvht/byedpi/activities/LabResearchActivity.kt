@@ -10,6 +10,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.ScrollView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
@@ -20,6 +21,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.data.DomainList
 import io.github.romanvht.byedpi.lab.*
@@ -42,6 +44,13 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var panel: LinearLayout
     private lateinit var form: LinearLayout
     private lateinit var status: LinearLayout
+    private lateinit var networkButton: MaterialButton
+    private lateinit var appButton: MaterialButton
+    private lateinit var bindButton: MaterialButton
+    private var targetPackage: String? = null
+    private var operatorProfileId: String? = null
+    private var expert: ResearchExpert? = null
+    private val preferences by lazy { ResearchPreferences(this) }
     private lateinit var listButton: MaterialButton
     private lateinit var profileButton: MaterialButton
     private lateinit var commandField: EditText
@@ -60,7 +69,7 @@ class LabResearchActivity : BaseActivity() {
     private val export = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val report = exportReport
         if (uri != null && report != null) lifecycleScope.launch(Dispatchers.IO) {
-            runCatching { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(gson.toJson(report)) } }
+            runCatching { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(exportJson(report)) } }
         }
         exportReport = null
     }
@@ -84,6 +93,11 @@ class LabResearchActivity : BaseActivity() {
         }.getOrDefault(emptyList())
         chosenProfile = savedInstanceState?.getString("profile")
             ?.let { runCatching { gson.fromJson(it, ResearchProfile::class.java) }.getOrNull() }
+        targetPackage = savedInstanceState?.getString("target_package")
+        operatorProfileId = savedInstanceState?.getString("operator_profile")
+        expert = savedInstanceState?.getString("expert")?.let {
+            runCatching { gson.fromJson(it, ResearchExpert::class.java) }.getOrNull()
+        }
         selectedLists = savedInstanceState?.getStringArrayList("lists")?.toCollection(linkedSetOf())
             ?: prefs.getString("r2_last_lists", "youtube_universal").orEmpty().split(',').toCollection(linkedSetOf())
         if (improve) {
@@ -91,22 +105,39 @@ class LabResearchActivity : BaseActivity() {
                 ?: intent.getStringExtra("command") ?: getPreferences().getCmdArgs(), numeric = false)
             form.button(R.string.r2_saved_strategies) { chooseCommand() }
         }
-        form.label(getString(R.string.r2_network, TestService.researchNetwork(this)?.second ?: "—"))
-        listButton = form.button(R.string.r2_resource_lists) { chooseLists() }
-        form.button(R.string.domain_lists) {
-            startActivity(Intent(this, TestSettingsActivity::class.java).putExtra("open_fragment", "domain_lists"))
+        networkButton = form.button(R.string.audit_operator_profiles) { chooseNetworkProfile() }
+        appButton = form.button(R.string.audit_target_app) { chooseTargetApplication() }
+        form.pair { left, right ->
+            listButton = left.button(R.string.r2_resource_lists) { chooseLists() }
+            bindButton = right.button(R.string.audit_bind_lists) { bindApplicationLists() }
+        }
+        form.pair { left, right ->
+            left.button(R.string.domain_lists) {
+                startActivity(Intent(this, TestSettingsActivity::class.java).putExtra("open_fragment", "domain_lists"))
+            }
+            right.button(R.string.r2_profile_manage) { manageProfiles() }
         }
         profileButton = form.button(R.string.r2_profile_auto) { chooseProfile() }
         updateProfileLabel()
-        form.button(R.string.r2_profile_manage) { manageProfiles() }
-        seedField = form.field(R.string.ne_seed, savedInstanceState?.getString("seed").orEmpty(), signed = true)
-        form.button(R.string.r2_random_seed) { seedField.setText(Random.nextLong().toString()) }
-        goalField = form.field(R.string.r2_goal, savedInstanceState?.getString("goal") ?: "90")
-        durationField = form.field(R.string.r2_duration_minutes, savedInstanceState?.getString("duration") ?: "10")
-        maxProbesField = form.field(R.string.r2_probe_budget, savedInstanceState?.getString("probes") ?: "1200")
+        form.pair { left, right ->
+            seedField = left.field(R.string.ne_seed, savedInstanceState?.getString("seed").orEmpty(), signed = true)
+            right.button(R.string.r2_random_seed) { seedField.setText(Random.nextLong().toString()) }
+        }
+        form.pair { left, right ->
+            goalField = left.field(R.string.r2_goal, savedInstanceState?.getString("goal") ?: "90")
+            durationField = right.field(R.string.r2_duration_minutes, savedInstanceState?.getString("duration") ?: "10")
+        }
+        form.pair { left, right ->
+            maxProbesField = left.field(R.string.r2_probe_budget, savedInstanceState?.getString("probes") ?: "1200")
+            right.button(R.string.audit_expert) { editExpert() }
+        }
         form.label(getString(R.string.r2_metric_contract))
         form.button(R.string.ne_begin) { start() }
-        panel.button(R.string.r2_history) { showHistory() }
+        panel.pair { left, right ->
+            left.button(R.string.r2_history) { showHistory() }
+            right.button(R.string.audit_history_retention) { editRetention() }
+        }
+        updateTargetLabels()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 TestService.research.collect { state ->
@@ -129,8 +160,9 @@ class LabResearchActivity : BaseActivity() {
                 DomainListUtils.getLists(this@LabResearchActivity)
             }
             updateResourceLabel()
+            updateTargetLabels()
             if (latest == null) {
-                latest = store.history(improve).firstOrNull()
+                latest = loadHistory().firstOrNull()
                 if (!TestService.isRunning) renderStatus(ResearchStatus(latest))
             }
         }
@@ -138,6 +170,9 @@ class LabResearchActivity : BaseActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putStringArrayList("lists", ArrayList(selectedLists))
+        outState.putString("target_package", targetPackage)
+        outState.putString("operator_profile", operatorProfileId)
+        outState.putString("expert", expert?.let(gson::toJson))
         if (improve) outState.putString("command", commandField.text.toString())
         outState.putString("profile", chosenProfile?.let { gson.toJson(it) })
         outState.putString("goal", goalField.text.toString())
@@ -199,7 +234,7 @@ class LabResearchActivity : BaseActivity() {
                     ResearchResource(url, category)
                 }
             }
-        }.distinctBy { it.url }
+        }.distinctBy { it.category to it.url }
 
     private fun profileLabel(profile: ResearchProfile) : String {
         return getString(when (profile.name) {
@@ -329,13 +364,20 @@ class LabResearchActivity : BaseActivity() {
             Toast.makeText(this, R.string.r2_invalid, Toast.LENGTH_LONG).show()
             return
         }
+        val selectedNetworkProfile = selectedNetworkProfile(network)
+        if (operatorProfileId != null && selectedNetworkProfile?.matches(network) != true) {
+            Toast.makeText(this, R.string.audit_network_mismatch, Toast.LENGTH_LONG).show()
+            return
+        }
         seedField.setText(seed.toString())
-        val profile = chosenProfile
+        val profile = chosenProfile ?: selectedNetworkProfile?.defaultTest
         val templates = if (improve) emptyList() else HistoryUtils(this).getHistory().map { it.text } +
             assets.open("proxytest_strategies.list").bufferedReader().useLines { it.filter(String::isNotBlank).take(100).toList() }
         val plan = ResearchPlan(improve, baseline, seed, resources, options.map(::listLabel), profile,
-            goal, duration * 60, maxProbes, network.second, network.first, templates,
-            availableLists.associate { it.name to it.domains }, profile?.sni ?: "google.com")
+            goal, duration * 60, maxProbes, network.label, network.handle, templates,
+            availableLists.associate { it.name to it.domains }, profile?.sni ?: "google.com", expert,
+            ResearchContext(targetPackage, selectedNetworkProfile?.id, selectedNetworkProfile?.name,
+                network.carrierCode, options.map(DomainList::id)))
         TestService.startResearch(this, ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(), plan))
     }
 
@@ -349,6 +391,8 @@ class LabResearchActivity : BaseActivity() {
         }
         status.label(getString(if (report.plan.improve) R.string.ne_improve else R.string.ne_create))
         status.label(getString(R.string.r2_network, report.plan.networkLabel))
+        report.plan.context?.networkProfileName?.let { status.label(getString(R.string.audit_operator_active, it)) }
+        report.plan.context?.targetPackage?.let { status.label(getString(R.string.audit_target_selected, it)) }
         status.label(getString(R.string.r2_research_summary, report.candidatesChecked, report.probesUsed,
             report.elapsedMs / 1000L, report.plan.durationSeconds, report.plan.targetPercent))
         status.addView(LinearProgressIndicator(this).apply {
@@ -372,7 +416,7 @@ class LabResearchActivity : BaseActivity() {
         } else {
             status.label(getString(outcomeString(report.outcome)))
             if (!report.issue.isNullOrBlank()) status.label(report.issue)
-            if (report.outcome in setOf(null, ResearchOutcome.STOPPED, ResearchOutcome.INTERRUPTED, ResearchOutcome.NETWORK_CHANGED)) {
+            if (report.canResume) {
                 status.button(R.string.r2_resume) {
                     if (!TestService.startResearch(this, report)) Toast.makeText(this, R.string.r2_resume_network, Toast.LENGTH_LONG).show()
                 }
@@ -381,6 +425,7 @@ class LabResearchActivity : BaseActivity() {
         if (report.confirmed.isEmpty()) status.label(getString(R.string.r2_no_confirmed))
         for (leader in report.confirmed.take(3)) {
             status.label(getString(R.string.r2_leader, leader.successes, leader.total, leader.score))
+            status.label(assessmentLabel(leader, report))
             status.label(leader.command)
             status.button(R.string.r2_copy) { copy(leader.command) }
             status.button(R.string.r2_save_strategy) { startActivity(StrategyLibraryActivity.saveIntent(this, leader.command)) }
@@ -391,6 +436,7 @@ class LabResearchActivity : BaseActivity() {
         ResearchOutcome.TARGET -> R.string.r2_target
         ResearchOutcome.TIME -> R.string.r2_time
         ResearchOutcome.BUDGET -> R.string.r2_budget
+        ResearchOutcome.RESPONSE_BUDGET -> R.string.audit_response_budget_reached
         ResearchOutcome.EXHAUSTED -> R.string.r2_exhausted
         ResearchOutcome.STOPPED -> R.string.r2_stopped
         ResearchOutcome.NETWORK_CHANGED -> R.string.r2_paused
@@ -399,7 +445,7 @@ class LabResearchActivity : BaseActivity() {
     }
 
     private fun showHistory() = lifecycleScope.launch {
-        val rows = store.history(improve)
+        val rows = loadHistory()
         AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.r2_history).setItems(
             rows.map { "${java.text.DateFormat.getDateTimeInstance().format(Date(it.createdAt))} · ${it.plan.networkLabel} · ${it.candidatesChecked}" }
                 .toTypedArray(),
@@ -415,6 +461,7 @@ class LabResearchActivity : BaseActivity() {
             if (report.plan.baseline.isNotBlank()) appendLine(report.plan.baseline)
             for (row in report.measurements.takeLast(20)) {
                 appendLine("G${row.generation} · ${row.successes}/${row.total} · ${row.command}")
+                if (row.phase == ResearchPhase.VALIDATION) appendLine(assessmentLabel(row, report))
             }
         }
         AlertDialog.Builder(this).setTitle(R.string.r2_history).setMessage(text)
@@ -423,7 +470,15 @@ class LabResearchActivity : BaseActivity() {
                 AlertDialog.Builder(this).setMessage(R.string.r2_remove_confirm)
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(android.R.string.ok) { _, _ ->
-                        lifecycleScope.launch { store.delete(report) }
+                        if (TestService.research.value.takeIf { it.running }?.report?.id != report.id) {
+                            lifecycleScope.launch {
+                                store.delete(report)
+                                if (latest?.id == report.id && !TestService.isRunning) {
+                                    latest = loadHistory().firstOrNull()
+                                    renderStatus(ResearchStatus(latest))
+                                }
+                            }
+                        }
                     }.show()
             }.setPositiveButton(R.string.r2_export) { _, _ ->
                 exportReport = report
@@ -431,11 +486,215 @@ class LabResearchActivity : BaseActivity() {
             }.setNegativeButton(R.string.r2_copy) { _, _ -> copy(text) }.show()
     }
 
+    private fun selectedNetworkProfile(connection: ResearchConnection?): ResearchNetworkProfile? {
+        val profiles = preferences.networks()
+        val selected = operatorProfileId
+        return if (selected == null) connection?.let { ResearchNetworkProfile.automatic(profiles, it) }
+        else profiles.firstOrNull { it.id == selected }
+    }
+
+    private fun updateTargetLabels() {
+        val connection = TestService.researchNetwork(this)
+        val profile = selectedNetworkProfile(connection)
+        networkButton.text = getString(R.string.audit_operator_active,
+            profile?.name ?: connection?.label ?: getString(R.string.r2_metric_empty))
+        bindButton.isEnabled = targetPackage != null
+        appButton.text = targetPackage?.let { getString(R.string.audit_target_selected, it) }
+            ?: getString(R.string.audit_target_app)
+    }
+
+    private fun chooseTargetApplication() = lifecycleScope.launch {
+        val apps = withContext(Dispatchers.IO) {
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            packageManager.queryIntentActivities(launcher, 0)
+                .filterNot { it.activityInfo.packageName == packageName }
+                .distinctBy { it.activityInfo.packageName }
+                .sortedBy { it.loadLabel(packageManager).toString().lowercase(Locale.ROOT) }
+        }
+        val choices = listOf(getString(R.string.audit_target_none)) +
+            apps.map { "${it.loadLabel(packageManager)} · ${it.activityInfo.packageName}" }
+        AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.audit_target_app).setItems(choices.toTypedArray()) { _, i ->
+            targetPackage = apps.getOrNull(i - 1)?.activityInfo?.packageName
+            targetPackage?.let { packageId ->
+                selectedLists = preferences.listsFor(packageId).filter { id -> availableLists.any { it.id == id } }
+                    .toCollection(linkedSetOf())
+                if (selectedLists.isEmpty()) chooseLists()
+            }
+            updateTargetLabels()
+            updateResourceLabel()
+        }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun bindApplicationLists() {
+        val packageId = targetPackage
+        if (packageId == null) {
+            chooseTargetApplication()
+            return
+        }
+        preferences.bindLists(packageId, selectedLists)
+        Toast.makeText(this, R.string.audit_bound_lists, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun chooseNetworkProfile() {
+        val connection = TestService.researchNetwork(this)
+        val profiles = preferences.networks()
+        val choices = listOf(getString(R.string.audit_operator_auto)) +
+            profiles.map { profile ->
+                "${profile.name} · ${profile.carrierCode ?: profile.transport}" +
+                    if (connection?.let(profile::matches) == true) "" else " · ${getString(R.string.audit_network_mismatch)}"
+            }
+        AlertDialog.Builder(this).setTitle(R.string.audit_operator_profiles).setItems(choices.toTypedArray()) { _, i ->
+            operatorProfileId = profiles.getOrNull(i - 1)?.id
+            updateTargetLabels()
+        }.setPositiveButton(R.string.audit_operator_add) { _, _ ->
+            if (connection != null) editNetworkProfile(connection, null)
+            else Toast.makeText(this, R.string.ne_trial_busy, Toast.LENGTH_LONG).show()
+        }.setNeutralButton(R.string.audit_operator_manage) { _, _ ->
+            AlertDialog.Builder(this).setTitle(R.string.audit_operator_manage)
+                .setItems(profiles.map { it.name }.toTypedArray()) { _, i -> editNetworkProfile(connection, profiles[i]) }
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun editNetworkProfile(connection: ResearchConnection?, existing: ResearchNetworkProfile?) {
+        val transport = existing?.transport ?: connection?.transport ?: return
+        val code = if (existing != null) existing.carrierCode else connection?.carrierCode
+        val body = column()
+        val name = body.field(R.string.r2_profile_name, existing?.name ?: "", numeric = false)
+        val testProfiles = listOf(null) + allProfiles()
+        val profileChoices = testProfiles.map { it?.let(::profileLabel) ?: getString(R.string.r2_profile_auto) }
+        val spinner = android.widget.Spinner(this).apply {
+            adapter = android.widget.ArrayAdapter(this@LabResearchActivity, android.R.layout.simple_spinner_dropdown_item, profileChoices)
+            setSelection(testProfiles.indexOf(existing?.defaultTest ?: chosenProfile).coerceAtLeast(0))
+        }
+        body.label(getString(R.string.audit_operator_match, code ?: transport))
+        body.label(getString(R.string.audit_operator_default_test))
+        body.addView(spinner)
+        val builder = AlertDialog.Builder(this).setTitle(R.string.audit_operator_profiles).setView(body)
+            .setPositiveButton(android.R.string.ok, null).setNegativeButton(android.R.string.cancel, null)
+        if (existing != null) builder.setNeutralButton(R.string.r2_remove) { _, _ ->
+            AlertDialog.Builder(this).setMessage(R.string.audit_operator_remove).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    preferences.deleteNetwork(existing.id)
+                    if (operatorProfileId == existing.id) operatorProfileId = null
+                    updateTargetLabels()
+                }.show()
+        }
+        val dialog = builder.create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = name.text.toString().trim()
+                if (value.isEmpty() || value.length > 60) {
+                    name.error = getString(R.string.r2_invalid)
+                    return@setOnClickListener
+                }
+                val id = existing?.id ?: UUID.randomUUID().toString()
+                preferences.saveNetwork(ResearchNetworkProfile(id, value, transport, code, testProfiles[spinner.selectedItemPosition]))
+                operatorProfileId = id
+                updateTargetLabels()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun editExpert() {
+        val current = expert ?: ResearchExpert()
+        val column = column()
+        column.label(getString(R.string.audit_expert_explain))
+        val avail = column.field(R.string.audit_weight_availability, current.availabilityWeight.toString())
+        val repeat = column.field(R.string.audit_weight_repeatability, current.repeatabilityWeight.toString())
+        val latency = column.field(R.string.audit_weight_latency, current.latencyWeight.toString())
+        val generation = column.field(R.string.audit_generation_size, current.generationSize?.toString().orEmpty())
+        val parents = column.field(R.string.audit_parent_count, current.parentCount.toString())
+        val finalists = column.field(R.string.audit_finalist_count, current.finalistCount.toString())
+        val flags = column.field(R.string.audit_fixed_flags, current.fixedFlags, numeric = false)
+        val budget = column.field(R.string.audit_response_budget, current.responseBudgetKiB?.toString().orEmpty())
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.audit_expert)
+            .setView(ScrollView(this).apply { addView(column) })
+            .setNeutralButton(R.string.r2_profile_reset) { _, _ -> expert = null }
+            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                fun EditText.number() = text.toString().toIntOrNull()
+                val value = ResearchExpert(avail.number() ?: -1, repeat.number() ?: -1, latency.number() ?: -1,
+                    generation.number(), parents.number() ?: -1, finalists.number() ?: -1,
+                    flags.text.toString().filterNot(Char::isWhitespace), budget.number())
+                if (!value.isValid() || (generation.text.isNotBlank() && generation.number() == null) ||
+                    (budget.text.isNotBlank() && budget.number() == null)) {
+                    Toast.makeText(this, R.string.audit_expert_invalid, Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                expert = value
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private suspend fun loadHistory(): List<ResearchReport> =
+        store.history(improve, TestService.research.value.takeIf { it.running }?.report?.id)
+            .map { it.afterProcessRestart() }
+
+    private fun editRetention() {
+        val days = listOf(0, 7, 30, 90, 365)
+        val choices = days.map { if (it == 0) getString(R.string.audit_history_forever) else getString(R.string.audit_history_days, it) }
+        AlertDialog.Builder(this).setTitle(R.string.audit_history_retention)
+            .setSingleChoiceItems(choices.toTypedArray(), days.indexOf(preferences.retentionDays(improve))) { dialog, index ->
+                dialog.dismiss()
+                AlertDialog.Builder(this).setMessage(R.string.audit_history_confirm)
+                    .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok) { _, _ ->
+                        preferences.setRetentionDays(improve, days[index])
+                        lifecycleScope.launch {
+                            if (!TestService.isRunning) {
+                                latest = loadHistory().firstOrNull()
+                                renderStatus(ResearchStatus(latest))
+                            }
+                        }
+                    }.show()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun assessmentLabel(measurement: ResearchMeasurement, report: ResearchReport): String {
+        val result = measurement.assessment(report.plan.expert ?: ResearchExpert())
+        val number = java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
+        fun percent(value: Double?) = value?.let { "${number.format(it)}%" } ?: getString(R.string.r2_metric_empty)
+        return getString(R.string.audit_assessment, percent(result.availability), percent(result.repeatability),
+            result.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: getString(R.string.r2_metric_empty),
+            percent(result.networkRating))
+    }
+
+    private fun exportJson(report: ResearchReport): String {
+        val writer = GsonBuilder().serializeNulls().create()
+        val json = writer.toJsonTree(report).asJsonObject
+        val policy = report.plan.expert ?: ResearchExpert()
+        json.add("networkAssessmentPolicy", writer.toJsonTree(policy))
+        json.add("networkAssessments", writer.toJsonTree(report.measurements.map { measurement ->
+            measurement.assessment(policy)
+        }))
+        json.add("functionalStability", com.google.gson.JsonNull.INSTANCE)
+        json.add("throughput", com.google.gson.JsonNull.INSTANCE)
+        return writer.toJson(json)
+    }
+
     private fun copy(text: String) {
         (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("NetEvolve", text))
     }
 
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun LinearLayout.pair(content: (LinearLayout, LinearLayout) -> Unit) {
+        val row = LinearLayout(this@LabResearchActivity).apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val left = column()
+        val right = column()
+        row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(right, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        addView(row, LinearLayout.LayoutParams(-1, -2))
+        content(left, right)
+    }
 
     private fun LinearLayout.button(resource: Int, click: () -> Unit): MaterialButton =
         MaterialButton(this@LabResearchActivity).apply {

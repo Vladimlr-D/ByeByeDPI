@@ -1,0 +1,92 @@
+package io.github.romanvht.byedpi
+
+import android.content.Intent
+import android.os.Looper
+import androidx.appcompat.app.AlertDialog
+import io.github.romanvht.byedpi.activities.SettingsActivity
+import io.github.romanvht.byedpi.lab.ResearchOutcome
+import io.github.romanvht.byedpi.lab.ResearchPlan
+import io.github.romanvht.byedpi.lab.ResearchPreferences
+import io.github.romanvht.byedpi.lab.ResearchReport
+import io.github.romanvht.byedpi.lab.ResearchStore
+import io.github.romanvht.byedpi.services.TestService
+import com.google.gson.Gson
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowDialog
+import java.io.File
+import java.util.UUID
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
+@LooperMode(LooperMode.Mode.PAUSED)
+class AndroidAuditFlowsTest {
+    @Test fun historyKeepsOtherModesAndInterruptedRunsAndRestoresLastCheckpoint() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val preferences = ResearchPreferences(app)
+        val store = ResearchStore(app)
+        val old = System.currentTimeMillis() - 12 * 86_400_000L
+        preferences.setRetentionDays(improve = false, days = 7)
+        val expired = report(old, improve = false, ResearchOutcome.TARGET)
+        val otherMode = report(old, improve = true, ResearchOutcome.TARGET)
+        val resumable = report(old, improve = false, ResearchOutcome.STOPPED)
+        val checkpoint = report(System.currentTimeMillis(), improve = false, null)
+
+        val folder = File(app.filesDir, "research_v2").apply { mkdirs() }
+        for (row in listOf(expired, otherMode, resumable)) {
+            File(folder, "${row.id}.json").writeText(Gson().toJson(row))
+        }
+        store.write(checkpoint)
+        assertEquals(setOf(resumable.id, checkpoint.id), store.history(false).map { it.id }.toSet())
+        assertFalse(File(folder, "${expired.id}.json").exists())
+        assertTrue(File(folder, "${otherMode.id}.json").exists())
+        assertEquals(otherMode.id, store.history(true).single().id)
+
+        TestService.restoreResearch(app)
+        val restored = checkNotNull(TestService.research.value.report)
+        assertEquals(checkpoint.id, restored.id)
+        assertEquals(ResearchOutcome.INTERRUPTED, restored.outcome)
+        assertFalse(TestService.research.value.running)
+    }
+
+    @Test fun savedAppBindingsAreIndependentAndAnEmptyBindingOverridesTheDefault() {
+        val app = RuntimeEnvironment.getApplication()
+        val preferences = ResearchPreferences(app)
+        assertEquals(setOf("youtube_universal"), preferences.listsFor("com.google.android.youtube"))
+        preferences.bindLists("com.google.android.youtube", emptySet())
+        preferences.bindLists("org.telegram.messenger", setOf("work"))
+        val reopened = ResearchPreferences(app)
+        assertTrue(reopened.listsFor("com.google.android.youtube").isEmpty())
+        assertEquals(setOf("work"), reopened.listsFor("org.telegram.messenger"))
+        assertTrue(reopened.listsFor("org.example.unassigned").isEmpty())
+    }
+
+    @Test fun cancellingBackupExportDoesNotNavigateToMainSettings() {
+        val app = RuntimeEnvironment.getApplication()
+        val intent = Intent(app, SettingsActivity::class.java).putExtra("backup_action", "export")
+        Robolectric.buildActivity(SettingsActivity::class.java, intent).setup().use { controller ->
+            shadowOf(Looper.getMainLooper()).idle()
+            val activity = controller.get()
+            assertNull(activity.supportFragmentManager.findFragmentById(R.id.settings))
+            val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+            assertTrue(dialog.isShowing)
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(activity.isFinishing)
+        }
+    }
+
+    private fun report(created: Long, improve: Boolean, outcome: ResearchOutcome?): ResearchReport {
+        val plan = ResearchPlan(improve, "", 77, emptyList(), emptyList(), null, 90, 120, 60,
+            "test network", 17L, emptyList(), emptyMap(), "example.org")
+        return ResearchReport(UUID.randomUUID().toString(), created, plan, outcome = outcome)
+    }
+}

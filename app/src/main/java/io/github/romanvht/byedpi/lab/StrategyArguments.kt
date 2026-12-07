@@ -33,10 +33,15 @@ internal data class StrategyArguments(
     /** Normalized key compares semantics of aliases without rewriting the user's source. */
     fun key(): String = options.filterNot { it.flag in "ip#" }.joinToString(" ") { it.asToken() }
 
-    fun variations(random: Random, action: Int = random.nextInt(5)): List<StrategyArguments> {
+    fun variations(
+        random: Random,
+        action: Int = random.nextInt(5),
+        fixedFlags: String = "",
+        legacySerialization: Boolean = false,
+    ): List<StrategyArguments> {
         val mutablePositions = options.indices.filter { index ->
             val option = options[index]
-            option.flag in "sdoqfrO" && option.value?.let(position::matches) == true
+            option.flag in MUTABLE_POSITIONS && option.flag !in fixedFlags && option.value?.let(position::matches) == true
         }.shuffled(random)
         if (mutablePositions.isEmpty()) return emptyList()
         return mutablePositions.take(12).mapNotNull { index ->
@@ -47,7 +52,7 @@ internal data class StrategyArguments(
             when (action) {
                 1 -> {
                     val alternatives = when (old.flag) {
-                        's', 'd', 'o', 'q' -> "sdoq".filter { it != old.flag }
+                        's', 'd', 'o', 'q' -> "sdoq".filter { it != old.flag && it !in fixedFlags }
                         else -> ""
                     }
                     if (alternatives.isEmpty()) return@mapNotNull null
@@ -66,11 +71,12 @@ internal data class StrategyArguments(
                     next[index] = old.copy(value = "$adjusted${match.groupValues[2]}")
                 }
             }
-            fromOptions(next)
+            fromOptions(next, legacySerialization)
         }
     }
 
     companion object {
+        const val MUTABLE_POSITIONS = "sdoqfrO"
         private const val noValue = "DNXUEhvFSZYP"
         private const val needsValue = "wipIbcxALuTByKHV Rsdoqfnt lOQeMrm agWjC#/P"
         private val valueFlags = needsValue.filterNot(Char::isWhitespace).toSet()
@@ -158,10 +164,12 @@ internal data class StrategyArguments(
             return tokens
         }
 
-        private fun fromOptions(options: List<Option>) = StrategyArguments(options.joinToString(" ") { it.asToken() }, options)
-        private fun Option.asToken(): String {
+        private fun fromOptions(options: List<Option>, legacySerialization: Boolean) =
+            StrategyArguments(options.joinToString(" ") { it.asToken(legacySerialization) }, options)
+
+        private fun Option.asToken(legacySerialization: Boolean = false): String {
             val argument = value ?: return "-$flag"
-            if (argument.isNotEmpty() && argument.none { it.isWhitespace() || it == '\'' || it == '"' }) {
+            if (argument.isNotEmpty() && argument.none { it.isWhitespace() || (!legacySerialization && it.code == 92) || it == '\'' || it == '"' }) {
                 return "-$flag$argument"
             }
             return "-$flag\"${argument.replace("\\", "\\\\").replace("\"", "\\\"")}\""

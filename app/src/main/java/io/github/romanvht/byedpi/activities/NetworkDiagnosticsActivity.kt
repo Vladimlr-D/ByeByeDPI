@@ -130,6 +130,7 @@ private class LatencyPanel(
             input.setText(activity.assets.open("round2_allowlist/latency_research.txt").bufferedReader().use { it.readText().trim() })
         })
         configuration.addView(method)
+        configuration.addView(label(activity.getString(R.string.audit_latency_protocols), 12f).muted())
         val numbers = LinearLayout(activity)
         listOf(requests, pause, timeout).forEach {
             numbers.addView(it, LinearLayout.LayoutParams(0, -2, 1f))

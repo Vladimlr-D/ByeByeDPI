@@ -1,0 +1,79 @@
+package io.github.romanvht.byedpi.lab
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ResearchAssessmentTest {
+    @Test fun distinguishesReachabilityFromRepeatabilityAndLatency() {
+        val measurement = measure(
+            probe("a", "core", true, 10), probe("a", "core", true, 30),
+            probe("b", "images", true, 80), probe("b", "images", false, 700),
+            probe("c", "video", true, 90), probe("c", "video", true, 100),
+        )
+        val assessment = measurement.assessment()
+        assertEquals(100.0, assessment.availability!!, 0.0001)
+        assertEquals(2 * 100.0 / 3, assessment.repeatability!!, 0.0001)
+        assertEquals(80L, assessment.latencyP50Ms)
+        assertEquals(100L, assessment.latencyP95Ms)
+        assertEquals(600L, assessment.inspectedHttpBytes)
+        assertEquals(0.0, assessment.networkRating!!, 0.0001)
+        assertEquals(50.0, measurement.weakestCategoryReachability()!!, 0.0001)
+        assertFalse(measurement.meets(90))
+    }
+
+    @Test fun missingReadingsAreNotRecordedAsZero() {
+        val empty = measure().assessment()
+        assertNull(empty.availability)
+        assertNull(empty.repeatability)
+        assertNull(empty.networkRating)
+        val quick = measure(probe("a", "core", true, 20)).assessment()
+        assertEquals(100.0, quick.availability!!, 0.0001)
+        assertNull(quick.repeatability)
+        assertNull(quick.networkRating)
+    }
+
+    @Test fun normalizedLatencyAndWeightsChangeComparableRanking() {
+        val quick = measure(probe("a", "core", true, 50), probe("a", "core", true, 50))
+        val slow = measure(probe("a", "core", true, 4500), probe("a", "core", true, 4500))
+        assertTrue(quick.assessment().networkRating!! > slow.assessment().networkRating!!)
+        val withoutLatency = ResearchExpert(availabilityWeight = 60, repeatabilityWeight = 40, latencyWeight = 0)
+        assertEquals(100.0, slow.assessment(withoutLatency).networkRating!!, 0.0001)
+        assertFalse(ResearchExpert(availabilityWeight = 65).isValid())
+    }
+
+    @Test fun expiredHistoryKeepsEveryResumableRunAndUsesLastUpdate() {
+        val plan = ResearchPlan(false, "", 1, emptyList(), emptyList(), null, 90, 60, 12,
+            "test", 11, emptyList(), emptyMap(), "example.org")
+        val cutoff = 7 * 86_400_000L
+        val report = ResearchReport("run", 0, plan, outcome = ResearchOutcome.TARGET, updatedAt = 10L)
+        assertFalse(report.isExpired(cutoff, 7))
+        assertTrue(report.isExpired(cutoff + 10, 7))
+        assertFalse(report.isExpired(cutoff * 2, 0))
+        for (outcome in listOf(null, ResearchOutcome.STOPPED, ResearchOutcome.NETWORK_CHANGED, ResearchOutcome.INTERRUPTED)) {
+            assertFalse(report.copy(outcome = outcome).isExpired(cutoff * 2, 7))
+        }
+    }
+
+    @Test fun carrierSelectionRequiresAUniqueMatchAndSessionRequiresTheSameHandle() {
+        val a = ResearchNetworkProfile("asarta", "ASARTA", "Wi-Fi", null, ResearchProfile.balanced)
+        val b = ResearchNetworkProfile("t2", "T2", "LTE/5G", "25020", ResearchProfile.precise)
+        val cellular = ResearchConnection(93, "LTE/5G", "25020")
+        assertEquals(b, ResearchNetworkProfile.automatic(listOf(a, b), cellular))
+        assertNull(ResearchNetworkProfile.automatic(listOf(b, b.copy(id = "duplicate")), cellular))
+        assertNull(ResearchNetworkProfile.automatic(listOf(a, b), ResearchConnection(95, "Wi-Fi", null)))
+        assertFalse(b.matches(cellular.copy(carrierCode = "25001")))
+        val plan = ResearchPlan(false, "", 1, emptyList(), emptyList(), null, 90, 60, 12, cellular.label,
+            cellular.handle, emptyList(), emptyMap(), "example.org",
+            context = ResearchContext("org.telegram.messenger", b.id, b.name, b.carrierCode, listOf("telegram_universal")))
+        assertTrue(cellular.matches(plan))
+        assertFalse(cellular.copy(carrierCode = "25001").matches(plan))
+        assertFalse(cellular.copy(handle = 94).matches(plan))
+    }
+
+    private fun measure(vararg probes: ResearchProbe) =
+        ResearchMeasurement("-s6+s", null, 1, ResearchPhase.VALIDATION, ResearchProfile.balanced,
+            probes.toList(), "test", 1)
+
+    private fun probe(id: String, kind: String, success: Boolean, elapsedMs: Long) =
+        ResearchProbe("https://$id.example.org/", kind, elapsedMs, success, bytes = 100)
+}

@@ -34,6 +34,8 @@ import java.io.File
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.SystemClock
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import io.github.romanvht.byedpi.activities.LabResearchActivity
 import io.github.romanvht.byedpi.lab.*
 import kotlinx.coroutines.flow.combine
@@ -56,7 +58,7 @@ class TestService : Service() {
         val isRunning: Boolean
             get() = state.value.isRunning || research.value.running
 
-        internal fun researchNetwork(context: Context): Pair<Long, String>? {
+        internal fun researchNetwork(context: Context): ResearchConnection? {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
             val manager = context.getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
             val network = manager.activeNetwork ?: return null
@@ -69,11 +71,19 @@ class TestService : Service() {
                 caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
                 else -> "IP"
             }
-            return network.networkHandle to name
+            val carrier = if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) runCatching {
+                val telephony = context.getSystemService(TelephonyManager::class.java)
+                val subscription = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
+                    SubscriptionManager.getDefaultDataSubscriptionId() else -1
+                val operator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && subscription >= 0)
+                    telephony?.createForSubscriptionId(subscription)?.networkOperator else telephony?.networkOperator
+                operator?.takeIf { it.matches(Regex("[0-9]{5,6}")) }
+            }.getOrNull() else null
+            return ResearchConnection(network.networkHandle, name, carrier)
         }
 
         internal fun startResearch(context: Context, report: ResearchReport): Boolean {
-            if (isRunning || researchNetwork(context)?.first != report.plan.networkHandle) return false
+            if (isRunning || researchNetwork(context)?.matches(report.plan) != true) return false
             mutableResearch.value = ResearchStatus(report = report, running = true)
             return try {
                 ContextCompat.startForegroundService(context, Intent(context, TestService::class.java)
@@ -86,12 +96,21 @@ class TestService : Service() {
             }
         }
 
+        internal suspend fun restoreResearch(context: Context) {
+            if (isRunning || research.value.report != null) return
+            val latest = ResearchStore(context.applicationContext).history(improve = null)
+                .maxByOrNull { it.updatedAt ?: it.createdAt } ?: return
+            if (!isRunning && research.value.report == null) {
+                mutableResearch.value = ResearchStatus(latest.afterProcessRestart())
+            }
+        }
+
         fun start(context: Context) = startService(context, Intent(context, TestService::class.java))
 
         internal fun startTrial(context: Context, seed: Long, baseline: String, hosts: List<String>, improvement: Boolean) {
-            val (network, label) = researchNetwork(context) ?: return
+            val network = researchNetwork(context) ?: return
             val plan = ResearchPlan(improvement, baseline, seed, hosts.map { ResearchResource("https://$it/", "custom") },
-                emptyList(), null, 90, 600, 1200, label, network, emptyList(), emptyMap(), "google.com")
+                emptyList(), null, 90, 600, 1200, network.label, network.handle, emptyList(), emptyMap(), "google.com")
             startResearch(context, ResearchReport(java.util.UUID.randomUUID().toString(), System.currentTimeMillis(), plan))
         }
 
@@ -237,7 +256,7 @@ class TestService : Service() {
                 if (state.value.isStopping) {
                     throw CancellationException("Proxy test stopped")
                 }
-                val network = researchNetwork(this@TestService)?.first
+                val network = researchNetwork(this@TestService)?.handle
                     ?: throw IllegalStateException("Active VPN, proxy or missing network")
                 val options = withContext(Dispatchers.IO) { loadSettings().copy(host = "127.0.0.1", port = unusedLoopbackPort()) }
                 settings = options
@@ -251,7 +270,7 @@ class TestService : Service() {
                 publish(strategies, 0)
                 for ((index, strategy) in strategies.withIndex()) {
                     ensureActive()
-                    if (researchNetwork(this@TestService)?.first != network) break
+                    if (researchNetwork(this@TestService)?.handle != network) break
                     currentStrategy = strategy
                     strategy.totalRequests = options.sites.size * options.requestsCount
                     publish(strategies, index + 1)
@@ -265,7 +284,7 @@ class TestService : Service() {
                         }.getOrNull()
                     }
                     if (configuration == null || !checkStrategy(strategy, strategies, configuration, options) ||
-                        researchNetwork(this@TestService)?.first != network) {
+                        researchNetwork(this@TestService)?.handle != network) {
                         resetStrategyResult(strategy, options)
                     }
                     strategy.isCompleted = true
@@ -340,7 +359,7 @@ class TestService : Service() {
                     mutableResearch.value = research.value.copy(phase = phase, candidate = candidate.args.original,
                         generation = generation)
                     val plan = initial.plan
-                    if (researchNetwork(this@TestService)?.first != plan.networkHandle) throw NetworkChanged()
+                    if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                     val port = withContext(Dispatchers.IO) { unusedLoopbackPort() }
                     val argv = candidate.args.isolatedArgv(port, profile.sni) { name ->
                         plan.hostLists.entries.firstOrNull { it.key.equals(name, true) }?.value.orEmpty()
@@ -360,7 +379,7 @@ class TestService : Service() {
                                 measured.cancel()
                             }
                         }
-                        if (researchNetwork(this@TestService)?.first != plan.networkHandle) throw NetworkChanged()
+                        if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                         check(probes.any { it.failure != ProbeFailure.SOCKS }) { "No probes reached the isolated SOCKS listener" }
                         ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
                             probes, argv.joinToString(" "), applied.processId)
@@ -389,7 +408,10 @@ class TestService : Service() {
                     val report = (runner.current ?: initial).copy(outcome = outcome,
                         elapsedMs = initial.elapsedMs + SystemClock.elapsedRealtime() - startedAt,
                         issue = issue)
-                    runCatching { store.write(report) }.onFailure { Log.e(TAG, "Checkpoint save failed", it) }
+                    runCatching {
+                        store.write(report)
+                        store.history(report.plan.improve, report.id)
+                    }.onFailure { Log.e(TAG, "Checkpoint save failed", it) }
                     mutableResearch.value = ResearchStatus(report = report)
                     testJob = null
                     @Suppress("DEPRECATION")
