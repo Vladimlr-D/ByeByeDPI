@@ -1,5 +1,9 @@
 # Требования
 
+## NetEvolve R4
+
+R4 имеет приоритет в затронутых областях. [Согласованный пакет](docs/updates/NE-R4-001-009/requirements/NetEvolve_TZ_R4.md) и [текущая матрица](docs/R4_ACCEPTANCE.tsv).
+
 Источник — техническая передача ByeByeDPI Lab от 6 декабря 2026 г. и поручение пользователя. Цель — автономная Android-лаборатория в форке ByeByeDPI для HUAWEI MatePad Air LTE, Wi-Fi ASARTA и мобильной сети T2, без root, обязательного Termux и обработки в облаке.
 
 | Область | Условие приёмки |

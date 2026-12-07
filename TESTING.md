@@ -1,5 +1,9 @@
 # Сборка и проверки
 
+## NetEvolve R4
+
+Методология, тестовый маршрут и физические сценарии R4 приведены в [отчёте R4](docs/R4_PROGRESS.md) и [матрице](docs/R4_ACCEPTANCE.tsv).
+
 На Linux нужны JDK 21, Android SDK Platform 36, Build Tools 35.0.0, NDK 27.1.12297006 и CMake 3.22.1. Используйте Gradle Wrapper 8.14.3 c проверкой SHA-256. Установка в отдельный каталог SDK и отдельный `ANDROID_USER_HOME` изолирует настройки и debug-ключ от других проектов.
 
 ```sh

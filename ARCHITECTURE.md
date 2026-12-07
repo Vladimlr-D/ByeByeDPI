@@ -1,5 +1,9 @@
 # Архитектура
 
+## NetEvolve R4
+
+R4 сохраняет рабочий runtime и один изолированный лабораторный процесс. `ProbeSocket` переводит закрытие raw socket при отмене на I/O executor. План версии 5 выбирает воспроизводимую выборку всех категорий для скрининга и полный каталог для сравнения и повторного замера.
+
 ## Исходная база
 
 Upstream `romanvht/ByeByeDPI`, commit `e0061427e7d1fea14b4178c908c5f8c2d60d8b3f`. Один модуль `:app`, Kotlin/XML, Gradle Wrapper 8.14.3, AGP 8.11.0, Kotlin 2.2.0, compile SDK 36, target 34, min 21. CMake собирает ByeDPI, отдельный ndk-build собирает HEV. Целевые ABI: arm64-v8a, armeabi-v7a, x86 и x86_64.
