@@ -34,7 +34,7 @@
     <string name="r2_diag_pending">Not tested</string>
     <string name="r2_diag_percent">%1$d%%</string>
     <string name="r2_diag_progress_date">%1$d of %2$d · %3$s</string>
-    <string name="r2_diag_reachable">No signs of an allowlist</string>
+    <string name="r2_diag_reachable">No allowlist detected</string>
     <string name="r2_diag_regional">Other Russian resources</string>
     <string name="r2_diag_resource_count">%1$d resources</string>
     <string name="r2_diag_resource_limit">Up to %1$d resources</string>
@@ -43,7 +43,7 @@
     <string name="r2_diag_row_unreachable">Unreachable</string>
     <string name="r2_diag_run">Run test</string>
     <string name="r2_diag_save">Save</string>
-    <string name="r2_diag_selective">Signs of selective access</string>
+    <string name="r2_diag_selective">Signs of an allowlist detected</string>
     <string name="r2_diag_stage_duration">%1$s %2$d ms</string>
     <string name="r2_diag_stop">Stop</string>
     <string name="r2_diag_stopped">Stopped</string>

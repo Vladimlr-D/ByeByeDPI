@@ -1,16 +1,16 @@
 <resources>
-    <color name="r2_gradient_top">#08161E</color>
-    <color name="r2_gradient_mid">#0A1B23</color>
-    <color name="r2_card_top">#182D38</color>
-    <color name="r2_highlight_surface">#0E3B35</color>
-    <color name="r2_highlight_border">#269C7A</color>
-    <color name="r2_secondary">#32CEE9</color>
-    <color name="r2_danger">#FF9B9D</color>
+    <color name="r2_gradient_top">#0A151C</color>
+    <color name="r2_gradient_mid">#0A151C</color>
+    <color name="r2_card_top">#152831</color>
+    <color name="r2_highlight_surface">#104039</color>
+    <color name="r2_highlight_border">#13EBA0</color>
+    <color name="r2_secondary">#26C6EE</color>
+    <color name="r2_danger">#F17676</color>
     <color name="r2_danger_surface">#3B2028</color>
     <color name="r2_power_edge">#13EBA0</color>
     <color name="r2_power_mid">#07574A</color>
     <color name="r2_power_core">#092C2B</color>
     <color name="r2_power_text">#F2FFF9</color>
-    <color name="r2_diag_warning">#FFD091</color>
+    <color name="r2_diag_warning">#E9B558</color>
     <color name="r2_diag_secondary">#71BFFF</color>
 </resources>

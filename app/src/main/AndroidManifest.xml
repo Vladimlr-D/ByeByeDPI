@@ -50,6 +50,8 @@
             android:exported="false"
             android:theme="@style/Theme.Lab" />
 
+        <activity android:name=".activities.ConnectionAnalyticsActivity" android:exported="false" android:theme="@style/Theme.Lab" />
+        <activity android:name=".activities.DataManagerActivity" android:exported="false" android:theme="@style/Theme.Lab" />
         <activity android:name=".activities.LabResearchActivity" android:exported="false" android:theme="@style/Theme.Lab" />
         <activity android:name=".activities.ConnectionControlsActivity" android:exported="false" android:theme="@style/Theme.Lab" />
         <activity android:name=".activities.ToolsDetailsActivity" android:exported="false" android:theme="@style/Theme.Lab" />
@@ -87,6 +89,7 @@
 
         <activity
             android:name=".activities.TestActivity"
+            android:theme="@style/Theme.Lab"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:label="@string/title_test"
             android:exported="false"/>

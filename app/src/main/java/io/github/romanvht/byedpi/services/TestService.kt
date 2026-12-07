@@ -350,14 +350,14 @@ class TestService : Service() {
             val runner = ResearchRunner(
                 now = SystemClock::elapsedRealtime,
                 save = { checkpoint ->
-                    mutableResearch.value = research.value.copy(report = checkpoint)
+                    mutableResearch.value = research.value.copy(report = checkpoint, manualProgress = null)
                     store.write(checkpoint)
                     if (!destroyed) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
                         .notify(NOTIFICATION_ID, notification())
                 },
                 measure = { candidate, profile, phase, generation ->
                     mutableResearch.value = research.value.copy(phase = phase, candidate = candidate.args.original,
-                        generation = generation)
+                        generation = generation, manualProgress = null)
                     val plan = initial.plan
                     if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                     val port = withContext(Dispatchers.IO) { unusedLoopbackPort() }
@@ -368,7 +368,23 @@ class TestService : Service() {
                         val applied = startEngine(Configuration(argv, "127.0.0.1", port))
                         val probes = supervisorScope {
                             val exit = async { applied.awaitExit() }
-                            val measured = async { ResearchProbeClient(port).measure(plan.resources, profile) }
+                            val measured = async {
+                                val partial = mutableListOf<ResearchProbe>()
+                                val checkpointWrites = Mutex()
+                                ResearchProbeClient(port).measure(plan.resources, profile) { probe ->
+                                    if (phase == ResearchPhase.MANUAL) {
+                                        if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
+                                        partial.add(probe)
+                                        val progress = ResearchMeasurement(candidate.args.original, null, generation, phase,
+                                            profile, partial.toList(), argv.joinToString(" "), applied.processId)
+                                        mutableResearch.value = research.value.copy(manualProgress = progress)
+                                        if (partial.size % 8 == 0) {
+                                            val checkpoint = checkNotNull(research.value.report)
+                                            checkpointWrites.withLock { store.write(checkpoint.copy(manualPending = progress)) }
+                                        }
+                                    }
+                                }
+                            }
                             try {
                                 select {
                                     exit.onAwait { error("Isolated worker exited") }
@@ -405,12 +421,14 @@ class TestService : Service() {
                 stopWatcher.cancel()
                 withContext(NonCancellable) {
                     stopEngine()
-                    val report = (runner.current ?: initial).copy(outcome = outcome,
+                    val checkpoint = runner.current ?: initial
+                    val report = checkpoint.copy(outcome = outcome,
+                        manualPending = if (initial.isManual) research.value.manualProgress ?: checkpoint.manualPending else null,
                         elapsedMs = initial.elapsedMs + SystemClock.elapsedRealtime() - startedAt,
                         issue = issue)
                     runCatching {
                         store.write(report)
-                        store.history(report.plan.improve, report.id)
+                        store.history(report.plan.improve, report.id, manual = report.isManual)
                     }.onFailure { Log.e(TAG, "Checkpoint save failed", it) }
                     mutableResearch.value = ResearchStatus(report = report)
                     testJob = null
@@ -563,10 +581,10 @@ class TestService : Service() {
     private fun notification(): Notification {
         val value = state.value
         val active = research.value.takeIf { it.running }?.report
-        val destination = if (active == null) TestActivity::class.java else LabResearchActivity::class.java
+        val destination = if (active == null || active.isManual) TestActivity::class.java else LabResearchActivity::class.java
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(getString(if (active == null) R.string.title_test else R.string.r2_research_title))
+            .setContentTitle(getString(if (active == null || active.isManual) R.string.r3_manual_title else R.string.r2_research_title))
             .setContentText(if (active == null) getString(R.string.test_process, value.currentStrategy, value.strategies.size)
                 else getString(R.string.r2_research_notification, active.candidatesChecked, active.probesUsed))
             .setProgress(if (active == null) value.strategies.size else active.plan.durationSeconds,

@@ -84,6 +84,23 @@ class AndroidAuditFlowsTest {
         }
     }
 
+    @Test fun factoryListsAndSystemThemePreserveIndependentUserSettings() {
+        val app = RuntimeEnvironment.getApplication()
+        val util = io.github.romanvht.byedpi.utility.DomainListUtils
+        val settings = io.github.romanvht.byedpi.utility.SettingsUtils
+        assertEquals("system", settings.migrateTheme(app))
+        app.getSharedPreferences(app.packageName + "_preferences", 0).edit().putString("app_theme", "dark").apply()
+        assertEquals("dark", settings.migrateTheme(app))
+        util.syncLists(app)
+        val factory = util.getLists(app).filter { it.id in util.universalNames }
+        assertEquals(setOf(22, 19, 10, 8), factory.map { it.domains.size }.toSet())
+        assertEquals(6, factory.size)
+        assertEquals(79, factory.sumOf { it.domains.size })
+        assertTrue(util.addList(app, "My lists", listOf("example.org")))
+        util.resetLists(app)
+        assertTrue(util.getLists(app).any { it.name == "My lists" && it.domains == listOf("example.org") })
+    }
+
     private fun report(created: Long, improve: Boolean, outcome: ResearchOutcome?): ResearchReport {
         val plan = ResearchPlan(improve, "", 77, emptyList(), emptyList(), null, 90, 120, 60,
             "test network", 17L, emptyList(), emptyMap(), "example.org")

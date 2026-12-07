@@ -1,13 +1,13 @@
 <resources>
     <color name="netevolve_icon_background">#102439</color>
     <bool name="netevolve_light">true</bool>
-    <color name="lab_background">#EAF0FA</color>
-    <color name="lab_surface">#FFFFFF</color>
-    <color name="lab_border">#CFDAEB</color>
-    <color name="lab_text">#101F35</color>
-    <color name="lab_muted">#465B75</color>
-    <color name="lab_accent">#00617A</color>
-    <color name="lab_success">#087554</color>
+    <color name="lab_background">#EAF2FF</color>
+    <color name="lab_surface">#F8FBFF</color>
+    <color name="lab_border">#D2E0EB</color>
+    <color name="lab_text">#102641</color>
+    <color name="lab_muted">#526A80</color>
+    <color name="lab_accent">#007D6C</color>
+    <color name="lab_success">#007D6C</color>
     <style name="Theme.Lab" parent="Theme.ByeDPI">
         <item name="colorPrimary">@color/lab_accent</item>
         <item name="colorOnPrimary">@color/lab_background</item>

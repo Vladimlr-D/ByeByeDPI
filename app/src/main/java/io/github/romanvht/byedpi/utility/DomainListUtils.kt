@@ -1,6 +1,7 @@
 package io.github.romanvht.byedpi.utility
 
 import android.content.Context
+import android.util.AtomicFile
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import io.github.romanvht.byedpi.data.DomainList
@@ -20,8 +21,9 @@ object DomainListUtils {
         "cloudflare_universal" to "Cloudflare Universal",
     )
 
+    @Synchronized
     fun syncLists(context: Context) {
-        val currentLists = getAllLists(context).toMutableList()
+        val currentLists = readLists(context) ?: return
 
         val builtInMap = currentLists
             .filter { it.isBuiltIn }
@@ -31,14 +33,10 @@ object DomainListUtils {
             it.startsWith("proxytest_") && it.endsWith(".sites")
         } ?: emptyList()
 
-        val newBuiltInIds = mutableSetOf<String>()
-
         for (assetFile in assetFiles) {
             val id = assetFile
                 .removePrefix("proxytest_")
                 .removeSuffix(".sites")
-
-            newBuiltInIds.add(id)
 
             val domains = context.assets.open(assetFile)
                 .bufferedReader()
@@ -80,28 +78,21 @@ object DomainListUtils {
             }
         }
 
-        currentLists.removeAll {
-            it.isBuiltIn && it.id !in newBuiltInIds
-        }
-
         saveLists(context, currentLists)
     }
 
-    fun getAllLists(context: Context): MutableList<DomainList> {
-        val listsFile = File(context.filesDir, DOMAIN_LISTS_FILE)
+    @Synchronized
+    fun getAllLists(context: Context): MutableList<DomainList> = readLists(context) ?: mutableListOf()
 
-        if (!listsFile.exists()) {
-            return mutableListOf()
-        }
-
-        return try {
-            val json = listsFile.readText()
+    private fun readLists(context: Context): MutableList<DomainList>? {
+        val file = File(context.filesDir, DOMAIN_LISTS_FILE)
+        if (!file.exists() && !File(file.path + ".bak").exists()) return mutableListOf()
+        return runCatching {
             val type = object : TypeToken<List<DomainList>>() {}.type
-            val lists: List<DomainList> = gson.fromJson(json, type) ?: emptyList()
-            lists.toMutableList()
-        } catch (e: Exception) {
-            mutableListOf()
-        }
+            AtomicFile(file).openRead().bufferedReader().use { reader ->
+                checkNotNull(gson.fromJson<List<DomainList>>(reader, type)).toMutableList()
+            }
+        }.getOrNull()
     }
 
     fun getLists(context: Context): List<DomainList> {
@@ -112,14 +103,22 @@ object DomainListUtils {
         return getLists(context).filter { it.isActive }.flatMap { it.domains }.distinct()
     }
 
+    @Synchronized
     fun saveLists(context: Context, lists: List<DomainList>) {
-        val listsFile = File(context.filesDir, DOMAIN_LISTS_FILE)
-        val json = gson.toJson(lists)
-        listsFile.writeText(json)
+        val file = AtomicFile(File(context.filesDir, DOMAIN_LISTS_FILE))
+        val output = file.startWrite()
+        try {
+            output.write(gson.toJson(lists).toByteArray(Charsets.UTF_8))
+            file.finishWrite(output)
+        } catch (failure: Exception) {
+            file.failWrite(output)
+            throw failure
+        }
     }
 
+    @Synchronized
     fun addList(context: Context, name: String, domains: List<String>): Boolean {
-        val lists = getAllLists(context).toMutableList()
+        val lists = readLists(context) ?: return false
         val id = name.lowercase().replace(" ", "_")
 
         val existing = lists.find { it.id == id }
@@ -157,8 +156,9 @@ object DomainListUtils {
         return true
     }
 
+    @Synchronized
     fun updateList(context: Context, id: String, name: String, domains: List<String>): Boolean {
-        val lists = getAllLists(context).toMutableList()
+        val lists = readLists(context) ?: return false
         val index = lists.indexOfFirst { it.id == id }
 
         if (index == -1) return false
@@ -175,8 +175,9 @@ object DomainListUtils {
         return true
     }
 
+    @Synchronized
     fun toggleListActive(context: Context, id: String): Boolean {
-        val lists = getAllLists(context).toMutableList()
+        val lists = readLists(context) ?: return false
         val index = lists.indexOfFirst { it.id == id }
 
         if (index == -1) return false
@@ -188,8 +189,9 @@ object DomainListUtils {
         return true
     }
 
+    @Synchronized
     fun deleteList(context: Context, id: String): Boolean {
-        val lists = getAllLists(context).toMutableList()
+        val lists = readLists(context) ?: return false
         val index = lists.indexOfFirst { it.id == id }
 
         if (index == -1) return false
@@ -209,13 +211,13 @@ object DomainListUtils {
         return true
     }
 
+    @Synchronized
     fun resetLists(context: Context) {
-        val file = File(context.filesDir, DOMAIN_LISTS_FILE)
-
-        if (file.exists()) {
-            file.delete()
-        }
-
+        val lists = readLists(context) ?: return
+        val supplied = context.assets.list("").orEmpty().filter {
+            it.startsWith("proxytest_") && it.endsWith(".sites")
+        }.map { it.removePrefix("proxytest_").removeSuffix(".sites") }.toSet()
+        saveLists(context, lists.filterNot { it.isBuiltIn && it.id in supplied })
         syncLists(context)
     }
 }

@@ -1,232 +1,344 @@
 package io.github.romanvht.byedpi.activities
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
-import android.content.res.ColorStateList
-import android.net.VpnService
+import android.graphics.Typeface
 import android.os.Bundle
-import android.view.Menu
-import android.view.MenuItem
+import android.text.InputType
 import android.view.View
-import android.view.WindowManager
+import android.widget.CheckBox
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
-import androidx.core.content.edit
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.AppCompatEditText
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.gson.Gson
 import io.github.romanvht.byedpi.R
-import io.github.romanvht.byedpi.adapters.StrategyResultAdapter
-import io.github.romanvht.byedpi.data.AppStatus
-import io.github.romanvht.byedpi.data.Mode
-import io.github.romanvht.byedpi.data.StrategyResult
-import io.github.romanvht.byedpi.data.TestState
-import io.github.romanvht.byedpi.services.ServiceManager
+import io.github.romanvht.byedpi.data.DomainList
+import io.github.romanvht.byedpi.lab.*
 import io.github.romanvht.byedpi.services.TestService
-import io.github.romanvht.byedpi.services.appStatus
-import io.github.romanvht.byedpi.utility.HistoryUtils
+import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.utility.DomainListUtils
+import io.github.romanvht.byedpi.utility.getCmdArgs
 import io.github.romanvht.byedpi.utility.getPreferences
-import io.github.romanvht.byedpi.utility.mode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.net.URI
+import java.text.DateFormat
+import java.util.Date
+import java.util.UUID
 
 class TestActivity : BaseActivity() {
-
-    private lateinit var strategiesRecyclerView: RecyclerView
-    private lateinit var progressTextView: TextView
-    private lateinit var disclaimerTextView: TextView
-    private lateinit var startStopButton: MaterialButton
-    private lateinit var strategyAdapter: StrategyResultAdapter
-    private lateinit var cmdHistoryUtils: HistoryUtils
-
-    private val strategies = mutableListOf<StrategyResult>()
-    private var renderedRunId = -1L
-    private val isTesting: Boolean get() = TestService.isRunning
+    private val ui by lazy { R2Ui(this) }
+    private val store by lazy { ResearchStore(this) }
     private val prefs by lazy { getPreferences() }
+    private val gson = Gson()
+    private lateinit var start: MaterialButton
+    private lateinit var commands: AppCompatEditText
+    private lateinit var catalog: LinearLayout
+    private lateinit var resultBox: LinearLayout
+    private lateinit var profileButton: TextView
+    private lateinit var planned: TextView
+    private var lists = emptyList<DomainList>()
+    private var picked = mutableSetOf<String>()
+    private var profile = ResearchProfile.balanced
+    private var latest: ResearchReport? = null
+    private var expanded = mutableSetOf<Int>()
+    private var pendingExport: String? = null
+    private val export = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val data = pendingExport
+        pendingExport = null
+        if (uri != null && data != null) lifecycleScope.launch {
+            val written = withContext(Dispatchers.IO) {
+                runCatching { contentResolver.openOutputStream(uri)?.writer()?.use { it.write(data) } != null }.getOrDefault(false)
+            }
+            if (!written) toast(R.string.r3_manual_export_failed)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ServiceManager.refresh(this)
-        setContentView(R.layout.activity_proxy_test)
-        setupToolbar()
+        setContentView(R.layout.activity_lab)
+        findViewById<View>(R.id.lab_navigation).visibility = View.GONE
+        findViewById<MaterialToolbar>(R.id.toolbar).apply {
+            setTitle(R.string.r3_manual_title)
+            setNavigationIcon(R.drawable.ic_close)
+            setNavigationContentDescription(android.R.string.cancel)
+            setNavigationOnClickListener { finish() }
+        }
+        val panel = findViewById<LinearLayout>(R.id.lab_content)
+        picked = savedInstanceState?.getStringArrayList("lists")?.toMutableSet()
+            ?: prefs.getStringSet("r3_manual_lists", setOf("youtube_universal")).orEmpty().toMutableSet()
+        profile = (savedInstanceState?.getString("profile") ?: prefs.getString("r3_manual_profile", null))
+            ?.let { runCatching { gson.fromJson(it, ResearchProfile::class.java) }.getOrNull() }
+            ?: ResearchProfile.balanced
+        expanded = savedInstanceState?.getIntegerArrayList("expanded")?.toMutableSet() ?: mutableSetOf()
+        pendingExport = savedInstanceState?.getString("export")
 
-        cmdHistoryUtils = HistoryUtils(this)
-        strategiesRecyclerView = findViewById(R.id.strategiesRecyclerView)
-        startStopButton = findViewById(R.id.startStopButton)
-        progressTextView = findViewById(R.id.progressTextView)
-        disclaimerTextView = findViewById(R.id.disclaimerTextView)
-
-        strategyAdapter = StrategyResultAdapter(this,
-            onApply = { command ->
-                addToHistory(command)
-            }
-        )
-
-        strategiesRecyclerView.layoutManager = LinearLayoutManager(this)
-        strategiesRecyclerView.adapter = strategyAdapter
+        start = button(R.string.test_start, ::startOrStop).apply { id = R.id.startStopButton }
+        ui.add(panel, start)
+        val inputCard = ui.panel()
+        ui.add(inputCard, ui.label(getText(R.string.r3_manual_commands), bold = true))
+        commands = AppCompatEditText(this).apply {
+            minLines = 3
+            maxLines = 8
+            gravity = android.view.Gravity.TOP
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            typeface = Typeface.MONOSPACE
+            setText(savedInstanceState?.getString("commands")
+                ?: prefs.getString("r3_manual_commands", null)
+                ?: prefs.getCmdArgs())
+        }
+        commands.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { if (::planned.isInitialized) updatePlan() }
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
+        ui.add(inputCard, commands)
+        ui.add(panel, inputCard, 9)
+        catalog = ui.panel()
+        ui.add(panel, catalog, 9)
+        val profiles = ui.panel()
+        profileButton = button(R.string.r3_manual_profile, ::selectProfile)
+        planned = ui.label("", 13, R.color.lab_muted)
+        ui.add(profiles, profileButton)
+        ui.add(profiles, button(R.string.r2_profile_manage) {
+            startActivity(Intent(this, LabResearchActivity::class.java).putExtra("manage_profiles", true))
+        })
+        ui.add(profiles, planned)
+        ui.add(panel, profiles, 9)
+        resultBox = ui.column()
+        ui.add(panel, resultBox, 9)
+        ui.add(panel, button(R.string.r2_history, ::history), 9)
+        updatePlan()
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                TestService.state.collect { state ->
-                    renderState(state)
-                    if (!state.isLoaded && !state.isRunning) TestService.loadResults(applicationContext)
+                TestService.research.collect(::render)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            lists = withContext(Dispatchers.IO) {
+                DomainListUtils.syncLists(this@TestActivity)
+                DomainListUtils.getLists(this@TestActivity)
+            }
+            renderCatalog()
+            if (latest == null) latest = store.history(improve = null, manual = true).firstOrNull()?.afterProcessRestart()
+            render(TestService.research.value)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putStringArrayList("lists", ArrayList(picked))
+        outState.putIntegerArrayList("expanded", ArrayList(expanded))
+        outState.putString("profile", gson.toJson(profile))
+        outState.putString("commands", commands.text.toString())
+        outState.putString("export", pendingExport?.takeIf { it.length < 50_000 })
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun renderCatalog() {
+        catalog.removeAllViews()
+        ui.add(catalog, ui.label(getText(R.string.r2_resource_lists), bold = true))
+        for (list in lists) {
+            if (list.isBuiltIn && list.id !in DomainListUtils.universalNames && !list.isModified && list.id !in picked) continue
+            catalog.addView(CheckBox(this).apply {
+                text = "${list.name} · ${list.domains.size}"
+                isChecked = list.id in picked
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) picked.add(list.id) else picked.remove(list.id)
+                    updatePlan()
                 }
-            }
+            })
         }
-
-        startStopButton.setOnClickListener {
-            startStopButton.isClickable = false
-
-            if (isTesting) TestService.stop() else TestService.start(this)
-
-            startStopButton.postDelayed({ startStopButton.isClickable = true }, 1000)
-        }
-
-        startStopButton.setOnFocusChangeListener { _, hasFocus ->
-            if (hasFocus) {
-                startStopButton.strokeWidth = 10
-                startStopButton.strokeColor = ColorStateList.valueOf(android.graphics.Color.argb(100, 0, 0, 0))
-            } else {
-                startStopButton.strokeWidth = 0
-            }
-        }
-
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (!isTesting && appStatus.first == AppStatus.Running) {
-                    val intent = Intent(this@TestActivity, MainActivity::class.java)
-                    intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    startActivity(intent)
-                }
-                finish()
-            }
+        ui.add(catalog, button(R.string.domain_lists) {
+            startActivity(Intent(this, TestSettingsActivity::class.java).putExtra("open_fragment", "domain_lists"))
         })
-
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
+        updatePlan()
     }
 
-    override fun onCreateOptionsMenu(menu: Menu?): Boolean {
-        menuInflater.inflate(R.menu.menu_test, menu)
-        return true
-    }
-
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        return when (item.itemId) {
-            R.id.action_copy_log -> {
-                copyLog()
-                true
-            }
-            R.id.action_settings -> {
-                if (!isTesting) {
-                    val intent = Intent(this, TestSettingsActivity::class.java)
-                    startActivity(intent)
-                } else {
-                    Toast.makeText(this, R.string.test_unavailable, Toast.LENGTH_SHORT).show()
-                }
-                true
-            }
-            android.R.id.home -> {
-                onBackPressedDispatcher.onBackPressed()
-                true
-            }
-            else -> super.onOptionsItemSelected(item)
+    private fun selectProfile() {
+        val edited = runCatching {
+            gson.fromJson(prefs.getString("r2_profiles", "[]"), Array<ResearchProfile>::class.java).toList()
+        }.getOrDefault(emptyList()).associateBy { it.name }
+        val available = ResearchProfile.builtIns.map { edited[it.name] ?: it } + edited.values.filter {
+            value -> ResearchProfile.builtIns.none { it.name == value.name }
         }
+        AlertDialog.Builder(this).setTitle(R.string.r3_manual_profile)
+            .setItems(available.map(::profileLabel).toTypedArray()) { _, index ->
+                profile = available[index]
+                updatePlan()
+            }.show()
     }
 
-    private fun renderState(state: TestState) {
-        startStopButton.text = getString(if (state.isRunning) R.string.test_stop else R.string.test_start)
-        startStopButton.isEnabled = !state.isStopping
-        if (state.isRunning) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
-        progressTextView.text = when {
-            state.isRunning && state.currentStrategy > 0 -> getString(R.string.test_process, state.currentStrategy, state.strategies.size)
-            state.isRunning -> ""
-            state.failed || state.wasInterrupted -> getString(R.string.test_proxy_error)
-            state.strategies.isNotEmpty() -> getString(R.string.test_complete)
-            else -> ""
+    private fun profileLabel(item: ResearchProfile): String {
+        val name = when (item.name) {
+            "quick" -> getString(R.string.r2_profile_quick)
+            "balanced" -> getString(R.string.r2_profile_balanced)
+            "precise" -> getString(R.string.r2_profile_precise)
+            "exploratory" -> getString(R.string.r2_profile_exploratory)
+            else -> item.name
         }
-        disclaimerTextView.visibility = if (state.wasInterrupted || (!state.isRunning && state.strategies.isEmpty())) View.VISIBLE else View.GONE
-        disclaimerTextView.text = getString(if (state.wasInterrupted) R.string.test_crash else R.string.test_disclaimer)
-
-        strategyAdapter.setTestingState(state.isRunning)
-        val replace = renderedRunId != state.runId || strategies.map { it.command } != state.strategies.map { it.command }
-        val reorder = replace || strategies.indices.any { strategies[it].isCompleted != state.strategies[it].isCompleted }
-        if (replace) {
-            strategies.clear()
-            strategies.addAll(state.strategies.map { it.copy(siteResults = it.siteResults.toMutableList()) })
-            renderedRunId = state.runId
-        } else {
-            strategies.forEachIndexed { index, strategy ->
-                val value = state.strategies[index]
-                if (strategy.copy(isExpanded = value.isExpanded) != value) {
-                    strategy.successCount = value.successCount
-                    strategy.totalRequests = value.totalRequests
-                    strategy.currentProgress = value.currentProgress
-                    strategy.isCompleted = value.isCompleted
-                    strategy.siteResults.clear()
-                    strategy.siteResults.addAll(value.siteResults)
-                    if (!reorder) strategyAdapter.updateStrategy(strategy)
-                }
-            }
-        }
-        if (reorder) strategyAdapter.updateStrategies(strategies)
+        return "$name · ${item.delaySeconds}/${item.repeats}/${item.parallelism}/${item.timeoutSeconds}"
     }
 
-    private fun addToHistory(command: String) {
-        if (isTesting) return
+    private fun requestedCommands() = commands.text?.toString().orEmpty().lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
 
-        prefs.edit(commit = true) { putString("byedpi_cmd_args", command) }
-        lifecycleScope.launch(Dispatchers.IO) {
-            cmdHistoryUtils.addCommand(command)
-
-            val mode = prefs.mode()
-            if (mode == Mode.VPN && VpnService.prepare(this@TestActivity) != null) return@launch
-
-            val toastText = withContext(Dispatchers.Main) {
-                if (!isTesting && appStatus.first == AppStatus.Running) {
-                    ServiceManager.restart(this@TestActivity, mode)
-                    R.string.service_restart
-                } else {
-                    R.string.cmd_history_applied
-                }
-            }
-
-            withContext(Dispatchers.Main) {
-                Toast.makeText(this@TestActivity, toastText, Toast.LENGTH_SHORT).show()
-            }
+    private fun selectedResources() = lists.filter { it.id in picked }.flatMap { list ->
+        list.domains.mapIndexedNotNull { index, value ->
+            val resource = ResourceList.parse(value, ResourceKind.HTTP).entries.singleOrNull() ?: return@mapIndexedNotNull null
+            val url = if (resource.startsWith("http://") || resource.startsWith("https://")) resource else "https://$resource"
+            val category = if (list.id == "youtube_universal" && !list.isModified) when (index) {
+                in 7..10 -> "images"
+                in 11..21 -> "video"
+                else -> "core"
+            } else list.id
+            ResearchResource(url, category)
         }
+    }.distinctBy { it.url }
+
+    private fun updatePlan() {
+        val count = selectedResources().size
+        profileButton.text = profileLabel(profile)
+        planned.text = getString(R.string.r3_manual_plan, count, count * profile.repeats, requestedCommands().size)
     }
 
-    private fun copyLog() {
-        val completeStrategies = strategies.filter { it.isCompleted }
-
-        if (completeStrategies.isEmpty()) {
-            Toast.makeText(this, R.string.toast_copied, Toast.LENGTH_SHORT).show()
+    private fun startOrStop() {
+        val current = TestService.research.value
+        if (current.running && current.report?.isManual == true) {
+            TestService.stop()
             return
         }
-
-        val sb = StringBuilder()
-
-        completeStrategies.forEach { strategy ->
-            sb.appendLine("${strategy.command}\n")
-
-            strategy.siteResults.forEach { site ->
-                sb.appendLine("${site.site} - ${site.successCount}/${site.totalCount}")
-            }
-
-            sb.appendLine("\n${strategy.successCount}/${strategy.totalRequests}")
-            sb.appendLine("-------------")
+        val network = TestService.researchNetwork(this)
+        if (network == null || TestService.isRunning) {
+            toast(R.string.ne_trial_busy)
+            return
         }
-
-        val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        val clip = android.content.ClipData.newPlainText("proxy_test_log", sb.toString())
-        clipboard.setPrimaryClip(clip)
-
-        Toast.makeText(this, R.string.toast_copied, Toast.LENGTH_SHORT).show()
+        val selected = lists.filter { it.id in picked }
+        val resources = selectedResources()
+        val input = requestedCommands()
+        val count = input.size.toLong() * resources.size * profile.repeats
+        if (input.isEmpty() || input.size > 40 || resources.isEmpty() || resources.size > 200 ||
+            count > 12_000 || selected.any { ResourceList.parse(it.domains.joinToString("\n"), ResourceKind.HTTP).invalidLines.isNotEmpty() }) {
+            toast(R.string.r3_manual_invalid)
+            return
+        }
+        for ((index, command) in input.withIndex()) {
+            val parsed = runCatching { StrategyArguments.parse(command) }.getOrNull()
+            if (parsed == null || parsed.options.isEmpty() || parsed.blockedFlags.isNotEmpty()) {
+                commands.error = getString(R.string.r3_manual_invalid_command, index + 1)
+                return
+            }
+        }
+        prefs.edit().putString("r3_manual_commands", commands.text.toString())
+            .putStringSet("r3_manual_lists", picked.toSet()).putString("r3_manual_profile", gson.toJson(profile)).apply()
+        val plan = ResearchPlan(false, "", 0, resources, selected.map(DomainList::name), profile, 100,
+            1_800, (count * 2).coerceAtMost(12_000).toInt(), network.label, network.handle,
+            emptyList(), lists.associate { it.name to it.domains }, profile.sni,
+            context = ResearchContext(null, null, null, network.carrierCode, selected.map(DomainList::id)),
+            manualCommands = input)
+        val report = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(), plan)
+        if (!TestService.startResearch(this, report)) toast(R.string.ne_trial_busy)
     }
+
+    private fun render(value: ResearchStatus) {
+        if (value.report?.isManual == true) latest = value.report
+        val active = value.running && value.report?.isManual == true
+        start.setText(if (active) R.string.test_stop else R.string.test_start)
+        start.isEnabled = !value.stopping && (!TestService.isRunning || active)
+        commands.isEnabled = !active
+        resultBox.removeAllViews()
+        val report = latest
+        if (report == null) {
+            ui.add(resultBox, ui.label(getText(R.string.r2_dns_empty), 13, R.color.lab_muted))
+            return
+        }
+        val draft = if (active) value.manualProgress else report.manualPending
+        val status = when {
+            active && value.stopping -> R.string.r3_manual_stopping
+            active -> R.string.r2_research_active
+            else -> when (report.outcome) {
+                ResearchOutcome.MANUAL_COMPLETE -> R.string.r3_manual_complete
+                ResearchOutcome.NETWORK_CHANGED -> R.string.lab_dns_network_change
+                ResearchOutcome.INFRASTRUCTURE -> R.string.r2_infrastructure
+                ResearchOutcome.STOPPED -> R.string.r2_stopped
+                ResearchOutcome.TIME -> R.string.r2_time
+                ResearchOutcome.BUDGET, ResearchOutcome.RESPONSE_BUDGET -> R.string.r2_budget
+                else -> R.string.r2_interrupted
+            }
+        }
+        ui.add(resultBox, ui.label(getText(status), bold = true))
+        ui.add(resultBox, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 2)
+        val results = report.measurements + listOfNotNull(draft)
+        if (results.isEmpty() && !active) ui.add(resultBox, ui.label(getText(R.string.r3_manual_no_probes), 13), 4)
+        for (row in results) {
+            val card = ui.panel()
+            val expected = report.plan.resources.size * row.profile.repeats
+            ui.add(card, ui.label(row.command, 13, bold = true).apply { typeface = Typeface.MONOSPACE })
+            ui.add(card, ui.label(getString(R.string.r3_manual_results, row.total, expected, row.successes), 13), 5)
+            ui.add(card, LinearProgressIndicator(this).apply {
+                max = expected.coerceAtLeast(1)
+                progress = row.total.coerceIn(0, max)
+            }, 4)
+            ui.add(card, button(if (row.generation in expanded) R.string.r3_manual_hide else R.string.r3_manual_details) {
+                if (!expanded.add(row.generation)) expanded.remove(row.generation)
+                render(TestService.research.value)
+            })
+            if (row.generation in expanded) for (probe in row.probes) {
+                val protocol = runCatching { URI(probe.url).scheme.uppercase() }.getOrDefault("")
+                val result = probe.failure?.name ?: probe.statusCode?.toString().orEmpty()
+                ui.add(card, ui.label("${probe.url} · $protocol · ${probe.elapsedMs} ms · $result", 12), 2)
+            }
+            ui.add(resultBox, card, 8)
+        }
+        if (!active && report.canResume) ui.add(resultBox, button(R.string.r2_resume) {
+            if (!TestService.startResearch(this, report)) toast(R.string.r2_resume_network)
+        })
+        if (!active) {
+            val actions = ui.row()
+            ui.equal(actions, button(R.string.r2_copy) {
+                getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+                    ClipData.newPlainText(getString(R.string.r3_manual_title), gson.toJson(report)),
+                )
+            })
+            ui.equal(actions, button(R.string.r2_export) {
+                pendingExport = gson.toJson(report)
+                export.launch("NetEvolve-manual-${report.id}.json")
+            }, 7)
+            ui.add(resultBox, actions, 6)
+        }
+    }
+
+    private fun history() {
+        lifecycleScope.launch {
+            val reports = store.history(improve = null, manual = true)
+            AlertDialog.Builder(this@TestActivity).setTitle(R.string.r2_history)
+                .setItems(reports.map { DateFormat.getDateTimeInstance().format(Date(it.createdAt)) }.toTypedArray()) { _, index ->
+                    if (TestService.research.value.running) return@setItems
+                    latest = reports[index].afterProcessRestart()
+                    render(ResearchStatus())
+                }.setNegativeButton(android.R.string.cancel, null).show()
+        }
+    }
+
+    private fun button(title: Int, action: () -> Unit) = MaterialButton(this).apply {
+        setText(title)
+        isAllCaps = false
+        setOnClickListener { action() }
+    }
+
+    private fun toast(text: Int) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 }

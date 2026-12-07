@@ -24,6 +24,12 @@ internal class AdaptiveSearch(
         fun add(args: StrategyArguments, ancestor: String?) {
             if (seen.add(args.key())) candidates.add(Candidate(args, ancestor))
         }
+        if (index == 1 && !plan.improve) {
+            for (known in plan.priorCommands.orEmpty().take(2)) {
+                val parsed = runCatching { StrategyArguments.parse(known) }.getOrNull()
+                if (parsed != null && parsed.blockedFlags.isEmpty()) add(parsed, null)
+            }
+        }
         val screens = measured.filter { it.phase == ResearchPhase.SCREENING }
         val parents = screens.sortedWith(compareByDescending<ResearchMeasurement> {
             if (modern) it.assessment(expert).networkRating ?: it.weakestCategoryReachability() ?: 0.0 else it.score

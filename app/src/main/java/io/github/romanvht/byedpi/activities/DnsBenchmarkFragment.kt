@@ -122,11 +122,12 @@ class DnsBenchmarkFragment : Fragment() {
         resultScroll = scroll(results)
         workspace.addView(parameterScroll)
         workspace.addView(resultScroll)
-        val restored = model.savedConfiguration()
+        val saved = model.savedConfiguration()
         custom = model.customEndpoints()
-        domains = restored?.domains ?: domains
+        val restored = saved ?: researchConfiguration().also { configureResearchFilters() }
+        domains = restored.domains
         selected.clear()
-        selected.addAll(restored?.endpoints?.map { it.id } ?: DnsBenchmarkCatalog.quick)
+        selected.addAll(restored.endpoints.map { it.id })
         setupParameters(parameters, restored)
         setupResults(results)
         root.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
@@ -177,7 +178,7 @@ class DnsBenchmarkFragment : Fragment() {
         val preset = panel.spinner(resources.getStringArray(R.array.r2_dns_presets).toList())
         val domainsCard = panel.card(getString(R.string.r2_dns_domains))
         domainButton = domainsCard.action("", perRow = false) { domainsDialog() }
-        domainsCard.action(getString(R.string.r2_dns_research_domains), false) { setResearchDomains(); updatePlan() }
+        domainsCard.action(getString(R.string.r2_dns_research_domains), false) { applyPreset(8) }
         val servers = panel.card(getString(R.string.r2_dns_resolvers))
         servers.action(getString(R.string.r2_dns_transport), false) {
             choices(R.string.r2_dns_transport, DnsTransport.entries.filterNot { it == DnsTransport.DOQ },
@@ -259,13 +260,16 @@ class DnsBenchmarkFragment : Fragment() {
             6 -> catalog.filter { it.firstAddress && DnsProviderCategory.FILTERING in it.categories }.map { it.id }
             7 -> catalog.filter { it.firstAddress && DnsProviderCategory.PRIVATE in it.categories }.map { it.id }
             8 -> {
-                setResearchDomains()
-                repeats.setText("10")
-                timeout.setText("3000")
-                parallel.setText("1")
-                warmups.setText("2")
-                catalog.filter { it.transport == DnsTransport.DOT && it.family == DnsAddressFamily.IPV4 && it.firstAddress }
-                    .map { it.id }
+                val research = researchConfiguration()
+                configureResearchFilters()
+                domains = research.domains
+                a.isChecked = true
+                aaaa.isChecked = false
+                repeats.setText(research.repeats.toString())
+                timeout.setText(research.timeoutMs.toString())
+                parallel.setText(research.parallelism.toString())
+                warmups.setText(research.warmups.toString())
+                research.endpoints.map { it.id }
             }
             else -> return
         }
@@ -274,9 +278,17 @@ class DnsBenchmarkFragment : Fragment() {
         renderEndpoints()
     }
 
-    private fun setResearchDomains() {
+    private fun researchConfiguration(): DnsBenchmarkConfig {
         val source = resources.assets.open("dns/research.txt").bufferedReader().use { it.readText() }
-        domains = ResourceList.parse(source, ResourceKind.HOST).entries
+        return DnsBenchmarkCatalog.research(ResourceList.parse(source, ResourceKind.HOST).entries)
+    }
+
+    private fun configureResearchFilters() {
+        transports = setOf(DnsTransport.DOT)
+        families = setOf(DnsAddressFamily.IPV4)
+        categories = DnsBenchmarkCatalog.researchCategories
+        onlyMajor = false
+        firstAddress = true
     }
 
     private fun config(): DnsBenchmarkConfig = DnsBenchmarkConfig(

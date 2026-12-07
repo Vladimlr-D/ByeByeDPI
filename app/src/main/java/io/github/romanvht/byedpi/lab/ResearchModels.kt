@@ -1,7 +1,7 @@
 package io.github.romanvht.byedpi.lab
 
-internal enum class ResearchPhase { CONTROL, SCREENING, VALIDATION, COMPARISON }
-internal enum class ResearchOutcome { TARGET, TIME, BUDGET, RESPONSE_BUDGET, EXHAUSTED, STOPPED, NETWORK_CHANGED, INFRASTRUCTURE, INTERRUPTED }
+internal enum class ResearchPhase { CONTROL, SCREENING, VALIDATION, COMPARISON, MANUAL }
+internal enum class ResearchOutcome { TARGET, MANUAL_COMPLETE, TIME, BUDGET, RESPONSE_BUDGET, EXHAUSTED, STOPPED, NETWORK_CHANGED, INFRASTRUCTURE, INTERRUPTED }
 internal enum class ProbeFailure { SOCKS, CONNECT, DNS, TLS, CERTIFICATE, TIMEOUT, HTTP_STATUS, RESPONSE, IO }
 
 internal data class ResearchResource(val url: String, val category: String)
@@ -40,6 +40,8 @@ internal data class ResearchPlan(
     val sni: String,
     val expert: ResearchExpert? = null,
     val context: ResearchContext? = null,
+    val manualCommands: List<String>? = null,
+    val priorCommands: List<String>? = null,
 )
 
 internal data class ResearchContext(
@@ -94,6 +96,7 @@ internal data class ResearchReport(
     val reservedProbes: Int = 0,
     val reservedHttpBytes: Long = 0,
     val updatedAt: Long? = null,
+    val manualPending: ResearchMeasurement? = null,
 ) {
     fun ranking(measurement: ResearchMeasurement): Double =
         if (algorithmVersion < MULTIFACTOR_ALGORITHM) measurement.score
@@ -101,6 +104,8 @@ internal data class ResearchReport(
             ?: measurement.weakestCategoryReachability() ?: 0.0
 
     val comparisonProfile: ResearchProfile get() = plan.profile ?: ResearchProfile.precise
+
+    val isManual: Boolean get() = plan.manualCommands != null
 
     val confirmed: List<ResearchMeasurement> get() = measurements
         .filter { it.phase == ResearchPhase.VALIDATION &&
@@ -127,6 +132,7 @@ internal data class ResearchStatus(
     val phase: ResearchPhase? = null,
     val candidate: String? = null,
     val generation: Int = 0,
+    val manualProgress: ResearchMeasurement? = null,
 )
 
 internal val ResearchReport.canResume: Boolean get() = when (outcome) {

@@ -27,7 +27,7 @@ internal class ResearchStore(context: Context) {
         }
     }
 
-    suspend fun history(improve: Boolean?, activeId: String? = null): List<ResearchReport> = withContext(Dispatchers.IO) {
+    suspend fun history(improve: Boolean?, activeId: String? = null, manual: Boolean = false): List<ResearchReport> = withContext(Dispatchers.IO) {
         synchronized(lock) {
             val files = directory.listFiles().orEmpty().map { it.name.removeSuffix(".bak") }
                 .filter { it.endsWith(".json") }.distinct()
@@ -37,9 +37,10 @@ internal class ResearchStore(context: Context) {
                 val report = runCatching {
                     val json = file.openRead().bufferedReader().use { it.readText() }
                     gson.fromJson(json, ResearchReport::class.java)
-                        ?.takeIf { (improve == null || it.plan.improve == improve) && name == "${it.id}.json" }
+                        ?.takeIf { it.isManual == manual && (improve == null || it.plan.improve == improve) &&
+                            name == "${it.id}.json" }
                 }.getOrNull()
-                if (report != null && report.id != activeId && report.isExpired(now, preferences.retentionDays(report.plan.improve))) {
+                if (report != null && report.id != activeId && report.isExpired(now, if (manual) 30 else preferences.retentionDays(report.plan.improve))) {
                     file.delete()
                     null
                 } else report
@@ -60,3 +61,16 @@ internal class ResearchStore(context: Context) {
         val lock = Any()
     }
 }
+
+
+internal fun compatibleResearchLeaders(history: List<ResearchReport>, plan: ResearchPlan): List<String> =
+    history.asSequence().filter { report ->
+        !report.isManual && report.engineVersion == "ba53229" &&
+            report.algorithmVersion == ResearchReport.CURRENT_ALGORITHM &&
+            report.plan.networkHandle == plan.networkHandle && report.plan.networkLabel == plan.networkLabel &&
+            report.plan.context?.networkProfileId == plan.context?.networkProfileId &&
+            report.plan.context?.targetPackage == plan.context?.targetPackage &&
+            report.plan.resources == plan.resources && report.plan.profile == plan.profile
+    }.take(12).flatMap { report ->
+        report.confirmed.asSequence().filter { it.meets(plan.targetPercent) }.map { it.command }
+    }.distinct().take(6).toList()

@@ -13,6 +13,7 @@ import android.util.Log
 import io.github.romanvht.byedpi.core.ByeDpiProxy
 import io.github.romanvht.byedpi.core.TProxyService
 import io.github.romanvht.byedpi.data.Configuration
+import io.github.romanvht.byedpi.lab.monitorLiveConnection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +60,7 @@ internal class NativeSession(
     private var tunnelThread: Thread? = null
     private var tunFd: ParcelFileDescriptor? = null
     private var startJob: Job? = null
+    private var monitorJob: Job? = null
 
     val binder: IBinder get() = messenger.binder
 
@@ -96,6 +98,7 @@ internal class NativeSession(
         reply(EngineProtocol.STOPPING)
         handler.postDelayed({ terminate() }, STOP_TIMEOUT)
         startJob?.cancel()
+        monitorJob?.cancel()
         thread(name = "NativeEngineStop") {
             try {
                 if (tunnelThread != null) TProxyService.stopTunnel()
@@ -224,6 +227,7 @@ internal class NativeSession(
                 if (state != EngineProtocol.STATE_STOPPING) {
                     state = EngineProtocol.STATE_RUNNING
                     reply(EngineProtocol.STARTED)
+                    if (foregroundStarted) monitorJob = scope.launch { monitorLiveConnection(service, engine, config) }
                 }
             } catch (e: CancellationException) {
                 if (state != EngineProtocol.STATE_STOPPING) fail("Engine startup timed out")

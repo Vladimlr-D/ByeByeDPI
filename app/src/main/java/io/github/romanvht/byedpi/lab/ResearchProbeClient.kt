@@ -26,16 +26,21 @@ import kotlin.coroutines.resumeWithException
 
 internal class ResearchProbeClient(
     private val port: Int,
+    private val listenerHost: String = "127.0.0.1",
     private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
-    suspend fun measure(resources: List<ResearchResource>, profile: ResearchProfile): List<ResearchProbe> =
+    suspend fun measure(
+        resources: List<ResearchResource>,
+        profile: ResearchProfile,
+        onProbe: suspend (ResearchProbe) -> Unit = {},
+    ): List<ResearchProbe> =
         coroutineScope {
             val permits = Semaphore(profile.parallelism)
             resources.map { resource ->
                 async {
                     List(profile.repeats) { repeat ->
                         if (repeat > 0) delay(profile.delaySeconds * 1000L)
-                        permits.withPermit { probe(resource, profile.timeoutSeconds * 1000) }
+                        permits.withPermit { probe(resource, profile.timeoutSeconds * 1000) }.also { onProbe(it) }
                     }
                 }
             }.awaitAll().flatten()
@@ -73,7 +78,7 @@ internal class ResearchProbeClient(
             val host = checkNotNull(url.host)
             val https = url.scheme.equals("https", true)
             val targetPort = if (url.port >= 0) url.port else if (https) 443 else 80
-            socket.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
+            socket.connect(InetSocketAddress(listenerHost, port), timeoutMs)
             timeout(socket)
             val output = socket.getOutputStream()
             val input = DataInputStream(socket.getInputStream())

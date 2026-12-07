@@ -40,12 +40,15 @@ import java.io.File
 internal class DiagnosticsModel(private val app: Application) : AndroidViewModel(app) {
     private val gson = Gson()
     private val manager = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private val allowlistHistoryFile = AtomicFile(File(app.filesDir, "r3-allowlist-history.json"))
     private val allowlistFile = AtomicFile(File(app.filesDir, "r2-allowlist.json"))
     private val latencyFile = AtomicFile(File(app.filesDir, "r2-latency-history.json"))
     private val live = MutableStateFlow<DiagnosticRun?>(null)
     val state = live.asStateFlow()
     private val savedAllowlist = MutableStateFlow<DiagnosticRun?>(null)
     val lastAllowlist = savedAllowlist.asStateFlow()
+    private val savedAllowlistHistory = MutableStateFlow<List<DiagnosticRun>>(emptyList())
+    val allowlistHistory = savedAllowlistHistory.asStateFlow()
     private val savedLatency = MutableStateFlow<List<DiagnosticRun>>(emptyList())
     val latencyHistory = savedLatency.asStateFlow()
     private var running: Job? = null
@@ -61,15 +64,19 @@ internal class DiagnosticsModel(private val app: Application) : AndroidViewModel
 
     init {
         viewModelScope.launch {
-            val (allowlist, latency) = withContext(Dispatchers.IO) {
+            val (allowlist, latency, allowlistHistory) = withContext(Dispatchers.IO) {
                 val allowlist = runCatching { gson.fromJson(allowlistFile.readFully().decodeToString(), DiagnosticRun::class.java) }.getOrNull()
                 val latency = runCatching {
                     gson.fromJson(latencyFile.readFully().decodeToString(), Array<DiagnosticRun>::class.java).toList()
                 }.getOrDefault(emptyList())
-                allowlist to latency
+                val history = runCatching {
+                    gson.fromJson(allowlistHistoryFile.readFully().decodeToString(), Array<DiagnosticRun>::class.java).toList()
+                }.getOrDefault(emptyList())
+                Triple(allowlist, latency, (history + listOfNotNull(allowlist)).distinctBy { it.startedAt }.sortedByDescending { it.startedAt })
             }
             if (savedAllowlist.value == null) savedAllowlist.value = allowlist
             if (savedLatency.value.isEmpty()) savedLatency.value = latency
+            if (savedAllowlistHistory.value.isEmpty()) savedAllowlistHistory.value = allowlistHistory
         }
     }
 
@@ -137,7 +144,14 @@ internal class DiagnosticsModel(private val app: Application) : AndroidViewModel
                     live.value = complete
                     if (presetVersion != null) {
                         savedAllowlist.value = complete
-                        withContext(Dispatchers.IO) { save(allowlistFile, complete) }
+                        val now = System.currentTimeMillis()
+                        val history = (listOf(complete) + savedAllowlistHistory.value).distinctBy { it.startedAt }
+                            .filter { now - it.startedAt <= 90 * 86_400_000L }.take(100)
+                        savedAllowlistHistory.value = history
+                        withContext(Dispatchers.IO) {
+                            save(allowlistFile, complete)
+                            save(allowlistHistoryFile, history)
+                        }
                     } else {
                         val history = (listOf(complete) + savedLatency.value).take(16)
                         savedLatency.value = history

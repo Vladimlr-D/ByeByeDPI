@@ -9,6 +9,12 @@ import android.os.Looper
 import android.view.View.MeasureSpec
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.appbar.MaterialToolbar
+import io.github.romanvht.byedpi.activities.ConnectionAnalyticsActivity
+import io.github.romanvht.byedpi.activities.ConnectionControlsActivity
+import io.github.romanvht.byedpi.activities.DataManagerActivity
+import io.github.romanvht.byedpi.activities.TestActivity
+import io.github.romanvht.byedpi.activities.TestSettingsActivity
+import io.github.romanvht.byedpi.activities.ToolsDetailsActivity
 import io.github.romanvht.byedpi.activities.LabDashboardActivity
 import io.github.romanvht.byedpi.activities.LabResearchActivity
 import io.github.romanvht.byedpi.activities.NetworkDiagnosticsActivity
@@ -83,6 +89,14 @@ class AndroidUiSnapshotTest {
 
             val screens = mapOf(
                 "research" to Intent(application, LabResearchActivity::class.java),
+                "improve" to Intent(application, LabResearchActivity::class.java).putExtra("improve", true),
+                "test" to Intent(application, TestActivity::class.java),
+                "domains" to Intent(application, TestSettingsActivity::class.java).putExtra("open_fragment", "domain_lists"),
+                "analytics" to Intent(application, ConnectionAnalyticsActivity::class.java),
+                "data" to Intent(application, DataManagerActivity::class.java),
+                "vpn" to Intent(application, ConnectionControlsActivity::class.java),
+                "diagnostics" to Intent(application, ToolsDetailsActivity::class.java),
+                "licenses" to Intent(application, ToolsDetailsActivity::class.java).putExtra("licenses", true),
                 "library" to StrategyLibraryActivity.searchIntent(application),
                 "latency" to Intent(application, NetworkDiagnosticsActivity::class.java),
                 "routing" to Intent(application, SettingsActivity::class.java).putExtra("open_fragment", "routing"),

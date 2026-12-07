@@ -37,6 +37,10 @@ import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.TestState
 import io.github.romanvht.byedpi.lab.ResearchOutcome
 import io.github.romanvht.byedpi.lab.ResearchExpert
+import io.github.romanvht.byedpi.lab.ConnectionMonitorStore
+import io.github.romanvht.byedpi.lab.MonitorCycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import io.github.romanvht.byedpi.lab.assessment
 import io.github.romanvht.byedpi.lab.canResume
 import io.github.romanvht.byedpi.lab.weakestCategoryReachability
@@ -76,6 +80,8 @@ class LabDashboardActivity : BaseActivity() {
     private var powerBackdrop: R2PowerBackdrop? = null
     private var transport: TextView? = null
     private var repeatabilityMetric: R2MetricRing? = null
+    private var monitoringLine: TextView? = null
+    private var monitorCycle: MonitorCycle? = null
     private var responseMetric: R2MetricRing? = null
     private var responseColumn: View? = null
     private var latencyMetric: R2MetricRing? = null
@@ -157,7 +163,22 @@ class LabDashboardActivity : BaseActivity() {
                         renderMetrics(TestService.state.value, research)
                     }
                 }
-                launch { appStatusState.collect { renderConnection() } }
+                launch { appStatusState.collect { renderConnection(); renderMetrics(TestService.state.value) } }
+                launch {
+                    val monitor = ConnectionMonitorStore(this@LabDashboardActivity)
+                    while (isActive) {
+                        val cycle = withContext(Dispatchers.IO) {
+                            val pid = NativeEngine.running(this@LabDashboardActivity)?.second
+                            val active = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) networkManager.activeNetwork?.networkHandle else null
+                            monitor.history().firstOrNull { it.workerPid == pid && it.networkHandle == active }
+                        }
+                        if (cycle != monitorCycle || cycle != null && System.currentTimeMillis() - cycle.capturedAt >= 600_000L) {
+                            monitorCycle = cycle
+                            renderMetrics(TestService.state.value)
+                        }
+                        delay(5_000L)
+                    }
+                }
             }
         }
     }
@@ -194,6 +215,7 @@ class LabDashboardActivity : BaseActivity() {
         powerBackdrop = null
         transport = null
         repeatabilityMetric = null
+        monitoringLine = null
         responseMetric = null
         responseColumn = null
         latencyMetric = null
@@ -252,13 +274,18 @@ class LabDashboardActivity : BaseActivity() {
         ) { openSettings(fragment = "strategies") }, 3)
 
         val rings = ui.row()
-        ui.equal(rings, metric(R.string.audit_repeatability_short) { repeatabilityMetric = it })
+        val analytics = { startActivity(Intent(this, ConnectionAnalyticsActivity::class.java)); Unit }
+        ui.equal(rings, metric(R.string.audit_repeatability_short) { repeatabilityMetric = it }.also { ui.clickable(it, analytics) })
         val response = metric(R.string.r2_availability, onRing = { responseMetric = it })
         responseColumn = response
+        ui.clickable(response, analytics)
         ui.equal(rings, response, 4)
         latencyColumn = metric(R.string.r2_latency, R.color.r2_secondary) { latencyMetric = it }
-        ui.equal(rings, checkNotNull(latencyColumn), 4)
+        val latencyView = checkNotNull(latencyColumn)
+        ui.clickable(latencyView, analytics)
+        ui.equal(rings, latencyView, 4)
         ui.add(hero, rings, 6)
+        monitoringLine = ui.label("", 12, R.color.lab_muted).also { ui.add(hero, it, 4) }
 
         val filter = when (prefs.getString("applist_type", "disable")) {
             "whitelist" -> R.string.lab_apps_allow
@@ -381,7 +408,7 @@ class LabDashboardActivity : BaseActivity() {
         val actions = ui.row()
         ui.equal(actions, ui.tile(R.drawable.ne_flask, getText(R.string.ne_create), true) { openResearch(false) })
         ui.equal(actions, ui.tile(R.drawable.r2_latency, getText(R.string.ne_improve)) { openResearch(true) }, 6)
-        ui.equal(actions, ui.tile(R.drawable.ic_check, getText(R.string.r2_manual_check)) {
+        ui.equal(actions, ui.tile(R.drawable.ic_check, getText(R.string.r3_manual_title)) {
             startActivity(Intent(this, TestActivity::class.java))
         }, 6)
         ui.equal(actions, ui.tile(R.drawable.ic_folder, getText(R.string.domain_lists)) { openCatalog() }, 6)
@@ -416,6 +443,9 @@ class LabDashboardActivity : BaseActivity() {
             ui.equal(this, ui.tile(R.drawable.ic_autorenew, getText(R.string.r2_reset)) { openSettings(backup = "reset") }, 6)
         }, 8)
         ui.add(actions, backup)
+        ui.add(actions, ui.actionRow(R.drawable.r2_database, getText(R.string.r3_data_title), getText(R.string.r3_data_total)) {
+            startActivity(Intent(this, DataManagerActivity::class.java))
+        }, 8)
         ui.add(actions, ui.actionRow(R.drawable.r2_latency, getText(R.string.diagnostics), getText(R.string.r2_diagnostics_subtitle)) {
             startActivity(Intent(this, ToolsDetailsActivity::class.java))
         }, 8)
@@ -449,10 +479,15 @@ class LabDashboardActivity : BaseActivity() {
     }
 
     private fun renderMetrics(snapshot: TestState, research: ResearchStatus = TestService.research.value) {
-        val current = getPreferences().takeIf { it.getCmdEnable() }?.getCmdArgs()
-        val report = research.report
-        val confirmed = report?.confirmed?.firstOrNull { it.command == current }
-        val metrics = confirmed?.assessment(report.plan.expert ?: ResearchExpert())
+        val running = appStatus.first == AppStatus.Running
+        val cycle = monitorCycle.takeIf { running }
+        val fresh = cycle?.takeIf { System.currentTimeMillis() - it.capturedAt < 600_000L }
+        val metrics = fresh?.measured?.assessment()
+        monitoringLine?.text = when {
+            fresh != null -> getString(R.string.r3_monitor_updated, java.text.DateFormat.getTimeInstance().format(java.util.Date(fresh.capturedAt)))
+            cycle != null -> getString(R.string.r3_monitor_old)
+            else -> getString(R.string.r3_monitor_waiting)
+        }
         val empty = getString(R.string.r2_metric_empty)
         val percent = java.text.NumberFormat.getPercentInstance()
         fun renderPercent(ring: R2MetricRing?, value: Double?) {
@@ -553,6 +588,7 @@ class LabDashboardActivity : BaseActivity() {
                 ResearchPhase.SCREENING -> R.string.r2_phase_screening
                 ResearchPhase.VALIDATION -> R.string.r2_phase_validation
                 ResearchPhase.COMPARISON -> R.string.r2_phase_comparison
+                ResearchPhase.MANUAL -> R.string.r3_manual_title
             }
             ui.add(card, ui.label(getText(stage), 13, bold = true), 4)
         }

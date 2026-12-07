@@ -1,10 +1,10 @@
 <resources>
     <bool name="netevolve_light">false</bool>
     <color name="lab_background">#0A151C</color>
-    <color name="lab_surface">#11232C</color>
-    <color name="lab_border">#304657</color>
-    <color name="lab_text">#F1F6FD</color>
-    <color name="lab_muted">#B4C7D7</color>
+    <color name="lab_surface">#152831</color>
+    <color name="lab_border">#30404A</color>
+    <color name="lab_text">#F4F9FB</color>
+    <color name="lab_muted">#AABDCB</color>
     <color name="lab_accent">#13EBA0</color>
-    <color name="lab_success">#87E9CD</color>
+    <color name="lab_success">#13EBA0</color>
 </resources>

@@ -36,7 +36,6 @@ internal class ResearchRunner(
         val initialElapsed = checkpoint.elapsedMs
         val deadline = plan.durationSeconds * 1000L
         val started = now()
-        val search = AdaptiveSearch(plan, checkpoint.algorithmVersion)
         var report = checkpoint.copy(outcome = null, issue = null)
         current = report
         val screen = plan.profile ?: ResearchProfile.quick
@@ -60,7 +59,7 @@ internal class ResearchRunner(
             save(report)
             val result = measure(candidate, profile, phase, generation)
             require(result.probes.size == planned)
-            report = report.copy(measurements = report.measurements + result, elapsedMs = initialElapsed + now() - started)
+            report = report.copy(measurements = report.measurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
             current = report
             save(report)
             return result
@@ -80,6 +79,15 @@ internal class ResearchRunner(
         }
 
         suspend fun searchUntilDone(): ResearchOutcome {
+            val manual = plan.manualCommands
+            if (manual != null) {
+                val profile = requireNotNull(plan.profile)
+                for ((index, command) in manual.withIndex()) {
+                    cached(Candidate(StrategyArguments.parse(command)), profile, ResearchPhase.MANUAL, index + 1)
+                }
+                return ResearchOutcome.MANUAL_COMPLETE
+            }
+            val search = AdaptiveSearch(plan, checkpoint.algorithmVersion)
             val direct = Candidate(StrategyArguments.parse(""))
             val baseline = Candidate(StrategyArguments.parse(plan.baseline))
             cached(direct, screen, ResearchPhase.CONTROL, 0)

@@ -54,7 +54,9 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
     private val connection = card()
     private val routeLines = column()
     private val summary = card()
-    private val finding = label("", 17f, true)
+    private val findingIcon = label("", 26f, true).apply { gravity = Gravity.CENTER }
+    private val finding = label("", 20f, true).apply { gravity = Gravity.CENTER }
+    private val explanation = label("", 12f).muted().apply { gravity = Gravity.CENTER }
     private val completedAt = label("", 12f)
     private val progress = LinearProgressIndicator(activity).apply {
         trackColor = color(R.color.lab_border)
@@ -95,7 +97,9 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) button.isEnabled = false
 
+        summary.addView(findingIcon)
         summary.addView(finding)
+        summary.addView(explanation)
         summary.addView(completedAt)
         root.addView(summary, blockParams())
         root.addView(metricTiles(), blockParams())
@@ -104,6 +108,7 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
             AllowlistGroupView(activity, index, resources).also { root.addView(it.card, blockParams()) }
         }
         root.addView(action(R.string.r2_diag_edit_custom) { editCustom() }, blockParams())
+        root.addView(action(R.string.r2_diag_history) { showHistory() }, blockParams())
         root.addView(label(activity.getString(R.string.r2_diag_allowlist_method), 12f).muted(), blockParams())
         showRoute(null)
         render(model.state.value?.takeIf { it.presetVersion != null } ?: model.lastAllowlist.value)
@@ -157,10 +162,14 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
             DiagnosticExit.NETWORK_CHANGED -> renderFinding(R.string.r2_diag_changed, R.color.lab_muted, false)
             DiagnosticExit.FAILED -> renderFinding(R.string.r2_diag_failed, R.color.lab_muted, false)
             DiagnosticExit.DONE -> when (classifyAllowlist(run)) {
-                AllowlistFinding.REACHABLE -> renderFinding(R.string.r2_diag_reachable, R.color.lab_success, true)
-                AllowlistFinding.SELECTIVE -> renderFinding(R.string.r2_diag_selective, R.color.r2_diag_warning, false)
-                AllowlistFinding.OFFLINE -> renderFinding(R.string.r2_diag_offline, R.color.r2_diag_warning, false)
-                AllowlistFinding.INSUFFICIENT -> renderFinding(R.string.r2_diag_insufficient, R.color.lab_muted, false)
+                AllowlistFinding.REACHABLE -> renderFinding(R.string.r2_diag_reachable, R.color.lab_success, true,
+                    R.string.r3_white_reachable_detail)
+                AllowlistFinding.SELECTIVE -> renderFinding(R.string.r2_diag_selective, R.color.r2_danger, false,
+                    R.string.r3_white_selective_detail)
+                AllowlistFinding.OFFLINE -> renderFinding(R.string.r2_diag_insufficient, R.color.r2_diag_warning, false,
+                    R.string.r2_diag_offline)
+                AllowlistFinding.INSUFFICIENT -> renderFinding(R.string.r2_diag_insufficient, R.color.r2_diag_warning, false,
+                    if (run.route.verifiedCellular) R.string.r3_white_inconclusive else R.string.r3_white_noncellular)
             }
         }
 
@@ -181,11 +190,26 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
         }
     }
 
-    private fun renderFinding(title: Int, @ColorRes tint: Int, success: Boolean) {
-        val icon = if (success) "✓" else "◈"
-        finding.text = "$icon  ${activity.getString(title)}"
+    private fun renderFinding(title: Int, @ColorRes tint: Int, success: Boolean, detail: Int? = null) {
+        findingIcon.text = if (success) "✓" else "◇"
+        findingIcon.setTextColor(color(tint))
+        finding.setText(title)
         finding.setTextColor(color(tint))
-        summary.background = shape(color(R.color.lab_surface), color(tint))
+        explanation.isVisible = detail != null
+        detail?.let(explanation::setText)
+        summary.background = shape(color(if (success) R.color.r2_highlight_surface else R.color.lab_surface), color(tint))
+    }
+
+    private fun showHistory() {
+        val history = model.allowlistHistory.value
+        val active = current?.let { it.exit == null } == true
+        val builder = AlertDialog.Builder(activity).setTitle(R.string.r2_diag_history)
+            .setNegativeButton(android.R.string.cancel, null)
+        if (history.isEmpty()) builder.setMessage(R.string.r2_diag_no_measurements)
+        else builder.setItems(history.map { "${date(it.startedAt)} · ${it.route.transport}" }.toTypedArray()) { _, index ->
+            if (!active && current?.let { it.exit == null } != true) render(history[index])
+        }
+        builder.show()
     }
 
     private fun showRoute(run: DiagnosticRun?) {

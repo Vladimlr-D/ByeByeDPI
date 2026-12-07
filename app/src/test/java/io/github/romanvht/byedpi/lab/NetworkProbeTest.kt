@@ -25,6 +25,19 @@ class NetworkProbeTest {
         assertEquals(AllowlistFinding.REACHABLE, classifyAllowlist(run(List(3) { ok })))
     }
 
+    @Test fun classificationRejectsContradictoryRoundsAndVpnEvenWithSuccesses() {
+        val ok = ProbeResult(emptyMap(), 200)
+        val blocked = ProbeResult(emptyMap(), failedStage = ProbeStage.TCP, error = ProbeError.TIMEOUT)
+        val first = run(listOf(ok, blocked, blocked))
+        val other = run(listOf(ok, ok, ok))
+        val conflicting = first.copy(samples = first.samples.filter { it.attempt == 1 } +
+            other.samples.filter { it.attempt == 2 })
+        assertEquals(AllowlistFinding.INSUFFICIENT, classifyAllowlist(conflicting))
+        assertEquals(AllowlistFinding.INSUFFICIENT, classifyAllowlist(other.copy(
+            route = other.route.copy(transport = DiagnosticTransport.VPN))))
+        assertEquals(AllowlistFinding.INSUFFICIENT, classifyAllowlist(first.copy(exit = DiagnosticExit.NETWORK_CHANGED)))
+    }
+
     private fun run(results: List<ProbeResult>): DiagnosticRun {
         val groups = List(3) { index -> DiagnosticGroup(List(2) { "site-$index-$it.example" }) }
         val samples = groups.flatMapIndexed { index, group ->

@@ -50,42 +50,40 @@ internal data class DiagnosticRun(
 
 internal enum class AllowlistFinding { INSUFFICIENT, OFFLINE, SELECTIVE, REACHABLE }
 
-internal const val ALLOWLIST_PRESET_VERSION = "2026-12-07-r2"
+internal const val ALLOWLIST_PRESET_VERSION = "2026-12-07-r3"
 
 /** Requires two observations per built-in resource on the same eligible route. */
 internal fun classifyAllowlist(run: DiagnosticRun): AllowlistFinding {
     if (run.exit != DiagnosticExit.DONE || !run.route.verifiedCellular || run.attempts < 2 ||
         run.groups.size < 3 || run.groups.take(3).any { it.resources.size < 2 }) return AllowlistFinding.INSUFFICIENT
 
-    val measurements = run.samples.groupBy { it.group to it.resource }
-    val groups = run.groups.take(3).mapIndexed { index, group ->
-        group.resources.map { resource ->
-            val samples = measurements[index to resource].orEmpty()
-            if (samples.size != run.attempts || samples.map { it.attempt }.toSet() != (1..run.attempts).toSet()) {
+    val samples = run.samples.groupBy(DiagnosticSample::attempt)
+    val findings = (1..run.attempts).map { attempt ->
+        val rows = samples[attempt].orEmpty().groupBy(DiagnosticSample::group)
+        val results = run.groups.take(3).mapIndexed { index, group ->
+            val selected = rows[index].orEmpty()
+            if (selected.size != group.resources.size ||
+                selected.map(DiagnosticSample::resource).toSet() != group.resources.toSet()) {
                 return AllowlistFinding.INSUFFICIENT
             }
-            samples.map { it.result }
+            selected.map(DiagnosticSample::result)
+        }
+        val reachable = results.map { group -> group.count(ProbeResult::accessible).toDouble() / group.size }
+        val transportFailures = results.map { group -> group.count {
+            it.failedStage in setOf(ProbeStage.TCP, ProbeStage.TLS) && it.error in setOf(ProbeError.TIMEOUT, ProbeError.IO)
+        }.toDouble() / group.size }
+        val unavailable = results.map { group -> group.count {
+            it.failedStage != null && it.status == null && it.error in setOf(ProbeError.TIMEOUT, ProbeError.IO, ProbeError.NAME)
+        }.toDouble() / group.size }
+        when {
+            reachable.all { it == 0.0 } && unavailable.all { it >= .75 } -> AllowlistFinding.OFFLINE
+            reachable[0] >= .85 && reachable[1] <= .40 && reachable[2] <= .20 &&
+                transportFailures[1] >= .50 && transportFailures[2] >= .50 -> AllowlistFinding.SELECTIVE
+            reachable[0] >= .80 && reachable[1] >= .70 && reachable[2] >= .80 -> AllowlistFinding.REACHABLE
+            else -> AllowlistFinding.INSUFFICIENT
         }
     }
-    val reachable = groups.map { group -> group.count { it.all(ProbeResult::accessible) }.toDouble() / group.size }
-    val transportFailures = groups.map { group ->
-        group.count { repeats ->
-            repeats.all {
-                it.failedStage in setOf(ProbeStage.TCP, ProbeStage.TLS) &&
-                    it.error in setOf(ProbeError.TIMEOUT, ProbeError.IO)
-            }
-        }.toDouble() / group.size
-    }
-    val unavailable = groups.map { group ->
-        group.count { repeated -> repeated.all { it.failedStage != null && it.status == null &&
-            it.error in setOf(ProbeError.TIMEOUT, ProbeError.IO, ProbeError.NAME) } }.toDouble() / group.size
-    }
-    return when {
-        reachable.all { it <= .15 } && unavailable.all { it >= .75 } -> AllowlistFinding.OFFLINE
-        reachable[0] >= .75 && transportFailures[1] >= .70 && transportFailures[2] >= .70 -> AllowlistFinding.SELECTIVE
-        reachable.all { it >= .60 } -> AllowlistFinding.REACHABLE
-        else -> AllowlistFinding.INSUFFICIENT
-    }
+    return findings.distinct().singleOrNull() ?: AllowlistFinding.INSUFFICIENT
 }
 
 internal data class DiagnosticStats(

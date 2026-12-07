@@ -81,18 +81,30 @@ internal object DnsBenchmarkCatalog {
 
     val endpoints = listOf(DnsEndpoint("android_system", "Android", DnsTransport.SYSTEM)) +
         plain("Cloudflare", "cloudflare", listOf("1.1.1.1", "1.0.0.1", "2606:4700:4700::1111"),
-            "one.one.one.one", "https://cloudflare-dns.com/dns-query") +
+            "cloudflare-dns.com", "https://cloudflare-dns.com/dns-query") +
         plain("Google", "google", listOf("8.8.8.8", "8.8.4.4", "2001:4860:4860::8888"),
             "dns.google", "https://dns.google/dns-query") +
         plain("Quad9", "quad9", listOf("9.9.9.9", "149.112.112.112", "2620:fe::fe"),
             "dns.quad9.net", "https://dns.quad9.net/dns-query",
             setOf(DnsProviderCategory.GLOBAL, DnsProviderCategory.FILTERING, DnsProviderCategory.PRIVATE)) +
+        plain("Quad9 Unfiltered", "quad9_unfiltered", listOf("9.9.9.10"), "dns10.quad9.net", null) +
+        plain("Mullvad", "mullvad", listOf("194.242.2.2"), "dns.mullvad.net", null,
+            setOf(DnsProviderCategory.PRIVATE), major = false) +
+        plain("NextDNS", "nextdns", listOf("45.90.28.0"), "dns.nextdns.io", null,
+            setOf(DnsProviderCategory.PRIVATE), major = false) +
         plain("AdGuard", "adguard", listOf("94.140.14.14", "94.140.15.15", "2a10:50c0::ad1:ff"),
             "dns.adguard-dns.com", "https://dns.adguard-dns.com/dns-query", setOf(DnsProviderCategory.FILTERING)) +
         plain("Yandex", "yandex", listOf("77.88.8.8", "77.88.8.1"), null, null,
             setOf(DnsProviderCategory.REGIONAL), major = false)
 
     val quick = endpoints.filter { it.id in setOf("cloudflare_UDP_0", "google_UDP_0", "quad9_UDP_0") }.map { it.id }
+
+    private val researchIds = setOf("cloudflare_DOT_0", "google_DOT_0", "quad9_unfiltered_DOT_0", "mullvad_DOT_0", "nextdns_DOT_0")
+    val researchCategories = setOf(DnsProviderCategory.GLOBAL, DnsProviderCategory.PRIVATE, DnsProviderCategory.REGIONAL)
+
+    fun research(domains: List<String>) = DnsBenchmarkConfig(
+        endpoints.filter { it.id in researchIds }, domains, listOf(DnsQueryType.A), 20, 3000, 1, 2,
+    )
 }
 
 internal data class DnsBenchmarkConfig(
