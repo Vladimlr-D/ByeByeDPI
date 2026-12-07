@@ -239,7 +239,7 @@ internal class R2PowerBackdrop(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val x = width / 2f
         val y = height / 2f
-        val radius = minOf(x, y) * .81f
+        val radius = minOf(x, y, ui.dp(90).toFloat()) * (132f / 180f)
         val accent = ui.color(R.color.r2_power_edge)
         val secondary = ui.color(R.color.r2_secondary)
         val fill = ui.color(R.color.r2_power_core)

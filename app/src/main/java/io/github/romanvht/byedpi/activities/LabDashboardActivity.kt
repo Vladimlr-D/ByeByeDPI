@@ -1,6 +1,8 @@
 package io.github.romanvht.byedpi.activities
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -22,6 +24,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
 import androidx.core.view.isVisible
 import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.Lifecycle
@@ -58,6 +61,8 @@ import io.github.romanvht.byedpi.ui.R2MetricRing
 import io.github.romanvht.byedpi.ui.R2PowerBackdrop
 import io.github.romanvht.byedpi.ui.R2TrendView
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.ToolsViews
+import io.github.romanvht.byedpi.ui.guideHelp
 import io.github.romanvht.byedpi.utility.HistoryUtils
 import io.github.romanvht.byedpi.utility.DiagnosticExport
 import java.io.OutputStream
@@ -73,6 +78,13 @@ import kotlinx.coroutines.withContext
 
 class LabDashboardActivity : BaseActivity() {
     private val ui by lazy { R2Ui(this) }
+    private val referenceMark by lazy {
+        val image = BitmapFactory.decodeResource(resources, R.drawable.r4_reference_mark)
+        val mark = Bitmap.createScaledBitmap(image, ui.dp(30), ui.dp(30), true).apply {
+            density = resources.displayMetrics.densityDpi
+        }
+        RoundedBitmapDrawableFactory.create(resources, mark).apply { cornerRadius = ui.dp(8).toFloat() }
+    }
     private lateinit var content: LinearLayout
     private lateinit var scroll: NestedScrollView
     private lateinit var navigation: BottomNavigationView
@@ -122,10 +134,23 @@ class LabDashboardActivity : BaseActivity() {
         content = findViewById(R.id.lab_content)
         scroll = findViewById(R.id.lab_scroll)
         toolbar = findViewById(R.id.toolbar)
+        toolbar.logo = referenceMark
+        toolbar.setTitleTextAppearance(this, R.style.R4DashboardTitle)
+        toolbar.setNavigationContentDescription(R.string.r4_back_to_home)
+        toolbar.setNavigationOnClickListener { navigation.selectedItemId = R.id.lab_home }
         navigation = findViewById(R.id.lab_navigation)
         navigation.isItemActiveIndicatorEnabled = false
+        navigation.setItemTextAppearanceActiveBoldEnabled(false)
+        navigation.setBackgroundResource(R.drawable.r4_dashboard_nav)
+        navigation.setItemBackgroundResource(R.drawable.r4_dashboard_nav_item)
+        navigation.layoutParams = (navigation.layoutParams as LinearLayout.LayoutParams).apply {
+            setMargins(0, 0, 0, 0)
+        }
+        navigation.setPadding(ui.dp(5), ui.dp(5), ui.dp(5), ui.dp(5))
         toolbar.menu.add(R.string.title_settings).apply {
-            setIcon(R.drawable.baseline_settings_24)
+            icon = getDrawable(R.drawable.r4_settings)?.mutate()?.apply {
+                setTint(ui.color(R.color.r2_secondary))
+            }
             setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         }
         toolbar.setOnMenuItemClickListener { openSettings(); true }
@@ -223,10 +248,12 @@ class LabDashboardActivity : BaseActivity() {
         researchPanel = null
         content.removeAllViews()
         val dnsHost = findViewById<View>(R.id.r2_embedded_tab)
+        content.setPadding(ui.dp(10), ui.dp(10), ui.dp(10), ui.dp(14))
         val isDns = section == R.id.ne_dns_tab
         dnsHost.isVisible = isDns
         scroll.isVisible = !isDns
-        toolbar.logo = if (section == R.id.lab_home) getDrawable(R.drawable.netevolve_mark) else null
+        toolbar.navigationIcon = if (section == R.id.lab_home) null else getDrawable(R.drawable.ic_r2_library_back)
+        toolbar.setNavigationIconTint(ui.color(R.color.r2_secondary))
         toolbar.setTitle(when (section) {
             R.id.ne_dns_tab -> R.string.lab_dns
             R.id.ne_allowlist_tab -> R.string.ne_allowlist
@@ -273,19 +300,38 @@ class LabDashboardActivity : BaseActivity() {
             current ?: getText(R.string.ui_editor),
         ) { openSettings(fragment = "strategies") }, 3)
 
-        val rings = ui.row()
+        val monitor = ui.panel(padding = 10)
         val analytics = { startActivity(Intent(this, ConnectionAnalyticsActivity::class.java)); Unit }
+        ui.add(monitor, ui.row().apply {
+            addView(ui.label(getText(R.string.r4_home_monitor), 15, bold = true),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            addView(guideHelp(this@LabDashboardActivity, "stability"), LinearLayout.LayoutParams(ui.dp(46), -2))
+            addView(iconButton(R.drawable.ic_autorenew, R.string.r3_monitor_refresh) {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    ConnectionMonitorStore(this@LabDashboardActivity)
+                        .editSettings { it.copy(refreshAt = System.currentTimeMillis()) }
+                }
+            })
+            addView(iconButton(R.drawable.baseline_settings_24, R.string.r3_monitor_settings, analytics))
+        })
+        val rings = ui.row()
         ui.equal(rings, metric(R.string.audit_repeatability_short) { repeatabilityMetric = it }.also { ui.clickable(it, analytics) })
         val response = metric(R.string.r2_availability, onRing = { responseMetric = it })
         responseColumn = response
         ui.clickable(response, analytics)
-        ui.equal(rings, response, 4)
-        latencyColumn = metric(R.string.r2_latency, R.color.r2_secondary) { latencyMetric = it }
-        val latencyView = checkNotNull(latencyColumn)
-        ui.clickable(latencyView, analytics)
-        ui.equal(rings, latencyView, 4)
-        ui.add(hero, rings, 6)
-        monitoringLine = ui.label("", 12, R.color.lab_muted).also { ui.add(hero, it, 4) }
+        ui.equal(rings, response, 5)
+        val latency = metric(R.string.r2_latency, R.color.r2_secondary) { latencyMetric = it }
+        latencyColumn = latency
+        ui.clickable(latency, analytics)
+        ui.equal(rings, latency, 5)
+        ui.add(monitor, rings)
+        monitoringLine = ui.label("", 12, R.color.lab_muted).also { ui.add(monitor, it, 4) }
+        ui.add(monitor, MaterialButton(this).apply {
+            ui.styleR3Button(this, primary = true)
+            setText(R.string.r3_monitor_title)
+            setOnClickListener { analytics() }
+        }, 4)
+        ui.add(hero, monitor, 9)
 
         val filter = when (prefs.getString("applist_type", "disable")) {
             "whitelist" -> R.string.lab_apps_allow
@@ -317,7 +363,8 @@ class LabDashboardActivity : BaseActivity() {
             ui.add(folders, ui.actionRow(
                 R.drawable.ic_folder,
                 folder.name,
-                folder.description?.takeIf(String::isNotBlank),
+                folder.description?.takeIf(String::isNotBlank)
+                    ?: resources.getQuantityString(R.plurals.r4_folder_count, count, count),
                 count.toString(),
             ) { startActivity(StrategyLibraryActivity.folderIntent(this, folder.id)) }, 4)
         }
@@ -375,13 +422,13 @@ class LabDashboardActivity : BaseActivity() {
         }
         powerButton = button
         button.addView(ui.icon(R.drawable.ic_power, R.color.r2_power_text),
-            LinearLayout.LayoutParams(ui.dp(45), ui.dp(45)))
+            LinearLayout.LayoutParams(ui.dp(39), ui.dp(39)))
         powerLabel = ui.label(getText(R.string.r2_start), 15, R.color.r2_power_text, true).apply {
             gravity = Gravity.CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         ui.add(button, checkNotNull(powerLabel), 5)
-        frame.addView(button, FrameLayout.LayoutParams(ui.dp(142), ui.dp(142), Gravity.CENTER))
+        frame.addView(button, FrameLayout.LayoutParams(ui.dp(132), ui.dp(132), Gravity.CENTER))
         return frame
     }
 
@@ -426,73 +473,51 @@ class LabDashboardActivity : BaseActivity() {
     }
 
     private fun showTools() {
-        val actions = ui.column()
-        val reference = ui.column()
-        val backup = ui.panel(padding = 10)
-        val header = ui.row()
-        header.addView(ui.icon(R.drawable.r2_database),
-            LinearLayout.LayoutParams(ui.dp(25), ui.dp(25)).apply { marginEnd = ui.dp(8) })
-        header.addView(ui.column().apply {
-            ui.add(this, ui.label(getText(R.string.lab_backup_title), 15, bold = true))
-            ui.add(this, ui.label(getText(R.string.r2_backup_explanation), 12, R.color.lab_muted), 2)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        ui.add(backup, header)
+        val views = ToolsViews(this, ui)
+        val backup = views.card(R.string.lab_backup_title, R.string.r2_backup_explanation)
         ui.add(backup, ui.row().apply {
-            ui.equal(this, ui.tile(R.drawable.r2_import, getText(R.string.r2_import), true) { openSettings(backup = "import") })
-            ui.equal(this, ui.tile(R.drawable.r2_export, getText(R.string.r2_export)) { openSettings(backup = "export") }, 6)
-            ui.equal(this, ui.tile(R.drawable.ic_autorenew, getText(R.string.r2_reset)) { openSettings(backup = "reset") }, 6)
+            ui.equal(this, views.button(R.string.r2_import, R.drawable.r2_import) { openSettings(backup = "import") })
+            ui.equal(this, views.button(R.string.r2_export, R.drawable.r2_export) { openSettings(backup = "export") }, 7)
+            ui.equal(this, views.button(R.string.r2_reset, R.drawable.ic_autorenew, danger = true) {
+                openSettings(backup = "reset")
+            }, 7)
         }, 8)
-        ui.add(actions, backup)
-        ui.add(actions, ui.actionRow(R.drawable.r2_database, getText(R.string.r3_data_title), getText(R.string.r3_data_total)) {
-            startActivity(Intent(this, DataManagerActivity::class.java))
-        }, 8)
-        ui.add(actions, ui.actionRow(R.drawable.r2_latency, getText(R.string.diagnostics), getText(R.string.r2_diagnostics_subtitle)) {
-            startActivity(Intent(this, ToolsDetailsActivity::class.java))
-        }, 8)
-        ui.add(actions, ui.actionRow(R.drawable.ic_speed, getText(R.string.ne_latency), getText(R.string.r2_latency_subtitle)) {
-            startActivity(Intent(this, NetworkDiagnosticsActivity::class.java))
-        }, 6)
-        ui.add(actions, ui.panel(padding = 10).apply {
-            ui.add(this, ui.label(getText(R.string.r4_diagnostic_reports), 15, bold = true))
-            ui.add(this, ui.label(getText(R.string.r4_diagnostic_subtitle), 12, R.color.lab_muted), 2)
-            ui.add(this, ui.row().apply {
-                ui.equal(this, ui.tile(R.drawable.ic_description,
-                    "${getString(R.string.r4_diagnostic_summary)}\n${getString(R.string.r4_diagnostic_summary_hint)}") {
-                    diagnosticExport.launch("netevolve-diagnostics.txt")
-                })
-                ui.equal(this, ui.tile(R.drawable.ic_documentation,
-                    "${getString(R.string.r4_diagnostic_journal)}\n${getString(R.string.r4_diagnostic_journal_hint)}") {
-                    logsExport.launch("netevolve-logs.txt")
-                }, 6)
-            }, 8)
-            ui.add(this, MaterialButton(this@LabDashboardActivity).apply {
-                setText(R.string.r4_diagnostic_full)
-                ui.styleR3Button(this, primary = true)
-                setOnClickListener { fullExport.launch("netevolve-diagnostic-report.zip") }
-            }, 8)
-        }, 6)
-        ui.add(reference, ui.actionRow(R.drawable.ic_computer, getText(R.string.lab_vpn), getText(R.string.r2_connection_subtitle)) {
-            startActivity(Intent(this, ConnectionControlsActivity::class.java))
-        })
-        ui.add(reference, ui.actionRow(R.drawable.ic_code, getText(R.string.ne_source), getText(R.string.r2_licenses_subtitle)) {
-            startActivity(Intent(this, ToolsDetailsActivity::class.java).putExtra("licenses", true))
-        }, 6)
-        ui.add(reference, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r4_guide),
-            getText(R.string.r4_guide_hint)) { startActivity(GuideActivity.intent(this)) }, 6)
-        ui.add(reference, ui.actionRow(
-            R.drawable.ic_close, getText(R.string.close_app), trailing = "", danger = true,
-        ) { confirmStop() }, 14)
+        ui.add(content, backup)
 
-        if (resources.configuration.screenWidthDp >= 720) {
-            ui.add(content, ui.row().apply {
-                gravity = Gravity.TOP
-                ui.equal(this, actions)
-                ui.equal(this, reference, 14)
+        ui.add(content, views.item(R.drawable.r2_database, R.string.r3_data_title, R.string.r4_tools_data) {
+            startActivity(Intent(this, DataManagerActivity::class.java))
+        }, 10)
+        ui.add(content, views.item(R.drawable.r2_latency, R.string.diagnostics, R.string.r4_tools_diagnostics) {
+            startActivity(Intent(this, ToolsDetailsActivity::class.java))
+        }, 10)
+        ui.add(content, views.item(R.drawable.r4_clock, R.string.ne_latency, R.string.r4_tools_latency) {
+            startActivity(Intent(this, NetworkDiagnosticsActivity::class.java))
+        }, 10)
+
+        val reports = views.card(R.string.r4_diagnostic_reports, R.string.r4_diagnostic_subtitle)
+        ui.add(reports, ui.row().apply {
+            ui.equal(this, views.report(R.string.r4_diagnostic_summary, R.string.r4_diagnostic_summary_hint) {
+                diagnosticExport.launch("netevolve-diagnostics.txt")
             })
-        } else {
-            ui.add(content, actions)
-            ui.add(content, reference, 6)
-        }
+            ui.equal(this, views.report(R.string.r4_diagnostic_journal, R.string.r4_diagnostic_journal_hint) {
+                logsExport.launch("netevolve-logs.txt")
+            }, 10)
+        }, 8)
+        ui.add(reports, views.button(R.string.r4_diagnostic_full, primary = true) {
+            fullExport.launch("netevolve-diagnostic-report.zip")
+        }, 8)
+        ui.add(content, reports, 10)
+
+        ui.add(content, views.item(R.drawable.ic_computer, R.string.lab_vpn, R.string.r2_connection_subtitle) {
+            startActivity(Intent(this, ConnectionControlsActivity::class.java))
+        }, 10)
+        ui.add(content, views.item(R.drawable.ic_code, R.string.ne_source, R.string.r4_tools_source) {
+            startActivity(Intent(this, ToolsDetailsActivity::class.java).putExtra("licenses", true))
+        }, 10)
+        ui.add(content, views.item(R.drawable.r4_book, R.string.r4_guide, R.string.r4_tools_guide) {
+            startActivity(GuideActivity.intent(this))
+        }, 10)
+        ui.add(content, views.button(R.string.r4_tools_stop, R.drawable.r4_stop, danger = true, action = ::confirmStop), 10)
     }
 
     private fun renderMetrics(snapshot: TestState, research: ResearchStatus = TestService.research.value) {

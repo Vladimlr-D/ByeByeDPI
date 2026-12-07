@@ -7,6 +7,10 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
 import io.github.romanvht.byedpi.activities.TestActivity
+import io.github.romanvht.byedpi.activities.LabDashboardActivity
+import io.github.romanvht.byedpi.activities.GuideActivity
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.bottomnavigation.BottomNavigationView
 import io.github.romanvht.byedpi.lab.ResearchProfile
 import io.github.romanvht.byedpi.utility.getPreferences
 import androidx.appcompat.app.AlertDialog
@@ -158,6 +162,50 @@ class AndroidAuditFlowsTest {
                 .any { it.text == activity.getString(R.string.r4_picker_count, 2) })
             activity.finish()
             assertEquals(selected, app.getPreferences().getStringSet("selected_apps", emptySet()))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w1280dp-h840dp-land-mdpi")
+    fun toolsKeepReferenceOrderAndRealActionsOnTablet() {
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val navigation = activity.findViewById<BottomNavigationView>(R.id.lab_navigation)
+            val toolbar = activity.findViewById<MaterialToolbar>(R.id.toolbar)
+            assertNotNull(toolbar.logo)
+            navigation.selectedItemId = R.id.lab_data
+            assertNotNull(toolbar.logo)
+            assertNotNull(toolbar.navigationIcon)
+            val panel = activity.findViewById<ViewGroup>(R.id.lab_content)
+            val titles = listOf(R.string.lab_backup_title, R.string.r3_data_title, R.string.diagnostics,
+                R.string.ne_latency, R.string.r4_diagnostic_reports, R.string.lab_vpn, R.string.ne_source,
+                R.string.r4_guide, R.string.r4_tools_stop)
+            assertEquals(titles.size, panel.childCount)
+            titles.forEachIndexed { index, title ->
+                val row = panel.getChildAt(index)
+                assertTrue(descendants(row).filterIsInstance<TextView>().any { it.text == activity.getText(title) })
+            }
+            panel.getChildAt(titles.indexOf(R.string.r4_guide)).performClick()
+            assertEquals(GuideActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
+            panel.getChildAt(titles.lastIndex).performClick()
+            assertTrue((ShadowDialog.getLatestDialog() as AlertDialog).isShowing)
+            ShadowDialog.getLatestDialog().dismiss()
+        }
+    }
+
+    @Test fun homeShowsMonitoringAsOneCardWithAnAnalyticsAction() {
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val panel = activity.findViewById<ViewGroup>(R.id.lab_content)
+            val header = descendants(panel).filterIsInstance<TextView>()
+                .first { it.text == activity.getText(R.string.r4_home_monitor) }
+            val card = header.parent.parent as ViewGroup
+            val analytics = descendants(card).filterIsInstance<TextView>()
+                .first { it.text == activity.getText(R.string.r3_monitor_title) }
+            assertTrue(descendants(card).filterIsInstance<TextView>()
+                .any { it.text == activity.getText(R.string.audit_repeatability_short) })
+            analytics.performClick()
+            assertEquals("ConnectionAnalyticsActivity", shadowOf(activity).nextStartedActivity.component?.shortClassName?.substringAfterLast('.'))
         }
     }
 

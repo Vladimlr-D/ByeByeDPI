@@ -1,0 +1,8 @@
+<resources>
+    <style name="R4DashboardTitle" parent="R2ToolbarTitle">
+        <item name="android:textSize">19sp</item>
+        <item name="android:letterSpacing">-0.025</item>
+        <item name="android:textStyle">bold</item>
+        <item name="fontFamily">sans-serif</item>
+    </style>
+</resources>
