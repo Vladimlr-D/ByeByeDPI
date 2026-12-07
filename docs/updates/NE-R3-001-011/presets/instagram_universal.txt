@@ -1,0 +1,10 @@
+instagram.com
+www.instagram.com
+i.instagram.com
+api.instagram.com
+graph.instagram.com
+edge-chat.instagram.com
+b.i.instagram.com
+static.cdninstagram.com
+scontent.cdninstagram.com
+scontent-fallback.cdninstagram.com

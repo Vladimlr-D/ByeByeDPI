@@ -52,6 +52,9 @@ internal class ResearchPreferences(context: Context) {
             "com.google.android.youtube" -> setOf("youtube_universal")
             "org.telegram.messenger" -> setOf("telegram_universal")
             "org.zwanoo.android.speedtest" -> setOf("speedtest_universal")
+            "com.discord" -> setOf("discord_universal")
+            "com.instagram.android" -> setOf("instagram_universal")
+            "com.cloudflare.onedotonedotonedotone" -> setOf("cloudflare_universal")
             else -> emptySet()
         }
 

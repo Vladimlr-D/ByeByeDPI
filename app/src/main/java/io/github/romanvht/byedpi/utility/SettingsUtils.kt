@@ -52,14 +52,8 @@ object SettingsUtils {
     }
 
     fun migrateTheme(context: Context): String {
-        val preferences = context.getPreferences()
-        val theme = preferences.getString("app_theme", null)
-        if (theme == "light" || theme == "dark") return theme
-        val systemNight = android.content.res.Resources.getSystem().configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK
-        val chosen = if (systemNight == android.content.res.Configuration.UI_MODE_NIGHT_YES) "dark" else "light"
-        preferences.edit().putString("app_theme", chosen).apply()
-        return chosen
+        return context.getPreferences().getString("app_theme", "system")
+            ?.takeIf { it in setOf("system", "light", "dark") } ?: "system"
     }
 
     fun setTheme(name: String) {

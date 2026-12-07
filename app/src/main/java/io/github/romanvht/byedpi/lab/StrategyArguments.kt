@@ -96,7 +96,7 @@ internal data class StrategyArguments(
             "cache-merge" to '/',
         )
         private val position = Regex("([+-]?(?:0|[1-9][0-9]*))((?::[0-9]+){0,2}(?:\\+[shn][emrs]?)?)")
-        private val listReference = Regex("\\{list:([^}]+)}")
+        private val listReference = Regex("\\{list:([^}]+)\\}")
 
         fun parse(source: String): StrategyArguments {
             val tokens = tokenize(source)

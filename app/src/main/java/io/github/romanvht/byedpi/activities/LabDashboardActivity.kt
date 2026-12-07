@@ -387,11 +387,7 @@ class LabDashboardActivity : BaseActivity() {
         ui.equal(actions, ui.tile(R.drawable.ic_folder, getText(R.string.domain_lists)) { openCatalog() }, 6)
         ui.add(content, actions)
         researchPanel = ui.column().also { ui.add(content, it, 8) }
-        ui.add(content, ui.actionRow(
-            R.drawable.ic_folder,
-            getText(R.string.domain_lists),
-            getText(R.string.domain_lists_summary),
-        ) { openCatalog() }, 10)
+
     }
 
     private fun openCatalog() {

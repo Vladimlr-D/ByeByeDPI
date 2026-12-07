@@ -1,0 +1,37 @@
+HTML hash	Экран	Группа	Статус визуальной приёмки
+#home	NetEvolve	home	TODO
+#folders	Папки стратегий	home	TODO
+#folderedit	Редактор папки / стратегии	home	TODO
+#actions	Меню стратегии	home	TODO
+#routing	Маршрутизация	home	TODO
+#profiles	Сетевые профили	home	TODO
+#analytics	Аналитика соединения	home	TODO
+#monitor	Настройки мониторинга	home	TODO
+#lab	Лаборатория	lab	TODO
+#create	Создание стратегий	lab	TODO
+#improve	Улучшение стратегии	lab	TODO
+#pro	Профессиональные настройки	lab	TODO
+#progress	Исследование	lab	TODO
+#test	Тест стратегий	lab	TODO
+#testsettings	Профили тестирования	lab	TODO
+#domains	Списки доменов	lab	TODO
+#domainedit	Редактирование доменного списка	lab	TODO
+#history	История исследований	lab	TODO
+#dns	DNS Benchmark	dns	TODO
+#dnsparams	Домены и запросы	dns	TODO
+#dnshistory	История DNS Benchmark	dns	TODO
+#white	Белые списки	white	TODO
+#whiteparams	Ресурсы и параметры теста	white	TODO
+#whitehistory	История белых списков	white	TODO
+#tools	Инструменты	tools	TODO
+#data	Управление данными	tools	TODO
+#retention	Настройки хранения	tools	TODO
+#cleanup	Безопасная очистка	tools	TODO
+#ping	Измерение задержек	tools	TODO
+#diagnostics	Диагностика	tools	TODO
+#vpn	Управление VPN и прокси	tools	TODO
+#licenses	Исходный код и лицензии	tools	TODO
+#settings	Настройки	home	TODO
+#theme	Тема	home	TODO
+#language	Язык	home	TODO
+#references	Исходные эталоны	home	REFERENCE_ONLY

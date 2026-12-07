@@ -11,10 +11,14 @@ object DomainListUtils {
 
     private val gson = Gson()
 
-    private fun getDefaultActiveIds(lang: String): Set<String> = when (lang) {
-        "tr" -> setOf("türkiye", "discord")
-        else -> setOf("youtube", "googlevideo")
-    }
+    val universalNames = linkedMapOf(
+        "youtube_universal" to "YouTube Universal",
+        "telegram_universal" to "Telegram Universal",
+        "discord_universal" to "Discord Universal",
+        "instagram_universal" to "Instagram Universal",
+        "speedtest_universal" to "Speedtest Universal",
+        "cloudflare_universal" to "Cloudflare Universal",
+    )
 
     fun syncLists(context: Context) {
         val currentLists = getAllLists(context).toMutableList()
@@ -49,9 +53,9 @@ object DomainListUtils {
                     currentLists.add(
                         DomainList(
                             id = id,
-                            name = id.replaceFirstChar { it.uppercase() },
+                            name = universalNames[id] ?: id.replaceFirstChar { it.uppercase() },
                             domains = domains,
-                            isActive = id in getDefaultActiveIds(SettingsUtils.getCurrentLanguage(context)),
+                            isActive = id == "youtube_universal",
                             isBuiltIn = true
                         )
                     )
@@ -69,6 +73,7 @@ object DomainListUtils {
                     val index = currentLists.indexOfFirst { it.id == id }
 
                     currentLists[index] = existing.copy(
+                        name = universalNames[id] ?: existing.name,
                         domains = domains
                     )
                 }

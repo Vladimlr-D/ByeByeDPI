@@ -1,0 +1,8 @@
+speedtest.net
+www.speedtest.net
+c.speedtest.net
+api.speedtest.net
+config.speedtest.net
+mapi.speedtest.net
+mobileapi.speedtest.net
+results.speedtest.net
