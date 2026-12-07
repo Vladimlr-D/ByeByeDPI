@@ -1,0 +1,43 @@
+﻿Screen key	Название	Вкладка	Статус макета	Требования	Проверки APK	Статус APK	Доказательства
+home	NetEvolve	home	R3 изменён	004,006	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+folders	Папки стратегий	home	R3 исходный	004	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+folderedit	Редактор папки / стратегии	home	R3 исходный	004	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+actions	Меню стратегии	home	R3 исходный	004	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+routing	Маршрутизация	home	R3 изменён	004,005,009; TD-05	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+profiles	Сетевые профили	home	R3 исходный	004,005; TD-05	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+analytics	Аналитика соединения	home	R3 изменён	006,009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+monitor	Настройки мониторинга	home	R3 изменён	006	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+lab	Лаборатория	lab	R3 изменён	004,007	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+create	Создание стратегий	lab	R3 изменён	005,007	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+improve	Улучшение стратегии	lab	R3 изменён	005,007	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+pro	Профессиональные настройки	lab	R3 изменён	002,007,009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+progress	Автономное исследование	lab	R3 изменён	007,009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+test	Тест стратегий	lab	R3 изменён	002,003	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+testsettings	Профили тестирования	lab	R3 изменён	002	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+domains	Списки доменов	lab	R3 изменён	003	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+domainedit	Редактирование доменного списка	lab	R3 исходный	003	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+history	История исследований	lab	R3 исходный	007	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+dns	DNS Benchmark	dns	R3 изменён	004,009; TD-09	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+dnsparams	Домены и запросы	dns	R3 исходный	TD-09,009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+dnshistory	История DNS Benchmark	dns	R3 исходный	TD-09	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+white	Белые списки	white	R3 изменён	008	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+whiteparams	Ресурсы и параметры теста	white	R3 изменён	008	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+whitehistory	История белых списков	white	R3 изменён	008	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+tools	Инструменты	tools	R3 изменён	001,009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+data	Управление данными	tools	R3 изменён	TD-08,009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+retention	Настройки хранения	tools	R3 изменён	TD-08,009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+cleanup	Безопасная очистка	tools	R3 исходный	TD-08	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+ping	Измерение задержек	tools	R3 изменён	TD-01,TD-02,009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+diagnostics	Диагностика	tools	R3 изменён	001	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+vpn	Управление VPN и прокси	tools	R3 изменён	TD-05,009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+licenses	Исходный код и лицензии	tools	R3 исходный	004	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+settings	Настройки	home	R3 исходный	004,TD-11	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+theme	Тема	home	R3 исходный	TD-11	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+language	Язык	home	R3 исходный	004	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+references	Исходные эталоны	home	R3 исходный	Галерея; не экран APK	Галерея	N/A	
+appselector	Выбор приложения	lab	R4 новый	005	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+guide	Справочник	tools	R4 новый	009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+guidearticle	Статья справочника	tools	R4 новый	009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+guidefavorites	Избранное	tools	R4 новый	009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+guiderecent	Недавно просмотренные	tools	R4 новый	009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	
+contexthelp	Контекстная помощь (overlay)	lab	R4 новый	009	RU/EN; dark/light/system; phone/tablet; portrait/landscape; state variants; screenshot & behavior	TODO	

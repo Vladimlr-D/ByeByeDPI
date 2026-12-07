@@ -1,0 +1,258 @@
+{
+  "base_keys": [
+    "home",
+    "folders",
+    "folderedit",
+    "actions",
+    "routing",
+    "profiles",
+    "analytics",
+    "monitor",
+    "lab",
+    "create",
+    "improve",
+    "pro",
+    "progress",
+    "test",
+    "testsettings",
+    "domains",
+    "domainedit",
+    "history",
+    "dns",
+    "dnsparams",
+    "dnshistory",
+    "white",
+    "whiteparams",
+    "whitehistory",
+    "tools",
+    "data",
+    "retention",
+    "cleanup",
+    "ping",
+    "diagnostics",
+    "vpn",
+    "licenses",
+    "settings",
+    "theme",
+    "language",
+    "references"
+  ],
+  "changed": [
+    "home",
+    "routing",
+    "analytics",
+    "monitor",
+    "lab",
+    "create",
+    "improve",
+    "pro",
+    "progress",
+    "test",
+    "testsettings",
+    "domains",
+    "dns",
+    "white",
+    "whiteparams",
+    "whitehistory",
+    "tools",
+    "data",
+    "retention",
+    "ping",
+    "diagnostics",
+    "vpn"
+  ],
+  "unchanged": [
+    "folders",
+    "folderedit",
+    "actions",
+    "profiles",
+    "domainedit",
+    "history",
+    "dnsparams",
+    "dnshistory",
+    "cleanup",
+    "licenses",
+    "settings",
+    "theme",
+    "language",
+    "references"
+  ],
+  "new": [
+    "appselector",
+    "guide",
+    "guidearticle",
+    "guidefavorites",
+    "guiderecent",
+    "contexthelp"
+  ],
+  "screens": {
+    "home": {
+      "title": "NetEvolve",
+      "tab": "home"
+    },
+    "folders": {
+      "title": "Папки стратегий",
+      "tab": "home"
+    },
+    "folderedit": {
+      "title": "Редактор папки / стратегии",
+      "tab": "home"
+    },
+    "actions": {
+      "title": "Меню стратегии",
+      "tab": "home"
+    },
+    "routing": {
+      "title": "Маршрутизация",
+      "tab": "home"
+    },
+    "profiles": {
+      "title": "Сетевые профили",
+      "tab": "home"
+    },
+    "analytics": {
+      "title": "Аналитика соединения",
+      "tab": "home"
+    },
+    "monitor": {
+      "title": "Настройки мониторинга",
+      "tab": "home"
+    },
+    "lab": {
+      "title": "Лаборатория",
+      "tab": "lab"
+    },
+    "create": {
+      "title": "Создание стратегий",
+      "tab": "lab"
+    },
+    "improve": {
+      "title": "Улучшение стратегии",
+      "tab": "lab"
+    },
+    "pro": {
+      "title": "Профессиональные настройки",
+      "tab": "lab"
+    },
+    "progress": {
+      "title": "Автономное исследование",
+      "tab": "lab"
+    },
+    "test": {
+      "title": "Тест стратегий",
+      "tab": "lab"
+    },
+    "testsettings": {
+      "title": "Профили тестирования",
+      "tab": "lab"
+    },
+    "domains": {
+      "title": "Списки доменов",
+      "tab": "lab"
+    },
+    "domainedit": {
+      "title": "Редактирование доменного списка",
+      "tab": "lab"
+    },
+    "history": {
+      "title": "История исследований",
+      "tab": "lab"
+    },
+    "dns": {
+      "title": "DNS Benchmark",
+      "tab": "dns"
+    },
+    "dnsparams": {
+      "title": "Домены и запросы",
+      "tab": "dns"
+    },
+    "dnshistory": {
+      "title": "История DNS Benchmark",
+      "tab": "dns"
+    },
+    "white": {
+      "title": "Белые списки",
+      "tab": "white"
+    },
+    "whiteparams": {
+      "title": "Ресурсы и параметры теста",
+      "tab": "white"
+    },
+    "whitehistory": {
+      "title": "История белых списков",
+      "tab": "white"
+    },
+    "tools": {
+      "title": "Инструменты",
+      "tab": "tools"
+    },
+    "data": {
+      "title": "Управление данными",
+      "tab": "tools"
+    },
+    "retention": {
+      "title": "Настройки хранения",
+      "tab": "tools"
+    },
+    "cleanup": {
+      "title": "Безопасная очистка",
+      "tab": "tools"
+    },
+    "ping": {
+      "title": "Измерение задержек",
+      "tab": "tools"
+    },
+    "diagnostics": {
+      "title": "Диагностика",
+      "tab": "tools"
+    },
+    "vpn": {
+      "title": "Управление VPN и прокси",
+      "tab": "tools"
+    },
+    "licenses": {
+      "title": "Исходный код и лицензии",
+      "tab": "tools"
+    },
+    "settings": {
+      "title": "Настройки",
+      "tab": "home"
+    },
+    "theme": {
+      "title": "Тема",
+      "tab": "home"
+    },
+    "language": {
+      "title": "Язык",
+      "tab": "home"
+    },
+    "references": {
+      "title": "Исходные эталоны",
+      "tab": "home"
+    },
+    "appselector": {
+      "title": "Выбор приложения",
+      "tab": "lab"
+    },
+    "guide": {
+      "title": "Справочник",
+      "tab": "tools"
+    },
+    "guidearticle": {
+      "title": "Статья справочника",
+      "tab": "tools"
+    },
+    "guidefavorites": {
+      "title": "Избранное",
+      "tab": "tools"
+    },
+    "guiderecent": {
+      "title": "Недавно просмотренные",
+      "tab": "tools"
+    },
+    "contexthelp": {
+      "title": "Контекстная помощь (overlay)",
+      "tab": "lab"
+    }
+  }
+}
