@@ -26,7 +26,12 @@ class AppSelectionFragment : Fragment() {
             else requireActivity().finish()
         }
         picker = selector
-        (view as FrameLayout).addView(selector.view(), FrameLayout.LayoutParams(-1, -1))
+        val layout = android.widget.LinearLayout(requireContext()).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(io.github.romanvht.byedpi.ui.guideHelp(requireActivity(), "routing"))
+            addView(selector.view(), android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        (view as FrameLayout).addView(layout, FrameLayout.LayoutParams(-1, -1))
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

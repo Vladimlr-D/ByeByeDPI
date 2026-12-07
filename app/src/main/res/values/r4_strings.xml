@@ -54,4 +54,19 @@
     <string name="r4_domain_youtube_categories">Основные 7 · Изображения 4 · Видео 11</string>
     <string name="r4_monitor_catalog">Ресурсы мониторинга</string>
     <string name="r4_monitor_interval">Интервал фоновых проб</string>
+    <string name="r4_guide">Справочник</string>
+    <string name="r4_guide_hint">Термины, функции и параметры</string>
+    <string name="r4_guide_search">Функция, термин или параметр…</string>
+    <string name="r4_guide_favorites">Избранное</string>
+    <string name="r4_guide_no_matches">Ничего не найдено</string>
+    <string name="r4_guide_unavailable">Статья недоступна</string>
+    <string name="r4_guide_star">В избранное</string>
+    <string name="r4_guide_unstar">Убрать из избранного</string>
+    <string name="r4_guide_related">Связанные статьи</string>
+    <string name="r4_guide_metrics">Метрики и аналитика</string>
+    <string name="r4_guide_engine">Стратегии и Adaptive Engine</string>
+    <string name="r4_guide_connection">Подключение и маршрутизация</string>
+    <string name="r4_guide_tests">Сетевые проверки</string>
+    <string name="r4_guide_help">Контекстная помощь</string>
+    <string name="r4_guide_full">Полное описание</string>
 </resources>

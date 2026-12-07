@@ -15,6 +15,7 @@ import io.github.romanvht.byedpi.activities.DataManagerActivity
 import io.github.romanvht.byedpi.activities.TestActivity
 import io.github.romanvht.byedpi.activities.TestSettingsActivity
 import io.github.romanvht.byedpi.activities.ToolsDetailsActivity
+import io.github.romanvht.byedpi.activities.GuideActivity
 import io.github.romanvht.byedpi.activities.LabDashboardActivity
 import io.github.romanvht.byedpi.activities.LabResearchActivity
 import io.github.romanvht.byedpi.activities.NetworkDiagnosticsActivity
@@ -90,6 +91,8 @@ class AndroidUiSnapshotTest {
             val screens = mapOf(
                 "research" to Intent(application, LabResearchActivity::class.java),
                 "improve" to Intent(application, LabResearchActivity::class.java).putExtra("improve", true),
+                "guide" to GuideActivity.intent(application),
+                "guidearticle" to GuideActivity.intent(application, "stability"),
                 "test" to Intent(application, TestActivity::class.java),
                 "domains" to Intent(application, TestSettingsActivity::class.java).putExtra("open_fragment", "domain_lists"),
                 "analytics" to Intent(application, ConnectionAnalyticsActivity::class.java),
@@ -104,7 +107,17 @@ class AndroidUiSnapshotTest {
             for ((key, intent) in screens) {
                 val type = Class.forName(checkNotNull(intent.component).className).asSubclass(Activity::class.java)
                 Robolectric.buildActivity(type, intent).setup().use { controller ->
-                    captureView(controller.get(), "$device-$theme-$key", width, height)
+                    val activity = controller.get()
+                    if (activity is GuideActivity) {
+                        val content = activity.findViewById<android.widget.LinearLayout>(R.id.lab_content)
+                        for (attempt in 0 until 150) {
+                            shadowOf(Looper.getMainLooper()).idle()
+                            if (content.childCount > 0) break
+                            Thread.sleep(10)
+                        }
+                        assertTrue("Offline guide content didn't render", content.childCount > 0)
+                    }
+                    captureView(activity, "$device-$theme-$key", width, height)
                 }
             }
         }

@@ -1,0 +1,273 @@
+[
+  {
+    "id": "stability",
+    "category": "metrics",
+    "terms": [
+      "стабильность",
+      "stability",
+      "повторяемость",
+      "reliability"
+    ],
+    "related": [
+      "latency",
+      "targets"
+    ],
+    "ru": {
+      "title": "Стабильность",
+      "summary": "Доля ресурсов, прошедших все запланированные пробы полного цикла.",
+      "details": "S = Nстабильных / Nвсего × 100 %. Один успешный ответ при нескольких попытках увеличивает доступность, но не стабильность. Например, 20 из 22 стабильных ресурсов дают 90,9 %. Для сравнения нужны одинаковые ресурсы, профиль и маршрут. Эта метрика описывает пробы приложением NetEvolve."
+    },
+    "en": {
+      "title": "Stability",
+      "summary": "The share of resources passing every scheduled probe in a complete cycle.",
+      "details": "S = Nstable / Ntotal × 100%. A single success among several attempts contributes to availability. For example, 20 stable resources out of 22 give 90.9%. Compare runs with the same resources, profile, and route. The metric describes NetEvolve probes."
+    }
+  },
+  {
+    "id": "latency",
+    "category": "metrics",
+    "terms": [
+      "P50",
+      "P95",
+      "latency",
+      "задержка",
+      "джиттер",
+      "jitter"
+    ],
+    "related": [
+      "stability",
+      "dns"
+    ],
+    "ru": {
+      "title": "Задержка и квантили",
+      "summary": "P50 и P95 показывают границы времени для 50 % и 95 % успешных проб.",
+      "details": "NetEvolve сортирует успешные результаты и использует ближайший верхний ранг. Измерение задержек может отдельно показать DNS, TCP, TLS и HTTP. Джиттер — средняя абсолютная разница соседних успешных измерений того же ресурса. При отсутствии успешных измерений соответствующий показатель отсутствует."
+    },
+    "en": {
+      "title": "Latency and percentiles",
+      "summary": "P50 and P95 are the time bounds for 50% and 95% of successful probes.",
+      "details": "NetEvolve sorts successful results and uses the nearest upper rank. Latency diagnostics can report separate DNS, TCP, TLS, and HTTP timings. Jitter is the mean absolute difference between consecutive successful measurements of the same resource. Missing measurements produce an empty metric."
+    }
+  },
+  {
+    "id": "targets",
+    "category": "engine",
+    "terms": [
+      "Adaptive Engine",
+      "эволюция",
+      "оптимизация",
+      "цель",
+      "stop",
+      "пауза",
+      "pause"
+    ],
+    "related": [
+      "stability",
+      "socks"
+    ],
+    "ru": {
+      "title": "Цели автономного исследования",
+      "summary": "Ограничение времени и целевая стабильность включаются независимо.",
+      "details": "При обеих целях достаточно наступления первого условия. Только время даёт поиск лидера до дедлайна. Только стабильность позволяет продолжать до проверенного достижения цели. При выключенных целях поиск продолжается до ручного завершения либо технического препятствия. В каждом поколении используется одинаковая выборка из всех категорий. Пауза завершает текущую серию и сохраняет контрольную точку. Повторные замеры пока не дают вероятностной гарантии."
+    },
+    "en": {
+      "title": "Autonomous research targets",
+      "summary": "The time limit and stability target can be enabled independently.",
+      "details": "With both enabled, the first satisfied condition stops the search. Time alone searches for a leader until the deadline. Stability alone searches until measurements meet the target. With both off, research continues until a manual or technical stop. All candidates in one generation share a sample covering every category. Pause completes the current batch and saves a checkpoint. Repeated trials currently give no calibrated probability guarantee."
+    }
+  },
+  {
+    "id": "socks",
+    "category": "connection",
+    "terms": [
+      "SOCKS5",
+      "SOCKS",
+      "listener",
+      "proxy",
+      "прокси",
+      "Isolated worker SOCKS protocol failures",
+      "DPI"
+    ],
+    "related": [
+      "targets",
+      "diagnostics"
+    ],
+    "ru": {
+      "title": "SOCKS5 и лабораторный воркер",
+      "summary": "Воркер слушает локальный порт, через который проходят пробы кандидата.",
+      "details": "Сначала клиент согласует протокол и отправляет CONNECT с адресом цели. Встроенное ядро ожидает этот запрос целиком. Ошибка SOCKS означает сбой согласования или доставки запроса до слушателя; такая серия исключается из автономной оценки. Отключите VPN вручную для прямого контрольного прогона и сравните с ручным тестом."
+    },
+    "en": {
+      "title": "SOCKS5 and the test worker",
+      "summary": "The worker owns the local port used for a candidate’s probes.",
+      "details": "The client negotiates SOCKS and sends a CONNECT request with the target. The bundled core expects that request as a complete frame. A SOCKS error indicates a negotiation or delivery failure, so this batch is excluded from autonomous scoring. For a direct control run, disconnect the VPN manually and compare it with a manual test."
+    }
+  },
+  {
+    "id": "arguments",
+    "category": "engine",
+    "terms": [
+      "-s",
+      "-d",
+      "-o",
+      "-f",
+      "--hosts",
+      "SNI",
+      "args",
+      "аргументы",
+      "ByeDPI"
+    ],
+    "related": [
+      "targets",
+      "socks"
+    ],
+    "ru": {
+      "title": "Аргументы ByeDPI",
+      "summary": "Порядок аргументов, относительные смещения и кавычки имеют значение.",
+      "details": "В выражении -s6+s смещение отсчитывается относительно SNI. Параметры передаются встроенной версии ByeDPI ba53229. Ручной тест принимает одну команду на строку. Рабочий режим, слушатель и вспомогательные параметры процесса управляются приложением. Развёрнутое описание флагов находится в исходниках этой ревизии."
+    },
+    "en": {
+      "title": "ByeDPI arguments",
+      "summary": "Argument order, relative offsets, and quoting matter.",
+      "details": "In -s6+s the offset is relative to SNI. Options are passed to the bundled ByeDPI ba53229. Manual testing accepts one command per line. The application manages the runtime mode, listener, and process options. The pinned source revision supplies the full flag reference."
+    }
+  },
+  {
+    "id": "dns",
+    "category": "tests",
+    "terms": [
+      "DNS",
+      "DoH",
+      "DoT",
+      "UDP",
+      "TCP",
+      "DoQ",
+      "IPv4",
+      "IPv6",
+      "AAAA",
+      "resolver",
+      "резолвер"
+    ],
+    "related": [
+      "latency",
+      "whitelist"
+    ],
+    "ru": {
+      "title": "DNS Benchmark",
+      "summary": "Измеряет время и надёжность ответов выбранных резолверов.",
+      "details": "A и AAAA описывают тип DNS-записи. IPv4 и IPv6 в фильтре определяют транспорт до резолвера. UDP, TCP, DoT и DoH измеряются отдельно. DoQ пока недоступен. Прогрев не включается в итоговую статистику. Пресет Research использует 18 доменов и пять адресов DoT IPv4."
+    },
+    "en": {
+      "title": "DNS Benchmark",
+      "summary": "Measures response times and reliability for selected resolvers.",
+      "details": "A and AAAA are DNS record types. IPv4 and IPv6 select the transport to the resolver. UDP, TCP, DoT, and DoH are measured separately. DoQ is currently unavailable. Warm-ups do not enter the final statistics. The Research preset uses 18 domains and five IPv4 DoT addresses."
+    }
+  },
+  {
+    "id": "whitelist",
+    "category": "tests",
+    "terms": [
+      "белые списки",
+      "allowlist",
+      "whitelist",
+      "Wi-Fi",
+      "mobile",
+      "T2",
+      "ASARTA"
+    ],
+    "related": [
+      "dns",
+      "diagnostics"
+    ],
+    "ru": {
+      "title": "Диагностика белых списков",
+      "summary": "Проверяет признаки выборочной доступности в прямом Wi-Fi или мобильном маршруте.",
+      "details": "Два раунда используют 32 контрольных российских, 33 других российских и 55 нейтральных иностранных ресурсов. Дополнительная пользовательская группа видна в результатах отдельно. При спорном результате возможен третий раунд. VPN, смена маршрута и недостаточные данные приводят к техническому состоянию. Пороги модели требуют полевой калибровки."
+    },
+    "en": {
+      "title": "Allowlist diagnostics",
+      "summary": "Checks for selective reachability over a direct Wi-Fi or mobile route.",
+      "details": "Two rounds use 32 Russian controls, 33 other Russian resources, and 55 neutral international resources. User entries appear separately. An ambiguous run may prompt a third round. VPN, route changes, and insufficient evidence produce a technical outcome. Classifier thresholds still need field calibration."
+    }
+  },
+  {
+    "id": "routing",
+    "category": "connection",
+    "terms": [
+      "маршрутизация",
+      "routing",
+      "приложение",
+      "VPN",
+      "Morphe",
+      "Telegram"
+    ],
+    "related": [
+      "socks",
+      "whitelist"
+    ],
+    "ru": {
+      "title": "Фильтр приложений и каталоги",
+      "summary": "Фильтр VPN задаёт набор приложений, а каталог доменов определяет ресурсы исследования.",
+      "details": "Morphe автоматически получает предложение YouTube Universal. Явная привязка имеет приоритет. Выбор нескольких приложений в фильтре сохраняется после подтверждения. Параллельное применение разных стратегий по UID ещё требуется реализовать и проверить."
+    },
+    "en": {
+      "title": "App filters and domain catalogs",
+      "summary": "The VPN filter selects apps, while a domain catalog determines research targets.",
+      "details": "Morphe receives YouTube Universal as its default suggestion. Explicit mappings take priority. Changes to the multi-app filter are saved on confirmation. Applying different strategies simultaneously by UID still requires implementation and verification."
+    }
+  },
+  {
+    "id": "diagnostics",
+    "category": "data",
+    "terms": [
+      "отчёт",
+      "диагностика",
+      "journal",
+      "diagnostics",
+      "ZIP",
+      "лог",
+      "NetworkOnMainThreadException",
+      "IllegalFormatConversionException"
+    ],
+    "related": [
+      "latency",
+      "socks"
+    ],
+    "ru": {
+      "title": "Диагностические отчёты",
+      "summary": "Сводку и журнал можно сохранить раздельно или в одном ZIP.",
+      "details": "Сводка описывает версию, транспорт и состояние исследования. Журнал сохраняет время, категорию и известные классы ошибок. Экспорт запускается из Инструментов и предлагает системный выбор местоположения файла."
+    },
+    "en": {
+      "title": "Diagnostic reports",
+      "summary": "Export the summary and journal separately or together as a ZIP.",
+      "details": "The summary describes version, transport, and research state. The journal includes timestamps, event categories, and known exception classes. Export from Tools and choose the destination using Android’s file picker."
+    }
+  },
+  {
+    "id": "theme",
+    "category": "settings",
+    "terms": [
+      "тема",
+      "настройки",
+      "theme",
+      "light",
+      "dark",
+      "system",
+      "системная"
+    ],
+    "related": [
+      "diagnostics"
+    ],
+    "ru": {
+      "title": "Системная тема",
+      "summary": "NetEvolve следует светлой или тёмной теме, выбранной в Android.",
+      "details": "Ручной выбор светлого или тёмного оформления имеет приоритет. Изменение темы сохраняется в настройках. Проверьте продолжение активного исследования после смены темы на устройстве."
+    },
+    "en": {
+      "title": "System theme",
+      "summary": "NetEvolve follows the light or dark appearance selected in Android.",
+      "details": "An explicit light or dark choice takes priority. The setting is saved. Verify that an active study continues when changing appearance on your device."
+    }
+  }
+]

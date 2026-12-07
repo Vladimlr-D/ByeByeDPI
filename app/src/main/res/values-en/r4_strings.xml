@@ -54,4 +54,19 @@
     <string name="r4_domain_youtube_categories">Core 7 · Images 4 · Video 11</string>
     <string name="r4_monitor_catalog">Monitoring resources</string>
     <string name="r4_monitor_interval">Background probe interval</string>
+    <string name="r4_guide">Guide</string>
+    <string name="r4_guide_hint">Terms, features, and settings</string>
+    <string name="r4_guide_search">Feature, term, or setting…</string>
+    <string name="r4_guide_favorites">Favorites</string>
+    <string name="r4_guide_no_matches">No articles found</string>
+    <string name="r4_guide_unavailable">Article unavailable</string>
+    <string name="r4_guide_star">Add favorite</string>
+    <string name="r4_guide_unstar">Remove favorite</string>
+    <string name="r4_guide_related">Related articles</string>
+    <string name="r4_guide_metrics">Metrics and analytics</string>
+    <string name="r4_guide_engine">Strategies and Adaptive Engine</string>
+    <string name="r4_guide_connection">Connection and routing</string>
+    <string name="r4_guide_tests">Network tests</string>
+    <string name="r4_guide_help">Context help</string>
+    <string name="r4_guide_full">Full article</string>
 </resources>

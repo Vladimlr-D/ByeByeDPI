@@ -1,5 +1,6 @@
 package io.github.romanvht.byedpi.activities
 
+import io.github.romanvht.byedpi.ui.guideHelp
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
@@ -175,6 +176,7 @@ class DnsBenchmarkFragment : Fragment() {
 
     private fun setupParameters(panel: LinearLayout, restored: DnsBenchmarkConfig?) {
         panel.heading(getString(R.string.r2_dns_parameters))
+        panel.addView(guideHelp(requireActivity(), "dns"))
         val preset = panel.spinner(resources.getStringArray(R.array.r2_dns_presets).toList())
         val domainsCard = panel.card(getString(R.string.r2_dns_domains))
         domainButton = domainsCard.action("", perRow = false) { domainsDialog() }

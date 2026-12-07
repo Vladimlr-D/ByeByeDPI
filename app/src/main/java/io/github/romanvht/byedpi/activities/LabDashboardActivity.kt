@@ -477,6 +477,8 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(reference, ui.actionRow(R.drawable.ic_code, getText(R.string.ne_source), getText(R.string.r2_licenses_subtitle)) {
             startActivity(Intent(this, ToolsDetailsActivity::class.java).putExtra("licenses", true))
         }, 6)
+        ui.add(reference, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r4_guide),
+            getText(R.string.r4_guide_hint)) { startActivity(GuideActivity.intent(this)) }, 6)
         ui.add(reference, ui.actionRow(
             R.drawable.ic_close, getText(R.string.close_app), trailing = "", danger = true,
         ) { confirmStop() }, 14)

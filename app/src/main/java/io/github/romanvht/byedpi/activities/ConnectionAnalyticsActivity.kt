@@ -10,6 +10,7 @@ import io.github.romanvht.byedpi.lab.ConnectionMonitorStore
 import io.github.romanvht.byedpi.lab.assessment
 import io.github.romanvht.byedpi.ui.R2TrendView
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.guideHelp
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
 import io.github.romanvht.byedpi.lab.monitorResources
@@ -38,7 +39,10 @@ class ConnectionAnalyticsActivity : BaseActivity() {
         val content = findViewById<LinearLayout>(R.id.lab_content)
         val store = ConnectionMonitorStore(this)
         val settingsCard = ui.panel()
-        ui.add(settingsCard, ui.label(getText(R.string.r3_monitor_settings), bold = true))
+        ui.add(settingsCard, ui.row().apply {
+            addView(ui.label(getText(R.string.r3_monitor_settings), bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(guideHelp(this@ConnectionAnalyticsActivity, "stability"), LinearLayout.LayoutParams(ui.dp(54), -2))
+        })
         val enabled = CheckBox(this).apply { setText(R.string.r3_monitor_enable); isEnabled = false }
         val background = CheckBox(this).apply { setText(R.string.r3_monitor_background); isEnabled = false }
         settingsCard.addView(enabled)

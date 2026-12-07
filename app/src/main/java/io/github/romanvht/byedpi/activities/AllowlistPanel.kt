@@ -1,5 +1,6 @@
 package io.github.romanvht.byedpi.activities
 
+import io.github.romanvht.byedpi.ui.guideHelp
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -79,7 +80,11 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
 
     fun mount() {
         container.addView(root)
-        connection.addView(label(activity.getString(R.string.r2_diag_connection), 15f, true))
+        connection.addView(LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label(activity.getString(R.string.r2_diag_connection), 15f, true), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(guideHelp(activity, "whitelist"), LinearLayout.LayoutParams(dp(54), -2))
+        })
         connection.addView(routeLines)
         root.addView(connection, blockParams())
         root.addView(button, LinearLayout.LayoutParams(dp(116), dp(116)).apply {

@@ -16,6 +16,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.guideHelp
 import io.github.romanvht.byedpi.ui.R2MetricRing
 import io.github.romanvht.byedpi.ui.R2TrendView
 import io.github.romanvht.byedpi.ui.ApplicationPicker
@@ -142,7 +143,11 @@ class LabResearchActivity : BaseActivity() {
             ui.add(form, baselineCard, 8)
         }
         val goals = ui.panel(padding = 10)
-        ui.add(goals, ui.label(getText(R.string.r4_research_conditions), 15, bold = true))
+        ui.add(goals, ui.row().apply {
+            addView(ui.label(getText(R.string.r4_research_conditions), 15, bold = true),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            addView(guideHelp(this@LabResearchActivity, "targets"), LinearLayout.LayoutParams(dp(54), -2))
+        })
         goals.pair { left, right ->
             goalSwitch = MaterialSwitch(this).apply {
                 setText(R.string.r4_goal_enable)
