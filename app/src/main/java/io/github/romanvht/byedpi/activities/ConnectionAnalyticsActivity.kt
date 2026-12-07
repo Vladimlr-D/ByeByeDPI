@@ -10,7 +10,10 @@ import io.github.romanvht.byedpi.lab.ConnectionMonitorStore
 import io.github.romanvht.byedpi.lab.assessment
 import io.github.romanvht.byedpi.ui.R2TrendView
 import io.github.romanvht.byedpi.ui.R2Ui
+import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
+import io.github.romanvht.byedpi.lab.monitorResources
+import io.github.romanvht.byedpi.utility.DomainListUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -41,8 +44,46 @@ class ConnectionAnalyticsActivity : BaseActivity() {
         settingsCard.addView(enabled)
         settingsCard.addView(background)
         ui.add(settingsCard, ui.actionRow(R.drawable.ic_autorenew, getText(R.string.r3_monitor_refresh)) {
-            lifecycleScope.launch(Dispatchers.IO) { store.saveSettings(store.settings().copy(refreshAt = System.currentTimeMillis())) }
+            lifecycleScope.launch(Dispatchers.IO) { store.editSettings { it.copy(refreshAt = System.currentTimeMillis()) } }
         })
+        ui.add(settingsCard, ui.actionRow(R.drawable.ic_folder, getText(R.string.r4_monitor_catalog)) {
+            lifecycleScope.launch {
+                val (settings, catalog) = withContext(Dispatchers.IO) {
+                    store.settings() to DomainListUtils.catalog(DomainListUtils.getLists(this@ConnectionAnalyticsActivity))
+                }
+                val selected = settings.targetListIds.orEmpty().toMutableSet()
+                AlertDialog.Builder(this@ConnectionAnalyticsActivity).setTitle(R.string.r4_monitor_catalog)
+                    .setMultiChoiceItems(catalog.map { it.name }.toTypedArray(),
+                        catalog.map { it.id in selected }.toBooleanArray()) { _, index, checked ->
+                        if (checked) selected.add(catalog[index].id) else selected.remove(catalog[index].id)
+                    }.setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        lifecycleScope.launch {
+                            if (monitorResources(selected, catalog).size > 200) {
+                                android.widget.Toast.makeText(this@ConnectionAnalyticsActivity,
+                                    R.string.r2_invalid_resources, android.widget.Toast.LENGTH_LONG).show()
+                            } else withContext(Dispatchers.IO) {
+                                store.editSettings { it.copy(targetListIds = selected.toSet(),
+                                    refreshAt = System.currentTimeMillis()) }
+                            }
+                        }
+                    }.show()
+            }
+        }, 4)
+        ui.add(settingsCard, ui.actionRow(R.drawable.r2_latency, getText(R.string.r4_monitor_interval)) {
+            lifecycleScope.launch {
+                val minutes = listOf(1, 5, 15, 30, 60, 180)
+                val current = withContext(Dispatchers.IO) { store.settings().intervalMinutes ?: 5 }
+                AlertDialog.Builder(this@ConnectionAnalyticsActivity).setTitle(R.string.r4_monitor_interval)
+                    .setSingleChoiceItems(minutes.map { getString(R.string.r3_smart_minutes, it.toString()) }.toTypedArray(),
+                        minutes.indexOf(current)) { dialog, index ->
+                        dialog.dismiss()
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            store.editSettings { it.copy(intervalMinutes = minutes[index], refreshAt = System.currentTimeMillis()) }
+                        }
+                    }.setNegativeButton(android.R.string.cancel, null).show()
+            }
+        }, 4)
         ui.add(content, settingsCard, 6)
         val results = ui.panel()
         ui.add(content, results, 8)
@@ -56,7 +97,7 @@ class ConnectionAnalyticsActivity : BaseActivity() {
                 val enabledValue = enabled.isChecked
                 val backgroundValue = background.isChecked
                 lifecycleScope.launch(Dispatchers.IO) {
-                    store.saveSettings(store.settings().copy(enabled = enabledValue, background = backgroundValue))
+                    store.editSettings { it.copy(enabled = enabledValue, background = backgroundValue) }
                 }
             }
             enabled.setOnCheckedChangeListener(change)
@@ -75,11 +116,12 @@ class ConnectionAnalyticsActivity : BaseActivity() {
                         fun label(value: Double?) = value?.let { percent.format(it / 100) } ?: "—"
                         ui.add(results, ui.label("${newest.network} · ${DateFormat.getDateTimeInstance().format(Date(newest.capturedAt))}"))
                         ui.add(results, ui.label(getString(R.string.r3_monitor_statistics, label(info.availability),
-                            label(info.repeatability), info.latencyP50Ms?.toString() ?: "—", info.latencyP95Ms?.toString() ?: "—")), 5)
+                            label(newest.measured.completeResourceStability), info.latencyP50Ms?.toString() ?: "—", info.latencyP95Ms?.toString() ?: "—")), 5)
                         ui.add(results, ui.label(getString(R.string.r3_manual_results, newest.measured.total,
                             newest.measured.total, newest.measured.successes), 13), 5)
                         val sameWorker = cycles.filter { it.workerPid == newest.workerPid && it.networkHandle == newest.networkHandle &&
-                            it.network == newest.network }.asReversed()
+                            it.network == newest.network && it.strategyFingerprint == newest.strategyFingerprint &&
+                            it.catalogIds == newest.catalogIds }.asReversed()
                         val trend = sameWorker.mapNotNull { it.measured.assessment().availability?.toFloat()?.div(100) }
                         if (trend.size >= 2) {
                             ui.add(results, ui.label(getText(R.string.r2_availability), 12, R.color.lab_muted), 7)

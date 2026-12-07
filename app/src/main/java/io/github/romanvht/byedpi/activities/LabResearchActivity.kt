@@ -124,8 +124,8 @@ class LabResearchActivity : BaseActivity() {
         exclusions = ui.label("", 12, R.color.lab_muted).apply { isVisible = false }
         ui.add(form, exclusions, 4)
         ui.add(form, ui.row().apply {
-            ui.equal(this, smartMetric(R.string.r2_goal, { summaryGoal = it }, ::revealAdvanced))
-            ui.equal(this, smartMetric(R.string.r2_duration_minutes, { summaryTime = it }, ::revealAdvanced), 6)
+            ui.equal(this, smartMetric(R.string.r2_goal, { summaryGoal = it }) { goalSwitch.requestFocus() })
+            ui.equal(this, smartMetric(R.string.r2_duration_minutes, { summaryTime = it }) { durationSwitch.requestFocus() }, 6)
             ui.equal(this, smartMetric(R.string.r3_manual_profile, { summaryProfile = it }, ::chooseProfile), 6)
         }, 8)
         if (improve) {
@@ -141,6 +141,44 @@ class LabResearchActivity : BaseActivity() {
             }
             ui.add(form, baselineCard, 8)
         }
+        val goals = ui.panel(padding = 10)
+        ui.add(goals, ui.label(getText(R.string.r4_research_conditions), 15, bold = true))
+        goals.pair { left, right ->
+            goalSwitch = MaterialSwitch(this).apply {
+                setText(R.string.r4_goal_enable)
+                isChecked = savedInstanceState?.getBoolean("goal_enabled")
+                    ?: prefs.getBoolean("r4_goal_enabled_$improve", true)
+                ui.add(left, this)
+            }
+            goalField = left.field(R.string.r4_stability_target,
+                savedInstanceState?.getString("goal") ?: prefs.getString("r3_last_goal_$improve", "90").orEmpty())
+            goalField.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            durationSwitch = MaterialSwitch(this).apply {
+                setText(R.string.r4_time_enable)
+                isChecked = savedInstanceState?.getBoolean("time_enabled")
+                    ?: prefs.getBoolean("r4_time_enabled_$improve", true)
+                ui.add(right, this)
+            }
+            durationField = right.field(R.string.r2_duration_minutes,
+                savedInstanceState?.getString("duration") ?: prefs.getString("r3_last_duration_$improve", "10").orEmpty())
+        }
+        ui.add(goals, ui.row().apply {
+            for ((index, minutes) in listOf(10, 30, 60, 180).withIndex()) {
+                ui.equal(this, MaterialButton(this@LabResearchActivity).apply {
+                    ui.styleR3Button(this, primary = false)
+                    text = minutes.toString()
+                    contentDescription = getString(R.string.r3_smart_minutes, minutes.toString())
+                    setOnClickListener {
+                        durationSwitch.isChecked = true
+                        durationField.setText(minutes.toString())
+                    }
+                }, if (index == 0) 0 else 4)
+            }
+        }, 4)
+        stopSummary = ui.label("", 13, R.color.lab_muted).also { ui.add(goals, it, 6) }
+        goalSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
+        durationSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
+        ui.add(form, goals, 8)
         form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
         ui.add(form, ui.actionRow(R.drawable.baseline_settings_24, getText(R.string.r3_professional)) {
             advanced.isVisible = !advanced.isVisible
@@ -164,41 +202,6 @@ class LabResearchActivity : BaseActivity() {
             seedField = left.field(R.string.ne_seed, savedInstanceState?.getString("seed").orEmpty(), signed = true)
             right.button(R.string.r2_random_seed) { seedField.setText(Random.nextLong().toString()) }
         }
-        advanced.pair { left, right ->
-            goalSwitch = MaterialSwitch(this).apply {
-                setText(R.string.r4_goal_enable)
-                isChecked = savedInstanceState?.getBoolean("goal_enabled")
-                    ?: prefs.getBoolean("r4_goal_enabled_$improve", true)
-                ui.add(left, this)
-            }
-            goalField = left.field(R.string.r4_stability_target,
-                savedInstanceState?.getString("goal") ?: prefs.getString("r3_last_goal_$improve", "90").orEmpty())
-            goalField.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            durationSwitch = MaterialSwitch(this).apply {
-                setText(R.string.r4_time_enable)
-                isChecked = savedInstanceState?.getBoolean("time_enabled")
-                    ?: prefs.getBoolean("r4_time_enabled_$improve", true)
-                ui.add(right, this)
-            }
-            durationField = right.field(R.string.r2_duration_minutes,
-                savedInstanceState?.getString("duration") ?: prefs.getString("r3_last_duration_$improve", "10").orEmpty())
-        }
-        ui.add(advanced, ui.row().apply {
-            for ((index, minutes) in listOf(10, 30, 60, 180).withIndex()) {
-                ui.equal(this, MaterialButton(this@LabResearchActivity).apply {
-                    ui.styleR3Button(this, primary = false)
-                    text = minutes.toString()
-                    contentDescription = getString(R.string.r3_smart_minutes, minutes.toString())
-                    setOnClickListener {
-                        durationSwitch.isChecked = true
-                        durationField.setText(minutes.toString())
-                    }
-                }, if (index == 0) 0 else 4)
-            }
-        }, 4)
-        stopSummary = ui.label("", 13, R.color.lab_muted).also { ui.add(advanced, it, 6) }
-        goalSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
-        durationSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
         advanced.button(R.string.audit_expert) { editExpert() }
         ui.add(advanced, ui.label(getText(R.string.r2_metric_contract), 12, R.color.lab_muted), 6)
         advanced.button(R.string.audit_history_retention) { editRetention() }
@@ -823,8 +826,6 @@ class LabResearchActivity : BaseActivity() {
             ui.add(this, ui.label(getText(caption), 11, R.color.lab_muted), 3)
             ui.clickable(this, click)
         }
-
-    private fun revealAdvanced() { advanced.isVisible = true }
 
     private fun updateSmartMetrics() {
         val goal = goalField.text.toString()

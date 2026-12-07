@@ -31,7 +31,7 @@
     <string name="r3_monitor_updated">Контрольный замер · %1$s</string>
     <string name="r3_monitor_waiting">Нет замера активного соединения</string>
     <string name="r3_monitor_old">Контрольный замер устарел</string>
-    <string name="r3_monitor_statistics">Доступность %1$s · повторяемость %2$s · P50 %3$s мс · P95 %4$s мс</string>
+    <string name="r3_monitor_statistics">Доступность %1$s · стабильность %2$s · P50 %3$s мс · P95 %4$s мс</string>
     <string name="r3_data_title">Управление данными</string>
     <string name="r3_data_analysis">Обновить анализ хранилища</string>
     <string name="r3_data_cleanup">Безопасная очистка</string>

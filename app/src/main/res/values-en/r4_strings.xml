@@ -46,4 +46,12 @@
     <string name="r4_worker_active">Worker 1 · %1$s</string>
     <string name="r4_pause">Pause</string>
     <string name="r4_pausing">Pausing after the current batch</string>
+    <string name="r4_research_conditions">Research conditions</string>
+    <string name="r4_domain_factory">Built-in lists</string>
+    <string name="r4_domain_custom">Custom lists</string>
+    <string name="r4_domain_count">Resources: %1$d</string>
+    <string name="r4_domain_actions">Actions for %1$s</string>
+    <string name="r4_domain_youtube_categories">Core 7 · Images 4 · Video 11</string>
+    <string name="r4_monitor_catalog">Monitoring resources</string>
+    <string name="r4_monitor_interval">Background probe interval</string>
 </resources>

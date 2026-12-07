@@ -31,7 +31,7 @@
     <string name="r3_monitor_updated">Control measurement · %1$s</string>
     <string name="r3_monitor_waiting">No measurement for the active connection</string>
     <string name="r3_monitor_old">Control measurement expired</string>
-    <string name="r3_monitor_statistics">Availability %1$s · repeatability %2$s · P50 %3$s ms · P95 %4$s ms</string>
+    <string name="r3_monitor_statistics">Availability %1$s · stability %2$s · P50 %3$s ms · P95 %4$s ms</string>
     <string name="r3_data_title">Data management</string>
     <string name="r3_data_analysis">Refresh storage analysis</string>
     <string name="r3_data_cleanup">Safe cleanup</string>

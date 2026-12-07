@@ -7,6 +7,7 @@ import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -17,8 +18,11 @@ class DomainListAdapter(
     private val onStateChanged: (DomainList) -> Unit,
     private val onEdit: (DomainList) -> Unit,
     private val onDelete: (DomainList) -> Unit,
-    private val onCopy: (DomainList) -> Unit
-) : ListAdapter<DomainList, DomainListAdapter.DomainListViewHolder>(DiffCallback()) {
+    private val onCopy: (DomainList) -> Unit,
+) : ListAdapter<DomainListAdapter.Row, DomainListAdapter.DomainListViewHolder>(DiffCallback()) {
+    data class Row(val list: DomainList, val section: Int?)
+    private val expanded = mutableSetOf<String>()
+
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): DomainListViewHolder {
         val view = LayoutInflater.from(parent.context).inflate(R.layout.item_domain_list, parent, false)
@@ -27,22 +31,31 @@ class DomainListAdapter(
         holder.checkbox.setOnClickListener {
             val position = holder.bindingAdapterPosition
             if (position != RecyclerView.NO_POSITION) {
-                onStateChanged(getItem(position))
+                onStateChanged(getItem(position).list)
             }
         }
 
         holder.contentLayout.setOnClickListener {
             val position = holder.bindingAdapterPosition
             if (position != RecyclerView.NO_POSITION) {
-                holder.showActionDialog(getItem(position), onEdit, onCopy, onDelete)
+                val list = getItem(position).list
+                if (!expanded.remove(list.id)) expanded.add(list.id)
+                notifyItemChanged(position)
             }
         }
 
+        holder.menu.setOnClickListener {
+            val position = holder.bindingAdapterPosition
+            if (position != RecyclerView.NO_POSITION) {
+                holder.showActionDialog(getItem(position).list, onEdit, onCopy, onDelete)
+            }
+        }
         return holder
     }
 
     override fun onBindViewHolder(holder: DomainListViewHolder, position: Int) {
-        holder.bind(getItem(position))
+        val row = getItem(position)
+        holder.bind(row, row.list.id in expanded)
     }
 
     class DomainListViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
@@ -51,14 +64,28 @@ class DomainListAdapter(
         val checkbox: CheckBox = itemView.findViewById(R.id.list_checkbox)
         val contentLayout: LinearLayout = itemView.findViewById(R.id.list_content)
 
-        fun bind(domainList: DomainList) {
-            nameText.text = domainList.name
+        private val sectionText: TextView = itemView.findViewById(R.id.list_section)
+        private val preview: TextView = itemView.findViewById(R.id.list_preview)
+        val menu: TextView = itemView.findViewById(R.id.list_menu)
 
-            val domains = domainList.domains.take(5).joinToString("\n")
-            val summary = if (domainList.domains.size > 5) "$domains\n..." else domains
-            countText.text = summary
-
-            checkbox.isChecked = domainList.isActive
+        fun bind(row: Row, expanded: Boolean) {
+            val list = row.list
+            val context = itemView.context
+            sectionText.isVisible = row.section != null
+            row.section?.let(sectionText::setText)
+            nameText.text = list.name
+            countText.text = context.getString(R.string.r4_domain_count, list.domains.size)
+            checkbox.isChecked = list.isActive
+            checkbox.contentDescription = list.name
+            menu.contentDescription = context.getString(R.string.r4_domain_actions, list.name)
+            preview.isVisible = expanded
+            if (expanded) {
+                val categories = if (list.id == "youtube_universal" && list.isBuiltIn && !list.isModified)
+                    context.getString(R.string.r4_domain_youtube_categories) + "\n" else ""
+                preview.text = categories + list.domains.joinToString("\n")
+            } else {
+                preview.text = ""
+            }
         }
 
         fun showActionDialog(
@@ -88,12 +115,12 @@ class DomainListAdapter(
         }
     }
 
-    private class DiffCallback : DiffUtil.ItemCallback<DomainList>() {
-        override fun areItemsTheSame(oldItem: DomainList, newItem: DomainList): Boolean {
-            return oldItem.id == newItem.id
+    private class DiffCallback : DiffUtil.ItemCallback<Row>() {
+        override fun areItemsTheSame(oldItem: Row, newItem: Row): Boolean {
+            return oldItem.list.id == newItem.list.id
         }
 
-        override fun areContentsTheSame(oldItem: DomainList, newItem: DomainList): Boolean {
+        override fun areContentsTheSame(oldItem: Row, newItem: Row): Boolean {
             return oldItem == newItem
         }
     }

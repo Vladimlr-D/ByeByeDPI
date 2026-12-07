@@ -165,7 +165,12 @@ class LabDashboardActivity : BaseActivity() {
                         val cycle = withContext(Dispatchers.IO) {
                             val pid = NativeEngine.running(this@LabDashboardActivity)?.second
                             val active = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) networkManager.activeNetwork?.networkHandle else null
-                            monitor.history().firstOrNull { it.workerPid == pid && it.networkHandle == active }
+                            val settings = monitor.settings()
+                            val catalogs = settings.targetListIds?.sorted()
+                            if (!settings.enabled) null else monitor.history().firstOrNull {
+                                it.workerPid == pid && it.networkHandle == active &&
+                                    it.catalogIds == catalogs && it.capturedAt >= settings.refreshAt
+                            }
                         }
                         if (cycle != monitorCycle || cycle != null && System.currentTimeMillis() - cycle.capturedAt >= 600_000L) {
                             monitorCycle = cycle
@@ -503,7 +508,7 @@ class LabDashboardActivity : BaseActivity() {
         fun renderPercent(ring: R2MetricRing?, value: Double?) {
             ring?.setMeasurement(value?.let { percent.format(it / 100) } ?: empty, value?.toFloat()?.div(100))
         }
-        renderPercent(repeatabilityMetric, metrics?.repeatability)
+        renderPercent(repeatabilityMetric, fresh?.measured?.completeResourceStability)
         renderPercent(responseMetric, metrics?.availability)
         val latency = metrics?.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: empty
         latencyMetric?.setMeasurement(latency)

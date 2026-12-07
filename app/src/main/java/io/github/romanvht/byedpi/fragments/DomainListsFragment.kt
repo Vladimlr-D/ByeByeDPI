@@ -149,8 +149,13 @@ class DomainListsFragment : Fragment() {
 
     private fun refreshLists() {
         val lists = DomainListUtils.catalog(DomainListUtils.getLists(requireContext()))
-        adapter.submitList(lists.filter { list ->
+        val matches = lists.filter { list ->
             list.name.contains(query, ignoreCase = true) || list.domains.any { it.contains(query, ignoreCase = true) }
+        }
+        var previousSection: Int? = null
+        adapter.submitList(matches.map { list ->
+            val section = if (list.isBuiltIn && !list.isModified) R.string.r4_domain_factory else R.string.r4_domain_custom
+            DomainListAdapter.Row(list, section.takeIf { it != previousSection }).also { previousSection = section }
         })
     }
 

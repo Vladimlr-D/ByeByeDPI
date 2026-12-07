@@ -46,4 +46,12 @@
     <string name="r4_worker_active">Воркер 1 · %1$s</string>
     <string name="r4_pause">Пауза</string>
     <string name="r4_pausing">Пауза после текущей серии</string>
+    <string name="r4_research_conditions">Условия исследования</string>
+    <string name="r4_domain_factory">Встроенные списки</string>
+    <string name="r4_domain_custom">Пользовательские списки</string>
+    <string name="r4_domain_count">Ресурсов: %1$d</string>
+    <string name="r4_domain_actions">Действия списка %1$s</string>
+    <string name="r4_domain_youtube_categories">Основные 7 · Изображения 4 · Видео 11</string>
+    <string name="r4_monitor_catalog">Ресурсы мониторинга</string>
+    <string name="r4_monitor_interval">Интервал фоновых проб</string>
 </resources>
