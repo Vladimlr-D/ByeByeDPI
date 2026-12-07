@@ -3,7 +3,7 @@
     <string name="r2_disconnect">Disconnect</string>
     <string name="r2_current_strategy">Selected strategy</string>
     <string name="r2_stability">Stability</string>
-    <string name="r2_availability">Test responses</string>
+    <string name="r2_availability">Availability</string>
     <string name="r2_latency">Latency</string>
     <string name="r2_metric_empty">—</string>
     <string name="r2_metric_unavailable">%1$s. No measurements.</string>

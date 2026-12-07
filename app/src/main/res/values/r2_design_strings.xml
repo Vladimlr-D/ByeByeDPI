@@ -3,7 +3,7 @@
     <string name="r2_disconnect">Отключить</string>
     <string name="r2_current_strategy">Выбранная стратегия</string>
     <string name="r2_stability">Стабильность</string>
-    <string name="r2_availability">Ответы тестера</string>
+    <string name="r2_availability">Доступность</string>
     <string name="r2_latency">Задержка</string>
     <string name="r2_metric_empty">—</string>
     <string name="r2_metric_unavailable">%1$s. Нет измерений.</string>

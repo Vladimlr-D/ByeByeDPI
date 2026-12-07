@@ -8,12 +8,14 @@ import android.os.Environment
 import android.os.Looper
 import android.view.View.MeasureSpec
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.appbar.MaterialToolbar
 import io.github.romanvht.byedpi.activities.LabDashboardActivity
 import io.github.romanvht.byedpi.activities.LabResearchActivity
 import io.github.romanvht.byedpi.activities.NetworkDiagnosticsActivity
 import io.github.romanvht.byedpi.activities.SettingsActivity
 import io.github.romanvht.byedpi.activities.StrategyLibraryActivity
 import io.github.romanvht.byedpi.utility.getPreferences
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,9 +67,10 @@ class AndroidUiSnapshotTest {
             Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
                 val activity = controller.get()
                 val nav = activity.findViewById<BottomNavigationView>(R.id.lab_navigation)
-                for ((key, id) in tabs) {
+                for ((key, id, title) in tabs) {
                     nav.selectedItemId = id
                     activity.supportFragmentManager.executePendingTransactions()
+                    assertEquals(activity.getText(title), activity.findViewById<MaterialToolbar>(R.id.toolbar).title)
                     captureView(activity, "$device-$theme-$key", width, height)
                 }
             }
@@ -126,11 +129,11 @@ class AndroidUiSnapshotTest {
 
     private companion object {
         val tabs = listOf(
-            "home" to R.id.lab_home,
-            "lab" to R.id.lab_tools,
-            "dns" to R.id.ne_dns_tab,
-            "allowlist" to R.id.ne_allowlist_tab,
-            "tools" to R.id.lab_data,
+            Triple("home", R.id.lab_home, R.string.app_name),
+            Triple("lab", R.id.lab_tools, R.string.lab_tools),
+            Triple("dns", R.id.ne_dns_tab, R.string.lab_dns),
+            Triple("allowlist", R.id.ne_allowlist_tab, R.string.ne_allowlist),
+            Triple("tools", R.id.lab_data, R.string.ne_tools),
         )
     }
 }

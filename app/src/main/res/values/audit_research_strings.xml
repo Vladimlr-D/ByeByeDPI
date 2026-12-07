@@ -11,7 +11,7 @@
     <string name="audit_target_app">Выбрать приложение для исследования</string>
     <string name="audit_target_none">Без приложения</string>
     <string name="audit_target_selected">Приложение · %1$s</string>
-    <string name="audit_bind_lists">Запомнить выбор каталогов для приложения</string>
+    <string name="audit_bind_lists">Привязать каталоги</string>
     <string name="audit_bound_lists">Привязка каталогов сохранена</string>
     <string name="audit_expert">Экспертные настройки поиска</string>
     <string name="audit_expert_explain">Веса сетевого рейтинга должны в сумме давать 100. Изменения действуют с нового исследования. Измерение функциональной стабильности приложения и пропускной способности недоступно.</string>

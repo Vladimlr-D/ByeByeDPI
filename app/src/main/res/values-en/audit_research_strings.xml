@@ -11,7 +11,7 @@
     <string name="audit_target_app">Choose an app to research</string>
     <string name="audit_target_none">No app</string>
     <string name="audit_target_selected">App · %1$s</string>
-    <string name="audit_bind_lists">Save domain lists for this app</string>
+    <string name="audit_bind_lists">Bind domain lists</string>
     <string name="audit_bound_lists">App domain lists saved</string>
     <string name="audit_expert">Expert search settings</string>
     <string name="audit_expert_explain">Network rating weights must add up to 100. Changes apply to the next study. Functional app stability and throughput measurements are unavailable.</string>
