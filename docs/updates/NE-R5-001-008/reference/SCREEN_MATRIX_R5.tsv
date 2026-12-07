@@ -1,0 +1,45 @@
+Screen	Title	Contract	Required_states	Status
+home	NetEvolve	R5 + R4	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+folders	Папки стратегий	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+folderedit	Редактор папки / стратегии	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+actions	Меню стратегии	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+routing	Маршрутизация	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+profiles	Сетевые профили	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+analytics	Аналитика соединения	R5 + R4	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+monitor	Настройки мониторинга	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+lab	Лаборатория	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+create	Создание стратегий	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+improve	Улучшение стратегии	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+pro	Профессиональные настройки	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+progress	Автономное исследование	R5 + R4	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+test	Тест стратегий	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+testsettings	Профили тестирования	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+domains	Списки доменов	R5 + R4	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+domainedit	Редактирование доменного списка	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+history	История исследований	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+dns	DNS Benchmark	R5 + R4	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+dnsparams	Домены и запросы	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+dnshistory	История DNS Benchmark	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+white	Белые списки	R5 + R4	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+whiteparams	Ресурсы и параметры теста	R5 + R4	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+whitehistory	История белых списков	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+tools	Инструменты	R5 + R4	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+data	Управление данными	R5 + R4	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+retention	Настройки хранения	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+cleanup	Безопасная очистка	R5 + R4	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+ping	Измерение задержек	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+diagnostics	Диагностика	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+vpn	Управление VPN и прокси	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+licenses	Исходный код и лицензии	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+settings	Настройки	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+theme	Тема	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+language	Язык	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+references	Исходные эталоны	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+appselector	Выбор приложения	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+guide	Справочник	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+guidearticle	Статья справочника	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+guidefavorites	Избранное	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+guiderecent	Недавно просмотренные	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+contexthelp	Контекстная помощь (overlay)	R4/R3 retained (factory labels R5 where applicable)	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+memory	Интеллектуальная память	R5 + R4	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
+memoryimport	Импорт интеллектуальной памяти	R5 + R4	Phone/tablet; portrait/landscape; light/dark; system; applicable state transitions	TODO
