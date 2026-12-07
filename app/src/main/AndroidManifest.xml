@@ -52,6 +52,7 @@
 
         <activity android:name=".activities.LabResearchActivity" android:exported="false" android:theme="@style/Theme.Lab" />
         <activity android:name=".activities.ConnectionControlsActivity" android:exported="false" android:theme="@style/Theme.Lab" />
+        <activity android:name=".activities.ToolsDetailsActivity" android:exported="false" android:theme="@style/Theme.Lab" />
         <activity android:name=".activities.StrategyLibraryActivity" android:exported="false" android:theme="@style/Theme.Lab" />
         <activity android:name=".activities.NetworkDiagnosticsActivity" android:exported="false" android:theme="@style/Theme.Lab" />
 

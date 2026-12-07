@@ -1,0 +1,298 @@
+package io.github.romanvht.byedpi.ui
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.view.Gravity
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.annotation.ColorRes
+import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import io.github.romanvht.byedpi.R
+import kotlin.math.PI
+import kotlin.math.sin
+
+internal class R2Ui(private val context: Context) {
+    fun dp(value: Int): Int = (context.resources.displayMetrics.density * value + .5f).toInt()
+
+    fun color(@ColorRes id: Int): Int = ContextCompat.getColor(context, id)
+
+    fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
+    fun row() = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+
+    fun label(
+        value: CharSequence,
+        size: Int = 14,
+        @ColorRes tint: Int = R.color.lab_text,
+        bold: Boolean = false,
+    ) = TextView(context).apply {
+        text = value
+        textSize = size.toFloat()
+        setTextColor(color(tint))
+        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    fun icon(@DrawableRes drawable: Int, @ColorRes tint: Int = R.color.lab_accent) =
+        ImageView(context).apply {
+            setImageResource(drawable)
+            imageTintList = ColorStateList.valueOf(color(tint))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
+
+    fun panel(
+        padding: Int = 12,
+        emphasized: Boolean = false,
+        danger: Boolean = false,
+    ): LinearLayout = column().apply {
+        background = surface(emphasized, danger)
+        setPadding(dp(padding), dp(padding), dp(padding), dp(padding))
+    }
+
+    fun surface(emphasized: Boolean = false, danger: Boolean = false): GradientDrawable {
+        val top = when {
+            danger -> R.color.r2_danger_surface
+            emphasized -> R.color.r2_highlight_surface
+            else -> R.color.r2_card_top
+        }
+        val stroke = when {
+            danger -> R.color.r2_danger
+            emphasized -> R.color.r2_highlight_border
+            else -> R.color.lab_border
+        }
+        return GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(color(top), color(R.color.lab_surface))
+        ).apply {
+            cornerRadius = dp(13).toFloat()
+            setStroke(dp(1), color(stroke))
+        }
+    }
+
+    fun clickable(view: View, action: () -> Unit) {
+        view.isFocusable = true
+        view.isClickable = true
+        view.foreground = RippleDrawable(
+            ColorStateList.valueOf(ColorUtils.setAlphaComponent(color(R.color.lab_accent), 48)),
+            null,
+            GradientDrawable().apply {
+                cornerRadius = dp(13).toFloat()
+                setColor(Color.WHITE)
+            },
+        )
+        view.setOnClickListener { action() }
+    }
+
+    fun add(column: LinearLayout, view: View, gap: Int = 0) {
+        column.addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(gap) })
+    }
+
+    fun equal(row: LinearLayout, view: View, gap: Int = 0) {
+        row.addView(view, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(gap) })
+    }
+
+    fun actionRow(
+        @DrawableRes glyph: Int,
+        title: CharSequence,
+        subtitle: CharSequence? = null,
+        trailing: CharSequence = "›",
+        danger: Boolean = false,
+        action: () -> Unit,
+    ): View = row().apply {
+        val tint = if (danger) R.color.r2_danger else R.color.lab_accent
+        background = surface(danger = danger)
+        setPadding(dp(9), dp(6), dp(10), dp(6))
+        minimumHeight = dp(52)
+        val badge = icon(glyph, tint).apply {
+            background = surface(emphasized = !danger, danger = danger)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        addView(badge, LinearLayout.LayoutParams(dp(35), dp(35)))
+        val words = column().apply {
+            add(this, label(title, 14, bold = true))
+            subtitle?.let { add(this, label(it, 12, R.color.lab_muted), 2) }
+        }
+        addView(words, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginStart = dp(10)
+            marginEnd = dp(8)
+        })
+        if (trailing.isNotEmpty()) addView(label(trailing, 17, tint, true))
+        clickable(this, action)
+    }
+
+    fun tile(
+        @DrawableRes glyph: Int,
+        title: CharSequence,
+        highlighted: Boolean = false,
+        action: () -> Unit,
+    ): View = panel(padding = 7, emphasized = highlighted).apply {
+        minimumHeight = dp(72)
+        gravity = Gravity.CENTER
+        val symbol = icon(glyph)
+        addView(symbol, LinearLayout.LayoutParams(dp(24), dp(24)))
+        add(this, label(title, 12, bold = highlighted).apply { gravity = Gravity.CENTER }, 4)
+        clickable(this, action)
+    }
+}
+
+/** Draws an arc for a measured ratio. A missing measurement shows the unfilled track. */
+internal class R2MetricRing(context: Context) : View(context) {
+    private val ui = R2Ui(context)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private val circle = RectF()
+    private var fraction: Float? = null
+    private var displayValue: String = ""
+    var accent: Int = ui.color(R.color.lab_accent)
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    fun setMeasurement(value: String, ratio: Float? = null) {
+        displayValue = value
+        fraction = ratio?.coerceIn(0f, 1f)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val radius = minOf(width, height) * .40f
+        val x = width / 2f
+        val y = height / 2f
+        circle.set(x - radius, y - radius, x + radius, y + radius)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = ui.dp(5).toFloat()
+        paint.color = ui.color(R.color.lab_border)
+        canvas.drawArc(circle, 135f, 270f, false, paint)
+        fraction?.let {
+            paint.shader = LinearGradient(
+                circle.left, circle.bottom, circle.right, circle.top,
+                ui.color(R.color.r2_secondary), accent, Shader.TileMode.CLAMP
+            )
+            if (it > 0) canvas.drawArc(circle, 135f, 270f * it, false, paint)
+            paint.shader = null
+        }
+        paint.style = Paint.Style.FILL
+        paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        paint.textSize = (context.resources.displayMetrics.scaledDensity * 16).coerceAtMost(width * .29f)
+        paint.textAlign = Paint.Align.CENTER
+        paint.color = ui.color(if (fraction == null) R.color.lab_muted else R.color.lab_text)
+        canvas.drawText(displayValue, x, y - (paint.ascent() + paint.descent()) / 2, paint)
+    }
+}
+
+/** The wave pattern illustrates the power control and does not encode a measurement. */
+internal class R2PowerBackdrop(context: Context) : View(context) {
+    private val ui = R2Ui(context)
+    private val curve = Path()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    var active: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
+    override fun onDraw(canvas: Canvas) {
+        val x = width / 2f
+        val y = height / 2f
+        val radius = minOf(x, y) * .81f
+        val accent = ui.color(R.color.r2_power_edge)
+        val secondary = ui.color(R.color.r2_secondary)
+        val fill = ui.color(R.color.r2_power_core)
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = ui.dp(1).toFloat()
+        paint.shader = LinearGradient(
+            0f, y, width.toFloat(), y,
+            intArrayOf(0, ColorUtils.setAlphaComponent(secondary, 130), ColorUtils.setAlphaComponent(accent, 92), 0),
+            null, Shader.TileMode.CLAMP
+        )
+        for (line in 0..3) {
+            curve.reset()
+            for (step in 0..64) {
+                val t = step / 64f
+                val pointY = y + (sin((t * 6 * PI) + line * .78) * radius * (0.20 + line * .024)).toFloat()
+                if (step == 0) curve.moveTo(0f, pointY) else curve.lineTo(t * width, pointY)
+            }
+            canvas.drawPath(curve, paint)
+        }
+        paint.style = Paint.Style.FILL
+        paint.shader = RadialGradient(
+            x, y, radius * 1.24f,
+            intArrayOf(ColorUtils.setAlphaComponent(accent, if (active) 90 else 64), 0),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(x, y, radius * 1.24f, paint)
+        paint.shader = RadialGradient(
+            x, y - radius * .15f, radius * 1.12f,
+            intArrayOf(fill, ui.color(R.color.r2_power_mid), accent),
+            floatArrayOf(0f, .74f, 1f), Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(x, y, radius, paint)
+        paint.shader = null
+        paint.color = accent
+        paint.strokeWidth = ui.dp(if (active) 3 else 2).toFloat()
+        paint.style = Paint.Style.STROKE
+        canvas.drawCircle(x, y, radius, paint)
+        paint.color = ColorUtils.setAlphaComponent(secondary, 120)
+        paint.strokeWidth = ui.dp(1).toFloat()
+        canvas.drawCircle(x, y, radius + ui.dp(5), paint)
+    }
+}
+
+internal class R2TrendView(context: Context, private val values: List<Float>) : View(context) {
+    private val ui = R2Ui(context)
+    private val series = Path()
+    private val area = Path()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    override fun onDraw(canvas: Canvas) {
+        if (values.size < 2) return
+        val padding = ui.dp(5).toFloat()
+        val lastX = width - padding
+        val bottom = height - padding
+        series.reset()
+        for ((index, value) in values.withIndex()) {
+            val x = padding + (lastX - padding) * index / values.lastIndex
+            val y = bottom - (bottom - padding) * value.coerceIn(0f, 1f)
+            if (index == 0) series.moveTo(x, y) else series.lineTo(x, y)
+        }
+        area.set(series)
+        area.lineTo(lastX, bottom)
+        area.lineTo(padding, bottom)
+        area.close()
+        val accent = ui.color(R.color.lab_accent)
+        paint.style = Paint.Style.FILL
+        paint.shader = LinearGradient(
+            0f, padding, 0f, bottom, ColorUtils.setAlphaComponent(accent, 92),
+            ColorUtils.setAlphaComponent(accent, 12), Shader.TileMode.CLAMP
+        )
+        canvas.drawPath(area, paint)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.color = accent
+        paint.strokeWidth = ui.dp(2).toFloat()
+        canvas.drawPath(series, paint)
+    }
+}

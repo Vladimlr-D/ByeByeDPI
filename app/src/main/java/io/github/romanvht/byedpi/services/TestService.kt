@@ -34,7 +34,9 @@ import java.io.File
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.SystemClock
-import io.github.romanvht.byedpi.lab.StrategyTrial
+import io.github.romanvht.byedpi.activities.LabResearchActivity
+import io.github.romanvht.byedpi.lab.*
+import kotlinx.coroutines.flow.combine
 import io.github.romanvht.byedpi.lab.dnsBenchmarkDomain
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -49,15 +51,48 @@ class TestService : Service() {
         private val mutableState = MutableStateFlow(TestState())
         private val resultsLock = Any()
         val state: StateFlow<TestState> = mutableState.asStateFlow()
+        private val mutableResearch = MutableStateFlow(ResearchStatus())
+        internal val research = mutableResearch.asStateFlow()
         val isRunning: Boolean
-            get() = state.value.isRunning
+            get() = state.value.isRunning || research.value.running
+
+        internal fun researchNetwork(context: Context): Pair<Long, String>? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
+            val manager = context.getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+            val network = manager.activeNetwork ?: return null
+            val caps = manager.getNetworkCapabilities(network) ?: return null
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                appStatus.first == AppStatus.Running || NativeEngine.running(context) != null) return null
+            val name = when {
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "LTE/5G"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                else -> "IP"
+            }
+            return network.networkHandle to name
+        }
+
+        internal fun startResearch(context: Context, report: ResearchReport): Boolean {
+            if (isRunning || researchNetwork(context)?.first != report.plan.networkHandle) return false
+            mutableResearch.value = ResearchStatus(report = report, running = true)
+            return try {
+                ContextCompat.startForegroundService(context, Intent(context, TestService::class.java)
+                    .setAction(START_ACTION).putExtra("research", true))
+                true
+            } catch (exception: Exception) {
+                mutableResearch.value = ResearchStatus(report.copy(outcome = ResearchOutcome.INFRASTRUCTURE,
+                    issue = exception.javaClass.simpleName))
+                false
+            }
+        }
 
         fun start(context: Context) = startService(context, Intent(context, TestService::class.java))
 
         internal fun startTrial(context: Context, seed: Long, baseline: String, hosts: List<String>, improvement: Boolean) {
-            startService(context, Intent(context, TestService::class.java)
-                .putExtra("trial", true).putExtra("seed", seed).putExtra("baseline", baseline)
-                .putExtra("improvement", improvement).putStringArrayListExtra("hosts", ArrayList(hosts)))
+            val (network, label) = researchNetwork(context) ?: return
+            val plan = ResearchPlan(improvement, baseline, seed, hosts.map { ResearchResource("https://$it/", "custom") },
+                emptyList(), null, 90, 600, 1200, label, network, emptyList(), emptyMap(), "google.com")
+            startResearch(context, ResearchReport(java.util.UUID.randomUUID().toString(), System.currentTimeMillis(), plan))
         }
 
         private fun startService(context: Context, intent: Intent) {
@@ -82,11 +117,12 @@ class TestService : Service() {
 
         fun stop() {
             if (!isRunning) return
-            mutableState.value = state.value.copy(isStopping = true)
+            if (research.value.running) mutableResearch.value = research.value.copy(stopping = true)
+            else mutableState.value = state.value.copy(isStopping = true)
         }
 
         suspend fun awaitStopped() {
-            state.first { !it.isRunning }
+            state.combine(research) { manual, lab -> manual.isRunning || lab.running }.first { !it }
         }
 
         suspend fun loadResults(context: Context) {
@@ -146,12 +182,17 @@ class TestService : Service() {
                         stopForeground(true)
                         stopSelfResult(startId)
                     } else if (testJob == null) {
-                        startTesting(intent)
+                        if (intent.getBooleanExtra("research", false)) startResearch()
+                        else startTesting()
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to show proxy test notification", e)
                     if (testJob == null) {
                         mutableState.value = state.value.copy(isRunning = false, isStopping = false, failed = true)
+                        if (research.value.running) {
+                            mutableResearch.value = ResearchStatus(research.value.report?.copy(
+                                outcome = ResearchOutcome.INFRASTRUCTURE, issue = e.javaClass.simpleName))
+                        }
                         stopSelfResult(startId)
                     } else {
                         stop()
@@ -174,7 +215,7 @@ class TestService : Service() {
         super.onDestroy()
     }
 
-    private fun startTesting(intent: Intent) {
+    private fun startTesting() {
         val previous = state.value.copy(isRunning = false, isStopping = false)
         testJob = scope.launch(start = CoroutineStart.LAZY) {
             val testingJob = coroutineContext.job
@@ -183,11 +224,6 @@ class TestService : Service() {
             var prepared = false
             var failed = false
             val strategies = mutableListOf<StrategyResult>()
-            val trial = intent.getBooleanExtra("trial", false)
-            val trialResultFile = if (intent.getBooleanExtra("improvement", false)) "improvement_latest.json" else "creation_latest.json"
-            val seed = intent.getLongExtra("seed", 0)
-            val baseline = intent.getStringExtra("baseline").orEmpty()
-            val startedAt = SystemClock.elapsedRealtime()
             val stopWatcher = launch {
                 try {
                     state.first { it.isStopping }
@@ -201,26 +237,9 @@ class TestService : Service() {
                 if (state.value.isStopping) {
                     throw CancellationException("Proxy test stopped")
                 }
-                val connectivity = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-                fun activeNetwork() = if (android.os.Build.VERSION.SDK_INT >= 23) connectivity.activeNetwork else null
-                val trialNetwork = if (trial) activeNetwork() else null
-                val trialCaps = trialNetwork?.let(connectivity::getNetworkCapabilities)
-                val search = if (trial) StrategyTrial(seed, baseline) else null
-                val options = if (trial) {
-                    check(android.os.Build.VERSION.SDK_INT >= 23 && trialNetwork != null &&
-                        trialCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == false && NativeEngine.running(this@TestService) == null)
-                    val hosts = intent.getStringArrayListExtra("hosts").orEmpty()
-                    require(hosts.size in 1..5 && hosts.all { it == dnsBenchmarkDomain(it) })
-                    val port = withContext(Dispatchers.IO) {
-                        ServerSocket().use {
-                            it.bind(InetSocketAddress("127.0.0.1", 0))
-                            it.localPort
-                        }
-                    }
-                    TestSettings(hosts, checkNotNull(search).initial(), "127.0.0.1", port, 0, 2, 3, 5, true)
-                } else {
-                    withContext(Dispatchers.IO) { loadSettings() }
-                }
+                val network = researchNetwork(this@TestService)?.first
+                    ?: throw IllegalStateException("Active VPN, proxy or missing network")
+                val options = withContext(Dispatchers.IO) { loadSettings().copy(host = "127.0.0.1", port = unusedLoopbackPort()) }
                 settings = options
                 if (options.sites.isEmpty()) {
                     Toast.makeText(this@TestService, R.string.test_settings_domain_empty, Toast.LENGTH_LONG).show()
@@ -230,39 +249,30 @@ class TestService : Service() {
                 prepared = true
                 getPreferences().edit(commit = true) { putBoolean("is_test_running", true) }
                 publish(strategies, 0)
-                if (!trial) ServiceManager.waitStop()
-                val initialCount = strategies.size
-                var index = 0
-                while (index < strategies.size) {
+                for ((index, strategy) in strategies.withIndex()) {
                     ensureActive()
-                    if (trial && (activeNetwork() != trialNetwork ||
-                            connectivity.getNetworkCapabilities(trialNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != false ||
-                            SystemClock.elapsedRealtime() - startedAt >= 90_000)) break
-                    val strategy = strategies[index]
+                    if (researchNetwork(this@TestService)?.first != network) break
                     currentStrategy = strategy
                     strategy.totalRequests = options.sites.size * options.requestsCount
                     publish(strategies, index + 1)
                     val configuration = withContext(Dispatchers.IO) {
-                        runCatching { testConfiguration(this@TestService, strategy.command, options.host, options.port) }.getOrNull()
+                        runCatching {
+                            val args = StrategyArguments.parse(strategy.command)
+                            Configuration(args.isolatedArgv(options.port, "google.com") { name ->
+                                DomainListUtils.getLists(this@TestService).firstOrNull { it.name.equals(name, true) }
+                                    ?.domains.orEmpty()
+                            }, options.host, options.port)
+                        }.getOrNull()
                     }
                     if (configuration == null || !checkStrategy(strategy, strategies, configuration, options) ||
-                        trial && activeNetwork() != trialNetwork) {
+                        researchNetwork(this@TestService)?.first != network) {
                         resetStrategyResult(strategy, options)
                     }
                     strategy.isCompleted = true
                     publish(strategies)
-                    if (trial) saveTrial(trialResultFile, seed, baseline, options.sites, strategies)
-                    else saveResults(strategies)
+                    saveResults(strategies)
                     stopEngine()
                     currentStrategy = null
-                    index++
-                    if (index == initialCount && search != null) {
-                        val parent = strategies.filter { it.currentProgress == it.totalRequests }
-                            .maxByOrNull { it.successCount }
-                        if (parent != null) {
-                            strategies.addAll(search.refine(parent.command).map { StrategyResult(command = it) })
-                        }
-                    }
                     delay(options.delaySec * 500L)
                 }
             } catch (e: CancellationException) {
@@ -283,8 +293,7 @@ class TestService : Service() {
                     stopEngine()
                     if (prepared) {
                         try {
-                            if (trial) saveTrial(trialResultFile, seed, baseline, settings?.sites.orEmpty(), strategies)
-                            else saveResults(strategies)
+                            saveResults(strategies)
                         } catch (e: Exception) {
                             Log.e(TAG, "Failed to save proxy test results", e)
                             failed = true
@@ -305,6 +314,96 @@ class TestService : Service() {
             }
         }
         testJob?.start()
+    }
+
+    private class NetworkChanged : IllegalStateException()
+
+    private fun startResearch() {
+        val initial = research.value.report ?: return
+        val store = ResearchStore(this)
+        testJob = scope.launch(start = CoroutineStart.LAZY) {
+            val owner = coroutineContext.job
+            val startedAt = SystemClock.elapsedRealtime()
+            val stopWatcher = launch {
+                research.first { it.stopping }
+                owner.cancel()
+            }
+            val runner = ResearchRunner(
+                now = SystemClock::elapsedRealtime,
+                save = { checkpoint ->
+                    mutableResearch.value = research.value.copy(report = checkpoint)
+                    store.write(checkpoint)
+                    if (!destroyed) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                        .notify(NOTIFICATION_ID, notification())
+                },
+                measure = { candidate, profile, phase, generation ->
+                    mutableResearch.value = research.value.copy(phase = phase, candidate = candidate.args.original,
+                        generation = generation)
+                    val plan = initial.plan
+                    if (researchNetwork(this@TestService)?.first != plan.networkHandle) throw NetworkChanged()
+                    val port = withContext(Dispatchers.IO) { unusedLoopbackPort() }
+                    val argv = candidate.args.isolatedArgv(port, profile.sni) { name ->
+                        plan.hostLists.entries.firstOrNull { it.key.equals(name, true) }?.value.orEmpty()
+                    }
+                    try {
+                        val applied = startEngine(Configuration(argv, "127.0.0.1", port))
+                        val probes = supervisorScope {
+                            val exit = async { applied.awaitExit() }
+                            val measured = async { ResearchProbeClient(port).measure(plan.resources, profile) }
+                            try {
+                                select {
+                                    exit.onAwait { error("Isolated worker exited") }
+                                    measured.onAwait { it }
+                                }
+                            } finally {
+                                exit.cancel()
+                                measured.cancel()
+                            }
+                        }
+                        if (researchNetwork(this@TestService)?.first != plan.networkHandle) throw NetworkChanged()
+                        check(probes.any { it.failure != ProbeFailure.SOCKS }) { "No probes reached the isolated SOCKS listener" }
+                        ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                            probes, argv.joinToString(" "), applied.processId)
+                    } finally {
+                        stopEngine()
+                    }
+                },
+            )
+            var outcome = ResearchOutcome.STOPPED
+            var issue: String? = null
+            try {
+                store.write(initial.copy(outcome = null, issue = null))
+                outcome = runner.run(initial).outcome ?: ResearchOutcome.INFRASTRUCTURE
+            } catch (_: NetworkChanged) {
+                outcome = ResearchOutcome.NETWORK_CHANGED
+            } catch (exception: CancellationException) {
+                if (!research.value.stopping) outcome = ResearchOutcome.INTERRUPTED
+                throw exception
+            } catch (exception: Exception) {
+                outcome = ResearchOutcome.INFRASTRUCTURE
+                issue = exception.message?.take(240) ?: exception.javaClass.simpleName
+            } finally {
+                stopWatcher.cancel()
+                withContext(NonCancellable) {
+                    stopEngine()
+                    val report = (runner.current ?: initial).copy(outcome = outcome,
+                        elapsedMs = initial.elapsedMs + SystemClock.elapsedRealtime() - startedAt,
+                        issue = issue)
+                    runCatching { store.write(report) }.onFailure { Log.e(TAG, "Checkpoint save failed", it) }
+                    mutableResearch.value = ResearchStatus(report = report)
+                    testJob = null
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                    stopSelfResult(lastStartId)
+                }
+            }
+        }
+        testJob?.start()
+    }
+
+    private fun unusedLoopbackPort(): Int = ServerSocket().use {
+        it.bind(InetSocketAddress("127.0.0.1", 0))
+        it.localPort
     }
 
     private suspend fun checkStrategy(
@@ -362,7 +461,7 @@ class TestService : Service() {
     }
 
     private suspend fun startEngine(configuration: Configuration): NativeEngine {
-        if (state.value.isStopping) throw CancellationException("Proxy test stopped")
+        if (state.value.isStopping || research.value.stopping) throw CancellationException("Proxy test stopped")
         val current = NativeEngine(applicationContext, Mode.Proxy, foreground = false)
         engine = current
         current.start(configuration)
@@ -372,17 +471,14 @@ class TestService : Service() {
     private suspend fun stopEngine() = withContext(NonCancellable) {
         engineMutex.withLock {
             val current = engine ?: return@withLock
-            var stopFailed = false
-            while (true) {
-                try {
-                    current.stop()
-                    engine = null
-                    break
-                } catch (e: Exception) {
-                    if (!stopFailed) Log.e(TAG, "Failed to stop proxy test engine", e)
-                    stopFailed = true
-                    delay(500)
-                }
+            try {
+                current.stop()
+            } catch (exception: Exception) {
+                Log.e(TAG, "Failed to stop proxy test engine", exception)
+                runCatching { current.abort() }
+                runCatching { withTimeout(1_500) { current.awaitStopped() } }
+            } finally {
+                engine = null
             }
         }
     }
@@ -415,22 +511,6 @@ class TestService : Service() {
     private fun snapshot(strategies: List<StrategyResult>): List<StrategyResult> =
         strategies.map { it.copy(siteResults = it.siteResults.toMutableList()) }
 
-    private suspend fun saveTrial(
-        file: String, seed: Long, baseline: String, hosts: List<String>, strategies: List<StrategyResult>,
-    ) = withContext(Dispatchers.IO) {
-        val entry = mapOf("version" to 1, "seed" to seed, "baseline" to baseline,
-            "domains" to hosts, "candidates" to snapshot(strategies))
-        val atomic = AtomicFile(File(filesDir, file))
-        val stream = atomic.startWrite()
-        try {
-            stream.write(gson.toJson(entry).toByteArray())
-            atomic.finishWrite(stream)
-        } catch (e: Exception) {
-            atomic.failWrite(stream)
-            throw e
-        }
-    }
-
     private suspend fun saveResults(strategies: List<StrategyResult>) {
         val results = snapshot(strategies)
         withContext(Dispatchers.IO) {
@@ -460,15 +540,22 @@ class TestService : Service() {
 
     private fun notification(): Notification {
         val value = state.value
+        val active = research.value.takeIf { it.running }?.report
+        val destination = if (active == null) TestActivity::class.java else LabResearchActivity::class.java
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(getString(R.string.title_test))
-            .setContentText(getString(R.string.test_process, value.currentStrategy, value.strategies.size))
-            .setProgress(value.strategies.size, value.strategies.count { it.isCompleted }, value.currentStrategy == 0)
+            .setContentTitle(getString(if (active == null) R.string.title_test else R.string.r2_research_title))
+            .setContentText(if (active == null) getString(R.string.test_process, value.currentStrategy, value.strategies.size)
+                else getString(R.string.r2_research_notification, active.candidatesChecked, active.probesUsed))
+            .setProgress(if (active == null) value.strategies.size else active.plan.durationSeconds,
+                if (active == null) value.strategies.count { it.isCompleted }
+                else (active.elapsedMs / 1000).toInt().coerceAtMost(active.plan.durationSeconds),
+                active == null && value.currentStrategy == 0)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, TestActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, destination).putExtra("improve", active?.plan?.improve ?: false),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .addAction(0, getString(R.string.test_stop), PendingIntent.getService(this, 0,
                 Intent(this, TestService::class.java).setAction(STOP_ACTION), PendingIntent.FLAG_IMMUTABLE))
             .build()

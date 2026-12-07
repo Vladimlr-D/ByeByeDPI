@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r2_library_back">Назад</string>
+    <string name="r2_library_folder">Папка стратегий</string>
+    <string name="r2_library_search_hint">Поиск по названию, тегам и аргументам</string>
+    <string name="r2_library_add">Добавить</string>
+    <string name="r2_library_add_strategy">Добавить стратегию</string>
+    <string name="r2_library_sort">Сортировка</string>
+    <string name="r2_library_filter">Фильтр</string>
+    <string name="r2_library_manual">Вручную</string>
+    <string name="r2_library_by_name">По названию</string>
+    <string name="r2_library_created">По дате добавления</string>
+    <string name="r2_library_modified">По дате изменения</string>
+    <string name="r2_library_usage">По числу выборов</string>
+    <string name="r2_library_show_all">Все стратегии</string>
+    <string name="r2_library_pinned_only">Закреплённые</string>
+    <string name="r2_library_selected_only">Выбранная</string>
+    <string name="r2_library_with_tags">С тегами</string>
+    <string name="r2_library_pinned">Закреплено</string>
+    <string name="r2_library_expand">Раскрыть папку</string>
+    <string name="r2_library_collapse">Свернуть папку</string>
+    <string name="r2_library_open">Открыть папку</string>
+    <string name="r2_library_open_folder">Открыть папку %1$s</string>
+    <string name="r2_library_edit_folder">Изменить папку</string>
+    <string name="r2_library_delete_folder">Удалить папку</string>
+    <string name="r2_library_delete_folder_message">Удалить папку «%1$s» и перенести её стратегии в «Без папки»?</string>
+    <string name="r2_library_delete_strategy_message">Удалить стратегию «%1$s» из библиотеки? Текущие параметры VPN и прокси сохранятся.</string>
+    <string name="r2_library_move_up">Переместить выше</string>
+    <string name="r2_library_move_down">Переместить ниже</string>
+    <string name="r2_library_duplicate">Дублировать</string>
+    <string name="r2_library_improve">Подготовить улучшение</string>
+    <string name="r2_library_name">Название</string>
+    <string name="r2_library_description">Описание</string>
+    <string name="r2_library_arguments">Аргументы ByeDPI</string>
+    <string name="r2_library_tags">Теги через запятую</string>
+    <string name="r2_library_name_length">Максимум 64 символа</string>
+    <string name="r2_library_text_length">Описание до 8192 символов. До 20 тегов по 64 символа.</string>
+    <string name="r2_library_invalid_arguments">Введите аргументы ByeDPI длиной до 32 768 символов.</string>
+    <string name="r2_library_no_measurements">Нет измерений</string>
+    <string name="r2_library_empty">Нет стратегий</string>
+    <string name="r2_library_untitled">Без названия</string>
+    <string name="r2_library_selected_status">Выбрана</string>
+    <string name="r2_library_updated_on">Изменено %1$s</string>
+    <string name="r2_library_created_on">Добавлено %1$s</string>
+    <string name="r2_library_revision">Редакция от %1$s\n%2$s</string>
+    <string name="r2_library_actions">Действия</string>
+    <string name="r2_library_apply_busy">Дождитесь окончания исследования перед сменой рабочей стратегии.</string>
+    <string name="r2_library_selected_notice">Стратегия выбрана для следующего подключения.</string>
+    <string name="r2_library_apply_restart">Применение перезапустит текущее подключение. Продолжить?</string>
+    <string name="r2_library_vpn_permission">Для перезапуска требуется разрешение VPN.</string>
+    <string name="r2_library_save_in_folder">Сохранить стратегию в папку</string>
+    <string name="r2_library_import">Импорт стратегий</string>
+    <string name="r2_library_export">Экспорт стратегий</string>
+    <string name="r2_library_imported">Стратегии импортированы</string>
+    <string name="r2_library_exported">Библиотека экспортирована</string>
+    <string name="r2_library_file_error">Не удалось обработать файл библиотеки. Допустимый размер файла — до 2 МБ.</string>
+
+    <plurals name="r2_library_strategy_count">
+        <item quantity="one">%d стратегия</item>
+        <item quantity="few">%d стратегии</item>
+        <item quantity="many">%d стратегий</item>
+        <item quantity="other">%d стратегии</item>
+    </plurals>
+</resources>

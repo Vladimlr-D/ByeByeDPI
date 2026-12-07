@@ -1,7 +1,7 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@+id/lab_home" android:icon="@drawable/ne_home" android:title="@string/lab_home" />
     <item android:id="@+id/lab_tools" android:icon="@drawable/ne_flask" android:title="@string/lab_tools" />
-    <item android:id="@+id/ne_dns_tab" android:icon="@drawable/ic_network" android:title="@string/ne_dns_tab" />
+    <item android:id="@+id/ne_dns_tab" android:icon="@drawable/r2_dns" android:title="@string/ne_dns_tab" />
     <item android:id="@+id/ne_allowlist_tab" android:icon="@drawable/ne_shield" android:title="@string/ne_allowlist" />
     <item android:id="@+id/lab_data" android:icon="@drawable/ne_wrench" android:title="@string/ne_tools" />
 </menu>

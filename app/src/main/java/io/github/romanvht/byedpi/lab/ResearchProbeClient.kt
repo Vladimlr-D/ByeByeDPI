@@ -1,0 +1,157 @@
+package io.github.romanvht.byedpi.lab
+
+import android.os.SystemClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.io.DataInputStream
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.net.URI
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+internal class ResearchProbeClient(private val port: Int) {
+    suspend fun measure(resources: List<ResearchResource>, profile: ResearchProfile): List<ResearchProbe> =
+        coroutineScope {
+            val permits = Semaphore(profile.parallelism)
+            resources.map { resource ->
+                async {
+                    List(profile.repeats) { repeat ->
+                        if (repeat > 0) delay(profile.delaySeconds * 1000L)
+                        permits.withPermit { probe(resource, profile.timeoutSeconds * 1000) }
+                    }
+                }
+            }.awaitAll().flatten()
+        }
+
+    private suspend fun probe(resource: ResearchResource, timeoutMs: Int): ResearchProbe =
+        suspendCancellableCoroutine { continuation ->
+            val socket = Socket()
+            continuation.invokeOnCancellation { runCatching { socket.close() } }
+            CoroutineScope(continuation.context).launch(Dispatchers.IO) {
+                try {
+                    continuation.resume(socket.use { probe(it, resource, timeoutMs) })
+                } catch (exception: Exception) {
+                    if (continuation.isActive) continuation.resumeWithException(exception)
+                } finally {
+                    socket.close()
+                }
+            }
+        }
+
+    private fun probe(socket: Socket, resource: ResearchResource, timeoutMs: Int): ResearchProbe {
+        val started = SystemClock.elapsedRealtime()
+        var bytes = 0
+        var stage = ProbeFailure.SOCKS
+        fun elapsed() = SystemClock.elapsedRealtime() - started
+        fun fail(reason: ProbeFailure, code: Int? = null) =
+            ResearchProbe(resource.url, resource.category, elapsed(), false, code, reason, bytes)
+        fun timeout(target: Socket) {
+            val remaining = timeoutMs - elapsed()
+            if (remaining <= 0) throw SocketTimeoutException()
+            target.soTimeout = remaining.toInt()
+        }
+        try {
+            val url = URI(resource.url)
+            val host = checkNotNull(url.host)
+            val https = url.scheme.equals("https", true)
+            val targetPort = if (url.port >= 0) url.port else if (https) 443 else 80
+            socket.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
+            timeout(socket)
+            val output = socket.getOutputStream()
+            val input = DataInputStream(socket.getInputStream())
+            output.write(byteArrayOf(5, 1, 0))
+            if (input.readUnsignedByte() != 5 || input.readUnsignedByte() != 0) return fail(ProbeFailure.SOCKS)
+            val hostBytes = host.removeSurrounding("[", "]").toByteArray(Charsets.US_ASCII)
+            require(hostBytes.size in 1..255)
+            output.write(byteArrayOf(5, 1, 0, 3, hostBytes.size.toByte()))
+            output.write(hostBytes)
+            output.write(byteArrayOf((targetPort ushr 8).toByte(), targetPort.toByte()))
+            timeout(socket)
+            if (input.readUnsignedByte() != 5) return fail(ProbeFailure.SOCKS)
+            val reply = input.readUnsignedByte()
+            if (reply != 0) return fail(if (reply == 4) ProbeFailure.DNS else ProbeFailure.CONNECT)
+            input.readUnsignedByte()
+            val size = when (input.readUnsignedByte()) {
+                1 -> 4
+                3 -> input.readUnsignedByte()
+                4 -> 16
+                else -> return fail(ProbeFailure.SOCKS)
+            }
+            input.readFully(ByteArray(size + 2))
+            val tunnel = if (https) {
+                stage = ProbeFailure.TLS
+                val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+                (factory.createSocket(socket, host, targetPort, true) as SSLSocket).apply {
+                    timeout(this)
+                    startHandshake()
+                    if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, session)) {
+                        throw SSLPeerUnverifiedException("Hostname verification failed")
+                    }
+                }
+            } else socket
+            tunnel.use { channel ->
+                stage = ProbeFailure.RESPONSE
+                timeout(channel)
+                val path = url.rawPath?.ifEmpty { "/" } ?: "/"
+                val query = url.rawQuery?.let { "?$it" }.orEmpty()
+                val hostHeader = if (url.port < 0) host else "$host:${url.port}"
+                val request = "GET $path$query HTTP/1.1\r\nHost: $hostHeader\r\nConnection: close\r\nAccept-Encoding: identity\r\nRange: bytes=0-2047\r\n\r\n"
+                channel.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
+                val replyStream = channel.getInputStream().buffered()
+                fun line(): String {
+                    val result = StringBuilder()
+                    while (bytes < 8192) {
+                        timeout(channel)
+                        val char = replyStream.read()
+                        if (char == -1) throw IOException("Incomplete HTTP header")
+                        bytes++
+                        if (char == 10) return result.toString().trimEnd('\r')
+                        result.append(char.toChar())
+                    }
+                    throw IOException("HTTP header too large")
+                }
+                val status = parseHttpStatus(line()) ?: return fail(ProbeFailure.RESPONSE)
+                if (status !in 200..299) return fail(ProbeFailure.HTTP_STATUS, status)
+                var contentType: String? = null
+                while (true) {
+                    val header = line()
+                    if (header.isEmpty()) break
+                    if (header.startsWith("Content-Type:", ignoreCase = true)) {
+                        contentType = header.substringAfter(':').trim().lowercase()
+                    }
+                }
+                if (resource.category == "images" && contentType?.startsWith("image/") != true) {
+                    return fail(ProbeFailure.RESPONSE, status)
+                }
+                timeout(channel)
+                if (replyStream.read() == -1) return fail(ProbeFailure.RESPONSE, status)
+                bytes++
+                return ResearchProbe(resource.url, resource.category, elapsed(), true, status, bytes = bytes)
+            }
+        } catch (_: SSLPeerUnverifiedException) {
+            return fail(ProbeFailure.CERTIFICATE)
+        } catch (_: SSLException) {
+            return fail(ProbeFailure.TLS)
+        } catch (_: SocketTimeoutException) {
+            return fail(if (stage == ProbeFailure.SOCKS) ProbeFailure.SOCKS else ProbeFailure.TIMEOUT)
+        } catch (_: IOException) {
+            return fail(stage)
+        }
+    }
+}

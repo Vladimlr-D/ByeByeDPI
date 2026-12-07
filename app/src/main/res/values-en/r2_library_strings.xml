@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r2_library_back">Back</string>
+    <string name="r2_library_folder">Strategy folder</string>
+    <string name="r2_library_search_hint">Search names, tags and arguments</string>
+    <string name="r2_library_add">Add</string>
+    <string name="r2_library_add_strategy">Add strategy</string>
+    <string name="r2_library_sort">Sort</string>
+    <string name="r2_library_filter">Filter</string>
+    <string name="r2_library_manual">Manual</string>
+    <string name="r2_library_by_name">Name</string>
+    <string name="r2_library_created">Date added</string>
+    <string name="r2_library_modified">Date modified</string>
+    <string name="r2_library_usage">Number of selections</string>
+    <string name="r2_library_show_all">All strategies</string>
+    <string name="r2_library_pinned_only">Pinned</string>
+    <string name="r2_library_selected_only">Selected</string>
+    <string name="r2_library_with_tags">Tagged</string>
+    <string name="r2_library_pinned">Pinned</string>
+    <string name="r2_library_expand">Expand folder</string>
+    <string name="r2_library_collapse">Collapse folder</string>
+    <string name="r2_library_open">Open folder</string>
+    <string name="r2_library_open_folder">Open %1$s</string>
+    <string name="r2_library_edit_folder">Edit folder</string>
+    <string name="r2_library_delete_folder">Delete folder</string>
+    <string name="r2_library_delete_folder_message">Delete “%1$s” and move its strategies to Unfiled?</string>
+    <string name="r2_library_delete_strategy_message">Remove “%1$s” from the library? The current VPN and proxy configuration will be kept.</string>
+    <string name="r2_library_move_up">Move up</string>
+    <string name="r2_library_move_down">Move down</string>
+    <string name="r2_library_duplicate">Duplicate</string>
+    <string name="r2_library_improve">Prepare improvement trial</string>
+    <string name="r2_library_name">Name</string>
+    <string name="r2_library_description">Description</string>
+    <string name="r2_library_arguments">ByeDPI arguments</string>
+    <string name="r2_library_tags">Comma-separated tags</string>
+    <string name="r2_library_name_length">Up to 64 characters</string>
+    <string name="r2_library_text_length">Descriptions may contain up to 8192 characters. Use up to 20 tags of 64 characters each.</string>
+    <string name="r2_library_invalid_arguments">Enter ByeDPI arguments of up to 32,768 characters.</string>
+    <string name="r2_library_no_measurements">No measurements</string>
+    <string name="r2_library_empty">No strategies</string>
+    <string name="r2_library_untitled">Untitled</string>
+    <string name="r2_library_selected_status">Selected</string>
+    <string name="r2_library_updated_on">Updated %1$s</string>
+    <string name="r2_library_created_on">Added %1$s</string>
+    <string name="r2_library_revision">Revision from %1$s\n%2$s</string>
+    <string name="r2_library_actions">Actions</string>
+    <string name="r2_library_apply_busy">Wait until the research run ends before switching the working strategy.</string>
+    <string name="r2_library_selected_notice">Strategy selected for the next connection.</string>
+    <string name="r2_library_apply_restart">Applying this strategy will restart the current connection. Continue?</string>
+    <string name="r2_library_vpn_permission">VPN permission is required to restart.</string>
+    <string name="r2_library_save_in_folder">Save strategy in a folder</string>
+    <string name="r2_library_import">Import strategies</string>
+    <string name="r2_library_export">Export strategies</string>
+    <string name="r2_library_imported">Strategies imported</string>
+    <string name="r2_library_exported">Library exported</string>
+    <string name="r2_library_file_error">Could not process the strategy file. The file limit is 2 MB.</string>
+
+    <plurals name="r2_library_strategy_count">
+        <item quantity="one">%d strategy</item>
+        <item quantity="other">%d strategies</item>
+    </plurals>
+</resources>

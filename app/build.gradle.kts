@@ -5,6 +5,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val snapshotTests = providers.gradleProperty("netevolveUiSnapshots").isPresent
+
 val abis = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
 
 android {
@@ -27,6 +29,11 @@ android {
         ndk {
             abiFilters.addAll(abis)
         }
+    }
+
+    if (snapshotTests) {
+        testOptions.unitTests.isIncludeAndroidResources = true
+        sourceSets.getByName("test").java.srcDir("src/uiSnapshotTest/java")
     }
 
     buildFeatures {
@@ -92,6 +99,7 @@ dependencies {
     implementation("com.google.android.material:material:1.13.0")
     implementation("com.google.code.gson:gson:2.14.0")
     testImplementation("junit:junit:4.13.2")
+    if (snapshotTests) testImplementation("org.robolectric:robolectric:4.15.1")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
 }
@@ -117,4 +125,15 @@ tasks.register<Exec>("runNdkBuild") {
 
 tasks.preBuild {
     dependsOn("runNdkBuild")
+}
+
+if (snapshotTests) {
+    tasks.withType<Test>().configureEach {
+        systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+        systemProperty("netevolve.snapshot.dir", layout.buildDirectory.dir("round2-snapshots").get().asFile.path)
+        providers.gradleProperty("netevolveRobolectricSdk").orNull?.let {
+            systemProperty("robolectric.offline", "true")
+            systemProperty("robolectric.dependency.dir", it)
+        }
+    }
 }

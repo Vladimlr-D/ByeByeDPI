@@ -55,3 +55,11 @@ Debug пригоден для установки после проверки п�
 - Контрольные DoH POST-запросы из Linux получили DNS ответы от Google и Cloudflare. Независимые процессы ByeDPI прошли loopback SOCKS-проверку, включая падение тестового процесса. Эти проверки не воспроизводят Android-маршрут.
 - Инструментальные сценарии подготовлены для целевого устройства. В Cloud не подключён Android и отсутствует /dev/kvm.
 - Итоговая команда `./gradlew --no-daemon --offline :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest` завершилась с BUILD SUCCESSFUL. Release APK собран без подписи, инструментальный APK собран для последующего запуска.
+
+## NetEvolve R2
+
+- База `a87dbeb`: `./gradlew --no-daemon --offline :app:testDebugUnitTest :app:assembleDebug` завершилась успешно.
+- `node scripts/check-native-round2.mjs`: реальный C-движок, команда с относительными позициями `+s`, loopback HTTP через SOCKS5, смена политики DNS при замене слушателя, независимое аварийное завершение тестового процесса.
+- `JAVA_HOME=<jdk> scripts/native-readiness-smoke.sh`: production JNI-mост с заглушкой Android logging, точное владение слушателем, настоящий SOCKS HTTP, отклонение чужого сокета.
+- Рендер Android View для локальной сверки: `./gradlew -PnetevolveUiSnapshots :app:testDebugUnitTest --tests '*AndroidUiSnapshotTest'`. Для заранее загруженного SDK добавьте `-PnetevolveRobolectricSdk=/path/to/sdk-jars`. PNG сохраняются в `app/build/round2-snapshots/`.
+- На Huawei проверить установку поверх 1821, прежние папки/команды/профили; навигацию и возврат из импорта, экспорта и системного выбора; ASARTA/T2 отдельно; подтверждение маршрута и изменения кандидата; сворачивание, поворот, блокировку, Stop дважды, сохранение, смену сети и VPN; сравнение DNS и сотовый тест белых списков.

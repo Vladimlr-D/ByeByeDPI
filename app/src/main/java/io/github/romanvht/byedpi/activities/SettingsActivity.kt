@@ -24,6 +24,11 @@ import java.io.File
 
 class SettingsActivity : BaseActivity() {
     private var exportSections = Section.entries.toSet()
+    private val backupAction by lazy { intent.getStringExtra("backup_action")?.takeIf { it in setOf("import", "export", "reset") } }
+
+    private fun closeBackup() {
+        if (backupAction != null) finish()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,7 +42,7 @@ class SettingsActivity : BaseActivity() {
         setContentView(R.layout.activity_settings)
         setupToolbar()
 
-        if (savedInstanceState == null) {
+        if (savedInstanceState == null && backupAction == null) {
             val openFragment = intent.getStringExtra("open_fragment")
 
             when (openFragment) {
@@ -78,7 +83,6 @@ class SettingsActivity : BaseActivity() {
         if (intent.getStringExtra("open_fragment") == "apps") {
             supportActionBar?.setTitle(R.string.lab_apps)
         }
-        val backupAction = intent.getStringExtra("backup_action")
         if (savedInstanceState == null && backupAction != null) {
             lifecycleScope.launch {
                 lifecycle.withStarted {
@@ -134,8 +138,11 @@ class SettingsActivity : BaseActivity() {
     )
 
     private fun handleFileResult(result: ActivityResult) {
-        if (result.resultCode != RESULT_OK) return
-        val data = result.data ?: return
+        if (result.resultCode != RESULT_OK || result.data == null) {
+            closeBackup()
+            return
+        }
+        val data = checkNotNull(result.data)
         val mode = data.getStringExtra(FileActivity.EXTRA_MODE)
         val uri = data.data
         val path = data.getStringExtra(FileActivity.EXTRA_PATH)
@@ -147,30 +154,40 @@ class SettingsActivity : BaseActivity() {
                     uri != null -> SettingsUtils.readSettings(this, uri)
                     file != null -> SettingsUtils.readSettings(this, file)
                     else -> null
-                } ?: return
+                } ?: run {
+                    closeBackup()
+                    return
+                }
                 val availableSections = SettingsUtils.getAvailableSections(settings)
                 if (availableSections.isNotEmpty()) {
                     showImportDialog(settings, availableSections)
-                }
+                } else closeBackup()
             }
 
-            FileActivity.MODE_CREATE -> when {
-                uri != null -> SettingsUtils.exportSettings(this, uri, exportSections)
-                file != null -> SettingsUtils.exportSettings(this, file, exportSections)
+            FileActivity.MODE_CREATE -> {
+                when {
+                    uri != null -> SettingsUtils.exportSettings(this, uri, exportSections)
+                    file != null -> SettingsUtils.exportSettings(this, file, exportSections)
+                }
+                closeBackup()
             }
+
+            else -> closeBackup()
         }
     }
 
     private fun showResetDialog() {
         AlertDialog.Builder(this).setMessage(R.string.ne_reset_confirm)
             .setNeutralButton(R.string.export_settings) { _, _ -> showExportDialog() }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> closeBackup() }
+            .setOnCancelListener { closeBackup() }
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 if (io.github.romanvht.byedpi.services.TestService.isRunning ||
                     io.github.romanvht.byedpi.services.NativeEngine.running(this) != null) {
                     android.widget.Toast.makeText(this, R.string.settings_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+                    closeBackup()
                 } else {
-                    SettingsUtils.resetSettings(this) { recreate() }
+                    SettingsUtils.resetSettings(this) { if (backupAction == null) recreate() else finish() }
                 }
             }.show()
     }
@@ -195,7 +212,7 @@ class SettingsActivity : BaseActivity() {
             availableSections = availableSections
         ) { sections ->
             SettingsUtils.importSettings(this, settings, sections) {
-                recreate()
+                if (backupAction == null) recreate() else finish()
             }
         }
     }
@@ -217,7 +234,8 @@ class SettingsActivity : BaseActivity() {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = checkedItems.any { it }
             }
             .setPositiveButton(android.R.string.ok, null)
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> closeBackup() }
+            .setOnCancelListener { closeBackup() }
             .create()
 
         dialog.setOnShowListener {

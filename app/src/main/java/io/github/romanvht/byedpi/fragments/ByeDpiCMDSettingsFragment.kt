@@ -141,7 +141,7 @@ class ByeDpiCMDSettingsFragment : PreferenceFragmentCompat() {
     private fun buildSummary(command: Command): String {
         val parts = mutableListOf<String>()
 
-        if (command.text == editTextPreference.text) {
+        if (command.id != null && command.id == cmdHistoryUtils.selectedCommand()?.id) {
             parts.add(getString(R.string.cmd_history_applied))
         }
 
@@ -191,11 +191,14 @@ class ByeDpiCMDSettingsFragment : PreferenceFragmentCompat() {
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> applyCommand(command.text)
-                    1 -> if (command.pinned) unpinCommand(command.text) else pinCommand(command.text)
+                    1 -> {
+                        command.id?.let { id -> cmdHistoryUtils.updateCommand(id) { it.copy(pinned = !it.pinned) } }
+                        updateHistoryItems()
+                    }
                     2 -> showRenameDialog(command)
                     3 -> showEditDialog(command)
                     4 -> ClipboardUtils.copy(requireContext(), command.text, "command")
-                    5 -> deleteCommand(command.text)
+                    5 -> showDeleteDialog(command)
                 }
             }
             .show()
@@ -218,7 +221,9 @@ class ByeDpiCMDSettingsFragment : PreferenceFragmentCompat() {
             .setPositiveButton(getString(android.R.string.ok)) { _, _ ->
                 val newName = input.text.toString()
                 if (newName != command.name) {
-                    cmdHistoryUtils.renameCommand(command.text, newName)
+                    command.id?.let { id ->
+                        cmdHistoryUtils.updateCommand(id) { it.copy(name = newName, modifiedAtMillis = System.currentTimeMillis()) }
+                    }
                     updateHistoryItems()
                 }
             }
@@ -243,8 +248,11 @@ class ByeDpiCMDSettingsFragment : PreferenceFragmentCompat() {
             .setPositiveButton(getString(android.R.string.ok)) { _, _ ->
                 val newText = input.text.toString()
                 if (newText.isNotBlank() && newText != command.text) {
-                    cmdHistoryUtils.editCommand(command.text, newText)
-                    if (editTextPreference.text == command.text) applyCommand(newText)
+                    command.id?.let { id ->
+                        val selected = cmdHistoryUtils.selectedCommand()?.id == id
+                        cmdHistoryUtils.editStrategy(id, command.name, command.description, newText, command.tags)
+                        if (selected) applyCommand(newText)
+                    }
                     updateHistoryItems()
                 }
             }
@@ -258,19 +266,16 @@ class ByeDpiCMDSettingsFragment : PreferenceFragmentCompat() {
         restartService()
     }
 
-    private fun pinCommand(command: String) {
-        cmdHistoryUtils.pinCommand(command)
-        updateHistoryItems()
-    }
-
-    private fun unpinCommand(command: String) {
-        cmdHistoryUtils.unpinCommand(command)
-        updateHistoryItems()
-    }
-
-    private fun deleteCommand(command: String) {
-        cmdHistoryUtils.deleteCommand(command)
-        updateHistoryItems()
+    private fun showDeleteDialog(command: Command) {
+        val id = command.id ?: return
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.cmd_history_delete)
+            .setMessage(getString(R.string.r2_library_delete_strategy_message, command.name ?: getString(R.string.r2_library_untitled)))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.cmd_history_delete) { _, _ ->
+                cmdHistoryUtils.removeCommand(id)
+                updateHistoryItems()
+            }.show()
     }
 
     private fun restartService() {

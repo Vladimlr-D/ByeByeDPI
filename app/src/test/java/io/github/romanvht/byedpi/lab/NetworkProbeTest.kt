@@ -11,11 +11,26 @@ class NetworkProbeTest {
         assertNull(parseHttpStatus("garbage HTTP/1.1 200 OK"))
     }
 
-    @Test fun doesNotInferAllowlistingFromWifiOrAnIsolatedFailure() {
-        val selected = listOf(listOf(true, true), listOf(false, false), listOf(false, false))
-        assertEquals(AllowlistFinding.SELECTIVE, classifyAllowlist(true, selected))
-        assertEquals(AllowlistFinding.INSUFFICIENT, classifyAllowlist(false, selected))
-        assertEquals(AllowlistFinding.INSUFFICIENT, classifyAllowlist(true, selected.take(2)))
-        assertEquals(AllowlistFinding.OFFLINE, classifyAllowlist(true, List(3) { listOf(false, false) }))
+    @Test fun distinguishesSelectiveFailuresOutagesAndIncompleteEvidence() {
+        val ok = ProbeResult(emptyMap(), 200)
+        val blocked = ProbeResult(emptyMap(), failedStage = ProbeStage.TCP, error = ProbeError.TIMEOUT)
+        val denied = ProbeResult(emptyMap(), 403)
+        val selected = run(listOf(ok, blocked, blocked))
+        assertEquals(AllowlistFinding.SELECTIVE, classifyAllowlist(selected))
+        assertEquals(AllowlistFinding.INSUFFICIENT, classifyAllowlist(selected.copy(
+            route = selected.route.copy(transport = DiagnosticTransport.WIFI))))
+        assertEquals(AllowlistFinding.INSUFFICIENT, classifyAllowlist(selected.copy(samples = selected.samples.dropLast(1))))
+        assertEquals(AllowlistFinding.INSUFFICIENT, classifyAllowlist(run(List(3) { denied })))
+        assertEquals(AllowlistFinding.OFFLINE, classifyAllowlist(run(List(3) { blocked })))
+        assertEquals(AllowlistFinding.REACHABLE, classifyAllowlist(run(List(3) { ok })))
+    }
+
+    private fun run(results: List<ProbeResult>): DiagnosticRun {
+        val groups = List(3) { index -> DiagnosticGroup(List(2) { "site-$index-$it.example" }) }
+        val samples = groups.flatMapIndexed { index, group ->
+            group.resources.flatMap { host -> (1..2).map { DiagnosticSample(index, host, it, results[index]) } }
+        }
+        return DiagnosticRun(0, DiagnosticRoute(DiagnosticTransport.CELLULAR, null, true, emptyList(), false),
+            groups, 2, 3000, 0, ProbeStage.HTTP, ALLOWLIST_PRESET_VERSION, samples, DiagnosticExit.DONE)
     }
 }
