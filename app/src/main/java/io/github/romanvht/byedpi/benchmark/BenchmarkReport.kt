@@ -1,6 +1,5 @@
 package io.github.romanvht.byedpi.benchmark
 
-import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.ByteArrayOutputStream
@@ -13,7 +12,7 @@ internal object BenchmarkReport {
     private const val MANIFEST = "manifest.json"
     private const val CHECKSUMS = "SHA256SUMS.txt"
     private val payloadNames = setOf("scenario.netest", "effective_plan.json", "capabilities.json", "summary.json",
-        "test_results.json", "evidence.json", "timeline.jsonl", "performance.csv", "report.html", "comparison.json")
+        "test_results.json", "evidence.json", "timeline.jsonl", "performance.csv", "report.html", "comparison.json", "measurements.csv")
 
     fun archive(snapshot: BenchmarkSnapshot, compact: Boolean = false, baseline: BenchmarkSnapshot? = null): ByteArray {
         check(snapshot.terminal)
@@ -25,7 +24,13 @@ internal object BenchmarkReport {
             "partial" to (snapshot.state != BenchmarkState.COMPLETED || snapshot.results.any { it.status == Verdict.ABORTED }),
             "scenarioHash" to snapshot.scenarioHash, "effectivePlanHash" to plan.benchmarkHash(),
             "capabilitiesHash" to capabilities.benchmarkHash(), "build" to snapshot.build,
-            "startedAtUtc" to snapshot.startedAtUtc, "endedAtUtc" to snapshot.endedAtUtc, "contexts" to emptyList<Any>(),
+            "startedAtUtc" to snapshot.startedAtUtc, "endedAtUtc" to snapshot.endedAtUtc, "contexts" to snapshot.results.mapNotNull { result ->
+                result.contextId?.let { id ->
+                    mapOf("contextId" to id, "networkType" to "offline", "operatorAlias" to null,
+                        "routeId" to "loopback-socks", "strategyId" to "controlled-relative-args", "profileId" to "local-control",
+                        "catalogVersion" to null, "verifiedRoute" to (result.status == Verdict.PASS))
+                }
+            },
             "counts" to snapshot.counts(), "results" to snapshot.results, "metrics" to snapshot.metrics,
             "warnings" to snapshot.warnings,
         )
@@ -39,6 +44,9 @@ internal object BenchmarkReport {
             benchmarkJson.toJson(it)
         }.toByteArray()
         if (!compact && snapshot.metrics.isNotEmpty()) files["performance.csv"] = performanceCsv(snapshot)
+        if (!compact && snapshot.plan.report.rawMeasurements && snapshot.results.any { it.contextId != null }) {
+            files["measurements.csv"] = measurementsCsv(snapshot)
+        }
         baseline?.let { files["comparison.json"] = json(compare(it, snapshot)) }
         files[MANIFEST] = json(mapOf(
             "schemaVersion" to 1, "runId" to snapshot.runId, "build" to snapshot.build,
@@ -47,7 +55,11 @@ internal object BenchmarkReport {
             "scenarioHash" to snapshot.scenarioHash, "effectivePlanHash" to plan.benchmarkHash(),
             "scenarioRedacted" to true, "scenarioRepresentationHash" to scenario.benchmarkHash(),
             "files" to files.map { (name, bytes) -> mapOf("path" to name, "sizeBytes" to bytes.size, "sha256" to bytes.benchmarkHash()) },
-            "unavailable" to mapOf("measurements.csv" to "NO_LIVE_PROBES", "engine_events.jsonl" to "NO_NATIVE_WORKER",
+            "unavailable" to mapOf("measurements.csv" to when {
+                files.containsKey("measurements.csv") -> "INCLUDED"
+                snapshot.results.any { it.contextId != null } -> "OMITTED_LOCAL_LOOPBACK_IN_EVIDENCE"
+                else -> "NO_NETWORK_PROBES"
+            }, "engine_events.jsonl" to "ATTEMPTS_AND_WORKER_EVIDENCE_RECORDED_SEPARATELY",
                 "memory_events.jsonl" to "ISOLATED_ASSERTIONS_IN_EVIDENCE", "exceptions.txt" to "RAW_STACKS_EXCLUDED_FOR_PRIVACY",
                 "screenshots" to "SCREENSHOTS_EXCLUDED_FOR_PRIVACY", "timeline.jsonl" to if (omitTimeline) "OMITTED" else "INCLUDED",
                 "performance.csv" to if (files.containsKey("performance.csv")) "INCLUDED" else "OMITTED"),
@@ -60,7 +72,7 @@ internal object BenchmarkReport {
         val archive = ByteArrayOutputStream().use { output ->
             ZipOutputStream(output).use { zip ->
                 files.forEach { (name, bytes) ->
-                    zip.putNextEntry(ZipEntry(name))
+                    zip.putNextEntry(ZipEntry(name).apply { time = 0L })
                     zip.write(bytes)
                     zip.closeEntry()
                 }
@@ -92,8 +104,10 @@ internal object BenchmarkReport {
         val rows = (baseline.keys + current.keys).map { id ->
             val old = baseline[id]
             val now = current[id]
-            val fixtureSame = old?.attempts?.lastOrNull()?.attemptId?.let(previousEvidence::get)?.fixture ==
-                now?.attempts?.lastOrNull()?.attemptId?.let(currentEvidence::get)?.fixture
+            val oldEvidence = old?.attempts?.lastOrNull()?.attemptId?.let(previousEvidence::get)
+            val newEvidence = now?.attempts?.lastOrNull()?.attemptId?.let(currentEvidence::get)
+            fun identity(evidence: BenchmarkEvidence?) = evidence?.metadata?.get("controlId") ?: evidence?.fixture
+            val fixtureSame = identity(oldEvidence) == identity(newEvidence)
             val comparable = differences.isEmpty() && old != null && now != null &&
                 old.action == now.action && old.actionVersion == now.actionVersion && fixtureSame &&
                 old.assertions.map { it.testId to it.testVersion } == now.assertions.map { it.testId to it.testVersion }
@@ -111,7 +125,15 @@ internal object BenchmarkReport {
     }
 
     fun verify(bytes: ByteArray): Boolean = runCatching {
-        require(bytes.size <= BenchmarkRunner.REPORT_HARD_LIMIT)
+        require(bytes.size in 22..BenchmarkRunner.REPORT_HARD_LIMIT)
+        val end = bytes.size - 22
+        val directoryTrailer = java.nio.ByteBuffer.wrap(bytes, end, 22).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        require(directoryTrailer.int == 0x06054b50)
+        directoryTrailer.position(end + 12)
+        val directorySize = directoryTrailer.int.toLong()
+        val directoryOffset = directoryTrailer.int.toLong()
+        require(directorySize > 0 && directoryOffset > 0 && directorySize + directoryOffset == end.toLong())
+        require(directoryTrailer.short.toInt() == 0)
         val files = linkedMapOf<String, ByteArray>()
         var expanded = 0
         ZipInputStream(bytes.inputStream()).use { source ->
@@ -156,7 +178,14 @@ internal object BenchmarkReport {
         require(results.map { it.asJsonObject.string("stepId") }.sorted() == steps.sorted())
         val counts = summary.getAsJsonObject("counts")
         require(results.size() == counts.get("planned").asInt)
-        val refs = evidence.map { it.asJsonObject.string("recordId") }
+        val refs = evidence.associate { it.asJsonObject.string("recordId") to it.asJsonObject.string("testId") }
+        require(refs.size == evidence.size())
+        files["timeline.jsonl"]?.let {
+            read("timeline.jsonl").lineSequence().filter(String::isNotEmpty).forEachIndexed { index, entry ->
+                val event = JsonParser.parseString(entry).asJsonObject
+                require(event.get("seq").asInt == index + 1 && event.string("runId") == summary.string("runId"))
+            }
+        }
         for (verdict in Verdict.entries) require(counts.get(verdict.name).asInt ==
             results.count { it.asJsonObject.string("status") == verdict.name })
         for (item in results) {
@@ -168,8 +197,13 @@ internal object BenchmarkReport {
             for (assertion in assertions.map { it.asJsonObject }) {
                 val found = assertion.getAsJsonArray("evidence")
                 require(found.size() > 0 && found.all {
-                    it.asJsonObject.string("path") == "evidence.json" && it.asJsonObject.string("recordId") in refs
+                    it.asJsonObject.string("path") == "evidence.json" &&
+                        refs[it.asJsonObject.string("recordId")] == assertion.string("testId")
                 })
+                val verdict = assertion.string("status")
+                if (verdict == Verdict.PASS.name || verdict == Verdict.FAIL.name) {
+                    require((assertion.get("expected") == assertion.get("actual")) == (verdict == Verdict.PASS.name))
+                }
             }
         }
         true
@@ -208,6 +242,23 @@ internal object BenchmarkReport {
             append("</tr>")
         }
         append("</tbody></table></html>")
+    }.toByteArray()
+
+    private fun measurementsCsv(snapshot: BenchmarkSnapshot) = buildString {
+        appendLine("runId,stepId,attemptId,probeId,contextId,targetId,method,stage,responseCode,latencyMs,timeoutMs,validity,reasonCode,routeId,workerId,timestampUtc,elapsedMs")
+        val evidence = snapshot.raw.associateBy(BenchmarkEvidence::recordId)
+        for (result in snapshot.results) {
+            val context = result.contextId ?: continue
+            for (attempt in result.attempts) {
+                val record = evidence[attempt.attemptId]?.fixture?.asJsonObject ?: continue
+                val event = snapshot.events.lastOrNull { it.attemptId == attempt.attemptId }
+                fun field(key: String) = record.get(key)?.takeUnless { it.isJsonNull }?.asString.orEmpty()
+                appendLine(listOf(snapshot.runId, result.stepId, attempt.attemptId, "${attempt.attemptId}-probe",
+                    context, field("targetId"), field("method"), "SOCKS_HTTP", field("httpStatus"), field("latencyMs"),
+                    field("timeoutMs"), field("probeSucceeded"), field("failure"), "loopback-socks", field("workerPid"),
+                    event?.timestampUtc, event?.elapsedMs).joinToString(",") { it?.toString().orEmpty() })
+            }
+        }
     }.toByteArray()
 
     private fun performanceCsv(snapshot: BenchmarkSnapshot) = buildString {

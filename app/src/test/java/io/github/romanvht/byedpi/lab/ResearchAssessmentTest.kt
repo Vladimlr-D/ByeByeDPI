@@ -37,6 +37,16 @@ class ResearchAssessmentTest {
         assertEquals(100.0, quick.stability!!, 0.0001)
     }
 
+    @Test fun completeZeroSuccessCycleStillHasZeroScores() {
+        val complete = measure(probe("a", "core", false, 50), probe("a", "core", false, 50))
+        val assessment = complete.assessment()
+        assertEquals(MeasurementValidity.VALID, assessment.validity)
+        assertEquals(0.0, assessment.stability!!, 0.0001)
+        assertEquals(0.0, assessment.availability!!, 0.0001)
+        assertEquals(0.0, assessment.successfulTrialRate!!, 0.0001)
+        assertNull(assessment.latencyP95Ms)
+    }
+
     @Test fun normalizedLatencyAndWeightsChangeComparableRanking() {
         val quick = measure(probe("a", "core", true, 50), probe("a", "core", true, 50))
         val slow = measure(probe("a", "core", true, 4500), probe("a", "core", true, 4500))

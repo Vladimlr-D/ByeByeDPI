@@ -180,6 +180,21 @@ class BenchmarkProtocolTest {
         assertTrue(bytes.contentEquals(disk.original(after.runId).original))
     }
 
+    @Test fun expiredWatchdogAttemptNeverProducesAReportAssertion() = runBlocking {
+        val step = BenchmarkStep("hung", BenchmarkCapability.MEMORY.id, 1, JsonObject(), 1, emptyList())
+        val scenario = fixture().scenario.copy(steps = listOf(step, fixture().scenario.steps.last()))
+        val library = BenchmarkTestLibrary(::asset) {
+            delay(10_000)
+            error("A timed-out check cannot complete")
+        }
+        val result = runner(library).run(BenchmarkScenarioCodec.decode(benchmarkJson.toJson(scenario).byteInputStream()),
+            build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+        assertEquals(listOf(Verdict.ABORTED, Verdict.PASS), result.results.map { it.status })
+        assertEquals("STEP_DEADLINE", result.results.first().reasonCode)
+        assertTrue(result.results.first().assertions.isEmpty())
+        assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(result)))
+    }
+
     private fun readArchive(bytes: ByteArray): Map<String, String> = ZipInputStream(bytes.inputStream()).use { input ->
         buildMap {
             while (true) {

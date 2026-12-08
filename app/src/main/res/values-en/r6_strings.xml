@@ -51,7 +51,7 @@
     <string name="r6_resume">Resume</string>
     <string name="r6_stop">Stop</string>
     <string name="r6_results">Results</string>
-    <string name="r6_rates">Passed %1$d/%2$d planned · %3$d/%4$d evaluated</string>
+    <string name="r6_rates">Passed %1$s planned · %2$s evaluated</string>
     <string name="r6_reason">Reason — %1$s</string>
     <string name="r6_export">Export full ZIP</string>
     <string name="r6_export_compact">Export compact ZIP</string>
@@ -64,4 +64,8 @@
     <string name="r6_delete">Delete report</string>
     <string name="r6_delete_confirm">Delete this session from benchmark history?</string>
     <string name="r6_file_error">Could not process the file or save the result.</string>
+    <string name="r6_resources">Resources and duration</string>
+    <string name="r6_background_unavailable">Android denied the background service. An interrupted process can leave a partial report.</string>
+    <string name="r6_coverage">Requirement coverage</string>
+    <string name="r6_coverage_summary">Supported checks link to %1$d of %2$d criteria from R4 and R5. The open report has evidence linked to %3$d criteria. Full acceptance is assessed separately.</string>
 </resources>

@@ -4,7 +4,7 @@ import android.app.Service
 import android.content.Intent
 import android.os.IBinder
 
-class ByeDpiTestProxyService : Service() {
+open class ByeDpiTestProxyService : Service() {
     private val session by lazy { NativeSession(this) }
 
     override fun onBind(intent: Intent): IBinder? {
@@ -25,3 +25,5 @@ class ByeDpiTestProxyService : Service() {
         super.onDestroy()
     }
 }
+
+class ByeDpiBenchmarkProxyService : ByeDpiTestProxyService()

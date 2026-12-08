@@ -1,0 +1,113 @@
+package io.github.romanvht.byedpi
+
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import io.github.romanvht.byedpi.activities.AppBenchmarkActivity
+import io.github.romanvht.byedpi.activities.LabDashboardActivity
+import io.github.romanvht.byedpi.benchmark.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
+@LooperMode(LooperMode.Mode.PAUSED)
+class AndroidBenchmarkFlowTest {
+    @Test fun benchmarkIsAccessibleFromToolsAndKeepsFiveTabs() {
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val navigation = activity.findViewById<BottomNavigationView>(R.id.lab_navigation)
+            assertEquals(5, navigation.menu.size())
+            navigation.selectedItemId = R.id.lab_data
+            val label = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                .first { it.text == activity.getText(R.string.r6_benchmark) }
+            val row = generateSequence<View>(label) { it.parent as? View }.first { it.isClickable }
+            assertTrue(row.performClick())
+            assertEquals(AppBenchmarkActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
+        }
+    }
+
+    @Test fun productionMemoryAdapterAndSmokeReportRunWithoutChangingWorkingMemory() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val production = File(app.noBackupFilesDir, "adaptive-memory-v1.db")
+        val sentinel = "protected-control".toByteArray()
+        assertFalse(production.exists())
+        production.writeBytes(sentinel)
+        val adapter = BenchmarkApp(app)
+        val asset = { name: String -> app.assets.open("benchmark/$name") }
+        val disk = BenchmarkDisk(File(app.noBackupFilesDir, "benchmark-v1"))
+        val source = BenchmarkRegistry.builtIn("standard", asset)
+        val actualBuild = adapter.build()
+        val hostBuild = actualBuild.copy(apkSha256 = null)
+        val runner = BenchmarkRunner(BenchmarkTestLibrary(asset, verifyMemory = adapter::memory),
+            { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
+        val report = runner.run(source, hostBuild, disk, BenchmarkControl())
+        assertEquals(8, report.results.size)
+        val coverage = adapter.coverage(report)
+        assertEquals(162, coverage.inherited)
+        assertTrue(coverage.linked > 0 && coverage.witnessed > 0)
+        assertTrue(report.results.map { "${it.action}: ${it.reasonCode}" }.toString(),
+            report.results.all { it.status == Verdict.PASS })
+        assertArrayEquals(sentinel, production.readBytes())
+        assertFalse(File(app.noBackupFilesDir, "benchmark-v1/runs/${report.runId}/scratch").exists())
+        val archive = BenchmarkReport.archive(report)
+        assertTrue(BenchmarkReport.verify(archive))
+        val out = File("build/benchmark-r6-evidence").apply { mkdirs() }
+        File(out, "host-standard-report.zip").writeBytes(archive)
+        File(out, "host-capabilities.json").writeBytes(BenchmarkRegistry.export(hostBuild))
+        for (profile in BenchmarkScenarioCodec.profiles) {
+            val plan = BenchmarkRegistry.builtIn(profile, asset)
+            File(out, "builtin-$profile.netest").writeBytes(plan.original)
+        }
+        val onlyCritical = source.scenario.copy(
+            scenarioId = "r6-targeted-storage-and-invalid-v1", name = "R6 — invalid scoring and isolated rollback",
+            profile = "regression", steps = source.scenario.steps.filter {
+                it.id in setOf("T002", "isolation", "memory", "report")
+            },
+        )
+        val targeted = BenchmarkScenarioCodec.decode(benchmarkJson.toJson(onlyCritical).byteInputStream())
+        val regression = runner.run(targeted, hostBuild, disk, BenchmarkControl())
+        assertEquals(4, regression.counts().getValue("PASS"))
+        File(out, "targeted-storage-and-invalid.netest").writeBytes(targeted.original)
+        File(out, "host-targeted-report.zip").writeBytes(BenchmarkReport.archive(regression))
+        assertEquals(setOf(report.runId, regression.runId), disk.history().map { it.runId }.toSet())
+    }
+
+    @Test fun activityRetainsSelectedPlanThroughRecreation() {
+        val app = RuntimeEnvironment.getApplication()
+        Robolectric.buildActivity(AppBenchmarkActivity::class.java).setup().use { controller ->
+            val benchmark = BenchmarkApp.get(app)
+            benchmark.useBuiltIn("quick")
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (benchmark.state.value.imported == null && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(8)
+            }
+            assertNotNull(benchmark.state.value.imported)
+            benchmark.selection(setOf("T002"))
+            shadowOf(Looper.getMainLooper()).idle()
+            controller.recreate()
+            assertEquals(setOf("T002"), benchmark.state.value.selected)
+            val root = controller.get().window.decorView
+            assertTrue(descendants(root).filterIsInstance<TextView>().any {
+                it.text == controller.get().getText(R.string.r6_start)
+            })
+        }
+    }
+
+    private fun descendants(view: View): Sequence<View> = sequence {
+        yield(view)
+        if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
+    }
+}

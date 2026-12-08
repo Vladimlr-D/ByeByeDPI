@@ -9,6 +9,7 @@ import java.io.InputStream
 /** Inputs are selected from app assets. Scenario data cannot define an oracle or supply an executable target. */
 internal class BenchmarkTestLibrary(
     private val asset: (String) -> InputStream,
+    private val verifyListener: suspend () -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
     private val verifyMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
 ) {
     suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox): Observation =
@@ -16,6 +17,7 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.SCORING -> score(fixture(step), step.params.string("fixtureId"))
             BenchmarkCapability.WHITELIST -> whitelist(fixture(step))
             BenchmarkCapability.ISOLATION -> sandbox.verifyIsolation()
+            BenchmarkCapability.LISTENER -> verifyListener()
             BenchmarkCapability.REPORT -> BenchmarkReport.verifyTestArchive()
             BenchmarkCapability.MEMORY -> verifyMemory(sandbox)
             BenchmarkCapability.DNS -> dns()

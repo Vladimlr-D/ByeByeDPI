@@ -66,9 +66,9 @@ internal enum class BenchmarkCapability(
     PARSER("engine.verify_parser", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
         listOf("engine.parser.v1"), listOf("R5-ENGINE-PARSER")),
     LISTENER("engine.verify_listener", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
-        emptyList(), listOf("R5-ENGINE-LISTENER"),
+        listOf("engine.listener.loopback.v1"), listOf("R6-ENGINE-01", "R5-ENGINE-LISTENER"),
         mapOf("profileId" to BenchmarkParam.Choice(listOf("local-control"))),
-        reason = "ANDROID_ISOLATED_WORKER_PROOF_REQUIRED", prerequisites = listOf("isolated-worker", "network-arbiter")),
+        prerequisites = listOf("android-dedicated-worker", "vpn-and-research-idle", "local-loopback")),
     ROUTE("monitor.verify_route", EvidenceLevel.LIVE, SafetyClass.LIVE_READ_ONLY,
         emptyList(), listOf("R5-SCORE-CONTROL"),
         mapOf("profileId" to BenchmarkParam.Choice(listOf("selected-strategy"))), reason = "VERIFIED_ACTIVE_ROUTE_REQUIRED",
@@ -86,6 +86,8 @@ internal enum class BenchmarkCapability(
 
     val actionVersion = 1
     val supported get() = reason == null
+    val probeLimit get() = if (this == LISTENER) 1 else 0
+    val trafficLimit get() = if (this == LISTENER) 8192 else 0
 
     fun validate(value: JsonObject, timeout: Int) {
         guard(timeout <= timeoutLimit, "ACTION_TIMEOUT_LIMIT")
@@ -101,7 +103,7 @@ internal enum class BenchmarkCapability(
             "required" to params.keys, "additionalProperties" to false),
         "fixtureIds" to ((params["fixtureId"] as? BenchmarkParam.Choice)?.values ?: emptyList<String>()),
         "testIds" to testIds, "criterionIds" to criterionIds, "prerequisites" to prerequisites,
-        "limits" to BenchmarkBudgets(timeoutLimit, 0, 0, BenchmarkRunner.REPORT_HARD_LIMIT),
+        "limits" to BenchmarkBudgets(timeoutLimit, probeLimit, trafficLimit, BenchmarkRunner.REPORT_HARD_LIMIT),
     )
 }
 
@@ -142,7 +144,9 @@ internal object BenchmarkRegistry {
         }
         val original = smoke.scenario.copy(
             scenarioId = "r6-builtin-$profile-v1", name = profile, profile = profile,
-            budgets = BenchmarkBudgets(if (profile == "load") 3600 else 240, 0, 0, 16 * 1024 * 1024),
+            budgets = BenchmarkBudgets(if (profile == "load") 3600 else 240,
+                steps.sumOf { find(it.action)?.probeLimit ?: 0 }, steps.sumOf { find(it.action)?.trafficLimit ?: 0 },
+                16 * 1024 * 1024),
             steps = steps,
         )
         return BenchmarkScenarioCodec.decode(benchmarkJson.toJson(original).byteInputStream())

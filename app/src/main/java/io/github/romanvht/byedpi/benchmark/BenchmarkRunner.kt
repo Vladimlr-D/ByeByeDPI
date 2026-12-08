@@ -118,6 +118,7 @@ internal class BenchmarkRunner(
     private val library: BenchmarkTestLibrary,
     private val milliseconds: () -> Long,
     private val wallTime: () -> Long,
+    private val checkRuntime: () -> String? = { null },
     private val measureResources: () -> List<BenchmarkMetric> = { emptyList() },
 ) {
     suspend fun run(
@@ -145,7 +146,11 @@ internal class BenchmarkRunner(
         val limit = effective.budgets.maxDurationSeconds * 1000L
         val minimumReport = requiredReportBytes(effective.steps.size)
         if (effective.budgets.maxReportBytes < minimumReport) throw BenchmarkBlocked("REPORT_BUDGET_TOO_SMALL")
-        val sandbox = store.create(uuid, imported.original, effective.budgets.maxReportBytes)
+        val sandbox = withContext(NonCancellable) {
+            store.create(uuid, imported.original, effective.budgets.maxReportBytes)
+        }
+        var probeReservation = 0
+        var trafficReservation = 0
         var snapshot = BenchmarkSnapshot(uuid, BenchmarkState.RUNNING, effective, imported.hash, build, isoTime(),
             selectedStepIds = activeSelection)
 
@@ -166,6 +171,7 @@ internal class BenchmarkRunner(
 
         suspend fun stoppedOrDeadline(): String? {
             if (control.stopped) return "USER_STOP"
+            checkRuntime()?.let { return it }
             if (elapsed() >= limit) return "SESSION_DEADLINE"
             if (control.paused) {
                 event("paused", next = snapshot.copy(state = BenchmarkState.PAUSED))
@@ -179,7 +185,7 @@ internal class BenchmarkRunner(
 
         try {
             event("start")
-            event("preflight", reason = "OFFLINE_SANDBOX_ONLY")
+            event("preflight", reason = "PRIVATE_STORAGE_AVAILABLE")
             for (step in effective.steps) {
                 val reason = stoppedOrDeadline()
                 if (reason != null) {
@@ -192,6 +198,9 @@ internal class BenchmarkRunner(
                     step.dependsOn.any { id -> snapshot.results.none { it.stepId == id && it.status == Verdict.PASS } } ->
                         step.result(Verdict.BLOCKED, "PREREQUISITE_NOT_PASSED")
                     !capability.supported -> step.result(Verdict.BLOCKED, capability.reason)
+                    probeReservation + capability.probeLimit > effective.budgets.maxProbes ||
+                        trafficReservation + capability.trafficLimit > effective.budgets.maxTrafficBytes ->
+                        step.result(Verdict.BLOCKED, "NETWORK_BUDGET_TOO_SMALL")
                     else -> null
                 }
                 if (preliminary != null) {
@@ -199,6 +208,8 @@ internal class BenchmarkRunner(
                         next = snapshot.copy(results = snapshot.results + preliminary))
                     continue
                 }
+                probeReservation += capability.probeLimit
+                trafficReservation += capability.trafficLimit
                 val attemptId = UUID.randomUUID().toString()
                 val attemptStarted = elapsed()
                 event("attempt_start", step, attemptId, next = snapshot.copy(activeStep = step, activeAttempt = attemptId))
@@ -220,7 +231,7 @@ internal class BenchmarkRunner(
                             observation.expected, observation.actual, mismatch, listOf(ref))
                         step.result(verdict, mismatch, duration, BenchmarkAttempt(
                             attemptId, verdict, duration, mismatch, listOf(ref), listOf(assertion),
-                        ))
+                        )).copy(contextId = if (capability == BenchmarkCapability.LISTENER) "loopback-${step.id}" else null)
                     }
                 } catch (blocked: BenchmarkBlocked) {
                     val duration = elapsed() - attemptStarted

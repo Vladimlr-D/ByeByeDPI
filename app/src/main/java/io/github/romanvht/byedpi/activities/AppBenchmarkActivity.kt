@@ -80,7 +80,7 @@ class AppBenchmarkActivity : BaseActivity() {
                 ui.add(this, ui.label(getString(R.string.r6_build, BuildConfig.VERSION_CODE,
                     Build.MODEL.orEmpty(), Build.VERSION.SDK_INT), 12, R.color.lab_muted), 2)
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(8) })
-            addView(guideHelp(this@AppBenchmarkActivity, "app-benchmark"), LinearLayout.LayoutParams(ui.dp(50), -2))
+            addView(guideHelp(this@AppBenchmarkActivity, "app_benchmark"), LinearLayout.LayoutParams(ui.dp(50), -2))
         })
         ui.add(top, ui.label(getString(R.string.r6_context, currentNetwork(), connectionState()), 12, R.color.lab_muted), 3)
         ui.add(board, top)
@@ -150,7 +150,8 @@ class AppBenchmarkActivity : BaseActivity() {
             val rows = report.counts()
             val passed = rows.getValue("PASS")
             val resolved = passed + rows.getValue("FAIL")
-            ui.add(results, ui.label(getString(R.string.r6_rates, passed, planned, passed, resolved), 13), 4)
+            val evaluated = if (resolved > 0) "$passed/$resolved" else "—"
+            ui.add(results, ui.label(getString(R.string.r6_rates, "$passed/$planned", evaluated), 13), 4)
             ui.add(results, ui.label(Verdict.entries.joinToString(" · ") { "${it.name} ${rows.getValue(it.name)}" }, 13), 4)
             report.results.takeLast(4).forEach { row ->
                 ui.add(results, ui.actionRow(R.drawable.ic_description, row.action, row.reasonCode?.let(::noticeText), row.status.name) {
@@ -159,6 +160,9 @@ class AppBenchmarkActivity : BaseActivity() {
             }
             if (report.results.size > 4) ui.add(results, button(R.string.r6_steps) { selectResult(report) })
             if (report.terminal && !state.running) {
+                if (report.metrics.isNotEmpty()) ui.add(results, button(R.string.r6_resources) {
+                    showJson(getString(R.string.r6_resources), report.metrics)
+                })
                 ui.add(results, button(R.string.r6_export) { exportReport(report, false) })
                 ui.add(results, button(R.string.r6_export_compact) { exportReport(report, true) })
                 ui.add(results, button(R.string.r6_share) { share(report) })
@@ -169,6 +173,14 @@ class AppBenchmarkActivity : BaseActivity() {
                 }
             }
         }
+        ui.add(right, button(R.string.r6_coverage) {
+            action {
+                val proof = benchmark.coverage(report)
+                AlertDialog.Builder(this@AppBenchmarkActivity).setTitle(R.string.r6_coverage)
+                    .setMessage(getString(R.string.r6_coverage_summary, proof.linked, proof.inherited, proof.witnessed))
+                    .setPositiveButton(android.R.string.ok, null).show()
+            }
+        }, 8)
         ui.add(right, button(R.string.r6_history, enabled = state.history.isNotEmpty() && !state.running) {
             history(state.history)
         }, 8)
@@ -258,7 +270,7 @@ class AppBenchmarkActivity : BaseActivity() {
                     when (action) {
                         0 -> benchmark.showHistory(row)
                         1 -> benchmark.selectBaseline(row)
-                        2 -> benchmark.restoreScenario(row.runId)
+                        2 -> benchmark.restoreScenario(row)
                         3 -> AlertDialog.Builder(this).setMessage(R.string.r6_delete_confirm)
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(R.string.r6_delete) { _, _ -> benchmark.delete(row) }.show()
@@ -318,6 +330,7 @@ class AppBenchmarkActivity : BaseActivity() {
         "LOW_STORAGE" -> getString(R.string.r6_low_storage)
         "REPORT_BUDGET_TOO_SMALL" -> getString(R.string.r6_low_report)
         "HISTORY_QUOTA" -> getString(R.string.r6_history_full)
+        "ANDROID_BACKGROUND_UNAVAILABLE" -> getString(R.string.r6_background_unavailable)
         else -> code
     }
 

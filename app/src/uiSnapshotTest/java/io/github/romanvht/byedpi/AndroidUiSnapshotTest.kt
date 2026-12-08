@@ -96,6 +96,7 @@ class AndroidUiSnapshotTest {
                 "test" to Intent(application, TestActivity::class.java),
                 "domains" to Intent(application, TestSettingsActivity::class.java).putExtra("open_fragment", "domain_lists"),
                 "analytics" to Intent(application, ConnectionAnalyticsActivity::class.java),
+                "app-benchmark" to Intent(application, io.github.romanvht.byedpi.activities.AppBenchmarkActivity::class.java),
                 "data" to Intent(application, DataManagerActivity::class.java),
                 "vpn" to Intent(application, ConnectionControlsActivity::class.java),
                 "diagnostics" to Intent(application, ToolsDetailsActivity::class.java),

@@ -271,8 +271,8 @@
     }
   },
   {
-    "id": "app-benchmark",
-    "category": "tools",
+    "id": "app_benchmark",
+    "category": "tests",
     "terms": [
       ".netest",
       "fixture",

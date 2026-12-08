@@ -38,7 +38,7 @@
     <string name="r6_load_consent">Профиль повторяет доступные проверки в изолированном контексте. Возможна дополнительная нагрузка на процессор. Сессию можно остановить.</string>
     <string name="r6_progress">Ход проверки</string>
     <string name="r6_empty_run">Сессия ещё не запускалась</string>
-    <string name="r6_progress_count">Выполнено шагов %1$d из %2$d</string>
+    <string name="r6_progress_count">Результаты по шагам %1$d из %2$d</string>
     <string name="r6_preflight">Проверка условий запуска</string>
     <string name="r6_pausing">Пауза после текущего шага</string>
     <string name="r6_paused">На паузе</string>
@@ -51,7 +51,7 @@
     <string name="r6_resume">Продолжить</string>
     <string name="r6_stop">Стоп</string>
     <string name="r6_results">Результаты</string>
-    <string name="r6_rates">Пройдено %1$d/%2$d по плану · %3$d/%4$d среди проверенных</string>
+    <string name="r6_rates">Пройдено %1$s по плану · %2$s среди проверенных</string>
     <string name="r6_reason">Причина — %1$s</string>
     <string name="r6_export">Экспорт полного ZIP</string>
     <string name="r6_export_compact">Экспорт компактного ZIP</string>
@@ -64,4 +64,8 @@
     <string name="r6_delete">Удалить отчёт</string>
     <string name="r6_delete_confirm">Удалить выбранную сессию из истории бенчмарка?</string>
     <string name="r6_file_error">Не удалось обработать файл или сохранить результат.</string>
+    <string name="r6_resources">Ресурсы и длительность</string>
+    <string name="r6_background_unavailable">Android не разрешил фоновый запуск. При закрытии процесса доступен частичный отчёт.</string>
+    <string name="r6_coverage">Покрытие требований</string>
+    <string name="r6_coverage_summary">Поддерживаемые проверки связаны с %1$d из %2$d критериев R4 и R5. В открытом результате есть доказательства по %3$d связанным критериям. Полнота каждого критерия подтверждается отдельно.</string>
 </resources>

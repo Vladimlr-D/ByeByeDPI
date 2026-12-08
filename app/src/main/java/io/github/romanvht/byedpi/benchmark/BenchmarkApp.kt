@@ -1,6 +1,8 @@
 package io.github.romanvht.byedpi.benchmark
 
 import android.app.Application
+import android.content.Intent
+import android.os.BatteryManager
 import android.net.Uri
 import android.os.Build
 import android.os.Debug
@@ -8,6 +10,7 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import androidx.core.content.FileProvider
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.lab.*
@@ -37,6 +40,8 @@ internal data class BenchmarkUiState(
     val selected: Set<String>? = null,
 )
 
+internal data class BenchmarkCoverage(val inherited: Int, val linked: Int, val witnessed: Int)
+
 internal class BenchmarkApp(private val app: Application) {
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private val disk = BenchmarkDisk(File(app.noBackupFilesDir, "benchmark-v1"))
@@ -61,16 +66,32 @@ internal class BenchmarkApp(private val app: Application) {
         BenchmarkScenarioCodec.decode(input)
     }
 
-    fun restoreScenario(id: String) {
+    fun restoreScenario(report: BenchmarkSnapshot) {
         if (state.value.running) return
         scope.launch {
             try {
-                val imported = disk.original(id)
-                model.update { if (it.running) it else it.copy(imported = imported, notice = null, selected = null) }
+                val imported = disk.original(report.runId)
+                check(imported.hash == report.scenarioHash)
+                val selected = report.selectedStepIds?.let { saved ->
+                    imported.scenario.steps.zip(imported.sanitized().steps)
+                        .filter { (_, alias) -> alias.id in saved }.map { (original, _) -> original.id }.toSet()
+                }
+                model.update { if (it.running) it else it.copy(imported = imported, notice = null, selected = selected) }
             } catch (_: Exception) {
                 notice("FILE_UNAVAILABLE")
             }
         }
+    }
+
+    suspend fun coverage(report: BenchmarkSnapshot?): BenchmarkCoverage = withContext(Dispatchers.IO) {
+        val inherited = asset("inherited-criteria.txt").bufferedReader().useLines { it.toSet() }
+        val mapping = BenchmarkCapability.entries.filter { it.supported }.associate { action ->
+            action.id to action.criterionIds.filter(inherited::contains)
+        }
+        val linked = mapping.values.flatten().toSet()
+        val witnessed = report?.results.orEmpty().filter { it.assertions.isNotEmpty() }
+            .flatMap { row -> mapping[row.action].orEmpty() }.toSet()
+        BenchmarkCoverage(inherited.size, linked.size, witnessed.size)
     }
 
     private fun load(load: () -> ImportedBenchmark) {
@@ -94,19 +115,29 @@ internal class BenchmarkApp(private val app: Application) {
         model.update { if (it.running) it else it.copy(selected = ids?.toSet()) }
     }
 
-    fun start() {
+    fun start(foreground: Boolean = true) {
         val displayed = state.value
         val scenario = displayed.imported ?: return
         if (displayed.running || running?.isActive == true || importing?.isActive == true) return
         val decision = BenchmarkControl()
         control = decision
         model.update { it.copy(running = true, current = null, transition = "PREFLIGHT", notice = null) }
+        if (foreground) {
+            try {
+                ContextCompat.startForegroundService(app, Intent(app, BenchmarkForegroundService::class.java))
+            } catch (_: Exception) {
+                noticeForegroundUnavailable()
+            }
+        }
         running = scope.launch {
             try {
                 recovery.await()
                 val startCpu = Process.getElapsedCpuTime()
-                val runner = BenchmarkRunner(BenchmarkTestLibrary(::asset) { sandbox -> memory(sandbox) },
-                    SystemClock::elapsedRealtime, System::currentTimeMillis) { resources(startCpu) }
+                val runner = BenchmarkRunner(BenchmarkTestLibrary(::asset, { verifyBenchmarkListener(app) }) { sandbox -> memory(sandbox) },
+                    SystemClock::elapsedRealtime, System::currentTimeMillis,
+                    checkRuntime = { if (scenario.scenario.profile == "load") unsafeForLoad() else null },
+                    measureResources = { resources(startCpu) },
+                )
                 val report = runner.run(scenario, build(), disk, decision, displayed.selected) { point ->
                     model.update {
                         val transition = when {
@@ -228,6 +259,16 @@ internal class BenchmarkApp(private val app: Application) {
         return value
     }
 
+    fun noticeForegroundUnavailable() = notice("ANDROID_BACKGROUND_UNAVAILABLE")
+
+    private fun unsafeForLoad(): String? {
+        val battery = app.getSystemService(BatteryManager::class.java)?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        if (battery != null && battery in 0..10) return "BATTERY_TOO_LOW"
+        val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            app.getSystemService(PowerManager::class.java)?.currentThermalStatus else null
+        return if (thermal != null && thermal >= PowerManager.THERMAL_STATUS_SEVERE) "THERMAL_LIMIT" else null
+    }
+
     private fun resources(startCpu: Long): List<BenchmarkMetric> {
         val heap = Runtime.getRuntime()
         val pss = Debug.getPss().takeIf { it > 0 }
@@ -244,7 +285,7 @@ internal class BenchmarkApp(private val app: Application) {
         )
     }
 
-    private suspend fun memory(sandbox: BenchmarkSandbox): Observation {
+    internal suspend fun memory(sandbox: BenchmarkSandbox): Observation {
         val store = AdaptiveMemoryStore.benchmark(app, sandbox.memoryFile())
         val productionRejected = runCatching {
             AdaptiveMemoryStore.benchmark(app, File(app.noBackupFilesDir, "adaptive-memory-v1.db"))

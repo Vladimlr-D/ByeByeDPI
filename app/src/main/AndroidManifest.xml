@@ -138,6 +138,16 @@
             android:exported="false" />
 
         <service
+            android:name=".services.ByeDpiBenchmarkProxyService"
+            android:process=":benchmark_native"
+            android:exported="false" />
+
+        <service
+            android:name=".benchmark.BenchmarkForegroundService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false" />
+
+        <service
             android:name=".services.TestService"
             android:foregroundServiceType="dataSync"
             android:exported="false" />
