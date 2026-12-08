@@ -238,7 +238,11 @@ class LabDashboardActivity : BaseActivity() {
         val isDns = section == R.id.ne_dns_tab
         dnsHost.isVisible = isDns
         scroll.isVisible = !isDns
-        toolbar.logo = if (isDns || section == R.id.lab_home) getDrawable(R.drawable.netevolve_mark) else null
+        toolbar.logo = when {
+            isDns -> getDrawable(R.drawable.netevolve_dns_mark)
+            section == R.id.lab_home -> getDrawable(R.drawable.netevolve_mark)
+            else -> null
+        }
         toolbar.navigationIcon = if (isDns) getDrawable(R.drawable.ic_r2_library_back) else null
         toolbar.navigationContentDescription = if (isDns) getText(R.string.r5_dns_back) else null
         toolbar.setNavigationOnClickListener {

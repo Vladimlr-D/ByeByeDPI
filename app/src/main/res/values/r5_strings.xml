@@ -54,4 +54,8 @@
     <string name="r5_theme_light">Светлая</string>
     <string name="r5_theme_dark">Тёмная</string>
     <string name="r5_dns_start">Запустить тест</string>
+    <string name="r5_dns_latency_title">Задержка каждого запроса</string>
+    <string name="r5_dns_latency_legend">Логарифмическая шкала, мс · ● Запрос · │ P50 · ▼ P95</string>
+    <string name="r5_dns_latency_row">%1$s, %2$s. P50: %3$s. P95: %4$s. Открыть детали</string>
+    <string name="r5_dns_latency_failed">Запросы без адресного ответа: %1$d</string>
 </resources>

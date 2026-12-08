@@ -54,4 +54,8 @@
     <string name="r5_theme_light">Light</string>
     <string name="r5_theme_dark">Dark</string>
     <string name="r5_dns_start">Run test</string>
+    <string name="r5_dns_latency_title">Latency of each query</string>
+    <string name="r5_dns_latency_legend">Log scale, ms · ● Query · │ P50 · ▼ P95</string>
+    <string name="r5_dns_latency_row">%1$s, %2$s. P50: %3$s. P95: %4$s. Open details</string>
+    <string name="r5_dns_latency_failed">Queries without an address answer: %1$d</string>
 </resources>

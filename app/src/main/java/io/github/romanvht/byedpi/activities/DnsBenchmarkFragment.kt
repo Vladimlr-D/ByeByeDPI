@@ -68,6 +68,7 @@ class DnsBenchmarkFragment : Fragment() {
     private lateinit var selectors: LinearLayout
     private lateinit var resultList: LinearLayout
     private lateinit var graphSummary: LinearLayout
+    private lateinit var graphLegend: TextView
     private lateinit var presetButtons: Map<Int, MaterialButton>
     private lateinit var reset: MaterialButton
     private lateinit var plan: TextView
@@ -293,15 +294,16 @@ class DnsBenchmarkFragment : Fragment() {
         status = panel.label("", 14)
         failure = panel.label("", 14, R.color.lab_muted).apply { isVisible = false }
         graphSummary = column().also { panel.addView(it) }
-        panel.addView(row().apply {
+        val chart = panel.card(getString(R.string.r5_dns_latency_title), 16)
+        chart.addView(row().apply {
             csv = action("CSV", true) { export(false) }
             json = action("JSON", true) { export(true) }
             spinner(resources.getStringArray(R.array.r2_dns_sorts).toList())
                 .onItemSelectedListener = selection { sortBy = it; renderResults(model.run.value) }
         })
-        panel.label(getString(R.string.r2_dns_log_axis), 12, R.color.lab_muted)
         resultList = column()
-        panel.addView(resultList)
+        chart.addView(resultList)
+        graphLegend = chart.label(getString(R.string.r5_dns_latency_legend), 11, R.color.lab_muted)
     }
 
     private fun markPreset() {
@@ -510,6 +512,7 @@ class DnsBenchmarkFragment : Fragment() {
         csv.isEnabled = run != null && !running
         json.isEnabled = csv.isEnabled
         resultList.removeAllViews()
+        graphLegend.isVisible = run != null
         graphSummary.removeAllViews()
         if (run == null) {
             status.setText(R.string.r2_dns_empty)
@@ -535,17 +538,41 @@ class DnsBenchmarkFragment : Fragment() {
         }
         renderOverview(rows, measured.size, run.config.plannedMain)
 
+        val scaleEnd = rows.maxOfOrNull { (_, summary) -> summary.addresses.maxOfOrNull { it.elapsedMs } ?: 0L } ?: 0L
+        if (scaleEnd > 0) resultList.addView(row().apply {
+            addView(View(context), LinearLayout.LayoutParams(0, 0, 38f))
+            addView(DnsDistributionView(context, null, scaleEnd), LinearLayout.LayoutParams(0, dp(22), 43f))
+            addView(percentileColumns("P50", "P95"), LinearLayout.LayoutParams(0, -2, 19f))
+        })
         for ((endpoint, summary) in ranked) {
-            val card = resultList.card(endpointLabel(endpoint))
+            val card = column()
             val stats = summary.latency
-            card.label(listOf(stats?.let { getString(R.string.lab_dns_percentiles, it.p50Ms, it.p95Ms) } ?: "—",
-                percent(summary.reliability),
-                getString(R.string.r2_diag_count, summary.addresses.size, summary.measurements.size)).joinToString(" · "), 14)
-            if (stats != null) card.addView(DnsDistributionView(requireContext(), summary), LinearLayout.LayoutParams(-1, dp(58)))
-            if (summary.measurements.isNotEmpty()) card.action(getString(R.string.r2_dns_domains), false) {
-                if (!openEndpoints.add(endpoint.id)) openEndpoints.remove(endpoint.id)
-                renderResults(run)
+            val header = row().apply {
+                minimumHeight = dp(50)
+                addView(column().apply {
+                    label(endpoint.provider, 13).setTypeface(null, android.graphics.Typeface.BOLD)
+                    label(endpointLabel(endpoint), 11, R.color.lab_muted)
+                }, LinearLayout.LayoutParams(0, -2, 38f))
+                addView(DnsDistributionView(context, summary, scaleEnd), LinearLayout.LayoutParams(0, dp(44), 43f))
+                addView(percentileColumns(stats?.p50Ms?.toString() ?: "—", stats?.p95Ms?.toString() ?: "—"),
+                    LinearLayout.LayoutParams(0, -2, 19f))
+                if (summary.measurements.isNotEmpty()) {
+                    contentDescription = getString(R.string.r5_dns_latency_row, endpoint.provider,
+                        endpointLabel(endpoint), stats?.p50Ms?.toString() ?: "—", stats?.p95Ms?.toString() ?: "—")
+                    setOnClickListener {
+                        if (!openEndpoints.add(endpoint.id)) openEndpoints.remove(endpoint.id)
+                        renderResults(run)
+                    }
+                }
             }
+            card.addView(header)
+            if (summary.measurements.isNotEmpty() && summary.addresses.size != summary.measurements.size) {
+                card.label(getString(R.string.r5_dns_latency_failed, summary.measurements.size - summary.addresses.size),
+                    11, R.color.lab_muted)
+            }
+            card.addView(View(requireContext()).apply { setBackgroundColor(color(R.color.lab_border)) },
+                LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(5) })
+            resultList.addView(card)
             if (endpoint.id in openEndpoints) {
                 for ((key, samples) in summary.measurements.groupBy { it.domain to it.type }) {
                     val expanded = Triple(endpoint.id, key.first, key.second)
@@ -561,6 +588,17 @@ class DnsBenchmarkFragment : Fragment() {
                     }
                 }
             }
+        }
+    }
+
+    private fun percentileColumns(p50: String, p95: String): LinearLayout = row().apply {
+        listOf(p50, p95).forEach { value ->
+            addView(TextView(context).apply {
+                text = value
+                textSize = 11f
+                setTextColor(color(R.color.lab_text))
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(0, -2, 1f))
         }
     }
 
