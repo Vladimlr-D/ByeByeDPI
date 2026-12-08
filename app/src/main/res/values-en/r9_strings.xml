@@ -30,4 +30,21 @@
     <string name="r9_memory_evidence_counts">Verified route · %1$d. Local records without route evidence · %2$d.</string>
     <string name="r9_route_unattested">The external route could not be verified. Probe details are available in diagnostics.</string>
     <string name="r9_raw_probe_progress">Received %1$d of %2$d probes. Validity is being checked.</string>
+    <string name="r10_workers_manual">Manual</string>
+    <string name="r10_workers_automatic">Automatic</string>
+    <string name="r10_workers_count">Worker count</string>
+    <string name="r10_workers_max">Maximum workers</string>
+    <string name="r10_workers_state">Hard limit %1$d · ready %2$d · busy %3$d</string>
+    <string name="r10_workers_route_required">Verify the external route to expand the automatic pool.</string>
+    <string name="r10_workers_manual_preflight">Certification is incomplete. Isolation of the selected workers is checked at startup.</string>
+    <string name="r10_workers_recommendation">Device resources recommend a smaller pool.</string>
+    <string name="r10_workers_capacity">The requested worker count exceeds pool capacity.</string>
+    <string name="r10_workers_low_memory">Android reports critically low available memory.</string>
+    <string name="r10_workers_thermal">Android reports a critical thermal condition.</string>
+    <string name="r10_workers_local_required">Local certification is required to expand the automatic pool.</string>
+    <string name="r10_workers_isolation_failed">Could not verify process or configuration isolation.</string>
+    <string name="r10_workers_preflight_timeout">The isolation check did not finish in time.</string>
+    <string name="r10_workers_hard_unknown">Current safety limits prevent startup.</string>
+    <string name="r10_workers_final">Final confirmation uses one worker.</string>
+    <string name="r10_bt14_manual">Manual worker isolation · 1–8</string>
 </resources>

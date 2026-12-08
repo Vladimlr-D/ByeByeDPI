@@ -107,6 +107,8 @@ internal object FullDiagnostics {
             "resetting" to state.resetting, "pausing" to state.pausing, "preflighting" to state.preflighting,
             "recovering" to state.recovering, "runId" to report?.id?.takeIf(::isUuid), "phase" to state.phase,
             "outcome" to report?.outcome, "workerPid" to state.workerPid, "activeWorkers" to state.activeWorkers,
+            "admittedWorkers" to state.admittedWorkers, "readyWorkers" to state.readyWorkers, "busyWorkers" to state.busyWorkers,
+            "workerAdmissionReason" to state.workerAdmissionReason,
             "generation" to state.generation,
             "candidatesChecked" to report?.candidatesChecked, "completedMeasuredProbes" to report?.probesUsed,
             "reservedProbes" to report?.reservedProbes, "stopConfirmed" to state.stopConfirmed)

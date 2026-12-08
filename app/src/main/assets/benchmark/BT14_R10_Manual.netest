@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT14-R10-manual-worker-isolation",
+  "revision": 1,
+  "name": "BT14 · ручной режим, уровни 1–8",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 735,
+    "maxProbes": 128,
+    "maxTrafficBytes": 1048576,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "manual-1",
+      "action": "engine.verify_manual_worker_isolation",
+      "actionVersion": 1,
+      "params": {
+        "levelId": "1"
+      },
+      "timeoutSeconds": 90,
+      "dependsOn": []
+    },
+    {
+      "id": "manual-2",
+      "action": "engine.verify_manual_worker_isolation",
+      "actionVersion": 1,
+      "params": {
+        "levelId": "2"
+      },
+      "timeoutSeconds": 90,
+      "dependsOn": []
+    },
+    {
+      "id": "manual-3",
+      "action": "engine.verify_manual_worker_isolation",
+      "actionVersion": 1,
+      "params": {
+        "levelId": "3"
+      },
+      "timeoutSeconds": 90,
+      "dependsOn": []
+    },
+    {
+      "id": "manual-4",
+      "action": "engine.verify_manual_worker_isolation",
+      "actionVersion": 1,
+      "params": {
+        "levelId": "4"
+      },
+      "timeoutSeconds": 90,
+      "dependsOn": []
+    },
+    {
+      "id": "manual-5",
+      "action": "engine.verify_manual_worker_isolation",
+      "actionVersion": 1,
+      "params": {
+        "levelId": "5"
+      },
+      "timeoutSeconds": 90,
+      "dependsOn": []
+    },
+    {
+      "id": "manual-6",
+      "action": "engine.verify_manual_worker_isolation",
+      "actionVersion": 1,
+      "params": {
+        "levelId": "6"
+      },
+      "timeoutSeconds": 90,
+      "dependsOn": []
+    },
+    {
+      "id": "manual-7",
+      "action": "engine.verify_manual_worker_isolation",
+      "actionVersion": 1,
+      "params": {
+        "levelId": "7"
+      },
+      "timeoutSeconds": 90,
+      "dependsOn": []
+    },
+    {
+      "id": "manual-8",
+      "action": "engine.verify_manual_worker_isolation",
+      "actionVersion": 1,
+      "params": {
+        "levelId": "8"
+      },
+      "timeoutSeconds": 90,
+      "dependsOn": []
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

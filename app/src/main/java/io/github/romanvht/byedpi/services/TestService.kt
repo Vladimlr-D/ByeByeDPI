@@ -87,7 +87,7 @@ class TestService : Service() {
         }
 
         internal fun startResearch(context: Context, report: ResearchReport): Boolean {
-            if (report.plan.workerPolicy?.admission(productionWorkerLimits(context))?.allowed == false) return false
+            if (report.plan.workerPolicy?.validRequest == false) return false
             if (NativeWorkerPool.occupied) return false
             if (isRunning || researchNetwork(context)?.matches(report.plan) != true) return false
             mutableResearch.value = ResearchStatus(report = report, running = true)
@@ -401,6 +401,11 @@ class TestService : Service() {
             lateinit var lease: NativeWorkerPool.Lease
             val activeWorkers = linkedMapOf<String, Int>()
             val pendingRetries = mutableSetOf<String>()
+            fun requireWorkerResources() {
+                val resources = workerResources(this@TestService)
+                val needed = if (policy.fixed) policy.requested else 1
+                if (resources.hardLimit < needed) throw NativeWorkerUnavailable(resources.reason ?: "WORKER_HARD_LIMIT")
+            }
             val sharedProbeBudget = Semaphore(initial.plan.profile?.parallelism?.coerceIn(1, 16) ?: ResearchProfile.quick.parallelism)
             val diagnostics = DiagnosticRuntime.get(this@TestService)
             var diagnosticId: String? = null
@@ -491,6 +496,7 @@ class TestService : Service() {
                         generation = generation, manualProgress = null, preflighting = preflight)
                     val plan = initial.plan
                     try {
+                        requireWorkerResources()
                         if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                         recordDiagnostic(DiagnosticKind.ATTEMPT, DiagnosticCategory.ENGINE, details)
                         lease.runAvailable(configuration = { port ->
@@ -507,7 +513,7 @@ class TestService : Service() {
                             pid = worker.pid
                             activeWorkers[id] = worker.pid
                             details = details.copy(workerId = id)
-                            mutableResearch.value = research.value.copy(workerPid = worker.pid, activeWorkers = activeWorkers.size)
+                            mutableResearch.value = research.value.copy(workerPid = worker.pid)
                             recordDiagnostic(DiagnosticKind.WORKER_READY, DiagnosticCategory.ENGINE, details.copy(pid = pid))
                             if (preflight) {
                                 terminalStage = ResearchPathStage.LISTENER_TCP
@@ -543,7 +549,10 @@ class TestService : Service() {
                                 }
                                 try {
                                     select {
-                                        exit.onAwait { error("Isolated worker exited") }
+                                        exit.onAwait {
+                                            throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.WORKER_START,
+                                                "WORKER_EXITED_DURING_MEASUREMENT", observed, observed, planned, retryable = true))
+                                        }
                                         measured.onAwait { it }
                                     }
                                 } finally {
@@ -615,7 +624,7 @@ class TestService : Service() {
                         recordDiagnostic(DiagnosticKind.CLEANUP, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                             stage = ResearchPathStage.CLEANUP.name, workerStopped = !cleanupFailed))
                         mutableResearch.value = research.value.copy(workerPid = activeWorkers.values.firstOrNull(),
-                            activeWorkers = activeWorkers.size, recovering = false, preflighting = false)
+                            recovering = false, preflighting = false)
                     }
                 },
             )
@@ -634,8 +643,8 @@ class TestService : Service() {
                 val certified = withContext(Dispatchers.IO) {
                     WorkerIsolationStore(this@TestService).availableLevels().lastOrNull()
                 }
-                admission = policy.admission(productionWorkerLimits(this@TestService,
-                    certified ?: ResearchWorkerPolicy.levels.first()))
+                admission = policy.admission(productionWorkerLimits(this@TestService, certified ?: 0))
+                mutableResearch.value = research.value.copy(admittedWorkers = admission.count, workerAdmissionReason = admission.blocker ?: admission.notice)
                 memoryEpoch = try {
                     memory.epoch()
                 } catch (cancelled: CancellationException) {
@@ -646,14 +655,28 @@ class TestService : Service() {
                 }
                 if (!store.write(initial.copy(outcome = null, issue = null))) throw CheckpointDiscarded()
                 if (!admission.allowed) throw NativeWorkerUnavailable(admission.blocker.orEmpty())
-                outcome = NativeWorkerPool.use(this@TestService, admission.count) {
+                outcome = NativeWorkerPool.use(this@TestService, admission.count, onState = { ready, busy ->
+                    mutableResearch.value = research.value.copy(readyWorkers = ready, busyWorkers = busy, activeWorkers = ready)
+                }) {
                     lease = it
+                    if (policy.fixed) {
+                        mutableResearch.value = research.value.copy(preflighting = true)
+                        val trial = withTimeoutOrNull(35_000) {
+                            lease.verifyLocalIsolation {
+                                requireWorkerResources()
+                                if (researchNetwork(this@TestService)?.matches(initial.plan) != true) throw NetworkChanged()
+                            }
+                        } ?: throw NativeWorkerUnavailable("WORKER_MANUAL_PREFLIGHT_TIMEOUT")
+                        recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.ENGINE,
+                            DiagnosticDetails(stage = "MANUAL_POOL", planned = admission.count, completed = trial.workers.size,
+                                decision = if (trial.passed) "LOCAL_ISOLATION_CONFIRMED" else "WORKER_LOCAL_ISOLATION_FAILED"))
+                        if (!trial.passed) throw NativeWorkerUnavailable("WORKER_LOCAL_ISOLATION_FAILED")
+                        mutableResearch.value = research.value.copy(preflighting = false)
+                    }
                     runner.run(initial, screeningWorkers = admission.count, currentScreeningLimit = {
-                        val runtime = workerRuntimeLimit(this@TestService)
-                        when {
-                            policy.fixed && runtime < admission.count -> 0
-                            else -> ResearchWorkerPolicy.levels.last { level -> level <= minOf(admission.count, runtime) }
-                        }
+                        requireWorkerResources()
+                        if (policy.fixed) admission.count else ResearchWorkerPolicy.certificationLevels
+                            .lastOrNull { level -> level <= minOf(admission.count, workerRuntimeLimit(this@TestService)) } ?: 0
                     }).outcome ?: ResearchOutcome.INFRASTRUCTURE
                 }
             } catch (_: CheckpointDiscarded) {
@@ -667,9 +690,17 @@ class TestService : Service() {
             } catch (exception: Exception) {
                 outcome = ResearchOutcome.INFRASTRUCTURE
                 issue = exception.message?.take(240) ?: exception.javaClass.simpleName
+                val code = (exception as? NativeWorkerUnavailable)?.code
+                if (code != null) {
+                    if (code == "WORKER_CLEANUP_UNVERIFIED" ||
+                        exception.suppressed.any { it is NativeWorkerUnavailable && it.code == "WORKER_CLEANUP_UNVERIFIED" }) stoppedCleanly = false
+                    latestIssue = ResearchTransportIssue(ResearchPathStage.WORKER_START, code, 0, 0,
+                        policy.requested, retryable = false)
+                }
             } finally {
                 stopWatcher.cancel()
                 withContext(NonCancellable) {
+                    stoppedCleanly = stoppedCleanly && NativeWorkerPool.cleanupConfirmed
                     val checkpoint = runner.current ?: initial
                     val report = checkpoint.copy(outcome = outcome,
                         manualPending = checkpoint.manualPending.takeIf { initial.isManual },
@@ -693,7 +724,8 @@ class TestService : Service() {
                     stopForeground(true)
                     stopSelfResult(lastStartId)
                     mutableResearch.value = ResearchStatus(report = report.takeUnless { discarded },
-                        resetting = research.value.resetting, stopConfirmed = stoppedCleanly)
+                        resetting = research.value.resetting, stopConfirmed = stoppedCleanly,
+                        admittedWorkers = admission.count, workerAdmissionReason = latestIssue?.reason ?: admission.blocker ?: admission.notice)
                 }
             }
         }

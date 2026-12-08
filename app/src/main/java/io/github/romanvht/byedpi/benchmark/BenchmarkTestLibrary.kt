@@ -17,6 +17,7 @@ internal class BenchmarkTestLibrary(
     private val observeMorphe: suspend (BenchmarkStep) -> Observation = { throw BenchmarkBlocked("USER_OBSERVATION_REQUIRED") },
     private val verifyCheckpoint: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("ANDROID_CHECKPOINT_STORE_REQUIRED") },
     private val verifyWorkers: suspend (Int) -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
+    private val verifyManualWorkers: suspend (Int) -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
     private val verifyMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
 ) {
     suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox): Observation =
@@ -27,6 +28,7 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.ISOLATION -> sandbox.verifyIsolation()
             BenchmarkCapability.LISTENER -> verifyListener()
             BenchmarkCapability.WORKER_ISOLATION -> verifyWorkers(step.params.string("levelId").toInt())
+            BenchmarkCapability.MANUAL_WORKER_ISOLATION -> verifyManualWorkers(step.params.string("levelId").toInt())
             BenchmarkCapability.REPORT -> BenchmarkReport.verifyTestArchive()
             BenchmarkCapability.CRASH_CAPSULE -> verifyCrashCapsule(sandbox)
             BenchmarkCapability.CHECKPOINT -> verifyCheckpoint(sandbox)

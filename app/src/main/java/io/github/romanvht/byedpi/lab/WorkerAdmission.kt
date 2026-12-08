@@ -11,25 +11,39 @@ import io.github.romanvht.byedpi.benchmark.benchmarkJson
 import io.github.romanvht.byedpi.benchmark.writeAtomic
 import java.io.File
 
-internal data class WorkerLimits(val capability: Int, val certified: Int, val runtime: Int, val route: Int)
+internal data class WorkerLimits(
+    val capability: Int, val certified: Int, val runtime: Int, val route: Int,
+    val hardLimit: Int = capability, val hardReason: String? = null,
+)
 
-internal data class WorkerAdmission(val count: Int, val blocker: String?) {
+internal data class WorkerAdmission(val count: Int, val blocker: String?, val notice: String? = null) {
     val allowed get() = blocker == null
 }
 
 internal fun ResearchWorkerPolicy.admission(limits: WorkerLimits): WorkerAdmission {
     if (!validRequest) return WorkerAdmission(0, "INVALID_WORKER_REQUEST")
-    val cap = minOf(requested, limits.capability, limits.certified, limits.runtime, limits.route)
-    val count = ResearchWorkerPolicy.levels.lastOrNull { it <= cap } ?: 0
-    val reason = when {
-        count == 0 -> "WORKER_RESOURCE_LIMIT"
-        !fixed || count == requested -> null
-        limits.capability < requested -> "WORKER_CAPABILITY_LIMIT"
-        limits.runtime < requested -> "WORKER_RESOURCE_LIMIT"
-        limits.certified < requested -> "WORKER_CERTIFICATION_REQUIRED"
-        else -> "WORKER_ROUTE_PROOF_REQUIRED"
+    if (limits.hardLimit == 0 || fixed && limits.hardLimit < requested)
+        return WorkerAdmission(0, limits.hardReason ?: "WORKER_HARD_LIMIT")
+    if (fixed) {
+        if (limits.capability < requested) return WorkerAdmission(0, "WORKER_CAPABILITY_LIMIT")
+        val notice = when {
+            limits.certified < requested || limits.route < requested -> "WORKER_MANUAL_UNCERTIFIED"
+            limits.runtime < requested -> "WORKER_MANUAL_ABOVE_RECOMMENDATION"
+            else -> null
+        }
+        return WorkerAdmission(requested, null, notice)
     }
-    return WorkerAdmission(if (reason == null) count else 0, reason)
+    val cap = minOf(requested, limits.capability, limits.certified.coerceAtLeast(1), limits.runtime, limits.route, limits.hardLimit)
+    val count = ResearchWorkerPolicy.certificationLevels.lastOrNull { it <= cap } ?: 0
+    val reason = when {
+        count == 0 -> "WORKER_HARD_LIMIT"
+        count == requested -> null
+        limits.capability < requested -> "WORKER_CAPABILITY_LIMIT"
+        limits.route < requested -> "WORKER_ROUTE_PROOF_REQUIRED"
+        limits.runtime < requested -> "WORKER_RESOURCE_LIMIT"
+        else -> "WORKER_CERTIFICATION_REQUIRED"
+    }
+    return if (count == 0) WorkerAdmission(0, reason) else WorkerAdmission(count, null, reason)
 }
 
 @Keep
@@ -48,15 +62,15 @@ internal class WorkerIsolationStore(context: Context) {
 
     fun availableLevels(now: Long = System.currentTimeMillis()): List<Int> = synchronized(lock) {
         val entries = read().orEmpty().associateBy(WorkerIsolationCertificate::level)
-        ResearchWorkerPolicy.levels.takeWhile { level ->
+        ResearchWorkerPolicy.certificationLevels.takeWhile { level ->
             entries[level]?.let { it.passed && now - it.timestampMs in 0..MAX_AGE_MS } == true
         }
     }
 
     fun record(certificate: WorkerIsolationCertificate) = synchronized(lock) {
-        require(certificate.level in ResearchWorkerPolicy.levels && validEvidenceId(certificate.evidenceId))
+        require(certificate.level in ResearchWorkerPolicy.certificationLevels && validEvidenceId(certificate.evidenceId))
         val previous = read().orEmpty()
-        val lower = ResearchWorkerPolicy.levels.takeWhile { it < certificate.level }
+        val lower = ResearchWorkerPolicy.certificationLevels.takeWhile { it < certificate.level }
         require(lower.all { it in availableLevels(certificate.timestampMs) }) { "BT14 lower levels are missing" }
         val retained = previous.filter { it.level < certificate.level }
         writeAtomic(file, benchmarkJson.toJson(State(1, scope, retained + certificate)).toByteArray())
@@ -69,7 +83,7 @@ internal class WorkerIsolationStore(context: Context) {
             require(state.schemaVersion == 1 && state.scope == scope)
             val rows = state.certificates
             require(rows.size <= 4 && rows.map { it.level }.toSet().size == rows.size)
-            require(rows.all { it.level in ResearchWorkerPolicy.levels && it.timestampMs > 0 && validEvidenceId(it.evidenceId) &&
+            require(rows.all { it.level in ResearchWorkerPolicy.certificationLevels && it.timestampMs > 0 && validEvidenceId(it.evidenceId) &&
                 ((it.reason == null) == it.passed) })
             rows
         }.getOrNull()
@@ -85,22 +99,30 @@ internal class WorkerIsolationStore(context: Context) {
     }
 }
 
-internal fun workerRuntimeLimit(context: Context): Int {
-    val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return 1
+internal data class WorkerResources(val recommended: Int, val hardLimit: Int, val reason: String? = null)
+
+internal fun workerResources(context: Context): WorkerResources {
+    val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        ?: return WorkerResources(1, 0, "WORKER_RESOURCE_STATE_UNAVAILABLE")
     val info = ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
-    if (info.lowMemory || manager.isLowRamDevice) return 1
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        val power = context.getSystemService(PowerManager::class.java)
-        if (power == null || power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) return 1
-    }
+    val thermal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        context.getSystemService(PowerManager::class.java)?.currentThermalStatus
+    } else null
+    if (info.lowMemory) return WorkerResources(1, 0, "WORKER_SYSTEM_MEMORY_LOW")
+    if (thermal != null && thermal >= PowerManager.THERMAL_STATUS_CRITICAL)
+        return WorkerResources(1, 0, "WORKER_THERMAL_CRITICAL")
     val memorySlots = ((info.availMem - info.threshold) / (64L * 1024 * 1024)).coerceIn(1, 8).toInt()
-    return minOf(memorySlots, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+    val recommended = if (manager.isLowRamDevice || Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && thermal == null ||
+        (thermal ?: 0) >= PowerManager.THERMAL_STATUS_SEVERE) 1
+        else minOf(memorySlots, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+    return WorkerResources(recommended, 8)
 }
 
-/** The baseline stays available. A loopback certificate alone cannot grant an external route level. */
-internal fun productionWorkerLimits(context: Context, certified: Int = ResearchWorkerPolicy.levels.first()): WorkerLimits = WorkerLimits(
-    capability = io.github.romanvht.byedpi.services.NativeWorkerPool.capacity,
-    certified = certified,
-    runtime = workerRuntimeLimit(context),
-    route = ResearchWorkerPolicy.levels.first(),
-)
+internal fun workerRuntimeLimit(context: Context): Int = workerResources(context).let { minOf(it.recommended, it.hardLimit) }
+
+/** A loopback certificate alone cannot grant an external route level. */
+internal fun productionWorkerLimits(context: Context, certified: Int = 0): WorkerLimits {
+    val resources = workerResources(context)
+    return WorkerLimits(io.github.romanvht.byedpi.services.NativeWorkerPool.capacity, certified,
+        resources.recommended, 1, resources.hardLimit, resources.reason)
+}

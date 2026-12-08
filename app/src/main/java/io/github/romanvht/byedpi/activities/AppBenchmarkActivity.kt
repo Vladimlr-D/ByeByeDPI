@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 class AppBenchmarkActivity : BaseActivity() {
     companion object {
         const val EXTRA_BT14 = "preview_bt14"
+        const val EXTRA_BT14_MANUAL = "preview_bt14_manual"
     }
 
     private val ui by lazy { R2Ui(this) }
@@ -57,7 +58,8 @@ class AppBenchmarkActivity : BaseActivity() {
         super.onCreate(savedInstanceState)
         model = ViewModelProvider(this)[BenchmarkViewModel::class.java]
         if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_BT14, false)) {
-            benchmark.useFactory(factoryBenchmarks.single { it.id == "BT14" })
+            val id = if (intent.getBooleanExtra(EXTRA_BT14_MANUAL, false)) "BT14-M" else "BT14"
+            benchmark.useFactory(factoryBenchmarks.single { it.id == id })
         }
         val root = ui.column().apply { setBackgroundColor(ui.color(R.color.lab_background)) }
         root.addView(MaterialToolbar(this).apply {

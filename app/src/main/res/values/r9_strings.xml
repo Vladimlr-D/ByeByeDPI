@@ -30,4 +30,21 @@
     <string name="r9_memory_evidence_counts">С подтверждённым маршрутом · %1$d. Локальные записи без доказательств маршрута · %2$d.</string>
     <string name="r9_route_unattested">Внешний маршрут не подтверждён. Пробы доступны в диагностике.</string>
     <string name="r9_raw_probe_progress">Получено проб %1$d из %2$d. Достоверность проверяется.</string>
+    <string name="r10_workers_manual">Ручной</string>
+    <string name="r10_workers_automatic">Автоматический</string>
+    <string name="r10_workers_count">Количество исполнителей</string>
+    <string name="r10_workers_max">Максимум исполнителей</string>
+    <string name="r10_workers_state">Предел безопасности %1$d · готовы %2$d · заняты %3$d</string>
+    <string name="r10_workers_route_required">Для расширения автоматического пула нужно подтвердить внешний маршрут.</string>
+    <string name="r10_workers_manual_preflight">Сертификация неполная. Перед запуском проверяется изоляция выбранных исполнителей.</string>
+    <string name="r10_workers_recommendation">Ресурсы устройства рекомендуют меньший пул.</string>
+    <string name="r10_workers_capacity">Выбранное число исполнителей превышает возможности пула.</string>
+    <string name="r10_workers_low_memory">Android сообщает о критически низком объёме доступной памяти.</string>
+    <string name="r10_workers_thermal">Android сообщает о критическом перегреве.</string>
+    <string name="r10_workers_local_required">Для расширения автоматического пула нужна локальная сертификация.</string>
+    <string name="r10_workers_isolation_failed">Не удалось подтвердить независимость процессов или их конфигураций.</string>
+    <string name="r10_workers_preflight_timeout">Проверка изоляции не завершилась в установленное время.</string>
+    <string name="r10_workers_hard_unknown">Запуск недоступен по текущим ограничениям безопасности.</string>
+    <string name="r10_workers_final">Финальное подтверждение выполняется одним исполнителем.</string>
+    <string name="r10_bt14_manual">Изоляция в ручном режиме · 1–8</string>
 </resources>

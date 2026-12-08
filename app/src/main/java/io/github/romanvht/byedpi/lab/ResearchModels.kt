@@ -71,7 +71,8 @@ internal data class ResearchWorkerPolicy(val fixed: Boolean, val requested: Int)
     val validRequest: Boolean get() = requested in levels
 
     companion object {
-        val levels = listOf(1, 2, 4, 8)
+        val levels = (1..8).toList()
+        val certificationLevels = listOf(1, 2, 4, 8)
 
         fun fromPreference(value: Any?): ResearchWorkerPolicy {
             if (value == null) return ResearchWorkerPolicy(false, 1)
@@ -288,6 +289,10 @@ internal data class ResearchStatus(
     val preflighting: Boolean = false,
     val restoredFromDisk: Boolean = false,
     val activeWorkers: Int = 0,
+    val readyWorkers: Int = 0,
+    val busyWorkers: Int = 0,
+    val admittedWorkers: Int? = null,
+    val workerAdmissionReason: String? = null,
 )
 
 internal val ResearchReport.canResume: Boolean get() = when (outcome) {

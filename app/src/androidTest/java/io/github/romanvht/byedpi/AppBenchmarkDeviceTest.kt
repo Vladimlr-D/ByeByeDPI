@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.romanvht.byedpi.benchmark.verifyBenchmarkListener
 import io.github.romanvht.byedpi.benchmark.verifyWorkerPool
 import io.github.romanvht.byedpi.lab.WorkerIsolationStore
+import io.github.romanvht.byedpi.lab.workerResources
 import io.github.romanvht.byedpi.lab.workerRuntimeLimit
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -14,6 +15,22 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AppBenchmarkDeviceTest {
+    @Test
+    fun manualBt14ExercisesAllEightSizesWithoutWritingCertificates() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        org.junit.Assume.assumeTrue(workerResources(context).hardLimit >= 8)
+        val before = WorkerIsolationStore(context).availableLevels()
+        runBlocking {
+            for (requested in 1..8) {
+                val evidence = verifyWorkerPool(context, requested, manual = true)
+                assertEquals(evidence.expected, evidence.actual)
+                assertEquals(requested, evidence.input.asJsonObject.getAsJsonArray("workers").size())
+                assertEquals(false, evidence.metadata["externalRouteVerified"])
+            }
+        }
+        assertEquals(before, WorkerIsolationStore(context).availableLevels())
+    }
+
     @Test
     fun bt14ChecksEveryResourceAdmittedLevelWithRealAndroidProcesses() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

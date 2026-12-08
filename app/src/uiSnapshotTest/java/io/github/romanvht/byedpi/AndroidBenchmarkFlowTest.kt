@@ -75,7 +75,7 @@ class AndroidBenchmarkFlowTest {
     @Test fun factoryCatalogKeepsOriginalContractsAndPersistsOnlyValidatedScenarios() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val connected = factoryBenchmarks.filter { it.asset != null }
-        assertEquals(17, factoryBenchmarks.map { it.id }.toSet().size)
+        assertEquals(18, factoryBenchmarks.map { it.id }.toSet().size)
         assertTrue(factoryBenchmarks.filter { it.asset == null }.all { it.gap != null })
         val originals = connected.associate { entry -> entry.id to BenchmarkScenarioCodec.decode(
             context.assets.open("benchmark/${entry.asset}")) }

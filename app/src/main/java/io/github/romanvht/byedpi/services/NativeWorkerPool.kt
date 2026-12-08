@@ -1,6 +1,7 @@
 package io.github.romanvht.byedpi.services
 
 import android.content.Context
+import android.os.Process
 import io.github.romanvht.byedpi.data.Configuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -37,13 +38,17 @@ internal object NativeWorkerPool {
     private val ownership = Mutex()
     private var cleanupUnverified = false
     val occupied get() = ownership.isLocked
+    val cleanupConfirmed get() = !cleanupUnverified
     val capacity get() = NativeWorkerSlot.entries.size
 
-    suspend fun <T> use(context: Context, count: Int, block: suspend (Lease) -> T): T = withContext(Dispatchers.Main.immediate) {
+    suspend fun <T> use(
+        context: Context, count: Int, onState: (ready: Int, busy: Int) -> Unit = { _, _ -> },
+        block: suspend (Lease) -> T,
+    ): T = withContext(Dispatchers.Main.immediate) {
         require(count in 1..capacity)
         verifyCleanup()
         if (!ownership.tryLock()) throw NativeWorkerUnavailable("WORKER_POOL_BUSY")
-        val lease = Lease(context, count)
+        val lease = Lease(context, count, onState)
         try {
             block(lease)
         } finally {
@@ -60,11 +65,13 @@ internal object NativeWorkerPool {
         val pid get() = native.processId
     }
 
-    internal class Lease(private val context: Context, count: Int) {
-        private val slots = NativeWorkerSlot.entries.take(count)
-        private val locks = List(count) { Mutex() }
+    internal class Lease(private val context: Context, val size: Int, private val onState: (Int, Int) -> Unit) {
+        private val slots = NativeWorkerSlot.entries.take(size)
+        private val locks = List(size) { Mutex() }
         private val portsInUse = mutableSetOf<Int>()
-        private val available = Channel<Int>(count).apply { repeat(count) { trySend(it) } }
+        private val activePids = mutableSetOf<Int>()
+        private var busyCount = 0
+        private val available = Channel<Int>(size).apply { repeat(size) { trySend(it) } }
         internal var active = true
 
         suspend fun <T> runAvailable(configuration: (Int) -> Configuration, action: suspend (Running) -> T): T {
@@ -83,6 +90,8 @@ internal object NativeWorkerPool {
                 val lock = locks[index]
                 check(lock.tryLock()) { "Native slot already owned" }
                 var port: Int? = null
+                var pid: Int? = null
+                var busy = false
                 val native = NativeEngine(context, foreground = false, workerSlot = slot)
                 var attempted = false
                 var primary: Throwable? = null
@@ -101,16 +110,28 @@ internal object NativeWorkerPool {
                     require(config.host == HOST && config.port == available)
                     attempted = true
                     native.start(config)
+                    val workerPid = native.processId
+                    if (workerPid <= 0 || workerPid == Process.myPid() || !activePids.add(workerPid))
+                        throw NativeWorkerUnavailable("WORKER_PROCESS_NOT_ISOLATED")
+                    pid = workerPid
+                    onState(activePids.size, busyCount)
+                    busy = true
+                    busyCount++
+                    onState(activePids.size, busyCount)
                     action(Running(UUID.randomUUID().toString(), available, config, native))
                 } catch (failure: Throwable) {
                     primary = failure
                     throw failure
                 } finally {
                     val stopped = withContext(NonCancellable) {
+                        if (busy) busyCount--
+                        onState(activePids.size, busyCount)
                         val result = if (attempted) runCatching { native.stop() } else Result.success(Unit)
                         if (result.isFailure) cleanupUnverified = true
+                        pid?.let(activePids::remove)
                         port?.let(portsInUse::remove)
                         lock.unlock()
+                        onState(activePids.size, busyCount)
                         result.exceptionOrNull()
                     }
                     if (stopped != null) {

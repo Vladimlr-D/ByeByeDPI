@@ -43,29 +43,32 @@ class ResearchAssessmentTest {
             extra.copy(failure = ProbeFailure.SOCKS))).assessment().validity)
     }
 
-    @Test fun fixedWorkerRequestCannotSilentlyRunWithOneWorker() {
-        val baseline = WorkerLimits(8, 8, 8, 1)
-        assertTrue(ResearchWorkerPolicy.fromPreference("manual-1").admission(baseline).allowed)
-        for (requested in listOf(2, 4, 8)) {
-            val fixed = ResearchWorkerPolicy.fromPreference("manual-$requested")
-            assertEquals(requested, fixed.requested)
-            assertEquals("WORKER_ROUTE_PROOF_REQUIRED", fixed.admission(baseline).blocker)
-            assertEquals(0, fixed.admission(baseline).count)
-            assertEquals(requested, fixed.admission(baseline.copy(route = 8)).count)
-            val adaptive = ResearchWorkerPolicy.fromPreference("auto-$requested")
-            assertTrue(adaptive.admission(baseline).allowed)
-            assertEquals(1, adaptive.admission(baseline).count)
+    @Test fun manualUsesEveryRequestedCountWithoutCertificateAndIgnoresRecommendations() {
+        val missingProof = WorkerLimits(capability = 8, certified = 0, runtime = 1, route = 1)
+        for (requested in 1..8) {
+            val manual = ResearchWorkerPolicy.fromPreference("manual-$requested")
+            val admitted = manual.admission(missingProof)
+            assertTrue(admitted.allowed)
+            assertEquals(requested, admitted.count)
+            assertEquals("WORKER_MANUAL_UNCERTIFIED", admitted.notice)
+            val adaptive = ResearchWorkerPolicy.fromPreference("auto-$requested").admission(missingProof)
+            assertEquals(1, adaptive.count)
+            if (requested > 1) assertEquals("WORKER_ROUTE_PROOF_REQUIRED", adaptive.notice)
         }
-        assertFalse(ResearchWorkerPolicy(true, 3).admission(baseline).allowed)
-        for (invalid in listOf("manual-3", "auto-0", "custom-1", "auto", 4)) {
-            assertFalse("Unexpected admission of $invalid", ResearchWorkerPolicy.fromPreference(invalid).admission(baseline).allowed)
+        for (invalid in listOf("manual-9", "auto-0", "custom-1", "auto", 4)) {
+            assertFalse(ResearchWorkerPolicy.fromPreference(invalid).admission(missingProof).allowed)
         }
-        assertTrue(ResearchWorkerPolicy.fromPreference(null).admission(baseline).allowed)
-        val independent = WorkerLimits(8, 4, 3, 8)
-        assertEquals(2, ResearchWorkerPolicy(false, 8).admission(independent).count)
-        assertEquals("WORKER_RESOURCE_LIMIT", ResearchWorkerPolicy(true, 4).admission(independent).blocker)
-        assertEquals("WORKER_CERTIFICATION_REQUIRED", ResearchWorkerPolicy(true, 8)
-            .admission(WorkerLimits(8, 4, 8, 8)).blocker)
+        for (fixed in listOf(false, true)) {
+            val hardStop = ResearchWorkerPolicy(fixed, 8).admission(
+                missingProof.copy(hardLimit = 0, hardReason = "WORKER_THERMAL_CRITICAL"))
+            assertEquals(0, hardStop.count)
+            assertEquals("WORKER_THERMAL_CRITICAL", hardStop.blocker)
+        }
+        assertEquals("WORKER_CAPABILITY_LIMIT", ResearchWorkerPolicy(true, 8).admission(missingProof.copy(capability = 4)).blocker)
+        val independentlyProven = WorkerLimits(8, 8, 8, 8)
+        assertEquals(listOf(1, 2, 2, 4, 4, 4, 4, 8),
+            (1..8).map { ResearchWorkerPolicy(false, it).admission(independentlyProven).count })
+        assertEquals(2, ResearchWorkerPolicy(false, 8).admission(WorkerLimits(8, 4, 3, 8)).count)
     }
     @Test fun distinguishesReachabilityFromRepeatabilityAndLatency() {
         val measurement = measure(

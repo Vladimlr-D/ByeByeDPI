@@ -1,5 +1,9 @@
 # Работа над NetEvolve
 
+## NetEvolve R10
+
+Продолжать в `netevolve/round9` из фактической контрольной точки. [ТЗ R10](docs/updates/NE-R10-001/NetEvolve_R10_Consolidated_TZ_v1.0.md) имеет приоритет. Порядок: R10-001 → Evidence Gate и интеллектуальная модернизация → остальные обязательства → приёмка. Единственные рабочие реестр, отчёт и точка продолжения остаются в R9_ACCEPTANCE, R9_PROGRESS и R9_RESUME. Ограничения сертификации применяются к Adaptive. Manual требует реальной изоляции и соблюдения жёстких ограничений безопасности.
+
 ## NetEvolve R9
 
 Актуальная ветка `netevolve/round9`. Начать с [R9_RESUME](docs/R9_RESUME.md), [R9_PROGRESS](docs/R9_PROGRESS.md), [R9_ACCEPTANCE](docs/R9_ACCEPTANCE.tsv) и [ТЗ v1.6.1](docs/updates/NE-R9-001-006/NetEvolve_R9_Consolidated_v1.6.1.md). Проверить стабильность и сохранность данных на Huawei перед внешними испытаниями и масштабированием. Исторический [снимок G0](docs/R9_G0.tsv) сохраняет исходные статусы и знаменатели.
