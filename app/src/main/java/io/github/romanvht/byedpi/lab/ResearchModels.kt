@@ -258,7 +258,7 @@ internal data class ResearchReport(
     val isManual: Boolean get() = plan.manualCommands != null
 
     val confirmed: List<ResearchMeasurement> get() {
-        val paired = if (plan.improve) measurements.filter { it.pair != null }
+        val paired = if (plan.improve) measurements.filter { it.pair?.isValid() == true }
             .groupBy { checkNotNull(it.pair).design }.mapNotNull { (design, rows) ->
                 if (rows.size < design.plannedBlocks * 2) null else confirmedPairedCandidate(design, rows)
             } else emptyList()
@@ -273,7 +273,7 @@ internal data class ResearchReport(
             .distinctBy { it.command }
     }
 
-    fun pairedDecisions(): List<Pair<ResearchPairDesign, ResearchPairedDecision>> = measurements.filter { it.pair != null }
+    fun pairedDecisions(): List<Pair<ResearchPairDesign, ResearchPairedDecision>> = measurements.filter { it.pair?.isValid() == true }
         .groupBy { checkNotNull(it.pair).design }.map { (design, rows) -> design to evaluatePairs(design, rows) }
 
     val probesUsed: Int get() = measurements.sumOf { it.total }

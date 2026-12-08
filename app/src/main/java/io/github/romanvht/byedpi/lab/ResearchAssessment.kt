@@ -41,11 +41,14 @@ internal fun ResearchMeasurement.appliedStrategyHash(): String =
     knowledgeDigest("${command.length}:$command${engine.length}:$engine")
 
 internal fun ResearchMeasurement.routeEvidence(report: ResearchReport): ResearchRouteReceipt? = routeReceipt?.takeIf { receipt ->
-    origin == receipt.origin && workerTask == receipt.task && receipt.task.runId == report.id &&
+    val task: ResearchWorkerTask? = receipt.task
+    val source: ResearchMeasurementOrigin? = receipt.origin
+    val commit: String? = source?.commit
+    task != null && source != null && origin == source && workerTask == task && task.runId == report.id &&
         receipt.appliedStrategySha256 == appliedStrategyHash() &&
         receipt.networkHandle == report.plan.networkHandle && receipt.networkHandle != 0L && activePid > 0 &&
-        receipt.origin.buildCode > 0 && receipt.origin.commit.matches(Regex("[a-f0-9]{7,40}")) &&
-        listOf(receipt.origin.contextId, receipt.evidenceId, receipt.task.taskId, receipt.task.attemptId, receipt.task.workerInstanceId)
+        source.buildCode > 0 && commit?.matches(Regex("[a-f0-9]{7,40}")) == true &&
+        listOf(source.contextId, receipt.evidenceId, task.taskId, task.attemptId, task.workerInstanceId)
             .all { runCatching { java.util.UUID.fromString(it).toString() == it }.getOrDefault(false) } &&
         probes.all { it.plannedOrdinal != null && it.socksReplyCode != null }
 }

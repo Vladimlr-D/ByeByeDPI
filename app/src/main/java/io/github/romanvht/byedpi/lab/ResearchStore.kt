@@ -192,7 +192,7 @@ private fun ResearchMeasurement.isReadable(): Boolean {
     val samples: List<ResearchProbe?>? = probes
     return hasValues(command, engine, phase) && runProfile?.isReadable() == true &&
         samples?.all { it != null && hasValues(it.url, it.category) } == true &&
-        (expectedResources?.let(::readableResources) != false)
+        (expectedResources?.let(::readableResources) != false) && pair?.isValid() != false
 }
 
 private fun ResearchProfile.isReadable(): Boolean = hasValues(name, sni) && repeats > 0 && parallelism > 0 && timeoutSeconds > 0

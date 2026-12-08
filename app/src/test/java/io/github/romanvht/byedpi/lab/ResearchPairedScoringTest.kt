@@ -1,5 +1,6 @@
 package io.github.romanvht.byedpi.lab
 
+import com.google.gson.Gson
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -80,6 +81,20 @@ class ResearchPairedScoringTest {
         assertEquals(PairedVerdict.INSUFFICIENT_EVIDENCE, report.evaluatePairs(design, improved).verdict)
         assertEquals(PairedVerdict.INSUFFICIENT_EVIDENCE, report.evaluatePairs(design, degraded.dropLast(2)).verdict)
         assertEquals(PairedVerdict.DEGRADED, report.evaluatePairs(design, degraded).verdict)
+    }
+
+    @Test fun corruptedStoredPairAndReceiptCannotProduceAConfirmedResult() {
+        val design = ResearchPairDesign("-s2", 1, 64)
+        val sample = samples(design) { baseline, _ -> !baseline }.first()
+        val gson = Gson()
+        val json = gson.toJsonTree(sample).asJsonObject.apply {
+            getAsJsonObject("pair").remove("design")
+            getAsJsonObject("routeReceipt").remove("task")
+        }
+        val restored = gson.fromJson(json, ResearchMeasurement::class.java)
+        assertNull(restored.routeEvidence(report))
+        assertFalse(checkNotNull(restored.pair).isValid())
+        assertTrue(report.copy(measurements = listOf(restored)).confirmed.isEmpty())
     }
 
     @Test fun productionRunnerUsesReservedFreshAlternatingConfirmationsInsteadOfReusingTheScreeningWinner() = runBlocking {

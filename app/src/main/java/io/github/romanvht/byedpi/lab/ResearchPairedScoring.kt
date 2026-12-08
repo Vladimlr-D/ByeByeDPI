@@ -13,8 +13,13 @@ internal data class ResearchPairDesign(
     val methodVersion: Int = 1,
 ) {
     init {
-        require(candidate.isNotBlank() && comparisonOrdinal > 0 && plannedBlocks in 2..4096 &&
-            margin > 0 && margin < 1 && methodVersion == 1)
+        require(isValid())
+    }
+
+    fun isValid(): Boolean {
+        val command: String? = candidate
+        return !command.isNullOrBlank() && comparisonOrdinal > 0 && plannedBlocks in 2..4096 &&
+            margin > 0 && margin < 1 && methodVersion == 1
     }
 
     fun baselineFirst(block: Int): Boolean = (block + comparisonOrdinal) % 2 == 0
@@ -22,7 +27,12 @@ internal data class ResearchPairDesign(
     val rejectionLook: Int? get() = (plannedBlocks / 2).takeIf { it >= 2 }
 }
 
-internal data class ResearchPairMember(val design: ResearchPairDesign, val block: Int, val baseline: Boolean)
+internal data class ResearchPairMember(val design: ResearchPairDesign, val block: Int, val baseline: Boolean) {
+    fun isValid(): Boolean {
+        val registered: ResearchPairDesign? = design
+        return registered != null && registered.isValid() && block in 1..registered.plannedBlocks
+    }
+}
 internal data class ScenarioEffect(val scenario: String, val resourceOrdinal: Int, val mean: Double, val lower: Double, val upper: Double)
 internal data class ResearchPairedDecision(
     val verdict: PairedVerdict,
@@ -34,6 +44,7 @@ internal data class ResearchPairedDecision(
 
 /** Each independent A/B or B/A block is one sample. Repeats inside a block do not increase n. */
 internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List<ResearchMeasurement>): ResearchPairedDecision {
+    if (!design.isValid()) return ResearchPairedDecision(PairedVerdict.INSUFFICIENT_EVIDENCE, 0, 0, 0, emptyList())
     val blocks = rows.filter { it.pair?.design == design }.groupBy { checkNotNull(it.pair).block }
     val mandatory = plan.resources.withIndex().filterNot { it.value.category.isOptionalResearchCategory() }
     val eligible = mutableListOf<List<Double>>()
