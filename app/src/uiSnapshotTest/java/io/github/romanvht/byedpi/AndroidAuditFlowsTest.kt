@@ -22,11 +22,15 @@ import io.github.romanvht.byedpi.lab.ResearchPlan
 import io.github.romanvht.byedpi.lab.ResearchPreferences
 import io.github.romanvht.byedpi.lab.ResearchReport
 import io.github.romanvht.byedpi.lab.ResearchStore
+import io.github.romanvht.byedpi.lab.ResearchStatus
+import io.github.romanvht.byedpi.lab.ResearchPathStage
+import io.github.romanvht.byedpi.lab.ResearchTransportIssue
 import io.github.romanvht.byedpi.lab.researchResources
 import io.github.romanvht.byedpi.ui.mergeStrategyDraft
 import io.github.romanvht.byedpi.services.TestService
 import com.google.gson.Gson
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +41,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowDialog
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.util.UUID
 
@@ -44,6 +49,66 @@ import java.util.UUID
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidAuditFlowsTest {
+    @Test fun bothResearchRoutesShowSavedInfrastructureFailure() = verifyResearchEntry(unknownStage = false)
+
+    @Test fun bothResearchRoutesHandleArchivedUnknownTransportStage() = verifyResearchEntry(unknownStage = true)
+
+    private fun verifyResearchEntry(unknownStage: Boolean) {
+        // Isolate only the process-local service state. The test still restores and reads the real store.
+        val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
+        val previous = flow.value
+        try {
+            flow.value = ResearchStatus()
+            verifyResearchEntryFromDisk(unknownStage)
+        } finally {
+            flow.value = previous
+        }
+    }
+
+    private fun verifyResearchEntryFromDisk(unknownStage: Boolean) {
+        val app = RuntimeEnvironment.getApplication()
+        val checkpoint = report(System.currentTimeMillis(), false, ResearchOutcome.INFRASTRUCTURE).copy(
+            lastTransportIssue = ResearchTransportIssue(ResearchPathStage.SOCKS_CONNECT, "SOCKS_BATCH", 12, 1, 12, false),
+            lastWorkerStopConfirmed = true,
+        )
+        val rules = File(app.filesDir, "research_v2").apply { mkdirs() }
+        val file = File(rules, "${checkpoint.id}.json")
+        val original = Gson().toJson(checkpoint).let { raw ->
+            if (unknownStage) raw.replace("\"stage\":\"SOCKS_CONNECT\"", "\"stage\":\"FUTURE_TRANSPORT_STAGE\"") else raw
+        }
+        file.writeText(original)
+        runBlocking { TestService.restoreResearch(app) }
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { dashboard ->
+            val activity = dashboard.get()
+            activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_tools
+            for (resource in listOf(R.string.ne_create, R.string.r2_research_details)) {
+                fun label() = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                    .firstOrNull { it.text.toString() == activity.getString(resource) }
+                awaitUi { label() != null }
+                assertTrue(generateSequence<View>(checkNotNull(label())) { it.parent as? View }.first { it.isClickable }.performClick())
+                val intent = shadowOf(activity).nextStartedActivity
+                assertEquals(LabResearchActivity::class.java.name, intent.component?.className)
+                Robolectric.buildActivity(LabResearchActivity::class.java, intent).setup().use { screen ->
+                    val view = screen.get()
+                    val stage = if (unknownStage) ResearchPathStage.UNKNOWN else ResearchPathStage.SOCKS_CONNECT
+                    val stageLabel = view.resources.getStringArray(R.array.r7_research_stages)[stage.ordinal]
+                    val fault = view.getString(R.string.r7_research_fault, stageLabel, 1, 12, 12)
+                    awaitUi { descendants(screen.get().window.decorView).filterIsInstance<TextView>().any {
+                        it.text.toString() == fault
+                    } }
+                    assertEquals(!unknownStage, descendants(view.window.decorView).filterIsInstance<TextView>().any {
+                        it.text.toString() == view.getString(R.string.r2_resume)
+                    })
+                    assertEquals(1, descendants(view.window.decorView).filterIsInstance<TextView>().count {
+                        it.text.toString() == view.getString(R.string.r7_diagnostic_details)
+                    })
+                    assertFalse(TestService.isRunning)
+                }
+            }
+        }
+        assertEquals(original, file.readText())
+    }
+
     @Test fun startupDoesNotCrashOrRestoreDraftThroughMalformedResetMarker() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
         val store = ResearchStore(app)

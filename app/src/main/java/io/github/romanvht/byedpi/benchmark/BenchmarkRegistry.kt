@@ -59,6 +59,8 @@ internal enum class BenchmarkCapability(
         listOf("benchmark.isolation.v1"), listOf("R6-SANDBOX-01")),
     REPORT("benchmark.verify_report", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
         listOf("benchmark.report.v1"), listOf("R6-REPORT-01", "R6-REPORT-03", "R6-REPORT-04")),
+    CRASH_CAPSULE("reliability.verify_crash_capsule", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
+        listOf("reliability.crash-capsule.v1"), listOf("R9-003-01", "R9-005-01")),
     MEMORY("memory.verify_rollback", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
         listOf("memory.rollback.v1"), listOf("R6-SANDBOX-02", "R5-MEM-DEDUP", "R5-MEM-ATOMIC")),
     DNS("dns.verify_statistics", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
@@ -116,7 +118,7 @@ internal enum class BenchmarkCapability(
 }
 
 internal object BenchmarkRegistry {
-    const val VERSION = "1.1.0"
+    const val VERSION = "1.2.0"
 
     fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
 

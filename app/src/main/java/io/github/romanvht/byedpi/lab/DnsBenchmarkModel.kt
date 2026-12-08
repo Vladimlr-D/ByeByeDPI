@@ -175,6 +175,20 @@ internal data class DnsBenchmarkRun(
     val status: DnsRunStatus = DnsRunStatus.RUNNING,
 )
 
+@androidx.annotation.Keep
+internal data class DnsRunEvidence(val startedAtMs: Long, val execution: DnsRunStatus, val sampled: Int,
+    val capturedAtMs: Long, val terminalSaved: Boolean?) {
+    companion object {
+        @Volatile var current: DnsRunEvidence? = null
+            private set
+
+        fun capture(run: DnsBenchmarkRun, terminalSaved: Boolean? = null) {
+            current = DnsRunEvidence(run.timestamp, run.status, run.observations.count { !it.warmup },
+                System.currentTimeMillis(), terminalSaved)
+        }
+    }
+}
+
 internal data class DnsSummary(
     val measurements: List<DnsObservation>,
 ) {

@@ -110,6 +110,7 @@ internal class DnsBenchmarkViewModel(private val app: Application) : AndroidView
         prefs.edit().putString("configuration", gson.toJson(config)).apply()
         val starting = DnsBenchmarkRun(System.currentTimeMillis(), route(capabilities), config)
         mutableRun.value = starting
+        DnsRunEvidence.capture(starting)
         val historyAtStart = mutableHistory.value
         job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val samples = ArrayList<DnsObservation>()
@@ -122,7 +123,9 @@ internal class DnsBenchmarkViewModel(private val app: Application) : AndroidView
                         samples.add(sample)
                         val now = SystemClock.elapsedRealtime()
                         if (now - lastUpdate > 450L) {
-                            mutableRun.value = starting.copy(observations = samples.toList())
+                            val snapshot = starting.copy(observations = samples.toList())
+                            mutableRun.value = snapshot
+                            DnsRunEvidence.capture(snapshot)
                             lastUpdate = now
                         }
                         if (now - lastSave > 10_000L) {
@@ -142,8 +145,11 @@ internal class DnsBenchmarkViewModel(private val app: Application) : AndroidView
                 val entries = (listOf(result) + historyAtStart).take(MAX_HISTORY)
                 mutableRun.value = result
                 mutableHistory.value = entries
+                DnsRunEvidence.capture(result)
                 withContext(NonCancellable) {
-                    if (!persist(result, historyAtStart)) mutableFailure.value = StartProblem.HISTORY_WRITE
+                    val saved = persist(result, historyAtStart)
+                    DnsRunEvidence.capture(result, terminalSaved = saved)
+                    if (!saved) mutableFailure.value = StartProblem.HISTORY_WRITE
                     job = null
                 }
             }

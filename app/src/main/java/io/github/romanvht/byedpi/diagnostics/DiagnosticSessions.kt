@@ -78,6 +78,10 @@ internal data class DiagnosticSession(
 internal data class DiagnosticSelection(val categories: Set<DiagnosticCategory>, val events: Int, val bytes: Int,
     val fromUtc: String?, val toUtc: String?, val protected: Boolean)
 
+@Keep internal data class OmittedDiagnosticSession(val sessionId: String?, val reason: String)
+
+internal data class DiagnosticSessionWindow(val rows: List<DiagnosticSession>, val omitted: List<OmittedDiagnosticSession>)
+
 /** One writer process, immutable operation IDs and an atomic checkpoint per session. */
 internal class DiagnosticSessions(
     private val directory: File,
@@ -157,16 +161,27 @@ internal class DiagnosticSessions(
         directory.listFiles().orEmpty().filter { it.extension == "json" }.mapNotNull { read(it.nameWithoutExtension) }
             .sortedByDescending(DiagnosticSession::openedAt)
 
-    @Synchronized fun recentForExport(limit: Int, byteLimit: Long): Pair<List<DiagnosticSession>, Int> {
-        val files = directory.listFiles().orEmpty().filter { it.extension == "json" }
+    @Synchronized fun recentForExport(limit: Int, byteLimit: Long): DiagnosticSessionWindow {
+        val files = directory.listFiles().orEmpty().filter { it.extension == "json" }.sortedByDescending(File::lastModified)
         var remaining = byteLimit
-        val rows = files.sortedByDescending(File::lastModified).take(limit).mapNotNull {
-            val bytes = it.length()
-            if (bytes !in 1..remaining) return@mapNotNull null
-            remaining -= bytes
-            read(it.nameWithoutExtension)
+        val omitted = mutableListOf<OmittedDiagnosticSession>()
+        val rows = files.mapIndexedNotNull { index, file ->
+            val id = file.nameWithoutExtension.takeIf(::isId)
+            val bytes = file.length()
+            val reason = when {
+                id == null || bytes !in 1..FILE_LIMIT.toLong() -> "UNREADABLE_OR_INVALID"
+                index >= limit -> "SESSION_COUNT_LIMIT"
+                bytes > remaining -> "SESSION_BYTE_LIMIT"
+                else -> {
+                    remaining -= bytes
+                    read(id)?.let { return@mapIndexedNotNull it }
+                    "UNREADABLE_OR_INVALID"
+                }
+            }
+            omitted.add(OmittedDiagnosticSession(id, reason))
+            null
         }
-        return rows to files.size - rows.size
+        return DiagnosticSessionWindow(rows, omitted)
     }
 
     @Synchronized fun read(id: String): DiagnosticSession? {

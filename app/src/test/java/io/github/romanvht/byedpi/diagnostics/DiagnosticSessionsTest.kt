@@ -62,9 +62,9 @@ class DiagnosticSessionsTest {
         assertTrue(records.append(session.sessionId, DiagnosticCategory.EXCEPTION, DiagnosticKind.DEPENDENCY_UNAVAILABLE,
             DiagnosticDetails(reason = secret, causes = failure.diagnosticCauses())))
         val (snapshot, omitted) = records.recentForExport(12, 4L * 1024 * 1024)
-        assertEquals(0, omitted)
+        assertTrue(omitted.isEmpty())
         val bytes = ByteArrayOutputStream()
-        FullDiagnostics.write(bytes, currentBuild, session.startSnapshot, ResearchStatus(), snapshot, omitted,
+        FullDiagnostics.write(bytes, currentBuild, session.startSnapshot, ResearchStatus(), snapshot, omitted.size,
             1000, 100, 2048, 4096)
         val exported = linkedMapOf<String, ByteArray>()
         ZipInputStream(bytes.toByteArray().inputStream()).use { zip ->
@@ -87,6 +87,27 @@ class DiagnosticSessionsTest {
         assertTrue(timeline.contains("java.lang.IllegalArgumentException"))
         assertFalse(exported.values.any { it.decodeToString().contains(secret) })
         assertEquals(snapshot, records.history())
-        assertEquals(emptyList<DiagnosticSession>() to 1, records.recentForExport(12, 1))
+        val overBudget = records.recentForExport(12, 1)
+        assertTrue(overBudget.rows.isEmpty())
+        assertEquals(listOf(OmittedDiagnosticSession(session.sessionId, "SESSION_BYTE_LIMIT")), overBudget.omitted)
+    }
+
+    @Test fun crashCapsuleKeepsStackCauseAndRouteAcrossNewReadersWithoutPrivateMessage() {
+        val dir = folder.newFolder()
+        val evidence = CrashEvidence(dir)
+        evidence.prepare()
+        val id = java.util.UUID.randomUUID().toString()
+        val uri = "https://private.example/access?token=forbidden"
+        val error = IllegalStateException("The specified child already has a parent", IllegalArgumentException(uri))
+        error.addSuppressed(IllegalArgumentException(uri))
+        val capsule = CrashCapsule(1, id, currentBuild, id, 42, "APP", 100, 10, true,
+            listOf(EntryBreadcrumb(id, ResearchEntry.REPORT, EntryMilestone.REPORT_BIND, 7)), error.crashTrace())
+        assertTrue(evidence.record(capsule))
+        assertEquals(capsule, CrashEvidence(dir).snapshot().single())
+        assertEquals("VIEW_ALREADY_ATTACHED", capsule.errors.first().messageCode)
+        assertEquals(setOf("THROWN", "CAUSE", "SUPPRESSED"), capsule.errors.map { it.relation }.toSet())
+        assertTrue(capsule.errors.first().frames.isNotEmpty())
+        assertFalse(dir.resolve("$id.json").readText().contains(uri))
+        assertFalse(CrashEvidence(dir.resolve("missing")).record(capsule))
     }
 }

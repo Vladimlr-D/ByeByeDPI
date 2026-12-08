@@ -45,6 +45,7 @@ internal class ResearchStore(context: Context) {
                 val report = runCatching {
                     val json = file.openRead().bufferedReader().use { it.readText() }
                     gson.fromJson(json, ResearchReport::class.java)
+                        ?.withCompatibleTransportStage()
                         ?.takeIf { it.isManual == manual && (improve == null || it.plan.improve == improve) &&
                             name == "${it.id}.json" }
                 }.getOrNull() ?: return@mapNotNull null
@@ -60,6 +61,13 @@ internal class ResearchStore(context: Context) {
                 }
             }.sortedByDescending { it.createdAt }
         }
+    }
+
+    private fun ResearchReport.withCompatibleTransportStage(): ResearchReport {
+        val issue = lastTransportIssue ?: return this
+        // Gson represents unrecognized enum values as null, including fields declared non-null in Kotlin.
+        val stage: ResearchPathStage? = issue.stage
+        return if (stage == null) copy(lastTransportIssue = issue.copy(stage = ResearchPathStage.UNKNOWN, retryable = false)) else this
     }
 
     /** Completed reports stay in history. A resumable draft is hidden durably before unlinking it. */

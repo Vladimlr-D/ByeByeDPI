@@ -17,6 +17,8 @@ import io.github.romanvht.byedpi.lab.DNS_BENCHMARK_HISTORY_FILE
 import io.github.romanvht.byedpi.lab.DiagnosticRun
 import io.github.romanvht.byedpi.lab.DnsBenchmarkRun
 import io.github.romanvht.byedpi.lab.DnsSummary
+import io.github.romanvht.byedpi.lab.DnsRunEvidence
+import io.github.romanvht.byedpi.lab.DnsRunStatus
 import io.github.romanvht.byedpi.lab.LAST_ALLOWLIST_FILE
 import io.github.romanvht.byedpi.lab.classifyAllowlist
 import io.github.romanvht.byedpi.services.TestService
@@ -36,14 +38,16 @@ internal object FullDiagnostics {
         val (sessions, omittedSessions) = DiagnosticRuntime.get(context).recentForExport(SESSION_LIMIT, 4L * 1024 * 1024)
         val runtime = Runtime.getRuntime()
         write(target, DiagnosticRuntime.build(), DiagnosticRuntime.snapshot(context), TestService.research.value,
-            sessions, omittedSessions, System.currentTimeMillis(), Process.myPid(), runtime.totalMemory() - runtime.freeMemory(),
-            context.filesDir.usableSpace, DiagnosticExport.journal(), systemExits(context), readSources(context))
+            sessions, omittedSessions.size, System.currentTimeMillis(), Process.myPid(), runtime.totalMemory() - runtime.freeMemory(),
+            context.filesDir.usableSpace, DiagnosticExport.journal(), systemExits(context), readSources(context),
+            ReliabilityRuntime.evidence(context).snapshot(), omittedSessions)
     }
 
     fun write(target: OutputStream, build: DiagnosticBuild, device: DiagnosticSnapshot, state: ResearchStatus,
               sessions: List<DiagnosticSession>, omittedSessions: Int, capturedAt: Long, pid: Int,
               javaHeapBytes: Long, usableSpace: Long, safeLegacyJournal: String = "", osExits: Map<String, Any>? = null,
-              capturedSources: Map<String, Source> = emptyMap()) {
+              capturedSources: Map<String, Source> = emptyMap(), crashes: List<CrashCapsule> = emptyList(),
+              omittedDetails: List<OmittedDiagnosticSession> = emptyList()) {
         val reportId = UUID.randomUUID().toString()
         val captured = benchmarkUtc(capturedAt)
         val entries = linkedMapOf<String, ByteArray>()
@@ -59,15 +63,28 @@ internal object FullDiagnostics {
         }.toByteArray(Charsets.UTF_8)
         json("reliability/sessions.json", sessions.map { it.copy(events = emptyList()) })
         if (osExits != null) json("reliability/process-exits.json", osExits)
+        json("reliability/crash-capsules.json", crashes)
         if (safeLegacyJournal.isNotEmpty()) entries["reliability/legacy-journal.txt"] =
             ("status=UNATTRIBUTED_HISTORICAL_BUFFER\n" + safeLegacyJournal).toByteArray(Charsets.UTF_8)
         val report = state.report
-        json("nae/snapshot.json", mapOf("running" to state.running, "stopping" to state.stopping,
+        val inProcess = mapOf("running" to state.running, "stopping" to state.stopping,
             "resetting" to state.resetting, "pausing" to state.pausing, "preflighting" to state.preflighting,
             "recovering" to state.recovering, "runId" to report?.id?.takeIf(::isUuid), "phase" to state.phase,
             "outcome" to report?.outcome, "workerPid" to state.workerPid, "generation" to state.generation,
             "candidatesChecked" to report?.candidatesChecked, "completedMeasuredProbes" to report?.probesUsed,
-            "reservedProbes" to report?.reservedProbes, "stopConfirmed" to state.stopConfirmed))
+            "reservedProbes" to report?.reservedProbes, "stopConfirmed" to state.stopConfirmed)
+        val terminal = timeline.lastOrNull { (_, event) -> event.kind == DiagnosticKind.CHECKPOINT &&
+            event.details.runId != null && event.details.decision != null }
+        json("nae/snapshot.json", mapOf("capturedAtUtc" to captured,
+            "active" to inProcess.takeIf { state.running },
+            "restored" to inProcess.takeIf { !state.running && state.restoredFromDisk },
+            "lastInProcessResult" to inProcess.takeIf { !state.running && !state.restoredFromDisk && report != null },
+            "lastTerminalInSelectedSessions" to terminal?.let { (sessionId, event) ->
+                mapOf("sessionId" to sessionId, "eventId" to event.eventId, "build" to event.build,
+                    "capturedAtUtc" to event.timestampUtc, "runId" to event.details.runId, "outcome" to event.details.decision,
+                    "measuredProbes" to event.details.completed, "checkpointSaved" to event.details.checkpointSaved,
+                    "workerStopped" to event.details.workerStopped)
+            }))
         json("benchmark/registry.json", mapOf("version" to BenchmarkRegistry.VERSION,
             "actions" to BenchmarkCapability.entries.map(BenchmarkCapability::exported)))
         json("device/resources.json", mapOf("capturePid" to pid, "javaHeapUsedBytes" to javaHeapBytes,
@@ -87,7 +104,7 @@ internal object FullDiagnostics {
             "dns" to source("UNAVAILABLE", "DNS_COLLECTOR_UNAVAILABLE"),
             "allowlist" to source("UNAVAILABLE", "ALLOWLIST_COLLECTOR_UNAVAILABLE"),
             "benchmark" to source("PARTIAL", "REGISTRY_AND_SESSION_WINDOW", "benchmark/registry.json"),
-            "reliability" to source("PARTIAL", "SESSIONS_AND_AVAILABLE_OS_EXIT_METADATA", "reliability/sessions.json"),
+            "reliability" to source("PARTIAL", "SESSIONS_CRASH_CAPSULES_AND_AVAILABLE_OS_EXIT_METADATA", "reliability/crash-capsules.json"),
             "performance" to source("PARTIAL", "JAVA_HEAP_SNAPSHOT_ONLY", "device/resources.json"),
             "storagePermissions" to source("PARTIAL", "AVAILABLE_STORAGE_ONLY", "device/resources.json"),
         )
@@ -101,12 +118,14 @@ internal object FullDiagnostics {
             appendLine("Report $reportId · $captured · Build ${build.versionCode}")
             appendLine("Exported ${timeline.size} events from ${sessions.size} sessions. Sessions omitted or unreadable: $omittedSessions.")
             appendLine("Event loss reported by selected sessions: ${sessions.sumOf { it.omittedEvents }}.")
+            appendLine("Captured Java/Kotlin fatal events: ${crashes.size}. See reliability/crash-capsules.json.")
             appendLine("Route attestation: ${device.routeUnknownReason ?: "SEE_DEVICE_SNAPSHOT"}.")
             appendLine("Root cause: unknown. See session and event identifiers in timeline.jsonl and source coverage in manifest.json.")
         }.toByteArray(Charsets.UTF_8)
         val files = entries.map { (path, data) -> mapOf("path" to path, "sizeBytes" to data.size, "sha256" to data.benchmarkHash()) }
-        json("manifest.json", mapOf("schemaVersion" to 1, "reportId" to reportId, "capturedAtUtc" to captured,
+        json("manifest.json", mapOf("schemaVersion" to 2, "reportId" to reportId, "capturedAtUtc" to captured,
             "build" to build, "capture" to "READ_ONLY_BOUNDED_WINDOW", "omittedSessions" to omittedSessions,
+            "omittedSessionDetails" to omittedDetails.take(128), "omittedSessionDetailsTruncated" to (omittedDetails.size > 128),
             "sources" to sources, "files" to files))
         entries["SHA256SUMS.txt"] = entries.entries.joinToString("\n", postfix = "\n") { (name, data) ->
             "${data.benchmarkHash()}  $name"
@@ -125,12 +144,17 @@ internal object FullDiagnostics {
     private fun readSources(context: Context): Map<String, Source> {
         val memory = capture("memory/summary.json") { AdaptiveMemoryStore(context).readExistingSummary() }
         val dns = capture("dns/summary.json") {
-            readJson(context, DNS_BENCHMARK_HISTORY_FILE, Array<DnsBenchmarkRun>::class.java)?.take(3)?.map { run ->
+            val current = DnsRunEvidence.current
+            val stored = readJson(context, DNS_BENCHMARK_HISTORY_FILE, Array<DnsBenchmarkRun>::class.java)?.take(3)?.map { run ->
                 val summary = DnsSummary.measured(run.observations)
-                mapOf("timestampUtc" to benchmarkUtc(run.timestamp), "execution" to run.status,
+                val execution = if (run.status == DnsRunStatus.RUNNING) {
+                    if (current?.startedAtMs == run.timestamp) current.execution.name else "UNCLOSED_CHECKPOINT_UNKNOWN"
+                } else run.status.name
+                mapOf("timestampUtc" to benchmarkUtc(run.timestamp), "recordedExecution" to run.status, "execution" to execution,
                     "measured" to summary.measurements.size, "responses" to summary.protocolResponses,
                     "addressResponses" to summary.addresses.size, "latency" to summary.latency)
             }
+            if (current == null && stored == null) null else mapOf("inProcess" to current, "persisted" to stored)
         }
         val allowlist = capture("allowlist/summary.json") {
             readJson(context, LAST_ALLOWLIST_FILE, DiagnosticRun::class.java)?.let { run ->
@@ -160,7 +184,7 @@ internal object FullDiagnostics {
     private fun systemExits(context: Context): Map<String, Any> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return mapOf("status" to "ANDROID_API_BELOW_30")
         return try {
-            mapOf("status" to "ANDROID_HISTORY", "buildAttribution" to "UNKNOWN", "records" to readSystemExits(context))
+            mapOf("status" to "ANDROID_HISTORY", "buildAttribution" to "PER_RECORD_IF_PROCESS_SUMMARY_AVAILABLE", "records" to readSystemExits(context))
         } catch (_: RuntimeException) {
             mapOf("status" to "ANDROID_HISTORY_UNAVAILABLE")
         }
@@ -170,5 +194,7 @@ internal object FullDiagnostics {
     private fun readSystemExits(context: Context): List<Map<String, Any?>> =
         context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(context.packageName, 0, 20)
             .map { exit -> mapOf("pid" to exit.pid, "reasonCode" to exit.reason, "statusCode" to exit.status,
-                "timestampUtc" to benchmarkUtc(exit.timestamp), "pssKiB" to exit.pss.takeIf { it > 0L }) }
+                "timestampUtc" to benchmarkUtc(exit.timestamp), "pssKiB" to exit.pss.takeIf { it > 0L },
+                "processRole" to ReliabilityRuntime.processRole(context.packageName, exit.processName),
+                "processSummary" to ReliabilityRuntime.decodeProcessSummary(exit.processStateSummary)) }
 }

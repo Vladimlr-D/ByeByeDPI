@@ -14,6 +14,7 @@ import android.widget.ScrollView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
+import androidx.core.view.doOnPreDraw
 import androidx.core.widget.doAfterTextChanged
 import io.github.romanvht.byedpi.ui.R2Ui
 import io.github.romanvht.byedpi.ui.guideHelp
@@ -34,6 +35,10 @@ import com.google.gson.GsonBuilder
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.data.DomainList
 import io.github.romanvht.byedpi.diagnostics.DiagnosticRuntime
+import io.github.romanvht.byedpi.diagnostics.EntryMilestone
+import io.github.romanvht.byedpi.diagnostics.ReliabilityRuntime
+import io.github.romanvht.byedpi.diagnostics.ResearchEntry
+import io.github.romanvht.byedpi.diagnostics.isCrashId
 import io.github.romanvht.byedpi.lab.*
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.utility.DomainListUtils
@@ -51,6 +56,16 @@ import java.util.UUID
 import kotlin.random.Random
 
 class LabResearchActivity : BaseActivity() {
+    internal companion object {
+        const val ENTRY_ID = "research_entry_id"
+        const val ENTRY_ROUTE = "research_entry_route"
+    }
+
+    private val entryId by lazy { intent.getStringExtra(ENTRY_ID)?.takeIf(::isCrashId) ?: UUID.randomUUID().toString() }
+    private val entryRoute by lazy {
+        ResearchEntry.entries.firstOrNull { it.name == intent.getStringExtra(ENTRY_ROUTE) } ?: ResearchEntry.DIRECT
+    }
+    private var boundFirstReport = false
     private val improve by lazy { intent.getBooleanExtra("improve", false) }
     private val ui by lazy { R2Ui(this) }
     private lateinit var advanced: LinearLayout
@@ -103,6 +118,7 @@ class LabResearchActivity : BaseActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.ACTIVITY_CREATE)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_lab)
         findViewById<View>(R.id.lab_navigation).isVisible = false
@@ -230,6 +246,8 @@ class LabResearchActivity : BaseActivity() {
         durationField.doAfterTextChanged { updateSmartMetrics() }
         updateSmartMetrics()
         updateTargetLabels()
+        ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.FORM_BOUND)
+        panel.doOnPreDraw { ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.FIRST_DRAW) }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 TestService.research.collect { state ->
@@ -268,7 +286,13 @@ class LabResearchActivity : BaseActivity() {
             updateTargetLabels()
             refreshCurrentCheckpoint()
             renderDependencies()
+            ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.LOAD_FINISHED)
         }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.EXIT)
+        super.onDestroy()
     }
 
     private fun renderDependencies(loading: Boolean = false) {
@@ -531,6 +555,10 @@ class LabResearchActivity : BaseActivity() {
             if (value.running) status.label(getString(R.string.r2_research_active))
             return
         }
+        if (!boundFirstReport) {
+            boundFirstReport = true
+            ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.REPORT_BIND)
+        }
         val leaders = report.confirmed
         val limit = report.plan.timeLimitSeconds
         val target = report.plan.targetStability
@@ -633,9 +661,9 @@ class LabResearchActivity : BaseActivity() {
                 ui.add(status, ui.panel(padding = 10, danger = true).apply {
                     ui.add(this, ui.label(getString(R.string.r7_research_fault, stage, fault.invalid, fault.completed, fault.planned), 14, bold = true))
                     ui.add(this, ui.label(fault.technicalMessage, 12), 4)
-                    ui.add(this, button(R.string.r7_diagnostic_details) {
+                    button(R.string.r7_diagnostic_details, gap = 4) {
                         startActivity(Intent(this@LabResearchActivity, DiagnosticSessionsActivity::class.java))
-                    }, 4)
+                    }
                 }, 6)
             } else if (!report.issue.isNullOrBlank()) status.label(report.issue)
             if (report.canResume) {
@@ -1006,13 +1034,13 @@ class LabResearchActivity : BaseActivity() {
         content(left, right)
     }
 
-    private fun LinearLayout.button(resource: Int, click: () -> Unit): MaterialButton =
+    private fun LinearLayout.button(resource: Int, gap: Int = 0, click: () -> Unit): MaterialButton =
         MaterialButton(this@LabResearchActivity).apply {
             setText(resource)
             isAllCaps = false
             ui.styleR3Button(this, primary = resource == R.string.r3_start_create || resource == R.string.r3_start_improve)
             setOnClickListener { click() }
-            this@button.addView(this, LinearLayout.LayoutParams(-1, -2))
+            ui.add(this@button, this, gap)
         }
 
     private fun LinearLayout.label(value: String) {

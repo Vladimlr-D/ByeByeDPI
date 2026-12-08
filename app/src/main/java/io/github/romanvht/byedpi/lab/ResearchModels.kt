@@ -265,10 +265,12 @@ internal data class ResearchStatus(
     val stopConfirmed: Boolean = true,
     val recovering: Boolean = false,
     val preflighting: Boolean = false,
+    val restoredFromDisk: Boolean = false,
 )
 
 internal val ResearchReport.canResume: Boolean get() = when (outcome) {
-    ResearchOutcome.INFRASTRUCTURE -> lastTransportIssue != null && lastWorkerStopConfirmed == true
+    ResearchOutcome.INFRASTRUCTURE -> lastTransportIssue?.stage?.let { it != ResearchPathStage.UNKNOWN } == true &&
+        lastWorkerStopConfirmed == true
     null, ResearchOutcome.STOPPED, ResearchOutcome.PAUSED, ResearchOutcome.INTERRUPTED, ResearchOutcome.NETWORK_CHANGED -> true
     else -> false
 }

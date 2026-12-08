@@ -35,6 +35,9 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.diagnostics.FullDiagnostics
+import io.github.romanvht.byedpi.diagnostics.EntryMilestone
+import io.github.romanvht.byedpi.diagnostics.ReliabilityRuntime
+import io.github.romanvht.byedpi.diagnostics.ResearchEntry
 import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.data.Command
 import io.github.romanvht.byedpi.data.Mode
@@ -522,8 +525,11 @@ class LabDashboardActivity : BaseActivity() {
         startActivity(Intent(this, TestSettingsActivity::class.java).putExtra("open_fragment", "domain_lists"))
     }
 
-    private fun openResearch(improve: Boolean) {
-        startActivity(Intent(this, LabResearchActivity::class.java).putExtra("improve", improve))
+    private fun openResearch(improve: Boolean, entry: ResearchEntry = if (improve) ResearchEntry.IMPROVE else ResearchEntry.CREATE) {
+        val operation = java.util.UUID.randomUUID().toString()
+        ReliabilityRuntime.mark(operation, entry, EntryMilestone.REQUESTED)
+        startActivity(Intent(this, LabResearchActivity::class.java).putExtra("improve", improve)
+            .putExtra(LabResearchActivity.ENTRY_ID, operation).putExtra(LabResearchActivity.ENTRY_ROUTE, entry.name))
     }
 
     private fun showTools() {
@@ -777,7 +783,7 @@ class LabDashboardActivity : BaseActivity() {
             ui.add(card, stop, 9)
         } else {
             ui.add(card, ui.actionRow(R.drawable.ic_description, getText(R.string.r2_research_details)) {
-                openResearch(report.plan.improve)
+                openResearch(report.plan.improve, ResearchEntry.REPORT)
             }, 7)
         }
         return card

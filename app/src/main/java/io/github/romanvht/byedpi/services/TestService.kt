@@ -113,7 +113,7 @@ class TestService : Service() {
             }
                 .maxByOrNull { it.updatedAt ?: it.createdAt } ?: return
             if (!isRunning && research.value.report == null) {
-                mutableResearch.value = ResearchStatus(latest.afterProcessRestart())
+                mutableResearch.value = ResearchStatus(latest.afterProcessRestart(), restoredFromDisk = true)
             }
         }
 

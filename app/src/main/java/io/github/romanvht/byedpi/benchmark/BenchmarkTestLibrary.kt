@@ -4,7 +4,9 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.github.romanvht.byedpi.lab.*
+import io.github.romanvht.byedpi.diagnostics.*
 import java.io.InputStream
+import java.util.UUID
 
 /** Inputs are selected from app assets. Scenario data cannot define an oracle or supply an executable target. */
 internal class BenchmarkTestLibrary(
@@ -20,6 +22,7 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.ISOLATION -> sandbox.verifyIsolation()
             BenchmarkCapability.LISTENER -> verifyListener()
             BenchmarkCapability.REPORT -> BenchmarkReport.verifyTestArchive()
+            BenchmarkCapability.CRASH_CAPSULE -> verifyCrashCapsule(sandbox)
             BenchmarkCapability.MEMORY -> verifyMemory(sandbox)
             BenchmarkCapability.DNS -> dns()
             BenchmarkCapability.PARSER -> parser()
@@ -27,6 +30,30 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.MORPHE -> observeMorphe(step)
             else -> throw BenchmarkBlocked(capability.reason ?: "HANDLER_UNAVAILABLE")
         }
+
+    private fun verifyCrashCapsule(sandbox: BenchmarkSandbox): Observation {
+        val directory = sandbox.crashEvidenceDirectory()
+        val store = CrashEvidence(directory)
+        store.prepare()
+        val id = UUID.randomUUID().toString()
+        val sample = "https://private.example/path?token=capsule-marker"
+        val issue = IllegalStateException("The specified child already has a parent", IllegalArgumentException(sample))
+        val breadcrumb = EntryBreadcrumb(id, ResearchEntry.REPORT, EntryMilestone.REPORT_BIND, 0)
+        val safeBuild = DiagnosticBuild("controlled", 0, null, RESEARCH_CORE_VERSION,
+            ADAPTIVE_SCORING_VERSION, KnowledgePackageCodec.SCHEMA)
+        val capsule = CrashCapsule(1, id, safeBuild, id, 0, "BENCHMARK", 0, 0, false, listOf(breadcrumb), issue.crashTrace())
+        val saved = store.record(capsule)
+        val restored = CrashEvidence(directory).snapshot().singleOrNull()
+        val expected = mapOf("persisted" to true, "identityPreserved" to true, "viewOwnershipClassified" to true,
+            "privateMessageOmitted" to true, "unavailableStoreRejected" to true)
+        val actual = mapOf("persisted" to saved, "identityPreserved" to (restored == capsule),
+            "viewOwnershipClassified" to (restored?.errors?.firstOrNull()?.messageCode == "VIEW_ALREADY_ATTACHED"),
+            "privateMessageOmitted" to (saved && !directory.resolve("$id.json").readText().contains(sample)),
+            "unavailableStoreRejected" to !CrashEvidence(directory.resolve("missing")).record(capsule))
+        return Observation("reliability.crash-capsule.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
+            input = benchmarkJson.toJsonTree(mapOf("operation" to "REPORT_BIND", "fault" to "VIEW_ALREADY_ATTACHED")),
+            metadata = mapOf("source" to "CONTROLLED_EXCEPTION", "scope" to "BENCHMARK_SCRATCH", "terminatedProcess" to false))
+    }
 
     private fun fixture(step: BenchmarkStep): JsonObject =
         asset("${step.params.string("fixtureId")}.json").bufferedReader(Charsets.UTF_8).use {

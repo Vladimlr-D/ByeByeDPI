@@ -1,0 +1,515 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT16-1831-diagnostic-regression",
+  "revision": 2,
+  "name": "BT16 · диагностика и регрессия R9",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 2760,
+    "maxProbes": 3,
+    "maxTrafficBytes": 24576,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "C01-ISO",
+      "action": "benchmark.verify_isolation",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": []
+    },
+    {
+      "id": "C01-SCORE-MIXED",
+      "action": "scoring.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "scoring-mixed-01"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C01-SCORE-INVALID",
+      "action": "scoring.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "scoring-invalid-01"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C01-WHITELIST",
+      "action": "whitelist.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "whitelist-clear-01"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C01-MEMORY",
+      "action": "memory.verify_rollback",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C01-DNS",
+      "action": "dns.verify_statistics",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C01-PARSER",
+      "action": "engine.verify_parser",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C01-REC-clear-12",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "clear-12"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C01-REC-single-12",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "single-12"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C01-REC-persistent-12",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "persistent-12"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C01-REC-route-loss-12",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "route-loss-12"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C01-LOCAL",
+      "action": "engine.verify_listener",
+      "actionVersion": 1,
+      "params": {
+        "profileId": "local-control"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C01-REPORT",
+      "action": "benchmark.verify_report",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C02-ISO",
+      "action": "benchmark.verify_isolation",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C02-SCORE-MIXED",
+      "action": "scoring.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "scoring-mixed-01"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C02-ISO"
+      ]
+    },
+    {
+      "id": "C02-SCORE-INVALID",
+      "action": "scoring.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "scoring-invalid-01"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C02-ISO"
+      ]
+    },
+    {
+      "id": "C02-WHITELIST",
+      "action": "whitelist.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "whitelist-clear-01"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C02-ISO"
+      ]
+    },
+    {
+      "id": "C02-MEMORY",
+      "action": "memory.verify_rollback",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C02-ISO"
+      ]
+    },
+    {
+      "id": "C02-DNS",
+      "action": "dns.verify_statistics",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C02-ISO"
+      ]
+    },
+    {
+      "id": "C02-PARSER",
+      "action": "engine.verify_parser",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C02-ISO"
+      ]
+    },
+    {
+      "id": "C02-REC-clear-12",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "clear-12"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C02-ISO"
+      ]
+    },
+    {
+      "id": "C02-REC-single-12",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "single-12"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C02-ISO"
+      ]
+    },
+    {
+      "id": "C02-REC-persistent-12",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "persistent-12"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C02-ISO"
+      ]
+    },
+    {
+      "id": "C02-REC-route-loss-12",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "route-loss-12"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C02-ISO"
+      ]
+    },
+    {
+      "id": "C02-LOCAL",
+      "action": "engine.verify_listener",
+      "actionVersion": 1,
+      "params": {
+        "profileId": "local-control"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C02-ISO"
+      ]
+    },
+    {
+      "id": "C02-REPORT",
+      "action": "benchmark.verify_report",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C02-ISO"
+      ]
+    },
+    {
+      "id": "C03-ISO",
+      "action": "benchmark.verify_isolation",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C01-ISO"
+      ]
+    },
+    {
+      "id": "C03-SCORE-MIXED",
+      "action": "scoring.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "scoring-mixed-01"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "C03-SCORE-INVALID",
+      "action": "scoring.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "scoring-invalid-01"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "C03-WHITELIST",
+      "action": "whitelist.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "whitelist-clear-01"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "C03-MEMORY",
+      "action": "memory.verify_rollback",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "C03-DNS",
+      "action": "dns.verify_statistics",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "C03-PARSER",
+      "action": "engine.verify_parser",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "C03-REC-clear-12",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "clear-12"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "C03-REC-single-12",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "single-12"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "C03-REC-persistent-12",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "persistent-12"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "C03-REC-route-loss-12",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "route-loss-12"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "C03-LOCAL",
+      "action": "engine.verify_listener",
+      "actionVersion": 1,
+      "params": {
+        "profileId": "local-control"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "GUARD-ROUTE",
+      "action": "monitor.verify_route",
+      "actionVersion": 1,
+      "params": {
+        "profileId": "selected-strategy"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "GUARD-DEPENDENCY",
+      "action": "scoring.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "scoring-mixed-01"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "GUARD-ROUTE"
+      ]
+    },
+    {
+      "id": "GUARD-MONITOR",
+      "action": "monitor.collect",
+      "actionVersion": 1,
+      "params": {
+        "profileId": "selected-strategy",
+        "durationSeconds": 10
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "GUARD-DOQ",
+      "action": "dns.verify_doq",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "C03-REPORT",
+      "action": "benchmark.verify_report",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "C03-ISO"
+      ]
+    },
+    {
+      "id": "R9-CRASH-CAPSULE",
+      "action": "reliability.verify_crash_capsule",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 30,
+      "dependsOn": []
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

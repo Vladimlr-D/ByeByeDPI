@@ -104,7 +104,21 @@ class AndroidBenchmarkFlowTest {
         val recoveryArchive = BenchmarkReport.archive(recovery)
         assertTrue(BenchmarkReport.verify(recoveryArchive))
         File(out, "host-bt12-recovery-report.zip").writeBytes(recoveryArchive)
-        assertEquals(setOf(report.runId, regression.runId, recovery.runId), disk.history().map { it.runId }.toSet())
+        val originalBt16 = BenchmarkScenarioCodec.decode(asset("BT16_1831_Diagnostic_Regression.netest"))
+        val revisedBt16 = BenchmarkScenarioCodec.decode(asset("BT16_R9_Stability.netest"))
+        assertEquals("970773bb6bff99131db9e6cdf406d3ec7b0bb338b7c8b2ac0812398620780b73", originalBt16.hash)
+        assertEquals(originalBt16.scenario.steps + revisedBt16.scenario.steps.last(), revisedBt16.scenario.steps)
+        val targetedCrash = revisedBt16.scenario.copy(steps = revisedBt16.scenario.steps.filter {
+            it.action == BenchmarkCapability.CRASH_CAPSULE.id
+        })
+        val crashScenario = BenchmarkScenarioCodec.decode(benchmarkJson.toJson(targetedCrash).byteInputStream())
+        val checkedCrash = runner.run(crashScenario, hostBuild, disk, BenchmarkControl())
+        assertEquals(1, checkedCrash.counts().getValue("PASS"))
+        assertArrayEquals(sentinel, production.readBytes())
+        val crashArchive = BenchmarkReport.archive(checkedCrash)
+        assertTrue(BenchmarkReport.verify(crashArchive))
+        File(out, "host-r9-crash-capsule-report.zip").writeBytes(crashArchive)
+        assertEquals(setOf(report.runId, regression.runId, recovery.runId, checkedCrash.runId), disk.history().map { it.runId }.toSet())
     }
 
     @Test fun activityRetainsSelectedPlanThroughRecreation() {
