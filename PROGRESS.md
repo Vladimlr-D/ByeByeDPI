@@ -1,5 +1,9 @@
 # Текущее состояние
 
+## NetEvolve R6
+
+Работа над App Benchmark ведётся в `netevolve/round6`. Актуальный статус, APK и тесты в [отчёте R6](docs/R6_PROGRESS.md).
+
 ## NetEvolve R5
 
 Ветка `netevolve/round5` от утверждённого оформления 1825. Актуальный статус работы в [отчёте R5](docs/R5_PROGRESS.md), [матрице R5](docs/R5_ACCEPTANCE.tsv) и [точке продолжения](docs/R5_RESUME.md).
