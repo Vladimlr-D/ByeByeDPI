@@ -43,6 +43,10 @@ internal data class ProbeResult(
     val status: Int? = null,
     val failedStage: ProbeStage? = null,
     val error: ProbeError? = null,
+    val method: HttpProbeMethod? = null,
+    val redirectScope: RedirectScope? = null,
+    val addressPrefix: String? = null,
+    val preliminary: HttpProbeAttempt? = null,
 ) {
     val accessible: Boolean get() = status in 200..399
     val successful: Boolean get() = failedStage == null && (status == null || accessible)
@@ -90,6 +94,8 @@ internal suspend fun probeNetwork(
     target: ProbeTarget,
     timeoutMs: Int,
     lastStage: ProbeStage = ProbeStage.HTTP,
+    method: HttpProbeMethod = HttpProbeMethod.GET,
+    trackHttpEvidence: Boolean = false,
 ): ProbeResult {
     val budget = timeoutMs.coerceIn(250, 30_000)
     val context = ProbeProgress(SystemClock.elapsedRealtime() + budget)
@@ -101,11 +107,22 @@ internal suspend fun probeNetwork(
             }
             if (addresses.isEmpty()) throw UnknownHostException(target.host)
             if (lastStage == ProbeStage.DNS) ProbeResult(context.snapshot())
-            else exchange(network, target, addresses, lastStage, context)
+            else exchange(network, target, addresses, lastStage, context, method, trackHttpEvidence)
         } ?: context.failure(ProbeError.TIMEOUT)
     } catch (e: IOException) {
         context.failure(e.asProbeError())
     }
+}
+
+@RequiresApi(Build.VERSION_CODES.M)
+internal suspend fun probeAllowlistNetwork(network: Network, target: ProbeTarget, timeoutMs: Int): ProbeResult {
+    val first = probeNetwork(network, target, timeoutMs, method = HttpProbeMethod.HEAD, trackHttpEvidence = true)
+        .copy(method = HttpProbeMethod.HEAD)
+    if (!first.shouldRetryAllowlistGet()) return first
+    return probeNetwork(network, target, timeoutMs, method = HttpProbeMethod.GET, trackHttpEvidence = true)
+        .copy(method = HttpProbeMethod.GET, preliminary = HttpProbeAttempt(
+            HttpProbeMethod.HEAD, first.status, first.failedStage, first.error,
+        ))
 }
 
 private class ProbeProgress(val deadline: Long) {
@@ -135,6 +152,8 @@ private suspend fun exchange(
     addresses: List<InetAddress>,
     lastStage: ProbeStage,
     progress: ProbeProgress,
+    method: HttpProbeMethod,
+    trackHttpEvidence: Boolean,
 ): ProbeResult = suspendCancellableCoroutine { continuation ->
     val owner = ProbeSocket()
     continuation.invokeOnCancellation { owner.cancel() }
@@ -184,9 +203,17 @@ private suspend fun exchange(
                     if (lastStage == ProbeStage.TLS) ProbeResult(progress.snapshot()) else {
                         progress.stage = ProbeStage.HTTP
                         val httpStart = SystemClock.elapsedRealtime()
-                        val status = readHttpStatus(transport, target, progress)
+                        val reply = readHttpReply(transport, target, progress, method, trackHttpEvidence)
                         progress.record(ProbeStage.HTTP, SystemClock.elapsedRealtime() - httpStart)
-                        if (status == null) progress.failure(ProbeError.RESPONSE) else ProbeResult(progress.snapshot(), status)
+                        if (reply == null) progress.failure(ProbeError.RESPONSE) else {
+                            val prefix = if (trackHttpEvidence) {
+                                val address = socket.inetAddress.address
+                                address.take(if (address.size == 4) 3 else 6).joinToString(",")
+                                    .let(::knowledgeDigest)
+                            } else null
+                            ProbeResult(progress.snapshot(), reply.first, method = method, redirectScope = reply.second,
+                                addressPrefix = prefix)
+                        }
                     }
                 }
                 continuation.resume(result)
@@ -204,21 +231,52 @@ private suspend fun exchange(
     }
 }
 
-private fun readHttpStatus(socket: Socket, target: ProbeTarget, progress: ProbeProgress): Int? {
+private fun readHttpReply(
+    socket: Socket,
+    target: ProbeTarget,
+    progress: ProbeProgress,
+    method: HttpProbeMethod,
+    trackHttpEvidence: Boolean,
+): Pair<Int, RedirectScope?>? {
     val host = if (target.port == if (target.secure) 443 else 80) target.host else "${target.host}:${target.port}"
-    val request = "GET ${target.requestTarget} HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"
+    val request = "$method ${target.requestTarget} HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"
     socket.soTimeout = progress.remaining()
     socket.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
     val input = socket.getInputStream()
-    val line = StringBuilder()
-    while (line.length < 512) {
-        socket.soTimeout = progress.remaining()
-        val value = input.read()
-        if (value == -1) throw EOFException()
-        if (value == '\n'.code) return parseHttpStatus(line.toString())
-        line.append(value.toChar())
+    var bytes = 0
+
+    fun line(limit: Int): String? {
+        val content = StringBuilder()
+        while (content.length < limit && bytes < 8192) {
+            socket.soTimeout = progress.remaining()
+            val value = input.read()
+            if (value == -1) throw EOFException()
+            bytes++
+            if (value == '\n'.code) return content.toString().trimEnd('\r')
+            content.append(value.toChar())
+        }
+        return null
     }
-    return null
+
+    val status = line(512)?.let(::parseHttpStatus) ?: return null
+    if (!trackHttpEvidence || status !in 300..399) return status to null
+    while (true) {
+        val header = line(4096)?.takeIf(String::isNotEmpty) ?: break
+        if (header.substringBefore(':').equals("Location", ignoreCase = true)) {
+            return status to redirectScope(target, header.substringAfter(':').trim())
+        }
+    }
+    return status to RedirectScope.OTHER_OR_MISSING
+}
+
+internal fun redirectScope(target: ProbeTarget, location: String): RedirectScope {
+    if (location.isBlank()) return RedirectScope.OTHER_OR_MISSING
+    val scheme = if (target.secure) "https" else "http"
+    val redirect = runCatching { URI("$scheme://${target.host}:${target.port}${target.requestTarget}").resolve(location) }
+        .getOrNull()
+    val port = redirect?.port?.takeIf { it >= 0 } ?: if (scheme == "https") 443 else 80
+    return if (redirect?.host.equals(target.host, true) && redirect?.scheme == scheme && port == target.port &&
+        redirect?.rawUserInfo == null) RedirectScope.SAME_ORIGIN else RedirectScope.OTHER_OR_MISSING
 }
 
 private fun IOException.asProbeError(): ProbeError = when {

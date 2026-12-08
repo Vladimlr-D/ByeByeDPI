@@ -14,7 +14,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.gson.Gson
 import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.lab.ALLOWLIST_PRESET_VERSION
-import io.github.romanvht.byedpi.lab.ALLOWLIST_CLASSIFIER_VERSION
+import io.github.romanvht.byedpi.lab.ALLOWLIST_CLASSIFIER_V2
 import io.github.romanvht.byedpi.lab.AllowlistFinding
 import io.github.romanvht.byedpi.lab.classifyAllowlist
 import io.github.romanvht.byedpi.lab.DiagnosticExit
@@ -26,6 +26,7 @@ import io.github.romanvht.byedpi.lab.DiagnosticTransport
 import io.github.romanvht.byedpi.lab.ProbeStage
 import io.github.romanvht.byedpi.lab.ProbeTarget
 import io.github.romanvht.byedpi.lab.probeNetwork
+import io.github.romanvht.byedpi.lab.probeAllowlistNetwork
 import io.github.romanvht.byedpi.services.appStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -85,7 +86,7 @@ internal class DiagnosticsModel(private val app: Application) : AndroidViewModel
 
     @RequiresApi(Build.VERSION_CODES.M)
     fun startAllowlist(userResources: List<String>): Boolean = start(
-        builtIn + DiagnosticGroup(userResources), 2, 3000, 0, ProbeStage.HTTP, ALLOWLIST_PRESET_VERSION, parallelism = 4,
+        builtIn + DiagnosticGroup(userResources), 1, 5000, 0, ProbeStage.HTTP, ALLOWLIST_PRESET_VERSION, parallelism = 4,
     )
 
     @RequiresApi(Build.VERSION_CODES.M)
@@ -112,7 +113,7 @@ internal class DiagnosticsModel(private val app: Application) : AndroidViewModel
         }
         if (requests.isEmpty()) return false
         var initial = DiagnosticRun(System.currentTimeMillis(), route, groups, attempts, timeoutMs, intervalMs, method,
-            presetVersion, classifierVersion = ALLOWLIST_CLASSIFIER_VERSION.takeIf { presetVersion != null })
+            presetVersion, classifierVersion = ALLOWLIST_CLASSIFIER_V2.takeIf { presetVersion != null })
         live.value = initial
         running = viewModelScope.launch {
             val samples = mutableListOf<DiagnosticSample>()
@@ -126,7 +127,9 @@ internal class DiagnosticsModel(private val app: Application) : AndroidViewModel
                         coroutineScope {
                             batch.map { (group, resource, target) ->
                                 async {
-                                    val result = probeNetwork(network, target, timeoutMs, method)
+                                    val result = if (presetVersion != null) {
+                                        probeAllowlistNetwork(network, target, timeoutMs)
+                                    } else probeNetwork(network, target, timeoutMs, method)
                                     assertRoute(network, route)
                                     samples += DiagnosticSample(group, resource, attempt, result)
                                     live.value = initial.copy(samples = samples.toList())
@@ -138,10 +141,11 @@ internal class DiagnosticsModel(private val app: Application) : AndroidViewModel
                         }
                     }
                     assertRoute(network, route)
-                    if (presetVersion != null && route.directAllowlistRoute && attempt == 2 &&
+                    if (presetVersion != null && route.directAllowlistRoute && route.captivePortal != true &&
+                        attempt == initial.attempts && attempt < 3 &&
                         classifyAllowlist(initial.copy(samples = samples.toList(), exit = DiagnosticExit.DONE)) ==
                         AllowlistFinding.INSUFFICIENT) {
-                        initial = initial.copy(attempts = 3)
+                        initial = initial.copy(attempts = attempt + 1)
                         live.value = initial.copy(samples = samples.toList())
                     }
                     attempt++
@@ -186,7 +190,8 @@ internal class DiagnosticsModel(private val app: Application) : AndroidViewModel
     private fun assertRoute(network: Network, before: DiagnosticRoute) {
         val after = route(network)
         if (manager.activeNetwork != network || before.transport != after.transport ||
-            before.operator != after.operator || before.dns != after.dns || before.localProxy != after.localProxy) throw RouteChanged()
+            before.operator != after.operator || before.dns != after.dns || before.localProxy != after.localProxy ||
+            before.captivePortal != after.captivePortal) throw RouteChanged()
     }
 
     @RequiresApi(Build.VERSION_CODES.M)
@@ -210,6 +215,7 @@ internal class DiagnosticsModel(private val app: Application) : AndroidViewModel
             transport, operator, capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
             properties?.dnsServers.orEmpty().mapNotNull { it.hostAddress },
             appStatus.first == AppStatus.Running || manager.defaultProxy != null,
+            capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
         )
     }
 

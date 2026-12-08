@@ -372,10 +372,13 @@ class TestService : Service() {
     private fun startResearch() {
         val initial = research.value.report ?: return
         val store = ResearchStore(this)
+        val memory = AdaptiveMemoryStore(this)
+        var recorded = initial.measurements.size
         testJob = scope.launch(start = CoroutineStart.LAZY) {
             val owner = coroutineContext.job
             val startedAt = SystemClock.elapsedRealtime()
             var stoppedCleanly = true
+            val memoryEpoch = runCatching { memory.epoch() }.getOrNull()
             val stopWatcher = launch {
                 research.first { it.stopping }
                 owner.cancel()
@@ -386,6 +389,17 @@ class TestService : Service() {
                 save = { checkpoint ->
                     mutableResearch.value = research.value.copy(report = checkpoint, manualProgress = null)
                     store.write(checkpoint)
+                    while (memoryEpoch != null && recorded < checkpoint.measurements.size) {
+                        val index = recorded++
+                        try {
+                            memory.record(checkpoint.measurements[index], checkpoint, index, memoryEpoch)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Log.w(TAG, "Adaptive memory write failed", error)
+                            Toast.makeText(this@TestService, R.string.r5_memory_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    }
                     if (!destroyed) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
                         .notify(NOTIFICATION_ID, notification())
                 },

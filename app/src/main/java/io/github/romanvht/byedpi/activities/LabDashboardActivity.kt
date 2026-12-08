@@ -445,6 +445,9 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(actions, ui.actionRow(R.drawable.r2_database, getText(R.string.r3_data_title), getText(R.string.r3_data_total)) {
             startActivity(Intent(this, DataManagerActivity::class.java))
         }, 8)
+        ui.add(actions, ui.actionRow(R.drawable.r2_database, getText(R.string.r5_memory), getText(R.string.r5_memory_protected)) {
+            startActivity(Intent(this, AdaptiveMemoryActivity::class.java))
+        }, 8)
         ui.add(actions, ui.actionRow(R.drawable.r2_latency, getText(R.string.diagnostics), getText(R.string.r2_diagnostics_subtitle)) {
             startActivity(Intent(this, ToolsDetailsActivity::class.java))
         }, 8)

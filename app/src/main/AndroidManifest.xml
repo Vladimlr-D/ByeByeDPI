@@ -50,6 +50,14 @@
             android:exported="false"
             android:theme="@style/Theme.Lab" />
 
+        <activity android:name=".activities.AdaptiveMemoryActivity" android:exported="false" android:theme="@style/Theme.Lab" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.knowledge-files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/knowledge_paths" />
+        </provider>
         <activity android:name=".activities.GuideActivity" android:exported="false" android:theme="@style/Theme.Lab" />
         <activity android:name=".activities.ConnectionAnalyticsActivity" android:exported="false" android:theme="@style/Theme.Lab" />
         <activity android:name=".activities.DataManagerActivity" android:exported="false" android:theme="@style/Theme.Lab" />

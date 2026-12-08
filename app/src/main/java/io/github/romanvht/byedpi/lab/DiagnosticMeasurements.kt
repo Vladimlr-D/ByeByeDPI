@@ -14,6 +14,7 @@ internal data class DiagnosticRoute(
     val validated: Boolean,
     val dns: List<String>,
     val localProxy: Boolean,
+    val captivePortal: Boolean? = null,
 ) {
     val verifiedCellular: Boolean get() = transport == DiagnosticTransport.CELLULAR && !localProxy
     val directAllowlistRoute: Boolean get() = !localProxy &&
@@ -58,6 +59,7 @@ internal const val ALLOWLIST_CLASSIFIER_VERSION = "r4-1"
 
 /** Requires two observations per built-in resource on the same eligible route. */
 internal fun classifyAllowlist(run: DiagnosticRun): AllowlistFinding {
+    if (run.classifierVersion == ALLOWLIST_CLASSIFIER_V2) return allowlistV2(run)
     val adaptive = run.classifierVersion == ALLOWLIST_CLASSIFIER_VERSION
     val eligible = if (adaptive) run.route.directAllowlistRoute else run.route.verifiedCellular
     if (run.exit != DiagnosticExit.DONE || !eligible || run.attempts < 2 ||

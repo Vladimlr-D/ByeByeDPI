@@ -22,6 +22,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.lab.AllowlistFinding
+import io.github.romanvht.byedpi.lab.ALLOWLIST_CLASSIFIER_V2
+import io.github.romanvht.byedpi.lab.authenticatedReachability
 import io.github.romanvht.byedpi.lab.DiagnosticExit
 import io.github.romanvht.byedpi.lab.DiagnosticRoute
 import io.github.romanvht.byedpi.lab.DiagnosticRun
@@ -114,7 +116,7 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
         }
         root.addView(action(R.string.r2_diag_edit_custom) { editCustom() }, blockParams())
         root.addView(action(R.string.r2_diag_history) { showHistory() }, blockParams())
-        root.addView(label(activity.getString(R.string.r2_diag_allowlist_method), 12f).muted(), blockParams())
+        root.addView(label(activity.getString(R.string.r5_white_method), 12f).muted(), blockParams())
         showRoute(null)
         render(model.state.value?.takeIf { it.presetVersion != null } ?: model.lastAllowlist.value)
         observe(root) {
@@ -155,6 +157,9 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
             return
         }
 
+        val v2 = run.classifierVersion == ALLOWLIST_CLASSIFIER_V2
+        fun reached(sample: DiagnosticSample): Boolean =
+            if (v2) sample.result.authenticatedReachability() else sample.result.accessible
         completedAt.isVisible = true
         progress.max = run.expectedCount.coerceAtLeast(1)
         progress.progress = run.samples.size
@@ -168,28 +173,37 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
             DiagnosticExit.FAILED -> renderFinding(R.string.r2_diag_failed, R.color.lab_muted, false)
             DiagnosticExit.DONE -> when (classifyAllowlist(run)) {
                 AllowlistFinding.REACHABLE -> renderFinding(R.string.r2_diag_reachable, R.color.lab_success, true,
-                    if (run.classifierVersion == null) R.string.r3_white_reachable_detail else R.string.r4_white_reachable_detail)
+                    when {
+                        v2 -> R.string.r5_white_reachable_detail
+                        run.classifierVersion == null -> R.string.r3_white_reachable_detail
+                        else -> R.string.r4_white_reachable_detail
+                    })
                 AllowlistFinding.SELECTIVE -> renderFinding(R.string.r2_diag_selective, R.color.r2_danger, false,
                     if (run.classifierVersion == null) R.string.r3_white_selective_detail else R.string.r4_white_selective_detail)
                 AllowlistFinding.OFFLINE -> renderFinding(
-                    if (run.classifierVersion == null) R.string.r2_diag_insufficient else R.string.r4_white_incomplete,
+                    if (v2) R.string.r5_white_undecided else if (run.classifierVersion == null)
+                        R.string.r2_diag_insufficient else R.string.r4_white_incomplete,
                     R.color.r2_diag_warning, false, R.string.r2_diag_offline)
                 AllowlistFinding.INSUFFICIENT -> {
                     val archive = run.classifierVersion == null
                     val reason = when {
                         archive && !run.route.verifiedCellular -> R.string.r3_white_noncellular
                         !archive && !run.route.directAllowlistRoute -> R.string.r4_white_direct_required
+                        v2 && run.route.captivePortal == true -> R.string.r5_white_portal
+                        v2 -> R.string.r5_white_undecided_detail
                         else -> R.string.r3_white_inconclusive
                     }
-                    renderFinding(if (archive) R.string.r2_diag_insufficient else R.string.r4_white_incomplete,
+                    val title = if (archive) R.string.r2_diag_insufficient else if (v2 && run.samples.size == run.expectedCount)
+                        R.string.r5_white_undecided else R.string.r4_white_incomplete
+                    renderFinding(title,
                         R.color.r2_diag_warning, false, reason)
                 }
             }
         }
 
         val checked = run.samples.groupBy { it.group to it.resource }
-        val reachable = checked.values.count { attempts -> attempts.all { it.result.accessible } }
-        val passes = run.samples.filter { it.result.accessible }
+        val reachable = checked.values.count { attempts -> attempts.all(::reached) }
+        val passes = run.samples.filter(::reached)
         val mean = passes.takeIf { it.isNotEmpty() }?.map { it.result.times.values.sum() }?.average()
         totals[0].text = if (checked.isEmpty()) "—" else activity.getString(R.string.r2_diag_count, reachable, checked.size)
         totals[1].text = mean?.let { activity.getString(R.string.r2_diag_ms, it.toLong()) } ?: "—"
@@ -200,7 +214,7 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
         for ((index, group) in groups.withIndex()) {
             val results = byGroup[index].orEmpty()
             if (index == CUSTOM) group.setResources((custom + run.groups.getOrNull(CUSTOM)?.resources.orEmpty()).distinct())
-            group.update(results)
+            group.update(results, v2)
         }
     }
 
@@ -324,8 +338,14 @@ private class AllowlistGroupView(
         if (expanded) drawResources()
     }
 
-    fun update(samples: List<DiagnosticSample>) {
-        if (samples == previous) return
+    private var verified = false
+
+    private fun reached(sample: DiagnosticSample): Boolean =
+        if (verified) sample.result.authenticatedReachability() else sample.result.accessible
+
+    fun update(samples: List<DiagnosticSample>, verified: Boolean = false) {
+        if (samples == previous && this.verified == verified) return
+        this.verified = verified
         previous = samples
         drawHeader()
         if (expanded) drawResources()
@@ -334,7 +354,7 @@ private class AllowlistGroupView(
     private fun drawHeader() {
         val unique = previous.groupBy(DiagnosticSample::resource)
         val counts = if (unique.isEmpty()) activity.getString(R.string.r2_diag_resource_count, resources.size) else {
-            activity.getString(R.string.r2_diag_group_count, unique.values.count { all -> all.all { it.result.accessible } }, unique.size, resources.size)
+            activity.getString(R.string.r2_diag_group_count, unique.values.count { all -> all.all(::reached) }, unique.size, resources.size)
         }
         count.text = counts
         disclosure.text = if (expanded) "⌄" else "›"
@@ -351,18 +371,18 @@ private class AllowlistGroupView(
             val attempts = grouped[resource].orEmpty()
             val status = when {
                 attempts.isEmpty() -> activity.getString(R.string.r2_diag_pending)
-                attempts.all { it.result.accessible } -> {
+                attempts.all(::reached) -> {
                     val sum = attempts.map { it.result.times.values.sum() }.average().toLong()
                     activity.getString(R.string.r2_diag_row_reached, sum)
                 }
-                attempts.any { it.result.accessible } -> activity.getString(R.string.r2_diag_unstable)
+                attempts.any(::reached) -> activity.getString(R.string.r2_diag_unstable)
                 attempts.any { it.result.status != null } -> activity.getString(R.string.r2_diag_row_http, attempts.lastOrNull { it.result.status != null }?.result?.status)
                 else -> activity.getString(R.string.r2_diag_row_unreachable)
             }
             val row = label("$resource  ·  $status", 13f).apply {
                 minHeight = dp(38)
                 gravity = Gravity.CENTER_VERTICAL
-                setTextColor(color(if (attempts.isNotEmpty() && attempts.all { it.result.accessible }) R.color.lab_success else R.color.lab_text))
+                setTextColor(color(if (attempts.isNotEmpty() && attempts.all(::reached)) R.color.lab_success else R.color.lab_text))
             }
             details.addView(row)
             if (attempts.isNotEmpty()) row.setOnClickListener {

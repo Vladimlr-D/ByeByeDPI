@@ -214,6 +214,39 @@ class AndroidAuditFlowsTest {
         assertEquals(setOf(archived.id, next.id), reopened.history(false).map { it.id }.toSet())
     }
 
+    @Test fun memoryImportIsIdempotentAndRollbackKeepsLaterLocalEvidence() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val memory = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore(context)
+        val fixture = io.github.romanvht.byedpi.lab.AdaptiveKnowledgeTest
+        val knowledge = io.github.romanvht.byedpi.lab.KnowledgePackage("fixture", listOf(fixture.observation()))
+        val merge = io.github.romanvht.byedpi.lab.KnowledgeImportMode.MERGE
+        val source = memory.epoch()
+        val report = fixture.report()
+        val sample = report.plan.resources.single()
+        val row = io.github.romanvht.byedpi.lab.ResearchMeasurement("-s9", null, 1,
+            io.github.romanvht.byedpi.lab.ResearchPhase.COMPARISON, ResearchProfile.quick,
+            listOf(io.github.romanvht.byedpi.lab.ResearchProbe(sample.url, sample.category, 10, true)),
+            "test", 0, report.plan.resources, io.github.romanvht.byedpi.lab.ADAPTIVE_SCORING_VERSION)
+
+        assertEquals(1, memory.importPackage(knowledge, merge))
+        assertEquals(0, memory.importPackage(knowledge, merge))
+        memory.record(row, report, 0, source)
+        assertEquals(2, memory.summary().observations)
+        assertTrue(memory.rollback())
+        assertEquals(1, memory.summary().observations)
+        assertEquals(0, memory.summary().imported)
+
+        val prefs = context.getPreferences()
+        prefs.edit().putString("fixture", "value").commit()
+        prefs.edit().clear().commit()
+        val reopened = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore(context)
+        assertEquals(1, reopened.summary().observations)
+        reopened.clear()
+        memory.record(row, report, 1, source)
+        assertEquals(0, reopened.summary().observations)
+        assertFalse(reopened.rollback())
+    }
+
     private fun descendants(view: View): Sequence<View> = sequence {
         yield(view)
         if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
