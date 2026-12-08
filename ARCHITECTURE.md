@@ -1,5 +1,9 @@
 # Архитектура
 
+## Diagnostic Sessions R7.1
+
+Диагностика хранится отдельно в `no_backup/diagnostic-sessions-v1`. Каждый writer привязан к sessionId, сборке и сегменту процесса. Невалидная серия проходит контроль остановки перед ограниченным повтором. Benchmark экспортирует отдельный device sidecar и сохраняет контекст исходного плана.
+
 ## App Benchmark
 
 Строгий .netest выбирает действия версионированного BenchmarkRegistry. BenchmarkRunner хранит неизменяемые попытки и атомарные контрольные точки отдельно в `no_backup/benchmark-v1`. NativeEngine для контрольного локального опыта использует отдельный процесс `:benchmark_native`.

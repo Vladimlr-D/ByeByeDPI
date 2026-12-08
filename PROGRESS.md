@@ -1,5 +1,9 @@
 # Текущее состояние
 
+## NetEvolve R7.1
+
+Текущая проверенная реализация и оставшиеся критерии в [отчёте R7.1](docs/R7_PROGRESS.md).
+
 ## NetEvolve R6
 
 Работа над App Benchmark ведётся в `netevolve/round6`. Актуальный статус, APK и тесты в [отчёте R6](docs/R6_PROGRESS.md).
