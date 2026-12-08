@@ -105,6 +105,33 @@ class BenchmarkProtocolTest {
         assertFalse(BenchmarkReport.verify(repack("payload")))
     }
 
+    @Test fun winningFixtureMetricsAreRecomputedFromExportedTrials() = runBlocking {
+        val result = runner().run(fixture(), build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+        val archive = BenchmarkReport.archive(result)
+        val files = readArchive(archive)
+        val evidence = com.google.gson.JsonParser.parseString(files.getValue("evidence.json")).asJsonArray
+            .single { it.asJsonObject.string("testId") == "scoring.mixed.v1" }.asJsonObject
+        val trials = evidence.getAsJsonObject("fixture").getAsJsonArray("resources").map { row ->
+            row.asJsonObject.getAsJsonArray("probes").map { probe ->
+                val sample = probe.asJsonObject
+                if (sample.string("status") == "success") sample.get("latencyMs").asInt else null
+            }
+        }
+        val successes = trials.flatten().filterNotNull().sorted()
+        val actual = result.results.flatMap(BenchmarkResult::assertions)
+            .single { it.testId == "scoring.mixed.v1" }.actual.asJsonObject
+        assertEquals(40, trials.count { group -> group.none { it == null } } * 100 / trials.size)
+        assertEquals(80, trials.count { group -> group.any { it != null } } * 100 / trials.size)
+        assertEquals(60, successes.size * 100 / trials.sumOf(List<Int?>::size))
+        assertEquals(50, successes[successes.size / 2])
+        assertEquals(90, successes[kotlin.math.ceil(successes.size * 0.95).toInt() - 1])
+        assertEquals(40, actual.get("stabilityPercent").asInt)
+        assertEquals(80, actual.get("availabilityPercent").asInt)
+        assertEquals(60, actual.get("probeSuccessPercent").asInt)
+        assertEquals(50, actual.get("p50Ms").asInt)
+        assertEquals(90, actual.get("p95Ms").asInt)
+    }
+
     @Test fun wrongOracleFailsAndBlocksDependentsWhileIndependentStepsStillRun() = runBlocking {
         val precondition = fixture().scenario.steps.first()
         val links = listOf(precondition, BenchmarkStep("needs-proof", BenchmarkCapability.REPORT.id, 1, JsonObject(),

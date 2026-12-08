@@ -499,7 +499,8 @@ class TestService : Service() {
                             }
                             localControlAt = SystemClock.elapsedRealtime()
                             recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(pid = pid,
-                                planned = 1, completed = 1, valid = 1, successful = 1, decision = "LOCAL_SOCKS_CONFIRMED"))
+                                planned = 1, completed = 1, valid = 1, successful = 1, decision = "LOCAL_SOCKS_CONFIRMED",
+                                reason = local.probe.transportDetail))
                         }
                         terminalStage = ResearchPathStage.DESTINATION_HTTP
                         val probes = supervisorScope {
@@ -540,8 +541,10 @@ class TestService : Service() {
                         val fault = transportIssue(probes, planned)
                         if (fault != null) throw ResearchBatchFault(fault)
                         if (preflight && phase == ResearchPhase.CONTROL && probes.none { it.success && it.socksReplyCode == 0 }) {
-                            throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.SOCKS_CONNECT,
-                                "EXTERNAL_CONTROL_UNAVAILABLE", probes.size, 0, planned, retryable = false,
+                            val stages = probes.groupingBy { it.pathStage ?: ResearchPathStage.UNKNOWN }.eachCount()
+                            throw ResearchBatchFault(ResearchTransportIssue(stages.maxByOrNull { it.value }?.key ?: ResearchPathStage.UNKNOWN,
+                                "RESOURCE_REACHABILITY_UNVERIFIED", probes.size, 0, planned, retryable = false,
+                                stageCounts = stages.mapKeys { it.key.name },
                                 replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount()))
                         }
                         val (records, omitted) = if (phase == ResearchPhase.CONTROL) probeEvidence() else emptyList<DiagnosticProbe>() to probes.size

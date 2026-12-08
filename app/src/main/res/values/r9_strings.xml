@@ -15,4 +15,6 @@
     <string name="r9_omitted_frames">Пропущенные строки стека (%1$d)</string>
     <string name="r9_delta_export">Экспорт изменений от полного отчёта</string>
     <string name="r9_delta_invalid">Выберите целый полный диагностический ZIP NetEvolve.</string>
+    <string name="r9_memory_identity_conflict">Импорт остановлен. У записи с тем же идентификатором другие данные. Память сохранена.</string>
+    <string name="r9_workers_invalid">Сохранённая настройка исполнителей недействительна. Выберите допустимый режим и уровень.</string>
 </resources>

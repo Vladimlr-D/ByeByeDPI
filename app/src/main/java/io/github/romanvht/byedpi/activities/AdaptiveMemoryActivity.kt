@@ -16,6 +16,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.lab.AdaptiveMemoryStore
 import io.github.romanvht.byedpi.lab.KnowledgeImportMode
+import io.github.romanvht.byedpi.lab.KnowledgeIdentityConflict
 import io.github.romanvht.byedpi.lab.KnowledgePackage
 import io.github.romanvht.byedpi.lab.KnowledgePackageCodec
 import io.github.romanvht.byedpi.services.TestService
@@ -182,6 +183,8 @@ class AdaptiveMemoryActivity : BaseActivity() {
                     info.imported, Formatter.formatShortFileSize(this@AdaptiveMemoryActivity, info.bytes))
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: KnowledgeIdentityConflict) {
+                toast(R.string.r9_memory_identity_conflict)
             } catch (_: Exception) {
                 toast(R.string.r5_memory_failed)
             } finally {

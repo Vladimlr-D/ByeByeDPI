@@ -2,8 +2,23 @@ package io.github.romanvht.byedpi.lab
 
 import org.junit.Assert.*
 import org.junit.Test
+import com.google.gson.JsonParser
 
 class AdaptiveKnowledgeTest {
+    @Test fun rejectsDuplicateFieldsEvenWhenTheEnvelopeChecksumMatches() {
+        val encoded = KnowledgePackageCodec.encode(listOf(observation())).decodeToString()
+        val envelope = JsonParser.parseString(encoded).asJsonObject
+        val payload = envelope.get("payload").asString.replaceFirst("\"stable\":0", "\"stable\":1,\"stable\":0")
+        envelope.addProperty("sha256", knowledgeDigest(payload))
+        envelope.addProperty("payload", payload)
+        assertThrows(IllegalArgumentException::class.java) {
+            KnowledgePackageCodec.decode(envelope.toString().byteInputStream())
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            KnowledgePackageCodec.decode(encoded.replaceFirst("\"schema\":1", "\"schema\":0,\"schema\":1").byteInputStream())
+        }
+    }
+
     @Test fun packageRoundTripsOnlyStructuredEvidence() {
         val observation = observation()
         val exported = KnowledgePackageCodec.encode(listOf(observation))

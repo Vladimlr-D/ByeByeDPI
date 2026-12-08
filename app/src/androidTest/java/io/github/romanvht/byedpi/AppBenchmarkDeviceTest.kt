@@ -18,5 +18,6 @@ class AppBenchmarkDeviceTest {
         assertEquals("engine.listener.loopback.v1", observation.testId)
         assertEquals(observation.expected, observation.actual)
         assertTrue(observation.input.asJsonObject.get("workerPid").asInt > 0)
+        assertEquals(true, observation.metadata["bodyVerified"])
     }
 }

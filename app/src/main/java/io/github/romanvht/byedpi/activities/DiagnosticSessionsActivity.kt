@@ -31,15 +31,14 @@ class DiagnosticSessionsActivity : BaseActivity() {
     private lateinit var board: LinearLayout
     private lateinit var exportState: DiagnosticExportState
     private val output = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip"), ::save)
+    private val fullDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
+        if (destination != null) saveDiagnostics(destination, baseline = null)
+    }
     private val deltaDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
         val baseline = exportState.baseline
         exportState.baseline = null
-        if (destination != null && baseline != null) work {
-            withContext(Dispatchers.IO) {
-                checkNotNull(contentResolver.openOutputStream(destination)).use { FullDiagnostics.write(this@DiagnosticSessionsActivity, it, baseline) }
-            }
-            toast(R.string.r2_diag_saved)
-        }
+        if (destination != null && baseline != null) saveDiagnostics(destination, baseline)
+        if (destination != null && baseline == null) toast(R.string.r9_delta_invalid)
     }
     private val chooseBaseline = registerForActivityResult(ActivityResultContracts.OpenDocument()) { source ->
         if (source != null) work {
@@ -63,7 +62,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
         exportState = ViewModelProvider(this)[DiagnosticExportState::class.java]
         val root = ui.column().apply { setBackgroundColor(ui.color(R.color.lab_background)) }
         root.addView(MaterialToolbar(this).apply {
-            title = getText(R.string.r7_diagnostic_sessions)
+            title = getText(R.string.diagnostics)
             logo = getDrawable(R.drawable.netevolve_dns_mark)
             setTitleTextColor(ui.color(R.color.lab_text))
             setNavigationIconTint(ui.color(R.color.lab_accent))
@@ -150,7 +149,15 @@ class DiagnosticSessionsActivity : BaseActivity() {
                     .toTypedArray()) { _, index -> showCrash(capsules[index]) }
                 .setNegativeButton(android.R.string.cancel, null).show()
         }, 4)
+        ui.add(this, button(R.string.r8_full_diagnostics) { fullDocument.launch("NetEvolve_Full_Diagnostics.zip") }, 4)
         ui.add(this, button(R.string.r9_delta_export) { chooseBaseline.launch(arrayOf("application/zip", "application/octet-stream")) }, 4)
+    }
+
+    private fun saveDiagnostics(destination: Uri, baseline: DiagnosticArchiveBaseline?) = work {
+        withContext(Dispatchers.IO) {
+            checkNotNull(contentResolver.openOutputStream(destination)).use { FullDiagnostics.write(this@DiagnosticSessionsActivity, it, baseline) }
+        }
+        toast(R.string.r2_diag_saved)
     }
 
     private fun showCrash(capsule: CrashCapsule) {

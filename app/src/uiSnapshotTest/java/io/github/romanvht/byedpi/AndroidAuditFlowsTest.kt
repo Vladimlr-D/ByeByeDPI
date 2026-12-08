@@ -7,7 +7,10 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
 import io.github.romanvht.byedpi.activities.TestActivity
+import io.github.romanvht.byedpi.activities.DiagnosticSessionsActivity
 import io.github.romanvht.byedpi.lab.ResearchProfile
+import io.github.romanvht.byedpi.lab.KnowledgeImportMode
+import io.github.romanvht.byedpi.lab.KnowledgeIdentityConflict
 import io.github.romanvht.byedpi.utility.getPreferences
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.bottomnavigation.BottomNavigationView
@@ -74,6 +77,20 @@ class AndroidAuditFlowsTest {
         }
     }
 
+    @Test fun recoveryScreenOffersFullDiagnosticExportDirectly() {
+        Robolectric.buildActivity(DiagnosticSessionsActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            fun exportButton() = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                .firstOrNull { it.text == activity.getText(R.string.r8_full_diagnostics) }
+            awaitUi { exportButton() != null }
+            assertTrue(checkNotNull(exportButton()).performClick())
+            val intent = checkNotNull(shadowOf(activity).nextStartedActivity)
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, intent.action)
+            assertEquals("application/zip", intent.type)
+            assertEquals("NetEvolve_Full_Diagnostics.zip", intent.getStringExtra(Intent.EXTRA_TITLE))
+        }
+    }
+
     @Test fun destroyingResearchServiceDuringJournalStartupPublishesTerminalState() {
         val context = RuntimeEnvironment.getApplication()
         val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
@@ -102,13 +119,15 @@ class AndroidAuditFlowsTest {
     @Test fun stoppingResearchStillPersistsCheckpointWhenJournalCannotWrite() {
         val context = RuntimeEnvironment.getApplication()
         val journalPath = File(context.noBackupFilesDir, "diagnostic-sessions-v1")
-        val journal = DiagnosticRuntime.get(context)
+        val previousJournal = DiagnosticRuntime.get(context)
+        fun journal(directory: File) = io.github.romanvht.byedpi.diagnostics.DiagnosticSessions(directory, DiagnosticRuntime.build(),
+            System::currentTimeMillis, android.os.SystemClock::elapsedRealtime, { DiagnosticRuntime.snapshot(context) })
+        val journal = journal(journalPath)
         val committedJournal = File(journalPath, "${journal.current().sessionId}.json")
         val originalBytes = committedJournal.readBytes()
         // The journal root ordinarily exists before this point on the device. Redirect only this sandbox's writer.
         val blockedPath = File(context.cacheDir, "blocked-journal").apply { writeText("unchanged") }
-        val isolated = io.github.romanvht.byedpi.diagnostics.DiagnosticSessions(blockedPath, DiagnosticRuntime.build(),
-            System::currentTimeMillis, android.os.SystemClock::elapsedRealtime, { DiagnosticRuntime.snapshot(context) })
+        val isolated = journal(blockedPath)
         val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
         val previous = flow.value
         val report = report(System.currentTimeMillis(), false, null)
@@ -131,7 +150,7 @@ class AndroidAuditFlowsTest {
             assertArrayEquals(originalBytes, committedJournal.readBytes())
         } finally {
             controller.destroy()
-            ReflectionHelpers.setStaticField(DiagnosticRuntime::class.java, "sessions", journal)
+            ReflectionHelpers.setStaticField(DiagnosticRuntime::class.java, "sessions", previousJournal)
             flow.value = previous
         }
     }
@@ -504,6 +523,27 @@ class AndroidAuditFlowsTest {
         memory.record(row, report, 1, source)
         assertEquals(0, reopened.summary().observations)
         assertFalse(reopened.rollback())
+    }
+
+    @Test fun conflictingKnowledgeIdentityCannotChangeMemoryInMergeOrReplace() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val memory = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore(context)
+        val fixture = io.github.romanvht.byedpi.lab.AdaptiveKnowledgeTest
+        val established = fixture.observation()
+        val conflict = established.copy(p50Ms = 21, p95Ms = 21)
+        val newEntry = established.copy(id = "f".repeat(64))
+        val original = io.github.romanvht.byedpi.lab.KnowledgePackage("original", listOf(established))
+        assertEquals(1, memory.importPackage(original, KnowledgeImportMode.MERGE))
+        val before = memory.export()
+        val history = memory.importHistory()
+        for (mode in KnowledgeImportMode.entries) {
+            val rejected = runCatching { memory.importPackage(
+                io.github.romanvht.byedpi.lab.KnowledgePackage("collision", listOf(newEntry, conflict)), mode)
+            }.exceptionOrNull()
+            assertTrue(rejected is KnowledgeIdentityConflict)
+            assertArrayEquals(before, memory.export())
+            assertEquals(history, memory.importHistory())
+        }
     }
 
     @Test fun homeSelectsSavedStrategyInsideFolderWithoutStartingVpn() {

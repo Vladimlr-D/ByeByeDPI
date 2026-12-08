@@ -69,14 +69,18 @@ internal data class ResearchStopRules(val stabilityTenths: Int?, val timeSeconds
 
 internal data class ResearchWorkerPolicy(val fixed: Boolean, val requested: Int) {
     val admitted: Int get() = 1
-    val blocked: Boolean get() = requested !in levels || fixed && requested > admitted
+    val validRequest: Boolean get() = requested in levels
+    val blocked: Boolean get() = !validRequest || fixed && requested > admitted
 
     companion object {
         val levels = listOf(1, 2, 4, 8)
 
-        fun fromPreference(value: String?): ResearchWorkerPolicy {
-            val requested = value?.substringAfter('-')?.toIntOrNull()?.takeIf { it in levels } ?: 1
-            return ResearchWorkerPolicy(value?.startsWith("manual-") == true, requested)
+        fun fromPreference(value: Any?): ResearchWorkerPolicy {
+            if (value == null) return ResearchWorkerPolicy(false, 1)
+            val saved = value as? String ?: return ResearchWorkerPolicy(false, 0)
+            val mode = saved.substringBefore('-')
+            val count = if (mode == "auto" || mode == "manual") saved.substringAfter('-', "").toIntOrNull() else null
+            return ResearchWorkerPolicy(mode == "manual", count ?: 0)
         }
     }
 }
@@ -204,12 +208,14 @@ internal data class ResearchReport(
         val resultScore = assessment(result).networkRating ?: return false
         val baselineScore = assessment(baseline).networkRating ?: return false
         if (result.profile != baseline.profile || result.generation != baseline.generation ||
+            result.scoringVersion != baseline.scoringVersion ||
+            (result.expectedResources ?: plan.resources) != (baseline.expectedResources ?: plan.resources) ||
             resultScore - baselineScore < 0.5
         ) return false
-        val originals = baseline.scoredProbes().groupBy(ResearchProbe::category)
-        val candidates = result.scoredProbes().groupBy(ResearchProbe::category)
-        return originals.keys == candidates.keys && originals.all { (category, before) ->
-            val after = candidates.getValue(category)
+        val originals = baseline.scoredProbes().groupBy { ResearchResource(it.url, it.category) }
+        val candidates = result.scoredProbes().groupBy { ResearchResource(it.url, it.category) }
+        return originals.keys == candidates.keys && originals.all { (resource, before) ->
+            val after = candidates.getValue(resource)
             after.size == before.size && after.count(ResearchProbe::success) >= before.count(ResearchProbe::success)
         }
     }

@@ -15,4 +15,6 @@
     <string name="r9_omitted_frames">Stack frames omitted (%1$d)</string>
     <string name="r9_delta_export">Export changes from a full report</string>
     <string name="r9_delta_invalid">Choose an intact full NetEvolve diagnostic ZIP.</string>
+    <string name="r9_memory_identity_conflict">Import stopped. A record with the same ID contains different data. Your memory was preserved.</string>
+    <string name="r9_workers_invalid">The saved worker setting is invalid. Choose an available mode and level.</string>
 </resources>

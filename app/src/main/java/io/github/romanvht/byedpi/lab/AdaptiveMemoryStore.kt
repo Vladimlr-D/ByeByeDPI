@@ -15,6 +15,7 @@ import java.util.UUID
 internal data class MemorySummary(val observations: Int, val strategies: Int, val contexts: Int, val imported: Int, val bytes: Long)
 internal data class MemoryContextSummary(val context: String, val observations: Int, val imported: Int)
 internal enum class KnowledgeImportMode { MERGE, REPLACE }
+internal class KnowledgeIdentityConflict : IllegalArgumentException("KNOWLEDGE_IDENTITY_CONFLICT")
 
 internal class AdaptiveMemoryStore private constructor(context: Context, private val file: File) {
     constructor(context: Context) : this(context, File(context.noBackupFilesDir, "adaptive-memory-v1.db"))
@@ -36,7 +37,7 @@ internal class AdaptiveMemoryStore private constructor(context: Context, private
         if (source(db) != epoch) return@useDatabase
         val record = strategyKnowledge(row, report, epoch, sequence, System.currentTimeMillis())
             ?: return@useDatabase
-        db.insertWithOnConflict("observations", null, values(record, imported = false), SQLiteDatabase.CONFLICT_REPLACE)
+        db.insertWithOnConflict("observations", null, values(record, imported = false), SQLiteDatabase.CONFLICT_IGNORE)
         Unit
     }
 
@@ -90,14 +91,20 @@ internal class AdaptiveMemoryStore private constructor(context: Context, private
     ): Int = useDatabase { db ->
         db.transaction {
             val observations = pack.observations.filter { catalogs == null || it.catalog in catalogs }
-            val changes = mode == KnowledgeImportMode.REPLACE || observations.any { row ->
-                db.rawQuery("SELECT 1 FROM observations WHERE id = ? AND source = ?",
-                    arrayOf(row.id, row.source)).use { !it.moveToFirst() }
+            val additions = observations.filter { row ->
+                db.rawQuery("SELECT data FROM observations WHERE id = ? AND source = ?",
+                    arrayOf(row.id, row.source)).use {
+                    if (!it.moveToFirst()) true else {
+                        if (gson.fromJson(it.getString(0), StrategyKnowledge::class.java) != row) throw KnowledgeIdentityConflict()
+                        false
+                    }
+                }
             }
-            if (changes) snapshot(db)
-            if (mode == KnowledgeImportMode.REPLACE) db.delete("observations", null, null)
+            val replacing = mode == KnowledgeImportMode.REPLACE
+            if (replacing || additions.isNotEmpty()) snapshot(db)
+            if (replacing) db.delete("observations", null, null)
             var added = 0
-            for (record in observations) {
+            for (record in if (replacing) observations else additions) {
                 val row = db.insertWithOnConflict("observations", null, values(record, imported = true), SQLiteDatabase.CONFLICT_IGNORE)
                 if (row >= 0) added++
             }

@@ -2,8 +2,12 @@ package io.github.romanvht.byedpi.lab
 
 import androidx.annotation.Keep
 import com.google.gson.Gson
+import com.google.gson.JsonNull
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.security.MessageDigest
@@ -58,6 +62,8 @@ internal object KnowledgePackageCodec {
     private val fields = setOf("id", "source", "strategy", "core", "scoring", "phase", "transport", "catalog",
         "repeats", "resources", "reachable", "stable", "successes", "trials", "p50Ms", "p95Ms", "capturedAt")
     private val strings = setOf("id", "source", "strategy", "core", "phase", "transport", "catalog")
+    private val envelopeFields = setOf("format", "schema", "sha256", "payload")
+    private val integer = Regex("[0-9]+")
 
     fun encode(observations: List<StrategyKnowledge>): ByteArray {
         require(observations.size <= MAX_RECORDS)
@@ -78,36 +84,70 @@ internal object KnowledgePackageCodec {
         while (true) {
             val count = input.read(buffer)
             if (count < 0) break
-            require(bytes.size() + count <= MAX_BYTES) { "Knowledge package exceeds size limit" }
+            require(count > 0 && bytes.size() + count <= MAX_BYTES) { "Knowledge package exceeds size limit" }
             bytes.write(buffer, 0, count)
         }
-        val envelope = JsonParser.parseString(bytes.toByteArray().decodeToString(throwOnInvalidSequence = true)).asJsonObject
-        require(envelope.keySet() == setOf("format", "schema", "sha256", "payload"))
+        val envelope = readStrict(bytes.toByteArray().decodeToString(throwOnInvalidSequence = true)) {
+            scalarObject(it, envelopeFields)
+        }
         require(envelope.getAsJsonPrimitive("format").let { it.isString && it.asString == "netevolve-knowledge" })
         require(envelope.getAsJsonPrimitive("schema").let { it.isNumber && it.asString == SCHEMA.toString() })
         val payload = envelope.getAsJsonPrimitive("payload").also { require(it.isString) }.asString
         val digest = knowledgeDigest(payload)
         require(envelope.getAsJsonPrimitive("sha256").let { it.isString && it.asString == digest })
-        val records = JsonParser.parseString(payload).asJsonArray
-        require(records.size() <= MAX_RECORDS)
-        val observations = records.map { item ->
-            val json = item.asJsonObject
-            require(json.keySet() == fields)
-            for ((key, value) in json.entrySet()) {
-                when {
-                    key in strings -> require(value.isJsonPrimitive && value.asJsonPrimitive.isString)
-                    value.isJsonNull -> require(key == "p50Ms" || key == "p95Ms")
-                    else -> require(value.isJsonPrimitive && value.asJsonPrimitive.isNumber &&
-                        value.asString.matches(Regex("[0-9]+")) && value.asString.toLongOrNull() != null)
+        val observations = readStrict(payload) { reader ->
+            reader.beginArray()
+            val rows = mutableListOf<StrategyKnowledge>()
+            while (reader.hasNext()) {
+                require(rows.size < MAX_RECORDS)
+                val json = scalarObject(reader, fields)
+                for ((key, value) in json.entrySet()) {
+                    when {
+                        key in strings -> require(value.isJsonPrimitive && value.asJsonPrimitive.isString)
+                        value.isJsonNull -> require(key == "p50Ms" || key == "p95Ms")
+                        else -> require(value.isJsonPrimitive && value.asJsonPrimitive.isNumber)
+                    }
+                    if (key in setOf("scoring", "repeats", "resources", "reachable", "stable", "successes", "trials")) {
+                        require(value.asString.toIntOrNull() != null)
+                    }
                 }
-                if (key in setOf("scoring", "repeats", "resources", "reachable", "stable", "successes", "trials")) {
-                    require(value.asString.toIntOrNull() != null)
-                }
+                rows.add(gson.fromJson(json, StrategyKnowledge::class.java).also { require(it.isValid()) })
             }
-            gson.fromJson(json, StrategyKnowledge::class.java).also { require(it.isValid()) }
+            reader.endArray()
+            rows
         }
         require(observations.map { it.source to it.id }.toSet().size == observations.size)
         return KnowledgePackage(digest, observations)
+    }
+
+    private fun <T> readStrict(text: String, read: (JsonReader) -> T): T = JsonReader(text.reader()).use {
+        it.strictness = Strictness.STRICT
+        val value = read(it)
+        require(it.peek() == JsonToken.END_DOCUMENT)
+        value
+    }
+
+    private fun scalarObject(reader: JsonReader, fields: Set<String>): JsonObject {
+        val result = JsonObject()
+        reader.beginObject()
+        while (reader.hasNext()) {
+            val key = reader.nextName()
+            require(key in fields && !result.has(key))
+            val value = when (reader.peek()) {
+                JsonToken.STRING -> JsonPrimitive(reader.nextString())
+                JsonToken.NUMBER -> {
+                    val token = reader.nextString()
+                    require(token.matches(integer))
+                    JsonPrimitive(requireNotNull(token.toLongOrNull()))
+                }
+                JsonToken.NULL -> { reader.nextNull(); JsonNull.INSTANCE }
+                else -> throw IllegalArgumentException("Invalid knowledge field type")
+            }
+            result.add(key, value)
+        }
+        reader.endObject()
+        require(result.keySet() == fields)
+        return result
     }
 }
 

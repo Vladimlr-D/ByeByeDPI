@@ -4,6 +4,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ResearchAssessmentTest {
+    @Test fun comparisonRequiresTheSameResourcesAndRejectsResourceRegression() {
+        val a = probe("a", "core", true, 1000)
+        val b = probe("b", "core", true, 1000)
+        val c = probe("c", "core", false, 1000)
+        val resources = listOf(a, b, c).map { ResearchResource(it.url, it.category) }
+        val plan = ResearchPlan(true, "-s1", 1, resources, emptyList(), null, 90, 60, 12,
+            "test", 11, emptyList(), emptyMap(), "example.org")
+        val report = ResearchReport("run", 0, plan)
+        val original = measure(a, a, b, b, c, c).copy(expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION)
+        val healthy = original.copy(probes = original.probes.map { it.copy(success = true, elapsedMs = 100) })
+        assertTrue(report.improves(healthy, original))
+        val replaced = resources.map { if (it.url == c.url) it.copy(url = "https://different.example.org/") else it }
+        val wrongTarget = healthy.copy(expectedResources = replaced,
+            probes = healthy.probes.map { if (it.url == c.url) it.copy(url = replaced.last().url) else it })
+        assertFalse(report.improves(wrongTarget, original))
+        val maskedRegression = healthy.copy(probes = healthy.probes.mapIndexed { index, item ->
+            if (index == 0) item.copy(success = false) else item
+        })
+        assertFalse(report.improves(maskedRegression, original))
+        assertFalse(report.improves(healthy.copy(scoringVersion = 2), original))
+    }
+
     @Test fun morpheServicesHaveSeparateCountsAndPreserveOlderScoreSemantics() {
         val playback = probe("a", "core", true, 10)
         val extra = probe("b", "morphe-extra", false, 20)
@@ -33,6 +55,10 @@ class ResearchAssessmentTest {
             assertEquals(1, adaptive.admitted)
         }
         assertTrue(ResearchWorkerPolicy(true, 3).blocked)
+        for (invalid in listOf("manual-3", "auto-0", "custom-1", "auto", 4)) {
+            assertTrue("Unexpected admission of $invalid", ResearchWorkerPolicy.fromPreference(invalid).blocked)
+        }
+        assertFalse(ResearchWorkerPolicy.fromPreference(null).blocked)
     }
     @Test fun distinguishesReachabilityFromRepeatabilityAndLatency() {
         val measurement = measure(

@@ -73,7 +73,7 @@ internal fun ResearchMeasurement.assessment(
         probes.isEmpty() -> MeasurementValidity.EMPTY
         profile.repeats < 1 || allResources.values.any { it.size != profile.repeats } ||
             expectedSet != null && (allResources.keys != expectedSet || expectedSet.size != expected.size) ||
-            !hasCompleteTrialIdentity(allResources.values) ->
+            !hasCompleteTrialIdentity(allResources.values, expected) ->
             MeasurementValidity.INCOMPLETE
         core.isEmpty() -> MeasurementValidity.EMPTY
         else -> MeasurementValidity.VALID
@@ -106,15 +106,21 @@ internal fun ResearchMeasurement.assessment(
         successfulOptionalServiceProbes = optionalSuccess)
 }
 
-private fun ResearchMeasurement.hasCompleteTrialIdentity(series: Collection<List<ResearchProbe>>): Boolean {
+private fun ResearchMeasurement.hasCompleteTrialIdentity(series: Collection<List<ResearchProbe>>,
+                                                         expected: List<ResearchResource>?): Boolean {
     // Historical measurements and fixture contracts predate per-probe identity.
     if (probes.none { it.plannedOrdinal != null || it.repeatOrdinal != null || it.deadlineMs != null }) return true
     val deadline = profile.timeoutSeconds * 1000L
     val slots = HashSet<Int>(probes.size)
-    if (probes.any { probe ->
-        val slot = probe.plannedOrdinal
-        slot == null || slot !in 1..probes.size || !slots.add(slot) || probe.deadlineMs?.toLong() != deadline
-    }) return false
+    for (probe in probes) {
+        val slot = probe.plannedOrdinal ?: return false
+        if (slot !in 1..probes.size || !slots.add(slot) || probe.deadlineMs?.toLong() != deadline) return false
+        if (expected != null) {
+            val position = slot - 1
+            if (expected.getOrNull(position / profile.repeats) != ResearchResource(probe.url, probe.category) ||
+                probe.repeatOrdinal != position % profile.repeats + 1) return false
+        }
+    }
     return series.all { attempts ->
         val repeats = attempts.map { it.repeatOrdinal }.toSet()
         repeats.size == profile.repeats && repeats.all { it != null && it in 1..profile.repeats }

@@ -445,7 +445,8 @@ class LabResearchActivity : BaseActivity() {
         if (preparing) return
         val workers = workerPolicy()
         if (workers.blocked) {
-            Toast.makeText(this, R.string.r8_workers_fixed_blocked, Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (workers.validRequest) R.string.r8_workers_fixed_blocked else R.string.r9_workers_invalid,
+                Toast.LENGTH_LONG).show()
             return
         }
         val network = TestService.researchNetwork(this)
@@ -525,9 +526,10 @@ class LabResearchActivity : BaseActivity() {
 
     private val workerPreferenceKey: String get() = if (improve) "r7_workers_improve" else "r7_workers_create"
 
-    private fun workerPolicy() = ResearchWorkerPolicy.fromPreference(getPreferences().all[workerPreferenceKey] as? String)
+    private fun workerPolicy() = ResearchWorkerPolicy.fromPreference(getPreferences().all[workerPreferenceKey])
 
     private fun workerPolicyLabel(active: Boolean, policy: ResearchWorkerPolicy = workerPolicy()): String {
+        if (!policy.validRequest) return getString(R.string.r9_workers_invalid)
         val mode = getString(if (policy.fixed) R.string.r8_workers_fixed else R.string.r7_workers_adaptive)
         val label = getString(R.string.r7_worker_policy, mode, policy.requested, policy.admitted, if (active) 1 else 0)
         return if (policy.blocked) "$label\n${getString(R.string.r8_workers_fixed_blocked)}" else label

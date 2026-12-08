@@ -124,7 +124,7 @@ async function confirmWorkerLevel(level, endpoint, flags) {
     await Promise.all([replacement, ...localWorkers.slice(1)].map(worker => stop(worker, 'SIGTERM')));
     await Promise.all(ports.map(port => assert.rejects(request(port, endpoint))));
     console.log(JSON.stringify({ scope: 'linux-loopback', level, workerPids: localWorkers.map(worker => worker.pid),
-        ports, replacementPid: replacement.pid, independentOptions: true, remainingWorkersAvailable: true,
+        ports, replacementPid: replacement.pid, independentOptions: true, remainingWorkersAvailable: level > 1 ? true : null,
         cleanupVerified: true }));
 }
 

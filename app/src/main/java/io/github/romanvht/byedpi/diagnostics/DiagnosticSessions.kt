@@ -124,7 +124,7 @@ internal class DiagnosticSessions(
     @Synchronized fun begin(origin: DiagnosticOrigin, relatedRunId: String? = null,
                             level: DiagnosticLevel = DiagnosticLevel.NORMAL,
                             sessionId: String = UUID.randomUUID().toString()): DiagnosticSession {
-        if (!directory.isDirectory && !directory.mkdirs()) {
+        if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) {
             recordWriteFailure("DIRECTORY_UNAVAILABLE")
             throw IOException("Diagnostic journal directory unavailable")
         }
