@@ -67,7 +67,8 @@ class AndroidBenchmarkFlowTest {
         val source = BenchmarkRegistry.builtIn("standard", asset)
         val actualBuild = adapter.build()
         val hostBuild = actualBuild.copy(apkSha256 = null)
-        val runner = BenchmarkRunner(BenchmarkTestLibrary(asset, verifyMemory = adapter::memory),
+        val runner = BenchmarkRunner(BenchmarkTestLibrary(asset, verifyMemory = adapter::memory,
+            verifyCheckpoint = adapter::checkpointRecovery),
             { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
         val report = runner.run(source, hostBuild, disk, BenchmarkControl())
         assertEquals(8, report.results.size)
@@ -118,7 +119,23 @@ class AndroidBenchmarkFlowTest {
         val crashArchive = BenchmarkReport.archive(checkedCrash)
         assertTrue(BenchmarkReport.verify(crashArchive))
         File(out, "host-r9-crash-capsule-report.zip").writeBytes(crashArchive)
-        assertEquals(setOf(report.runId, regression.runId, recovery.runId, checkedCrash.runId), disk.history().map { it.runId }.toSet())
+        val revisionThree = BenchmarkScenarioCodec.decode(asset("BT16_R9_Checkpoint.netest"))
+        assertEquals(revisedBt16.scenario.steps + revisionThree.scenario.steps.last(), revisionThree.scenario.steps)
+        val checkpointOnly = revisionThree.scenario.copy(steps = revisionThree.scenario.steps.filter {
+            it.action == BenchmarkCapability.CHECKPOINT.id
+        })
+        val checkpointScenario = BenchmarkScenarioCodec.decode(benchmarkJson.toJson(checkpointOnly).byteInputStream())
+        val productionResearch = File(app.filesDir, "research_v2").apply { mkdirs() }.resolve("guard")
+        productionResearch.writeBytes(sentinel)
+        val checkedCheckpoint = runner.run(checkpointScenario, hostBuild, disk, BenchmarkControl())
+        assertEquals(1, checkedCheckpoint.counts().getValue("PASS"))
+        assertArrayEquals(sentinel, productionResearch.readBytes())
+        assertArrayEquals(sentinel, production.readBytes())
+        val checkpointArchive = BenchmarkReport.archive(checkedCheckpoint)
+        assertTrue(BenchmarkReport.verify(checkpointArchive))
+        File(out, "host-r9-checkpoint-report.zip").writeBytes(checkpointArchive)
+        assertEquals(setOf(report.runId, regression.runId, recovery.runId, checkedCrash.runId, checkedCheckpoint.runId),
+            disk.history().map { it.runId }.toSet())
     }
 
     @Test fun activityRetainsSelectedPlanThroughRecreation() {

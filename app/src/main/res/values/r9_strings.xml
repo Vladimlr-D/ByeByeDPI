@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r9_checkpoint_unreadable">Не удалось прочитать записи исследований (%1$d). Исходные файлы сохранены.</string>
+    <string name="r9_recovery_center">Восстановление</string>
+    <string name="r9_fatal_count">Аварийных записей в локальном журнале: %1$d</string>
+    <string name="r9_fatal_list">Сохранённые аварийные записи</string>
+    <string name="r9_recovery_suggested">Повторился сбой при открытии исследования. Можно включить безопасный запуск.</string>
+    <string name="r9_safe_active">Безопасный запуск включён. Автоподключение при открытии приложения и загрузке устройства приостановлено.</string>
+    <string name="r9_safe_inactive">Обычный запуск. Настройки автоподключения действуют.</string>
+    <string name="r9_safe_enable">Включить безопасный запуск</string>
+    <string name="r9_safe_disable">Вернуться к обычному запуску</string>
+    <string name="r9_safe_enable_hint">Приостановить автоподключение? Текущее подключение, данные и настройки сохранятся.</string>
+    <string name="r9_safe_disable_hint">Восстановить действие настроек при следующем запуске? Текущее подключение сохранится.</string>
+    <string name="r9_safe_write_failed">Не удалось сохранить режим запуска.</string>
+    <string name="r9_omitted_frames">Пропущенные строки стека (%1$d)</string>
+    <string name="r9_delta_export">Экспорт изменений от полного отчёта</string>
+    <string name="r9_delta_invalid">Выберите целый полный диагностический ZIP NetEvolve.</string>
+</resources>

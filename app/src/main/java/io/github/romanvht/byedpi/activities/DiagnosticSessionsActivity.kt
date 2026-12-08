@@ -13,7 +13,9 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import io.github.romanvht.byedpi.R
+import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.benchmark.benchmarkJson
+import io.github.romanvht.byedpi.benchmark.benchmarkUtc
 import io.github.romanvht.byedpi.diagnostics.*
 import io.github.romanvht.byedpi.ui.R2Ui
 import io.github.romanvht.byedpi.utility.DiagnosticExport
@@ -29,6 +31,32 @@ class DiagnosticSessionsActivity : BaseActivity() {
     private lateinit var board: LinearLayout
     private lateinit var exportState: DiagnosticExportState
     private val output = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip"), ::save)
+    private val deltaDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
+        val baseline = exportState.baseline
+        exportState.baseline = null
+        if (destination != null && baseline != null) work {
+            withContext(Dispatchers.IO) {
+                checkNotNull(contentResolver.openOutputStream(destination)).use { FullDiagnostics.write(this@DiagnosticSessionsActivity, it, baseline) }
+            }
+            toast(R.string.r2_diag_saved)
+        }
+    }
+    private val chooseBaseline = registerForActivityResult(ActivityResultContracts.OpenDocument()) { source ->
+        if (source != null) work {
+            val baseline = try {
+                withContext(Dispatchers.IO) {
+                    checkNotNull(contentResolver.openInputStream(source)).use(DiagnosticArchiveBaseline::read)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                toast(R.string.r9_delta_invalid)
+                return@work
+            }
+            exportState.baseline = baseline
+            deltaDocument.launch("NetEvolve_Diagnostics_Changes.zip")
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,8 +78,10 @@ class DiagnosticSessionsActivity : BaseActivity() {
     }
 
     private fun refresh(): Job = work {
-        val (current, history) = withContext(Dispatchers.IO) { journal.current() to journal.history() }
+        val capsules = withContext(Dispatchers.IO) { ReliabilityRuntime.evidence(this@DiagnosticSessionsActivity).snapshot() }
         board.removeAllViews()
+        ui.add(board, recoveryPanel(capsules))
+        val (current, history) = withContext(Dispatchers.IO) { journal.current() to journal.history() }
         val left = ui.column()
         val right = ui.column()
         ui.add(left, ui.panel(emphasized = true).apply {
@@ -90,11 +120,53 @@ class DiagnosticSessionsActivity : BaseActivity() {
                 gravity = android.view.Gravity.TOP
                 addView(left, LinearLayout.LayoutParams(0, -2, 45f))
                 addView(right, LinearLayout.LayoutParams(0, -2, 55f).apply { marginStart = ui.dp(10) })
-            })
+            }, 8)
         } else {
-            ui.add(board, left)
+            ui.add(board, left, 8)
             ui.add(board, right, 8)
         }
+    }
+
+    private fun recoveryPanel(capsules: List<CrashCapsule>) = ui.panel().apply {
+        val safe = RecoveryMode.enabled(this@DiagnosticSessionsActivity)
+        ui.add(this, ui.label(getText(R.string.r9_recovery_center), 16, bold = true))
+        ui.add(this, ui.label(getString(R.string.r9_fatal_count, capsules.size), 13, R.color.lab_muted), 4)
+        if (!safe && RecoveryMode.hasRecentLoop(capsules, BuildConfig.VERSION_CODE, System.currentTimeMillis())) {
+            ui.add(this, ui.label(getText(R.string.r9_recovery_suggested), 13, R.color.r2_danger), 5)
+        }
+        ui.add(this, ui.label(getText(if (safe) R.string.r9_safe_active else R.string.r9_safe_inactive), 13, R.color.lab_muted), 4)
+        ui.add(this, button(if (safe) R.string.r9_safe_disable else R.string.r9_safe_enable) {
+            AlertDialog.Builder(this@DiagnosticSessionsActivity).setMessage(if (safe) R.string.r9_safe_disable_hint else R.string.r9_safe_enable_hint)
+                .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok) { _, _ ->
+                    work {
+                        val saved = withContext(Dispatchers.IO) { RecoveryMode.set(this@DiagnosticSessionsActivity, !safe) }
+                        if (saved) refresh() else toast(R.string.r9_safe_write_failed)
+                    }
+                }.show()
+        }, 4)
+        if (capsules.isNotEmpty()) ui.add(this, button(R.string.r9_fatal_list) {
+            AlertDialog.Builder(this@DiagnosticSessionsActivity).setTitle(R.string.r9_fatal_list)
+                .setItems(capsules.map { "${benchmarkUtc(it.timestampMs)} · ${it.build.versionCode} · ${it.errors.firstOrNull()?.type ?: "—"}" }
+                    .toTypedArray()) { _, index -> showCrash(capsules[index]) }
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }, 4)
+        ui.add(this, button(R.string.r9_delta_export) { chooseBaseline.launch(arrayOf("application/zip", "application/octet-stream")) }, 4)
+    }
+
+    private fun showCrash(capsule: CrashCapsule) {
+        val summary = buildString {
+            appendLine("${capsule.eventId} · ${capsule.build.versionCode} · PID ${capsule.pid} · ${capsule.role}")
+            for (step in capsule.breadcrumbs) appendLine("${step.elapsedMs} ms · ${step.route} · ${step.stage}")
+            for (error in capsule.errors) {
+                appendLine("${error.relation} · ${error.type} · ${error.messageCode}")
+                for (frame in error.frames) appendLine("  ${frame.symbol}:${frame.line ?: "?"}")
+                if (error.omittedFrames > 0) appendLine(getString(R.string.r9_omitted_frames, error.omittedFrames))
+            }
+        }
+        AlertDialog.Builder(this).setTitle(R.string.r9_fatal_list).setMessage(summary)
+            .setPositiveButton(android.R.string.ok, null).setNeutralButton(R.string.r2_copy) { _, _ ->
+                io.github.romanvht.byedpi.utility.ClipboardUtils.copy(this, summary, getString(R.string.r9_fatal_list))
+            }.show()
     }
 
     private fun inspect(session: DiagnosticSession) {
@@ -219,4 +291,5 @@ class DiagnosticSessionsActivity : BaseActivity() {
 internal class DiagnosticExportState : ViewModel() {
     var session: DiagnosticSession? = null
     var categories: Set<DiagnosticCategory> = emptySet()
+    var baseline: DiagnosticArchiveBaseline? = null
 }

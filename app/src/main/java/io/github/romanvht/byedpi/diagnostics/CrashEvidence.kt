@@ -43,7 +43,7 @@ internal class CrashEvidence(private val directory: File) {
         if (file.length() !in 1..MAX_BYTES.toLong()) return@mapNotNull null
         try {
             file.bufferedReader(Charsets.UTF_8).use { benchmarkJson.fromJson(it, CrashCapsule::class.java) }
-                ?.takeIf { it.eventId == file.nameWithoutExtension }
+                ?.takeIf { it.eventId == file.nameWithoutExtension && it.readable() }
         } catch (_: IOException) {
             null
         } catch (_: com.google.gson.JsonParseException) {
@@ -52,6 +52,14 @@ internal class CrashEvidence(private val directory: File) {
     }
 
     private fun files() = directory.listFiles().orEmpty().filter { it.extension == "json" && isCrashId(it.nameWithoutExtension) }
+
+    private fun CrashCapsule.readable(): Boolean {
+        val trace: List<CrashTrace?>? = errors
+        val steps: List<EntryBreadcrumb?>? = breadcrumbs
+        return schemaVersion == 1 && listOf(build, role, processSegment).none { it == null } &&
+            trace?.all { it != null && listOf(it.type, it.frames, it.relation, it.messageCode).none { field -> field == null } } == true &&
+            steps?.all { it != null && listOf(it.route, it.stage, it.operationId).none { field -> field == null } } == true
+    }
 
     companion object {
         private const val MAX_CAPSULES = 24

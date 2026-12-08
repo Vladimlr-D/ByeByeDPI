@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.util.Log
 import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.START_ACTION
+import io.github.romanvht.byedpi.diagnostics.RecoveryMode
 import io.github.romanvht.byedpi.services.ServiceManager
 import io.github.romanvht.byedpi.utility.getPreferences
 import io.github.romanvht.byedpi.utility.mode
@@ -33,14 +34,14 @@ class BootReceiver : BroadcastReceiver() {
             val preferences = context.getPreferences()
             val autorunEnabled = preferences.getBoolean("autostart", false)
 
-            if(autorunEnabled) {
+            if (autorunEnabled && !RecoveryMode.enabled(context)) {
                 val mode = preferences.mode()
                 if (mode == Mode.VPN && VpnService.prepare(context) != null) return
                 val pending = goAsync()
 
                 CoroutineScope(Dispatchers.Main.immediate).launch {
                     try {
-                        ServiceManager.handleAction(context.applicationContext, START_ACTION, mode)
+                        if (!RecoveryMode.enabled(context)) ServiceManager.handleAction(context.applicationContext, START_ACTION, mode)
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to start service after boot", e)
                     } finally {

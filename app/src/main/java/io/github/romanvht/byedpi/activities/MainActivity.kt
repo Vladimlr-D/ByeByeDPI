@@ -1,5 +1,7 @@
 package io.github.romanvht.byedpi.activities
 
+import io.github.romanvht.byedpi.diagnostics.RecoveryMode
+
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -236,7 +238,7 @@ class MainActivity : BaseActivity() {
             requestBatteryOptimization()
         }
 
-        if (!TestService.isRunning && getPreferences().getBoolean("auto_connect", false) &&
+        if (!TestService.isRunning && getPreferences().getBoolean("auto_connect", false) && !RecoveryMode.enabled(this) &&
             appStatus.first != AppStatus.Running) {
             this.start()
         }

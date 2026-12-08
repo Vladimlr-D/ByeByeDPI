@@ -107,6 +107,7 @@ class LabResearchActivity : BaseActivity() {
     private var loadingDependencies: Job? = null
     private var catalogUnavailable = false
     private var checkpointUnavailable = false
+    private var unreadableReports = 0
     private val store by lazy { ResearchStore(this) }
     private val gson = Gson()
     private val export = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -299,9 +300,10 @@ class LabResearchActivity : BaseActivity() {
         dependencyPanel.removeAllViews()
         startButton.isEnabled = !loading && !catalogUnavailable && !checkpointUnavailable
         if (loading) dependencyPanel.label(getString(R.string.r8_research_loading))
-        if (loading || !catalogUnavailable && !checkpointUnavailable) return
+        if (loading || !catalogUnavailable && !checkpointUnavailable && unreadableReports == 0) return
         if (catalogUnavailable) dependencyPanel.label(getString(R.string.r8_research_catalog_unavailable))
         if (checkpointUnavailable) dependencyPanel.label(getString(R.string.r8_research_checkpoint_unavailable))
+        if (unreadableReports > 0) dependencyPanel.label(getString(R.string.r9_checkpoint_unreadable, unreadableReports))
         dependencyPanel.button(R.string.r8_retry) { refreshDependencies() }
         dependencyPanel.button(R.string.r7_diagnostic_details) {
             startActivity(Intent(this, DiagnosticSessionsActivity::class.java))
@@ -318,8 +320,8 @@ class LabResearchActivity : BaseActivity() {
     }
 
     private suspend fun readHistory(currentOnly: Boolean = false): List<ResearchReport>? = try {
-        store.history(improve, TestService.research.value.takeIf { it.running }?.report?.id, currentOnly = currentOnly)
-            .also { checkpointUnavailable = false }
+        store.readHistory(improve, TestService.research.value.takeIf { it.running }?.report?.id, currentOnly = currentOnly)
+            .also { checkpointUnavailable = false; unreadableReports = it.unreadableCount }.reports
     } catch (failure: ResearchStore.ResetMarkerUnavailable) {
         checkpointUnavailable = true
         DiagnosticRuntime.researchDependencyUnavailable(this, "RESEARCH_ENTRY",

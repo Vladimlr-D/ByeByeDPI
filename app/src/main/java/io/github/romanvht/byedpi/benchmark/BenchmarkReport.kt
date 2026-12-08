@@ -142,15 +142,7 @@ internal object BenchmarkReport {
     }
 
     fun verify(bytes: ByteArray): Boolean = runCatching {
-        require(bytes.size in 22..BenchmarkRunner.REPORT_HARD_LIMIT)
-        val end = bytes.size - 22
-        val directoryTrailer = java.nio.ByteBuffer.wrap(bytes, end, 22).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        require(directoryTrailer.int == 0x06054b50)
-        directoryTrailer.position(end + 12)
-        val directorySize = directoryTrailer.int.toLong()
-        val directoryOffset = directoryTrailer.int.toLong()
-        require(directorySize > 0 && directoryOffset > 0 && directorySize + directoryOffset == end.toLong())
-        require(directoryTrailer.short.toInt() == 0)
+        requireCompleteZip(bytes, BenchmarkRunner.REPORT_HARD_LIMIT)
         val files = linkedMapOf<String, ByteArray>()
         var expanded = 0
         ZipInputStream(bytes.inputStream()).use { source ->
@@ -295,4 +287,16 @@ internal object BenchmarkReport {
         .replace("\"", "&quot;").replace("'", "&#39;")
 
     private fun json(value: Any) = benchmarkJson.toJson(value).toByteArray()
+}
+
+internal fun requireCompleteZip(bytes: ByteArray, maxBytes: Int) {
+    require(bytes.size in 22..maxBytes)
+    val end = bytes.size - 22
+    val trailer = java.nio.ByteBuffer.wrap(bytes, end, 22).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    require(trailer.int == 0x06054b50)
+    trailer.position(end + 12)
+    val directorySize = trailer.int.toLong()
+    val directoryOffset = trailer.int.toLong()
+    require(directorySize > 0 && directoryOffset > 0 && directorySize + directoryOffset == end.toLong())
+    require(trailer.short.toInt() == 0)
 }

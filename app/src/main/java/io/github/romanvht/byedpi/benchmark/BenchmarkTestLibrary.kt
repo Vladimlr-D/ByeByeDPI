@@ -13,6 +13,7 @@ internal class BenchmarkTestLibrary(
     private val asset: (String) -> InputStream,
     private val verifyListener: suspend () -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
     private val observeMorphe: suspend (BenchmarkStep) -> Observation = { throw BenchmarkBlocked("USER_OBSERVATION_REQUIRED") },
+    private val verifyCheckpoint: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("ANDROID_CHECKPOINT_STORE_REQUIRED") },
     private val verifyMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
 ) {
     suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox): Observation =
@@ -23,6 +24,7 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.LISTENER -> verifyListener()
             BenchmarkCapability.REPORT -> BenchmarkReport.verifyTestArchive()
             BenchmarkCapability.CRASH_CAPSULE -> verifyCrashCapsule(sandbox)
+            BenchmarkCapability.CHECKPOINT -> verifyCheckpoint(sandbox)
             BenchmarkCapability.MEMORY -> verifyMemory(sandbox)
             BenchmarkCapability.DNS -> dns()
             BenchmarkCapability.PARSER -> parser()

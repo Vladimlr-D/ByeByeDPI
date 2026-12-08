@@ -28,6 +28,9 @@ import io.github.romanvht.byedpi.lab.ResearchTransportIssue
 import io.github.romanvht.byedpi.lab.researchResources
 import io.github.romanvht.byedpi.ui.mergeStrategyDraft
 import io.github.romanvht.byedpi.services.TestService
+import io.github.romanvht.byedpi.data.START_ACTION
+import io.github.romanvht.byedpi.diagnostics.DiagnosticRuntime
+import io.github.romanvht.byedpi.diagnostics.RecoveryMode
 import com.google.gson.Gson
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +52,85 @@ import java.util.UUID
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidAuditFlowsTest {
+    @Test fun safeStartupKeepsAutomaticPreferenceAndDiagnosticsWithoutStartingConnection() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = context.getPreferences()
+        prefs.edit().putBoolean("auto_connect", true).commit()
+        assertTrue(RecoveryMode.set(context, true))
+        try {
+            Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { dashboard ->
+                val activity = dashboard.get()
+                assertNull(shadowOf(activity).nextStartedActivity)
+                assertTrue(prefs.getBoolean("auto_connect", false))
+                assertEquals(AppStatus.Halted, appStatus.first)
+                activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_data
+                assertTrue(descendants(activity.window.decorView).filterIsInstance<TextView>().any {
+                    it.text.toString() == activity.getString(R.string.r7_diagnostic_sessions)
+                })
+            }
+        } finally {
+            RecoveryMode.set(context, false)
+            prefs.edit().remove("auto_connect").commit()
+        }
+    }
+
+    @Test fun destroyingResearchServiceDuringJournalStartupPublishesTerminalState() {
+        val context = RuntimeEnvironment.getApplication()
+        val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
+        val previous = flow.value
+        val report = report(System.currentTimeMillis(), false, null)
+        val controller = Robolectric.buildService(TestService::class.java).create()
+        try {
+            flow.value = ResearchStatus(report, running = true)
+            synchronized(DiagnosticRuntime.get(context)) {
+                controller.get().onStartCommand(Intent(context, TestService::class.java)
+                    .setAction(START_ACTION).putExtra("research", true), 0, 1)
+                assertTrue(flow.value.running)
+                assertNotNull(ReflectionHelpers.getField<Any>(controller.get(), "testJob"))
+                controller.destroy()
+            }
+            awaitUi { !flow.value.running }
+            assertEquals(ResearchOutcome.STOPPED, flow.value.report?.outcome)
+            assertEquals(report.id, flow.value.report?.id)
+            val stored = runBlocking { ResearchStore(context).history(false).single { it.id == report.id } }
+            assertEquals(ResearchOutcome.STOPPED, stored.outcome)
+        } finally {
+            flow.value = previous
+        }
+    }
+
+    @Test fun persistedResetRejectsLateWriteAfterAnotherDraftIsReset() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val store = ResearchStore(context)
+        val first = report(System.currentTimeMillis(), false, ResearchOutcome.STOPPED)
+        val second = report(first.createdAt + 1, false, ResearchOutcome.STOPPED)
+        store.write(first)
+        store.resetCurrent(first)
+        store.write(second)
+        store.resetCurrent(second)
+
+        ResearchStore(context).write(first)
+
+        assertTrue(store.history(false, currentOnly = true).isEmpty())
+        assertFalse(File(context.filesDir, "research_v2/${first.id}.json").exists())
+    }
+
+    @Test fun malformedReportCannotReplaceAValidCheckpointAndIsKeptUnchanged() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val store = ResearchStore(context)
+        val prior = report(System.currentTimeMillis(), false, ResearchOutcome.STOPPED)
+        val newest = report(prior.createdAt + 1, false, ResearchOutcome.INFRASTRUCTURE)
+        store.write(prior)
+        val file = File(context.filesDir, "research_v2/${newest.id}.json")
+        val malformed = Gson().toJson(newest).replace("\"measurements\":[]", "\"measurements\":null")
+        file.writeText(malformed)
+
+        val snapshot = store.readHistory(false, currentOnly = true)
+        assertEquals(listOf(prior.id), snapshot.reports.map { it.id })
+        assertEquals(1, snapshot.unreadableCount)
+        assertEquals(malformed, file.readText())
+    }
+
     @Test fun bothResearchRoutesShowSavedInfrastructureFailure() = verifyResearchEntry(unknownStage = false)
 
     @Test fun bothResearchRoutesHandleArchivedUnknownTransportStage() = verifyResearchEntry(unknownStage = true)

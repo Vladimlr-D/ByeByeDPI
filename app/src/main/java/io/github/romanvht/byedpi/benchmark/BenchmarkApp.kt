@@ -176,7 +176,8 @@ internal class BenchmarkApp(private val app: Application) {
             try {
                 recovery.await()
                 val startCpu = Process.getElapsedCpuTime()
-                val runner = BenchmarkRunner(BenchmarkTestLibrary(::asset, { verifyBenchmarkListener(app) }, ::observeMorphe) { sandbox -> memory(sandbox) },
+                val runner = BenchmarkRunner(BenchmarkTestLibrary(::asset, { verifyBenchmarkListener(app) }, ::observeMorphe,
+                    verifyCheckpoint = ::checkpointRecovery, verifyMemory = ::memory),
                     SystemClock::elapsedRealtime, System::currentTimeMillis,
                     checkRuntime = { if (scenario.scenario.profile == "load") unsafeForLoad() else null },
                     measureResources = { resources(startCpu) },
@@ -374,6 +375,35 @@ internal class BenchmarkApp(private val app: Application) {
             "rolledBack" to rollback, "remaining" to store.summary().observations)
         return Observation("memory.rollback.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
             benchmarkJson.toJsonTree(mapOf("testDatabase" to "test-adaptive-memory.db", "observationsSupplied" to 1)))
+    }
+
+    internal suspend fun checkpointRecovery(sandbox: BenchmarkSandbox): Observation = withContext(Dispatchers.IO) {
+        val directory = sandbox.researchDirectory()
+        val store = ResearchStore.benchmark(app, directory)
+        val productionRejected = runCatching { ResearchStore.benchmark(app, File(app.filesDir, "research_v2")) }.isFailure
+        val plan = ResearchPlan(false, "", 1, emptyList(), emptyList(), null, 90, 60, 12,
+            "controlled", 0L, emptyList(), emptyMap(), "fixture.example")
+        val first = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(), plan, outcome = ResearchOutcome.STOPPED)
+        val second = first.copy(id = UUID.randomUUID().toString())
+        val firstWritten = store.write(first)
+        store.resetCurrent(first)
+        val secondWritten = store.write(second)
+        store.resetCurrent(second)
+        val reloaded = ResearchStore.benchmark(app, directory)
+        val staleRejected = !reloaded.write(first) && !directory.resolve("${first.id}.json").exists()
+        val valid = first.copy(id = UUID.randomUUID().toString(), outcome = ResearchOutcome.STOPPED)
+        val validWritten = reloaded.write(valid)
+        val malformed = """{"measurements":null}"""
+        val badFile = directory.resolve("${UUID.randomUUID()}.json")
+        badFile.writeText(malformed)
+        val history = reloaded.readHistory(false, currentOnly = true)
+        val expected = mapOf("pathGuard" to true, "validWrites" to true, "staleRejected" to true,
+            "restoredOnlyValid" to true, "invalidPreserved" to true)
+        val actual = mapOf("pathGuard" to productionRejected, "validWrites" to (firstWritten && secondWritten && validWritten),
+            "staleRejected" to staleRejected, "restoredOnlyValid" to (history.reports.singleOrNull()?.id == valid.id),
+            "invalidPreserved" to (history.unreadableCount == 1 && badFile.readText() == malformed))
+        Observation("reliability.checkpoint-recovery.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
+            benchmarkJson.toJsonTree(mapOf("resetCount" to 2, "scope" to "BENCHMARK_SCRATCH")))
     }
 
     companion object {

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r9_checkpoint_unreadable">Could not read research records (%1$d). Original files are preserved.</string>
+    <string name="r9_recovery_center">Recovery</string>
+    <string name="r9_fatal_count">Crash records in local storage: %1$d</string>
+    <string name="r9_fatal_list">Saved crash records</string>
+    <string name="r9_recovery_suggested">Opening research failed repeatedly. Safe startup is available.</string>
+    <string name="r9_safe_active">Safe startup is on. Automatic connection on app launch and device boot is paused.</string>
+    <string name="r9_safe_inactive">Normal startup. Automatic connection follows your settings.</string>
+    <string name="r9_safe_enable">Enable safe startup</string>
+    <string name="r9_safe_disable">Return to normal startup</string>
+    <string name="r9_safe_enable_hint">Pause automatic connection? Your current connection, data, and settings will be preserved.</string>
+    <string name="r9_safe_disable_hint">Use your settings again from the next startup? Your current connection will be preserved.</string>
+    <string name="r9_safe_write_failed">Could not save the startup mode.</string>
+    <string name="r9_omitted_frames">Stack frames omitted (%1$d)</string>
+    <string name="r9_delta_export">Export changes from a full report</string>
+    <string name="r9_delta_invalid">Choose an intact full NetEvolve diagnostic ZIP.</string>
+</resources>

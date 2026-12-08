@@ -37,6 +37,7 @@ import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.diagnostics.FullDiagnostics
 import io.github.romanvht.byedpi.diagnostics.EntryMilestone
 import io.github.romanvht.byedpi.diagnostics.ReliabilityRuntime
+import io.github.romanvht.byedpi.diagnostics.RecoveryMode
 import io.github.romanvht.byedpi.diagnostics.ResearchEntry
 import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.data.Command
@@ -155,7 +156,7 @@ class LabDashboardActivity : BaseActivity() {
         navigation.menu.findItem(section)?.isChecked = true
         selectSection(section)
 
-        if (savedInstanceState == null && getPreferences().getBoolean("auto_connect", false) &&
+        if (savedInstanceState == null && getPreferences().getBoolean("auto_connect", false) && !RecoveryMode.enabled(this) &&
             NativeEngine.running(this) == null && appStatus.first == AppStatus.Halted && !TestService.isRunning) {
             toggleConnection()
         }

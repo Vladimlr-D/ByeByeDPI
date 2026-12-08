@@ -8,7 +8,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
+import java.util.UUID
+import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 class DiagnosticSessionsTest {
     @get:Rule val folder = TemporaryFolder()
@@ -109,5 +112,81 @@ class DiagnosticSessionsTest {
         assertTrue(capsule.errors.first().frames.isNotEmpty())
         assertFalse(dir.resolve("$id.json").readText().contains(uri))
         assertFalse(CrashEvidence(dir.resolve("missing")).record(capsule))
+    }
+
+    @Test fun differentialArchiveOmitsOnlyIdenticalEventsAndPreservesCurrentSourceSnapshots() {
+        val records = store()
+        val session = records.current()
+        val capsule = testCrash()
+        val full = archive(listOf(session), listOf(capsule))
+        val baseline = DiagnosticArchiveBaseline.read(full.inputStream())
+        assertTrue(records.append(session.sessionId, DiagnosticCategory.GENERAL, DiagnosticKind.USER_MARKER,
+            DiagnosticDetails(reason = "AFTER_BASELINE")))
+        val current = records.read(session.sessionId)!!
+        val newer = capsule.copy(eventId = UUID.randomUUID().toString())
+        val delta = archive(listOf(current), listOf(capsule, newer), baseline)
+        val entries = unzip(delta)
+        val manifest = JsonParser.parseString(entries.getValue("manifest.json").decodeToString()).asJsonObject
+        assertEquals("DIFFERENTIAL", manifest.get("mode").asString)
+        assertEquals(baseline.reportId, manifest.get("baseReportId").asString)
+        assertEquals(1, manifest.get("matchingEventsOmitted").asInt)
+        assertEquals(1, manifest.get("matchingCrashesOmitted").asInt)
+        assertTrue(entries.getValue("timeline.jsonl").decodeToString().contains("AFTER_BASELINE"))
+        assertTrue(entries.getValue("reliability/crash-capsules.json").decodeToString().contains(newer.eventId))
+        assertTrue("device.json" in entries && "nae/snapshot.json" in entries)
+        val changed = current.copy(events = listOf(session.events.first().copy(details = DiagnosticDetails(reason = "CORRECTED"))))
+        assertTrue(unzip(archive(listOf(changed), emptyList(), baseline)).getValue("timeline.jsonl").decodeToString().contains("CORRECTED"))
+        assertTrue(runCatching { DiagnosticArchiveBaseline.read(delta.inputStream()) }.isFailure)
+        assertEquals(current, records.read(session.sessionId))
+    }
+
+    @Test fun diagnosticBaselineRejectsTruncationAndRepackedPayloadWithInvalidHashes() {
+        val full = archive(listOf(store().current()), emptyList())
+        assertTrue(runCatching { DiagnosticArchiveBaseline.read(full.copyOf(full.size - 1).inputStream()) }.isFailure)
+        val entries = unzip(full)
+        entries["timeline.jsonl"] = "{}\n".toByteArray()
+        val modified = ByteArrayOutputStream()
+        ZipOutputStream(modified).use { zip ->
+            entries.forEach { (name, data) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(data)
+                zip.closeEntry()
+            }
+        }
+        assertTrue(runCatching { DiagnosticArchiveBaseline.read(modified.toByteArray().inputStream()) }.isFailure)
+    }
+
+    @Test fun safeStartupSuggestionRequiresRecentMatchingFailuresInTwoAppProcesses() {
+        val first = testCrash()
+        val second = first.copy(eventId = UUID.randomUUID().toString(), processSegment = UUID.randomUUID().toString())
+        assertTrue(RecoveryMode.hasRecentLoop(listOf(first, second), currentBuild.versionCode, 1000))
+        assertFalse(RecoveryMode.hasRecentLoop(listOf(first, first), currentBuild.versionCode, 1000))
+        assertFalse(RecoveryMode.hasRecentLoop(listOf(first, second.copy(role = "WORKER")), currentBuild.versionCode, 1000))
+        assertFalse(RecoveryMode.hasRecentLoop(listOf(first, second), currentBuild.versionCode - 1, 1000))
+        assertFalse(RecoveryMode.hasRecentLoop(listOf(first, second), currentBuild.versionCode, 1_000_000))
+        val otherRoute = second.copy(breadcrumbs = second.breadcrumbs.map { it.copy(route = ResearchEntry.CREATE) })
+        assertFalse(RecoveryMode.hasRecentLoop(listOf(first, otherRoute), currentBuild.versionCode, 1000))
+    }
+
+    private fun testCrash(): CrashCapsule {
+        val id = UUID.randomUUID().toString()
+        return CrashCapsule(1, id, currentBuild, id, 42, "APP", 100, 10, true,
+            listOf(EntryBreadcrumb(id, ResearchEntry.REPORT, EntryMilestone.REPORT_BIND, 7)),
+            IllegalStateException("The specified child already has a parent").crashTrace())
+    }
+
+    private fun archive(sessions: List<DiagnosticSession>, crashes: List<CrashCapsule>, baseline: DiagnosticArchiveBaseline? = null) =
+        ByteArrayOutputStream().also { bytes ->
+            FullDiagnostics.write(bytes, currentBuild, sessions.first().startSnapshot, ResearchStatus(), sessions, 0,
+                1000, 100, 2048, 4096, crashes = crashes, baseline = baseline)
+        }.toByteArray()
+
+    private fun unzip(bytes: ByteArray) = linkedMapOf<String, ByteArray>().apply {
+        ZipInputStream(bytes.inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                put(entry.name, zip.readBytes())
+            }
+        }
     }
 }

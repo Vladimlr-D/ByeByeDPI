@@ -380,6 +380,7 @@ class TestService : Service() {
     }
 
     private class NetworkChanged : IllegalStateException()
+    private class CheckpointDiscarded : IllegalStateException("CHECKPOINT_DISCARDED")
 
     private fun startResearch() {
         val initial = research.value.report ?: return
@@ -395,10 +396,9 @@ class TestService : Service() {
             var lastCandidate: String? = null
             var attemptNumber = 0
             val diagnostics = DiagnosticRuntime.get(this@TestService)
-            val diagnosticId = withContext(Dispatchers.IO) {
-                runCatching { diagnostics.begin(DiagnosticOrigin.RESEARCH, initial.id, DiagnosticLevel.RESEARCH).sessionId }
-                    .onFailure { Log.w(TAG, "Research session journal unavailable", it) }.getOrNull()
-            }
+            var diagnosticId: String? = null
+            var memoryEpoch: String? = null
+            var discarded = false
             val diagnosticContext = UUID.randomUUID().toString()
             val resourceIds = initial.plan.resources.associate { it.url to UUID.randomUUID().toString() }
             suspend fun recordDiagnostic(kind: DiagnosticKind, category: DiagnosticCategory, details: DiagnosticDetails) {
@@ -408,7 +408,6 @@ class TestService : Service() {
                         .onFailure { Log.w(TAG, "Research diagnostic checkpoint unavailable", it) }
                 }
             }
-            val memoryEpoch = runCatching { memory.epoch() }.getOrNull()
             val stopWatcher = launch {
                 research.first { it.stopping }
                 owner.cancel()
@@ -429,12 +428,13 @@ class TestService : Service() {
                     if (researchNetwork(this@TestService)?.matches(initial.plan) != true) throw NetworkChanged()
                 },
                 save = { checkpoint ->
+                    if (!store.write(checkpoint)) throw CheckpointDiscarded()
                     mutableResearch.value = research.value.copy(report = checkpoint, manualProgress = null)
-                    store.write(checkpoint)
-                    while (memoryEpoch != null && recorded < checkpoint.measurements.size) {
+                    val epoch = memoryEpoch
+                    while (epoch != null && recorded < checkpoint.measurements.size) {
                         val index = recorded++
                         try {
-                            memory.record(checkpoint.measurements[index], checkpoint, index, memoryEpoch)
+                            memory.record(checkpoint.measurements[index], checkpoint, index, epoch)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -519,7 +519,9 @@ class TestService : Service() {
                                         mutableResearch.value = research.value.copy(manualProgress = progress)
                                         if (partial.size % 8 == 0) {
                                             val checkpoint = checkNotNull(research.value.report)
-                                            checkpointWrites.withLock { store.write(checkpoint.copy(manualPending = progress)) }
+                                            checkpointWrites.withLock {
+                                                if (!store.write(checkpoint.copy(manualPending = progress))) throw CheckpointDiscarded()
+                                            }
                                         }
                                     }
                                 }
@@ -597,8 +599,28 @@ class TestService : Service() {
             var outcome = ResearchOutcome.STOPPED
             var issue: String? = null
             try {
-                store.write(initial.copy(outcome = null, issue = null))
+                ensureActive()
+                // Acquire and publish the journal ID even if cancellation arrives while its file is being written.
+                diagnosticId = withContext(NonCancellable) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { diagnostics.begin(DiagnosticOrigin.RESEARCH, initial.id, DiagnosticLevel.RESEARCH).sessionId }
+                            .onFailure { Log.w(TAG, "Research session journal unavailable", it) }.getOrNull()
+                    }
+                }
+                ensureActive()
+                memoryEpoch = try {
+                    memory.epoch()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w(TAG, "Adaptive memory unavailable at startup", error)
+                    null
+                }
+                if (!store.write(initial.copy(outcome = null, issue = null))) throw CheckpointDiscarded()
                 outcome = runner.run(initial).outcome ?: ResearchOutcome.INFRASTRUCTURE
+            } catch (_: CheckpointDiscarded) {
+                discarded = true
+                outcome = ResearchOutcome.INTERRUPTED
             } catch (_: NetworkChanged) {
                 outcome = ResearchOutcome.NETWORK_CHANGED
             } catch (exception: CancellationException) {
@@ -617,22 +639,24 @@ class TestService : Service() {
                         elapsedMs = initial.elapsedMs + SystemClock.elapsedRealtime() - startedAt,
                         issue = issue, lastTransportIssue = latestIssue ?: checkpoint.lastTransportIssue,
                         lastWorkerStopConfirmed = stoppedCleanly)
-                    val persisted = runCatching {
-                        store.write(report)
-                        store.history(report.plan.improve, report.id, manual = report.isManual)
-                    }.onFailure { Log.e(TAG, "Checkpoint save failed", it) }.isSuccess
+                    val persisted = if (discarded) false else try {
+                        store.write(report).also { written -> if (!written) discarded = true }
+                    } catch (error: Exception) {
+                        Log.e(TAG, "Checkpoint save failed", error)
+                        false
+                    }
                     recordDiagnostic(DiagnosticKind.CHECKPOINT, DiagnosticCategory.ENGINE,
                         DiagnosticDetails(decision = outcome.name, checkpointSaved = persisted, workerStopped = stoppedCleanly,
                             completed = report.probesUsed))
                     diagnosticId?.let { id ->
                         withContext(Dispatchers.IO) { runCatching { diagnostics.close(id, outcome.name, endResearchRunning = false) } }
                     }
-                    mutableResearch.value = ResearchStatus(report = report,
-                        resetting = research.value.resetting, stopConfirmed = stoppedCleanly)
                     testJob = null
                     @Suppress("DEPRECATION")
                     stopForeground(true)
                     stopSelfResult(lastStartId)
+                    mutableResearch.value = ResearchStatus(report = report.takeUnless { discarded },
+                        resetting = research.value.resetting, stopConfirmed = stoppedCleanly)
                 }
             }
         }

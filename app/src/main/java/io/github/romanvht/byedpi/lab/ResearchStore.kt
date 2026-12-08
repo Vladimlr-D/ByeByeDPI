@@ -9,23 +9,24 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.UUID
 
-internal class ResearchStore(context: Context) {
-    private val directory = File(context.filesDir, "research_v2")
-    private val preferences = ResearchPreferences(context)
+internal class ResearchStore private constructor(private val directory: File, private val preferences: ResearchPreferences?) {
+    constructor(context: Context) : this(File(context.filesDir, "research_v2"), ResearchPreferences(context))
     private val gson = Gson()
 
     private data class ResetMarker(val through: Long, val discarded: String?)
+    data class History(val reports: List<ResearchReport>, val unreadableCount: Int)
     class ResetMarkerUnavailable(val improve: Boolean, cause: Throwable) : IOException(cause)
 
     suspend fun write(report: ResearchReport) = withContext(Dispatchers.IO) {
         synchronized(lock) {
             check(directory.isDirectory || directory.mkdirs())
             val boundary = if (report.isManual) null else marker(report.plan.improve)
-            if (boundary?.discarded != report.id) {
-                val timestamp = maxOf(System.currentTimeMillis(), (boundary?.through ?: 0L) + 1)
-                writeAtomically(AtomicFile(reportFile(report.id)), report.copy(updatedAt = timestamp))
-            }
+            if (boundary?.discarded == report.id || discardedFile(report.id).exists()) return@synchronized false
+            val timestamp = maxOf(System.currentTimeMillis(), (boundary?.through ?: 0L) + 1)
+            writeAtomically(AtomicFile(reportFile(report.id)), report.copy(updatedAt = timestamp))
+            true
         }
     }
 
@@ -34,25 +35,32 @@ internal class ResearchStore(context: Context) {
         activeId: String? = null,
         manual: Boolean = false,
         currentOnly: Boolean = false,
-    ): List<ResearchReport> = withContext(Dispatchers.IO) {
+    ): List<ResearchReport> = readHistory(improve, activeId, manual, currentOnly).reports
+
+    suspend fun readHistory(
+        improve: Boolean?, activeId: String? = null, manual: Boolean = false, currentOnly: Boolean = false,
+    ): History = withContext(Dispatchers.IO) {
         synchronized(lock) {
             val files = directory.listFiles().orEmpty().map { it.name.removeSuffix(".bak") }
                 .filter { it.endsWith(".json") }.distinct()
             val now = System.currentTimeMillis()
             val reset = if (manual) emptyMap() else (improve?.let(::listOf) ?: listOf(false, true)).associateWith(::marker)
-            files.mapNotNull { name ->
+            var unreadable = 0
+            val reports = files.mapNotNull { name ->
+                val id = name.removeSuffix(".json")
+                if (reportIdPattern.matches(id) && (discardedFile(id).exists() || reset.values.any { it?.discarded == id })) {
+                    return@mapNotNull null
+                }
                 val file = AtomicFile(File(directory, name))
-                val report = runCatching {
-                    val json = file.openRead().bufferedReader().use { it.readText() }
-                    gson.fromJson(json, ResearchReport::class.java)
-                        ?.withCompatibleTransportStage()
-                        ?.takeIf { it.isManual == manual && (improve == null || it.plan.improve == improve) &&
-                            name == "${it.id}.json" }
-                }.getOrNull() ?: return@mapNotNull null
+                val report = readReport(file, name)
+                if (report == null) {
+                    unreadable++
+                    return@mapNotNull null
+                }
+                if (report.isManual != manual || improve != null && report.plan.improve != improve) return@mapNotNull null
                 val boundary = reset[report.plan.improve]
                 when {
-                    boundary?.discarded == report.id -> null
-                    report.id != activeId && report.isExpired(now, if (manual) 30 else preferences.retentionDays(report.plan.improve)) -> {
+                    report.id != activeId && report.isExpired(now, if (manual) 30 else preferences?.retentionDays(report.plan.improve) ?: 0) -> {
                         file.delete()
                         null
                     }
@@ -60,7 +68,18 @@ internal class ResearchStore(context: Context) {
                     else -> report
                 }
             }.sortedByDescending { it.createdAt }
+            History(reports, unreadable)
         }
+    }
+
+    private fun readReport(file: AtomicFile, name: String): ResearchReport? = try {
+        file.openRead().bufferedReader().use { gson.fromJson(it, ResearchReport::class.java) }
+            ?.takeIf { reportIdPattern.matches(name.removeSuffix(".json")) && name == "${it.id}.json" && it.hasReadableCheckpoint() }
+            ?.withCompatibleTransportStage()
+    } catch (_: IOException) {
+        null
+    } catch (_: JsonParseException) {
+        null
     }
 
     private fun ResearchReport.withCompatibleTransportStage(): ResearchReport {
@@ -77,12 +96,14 @@ internal class ResearchStore(context: Context) {
             check(directory.isDirectory || directory.mkdirs())
             val mode = report.plan.improve
             val priorMarker = marker(mode)
+            val discard = report.canResume || report.outcome == ResearchOutcome.INFRASTRUCTURE
+            // Preserve a legacy marker before the next reset can displace it. Old writers only know that marker.
             priorMarker?.discarded?.let { previous ->
+                ensureDiscarded(previous)
                 val previousFile = reportFile(previous)
                 AtomicFile(previousFile).delete()
                 check(!previousFile.exists())
             }
-            val discard = report.canResume || report.outcome == ResearchOutcome.INFRASTRUCTURE
             writeAtomically(markerFile(mode), ResetMarker(maxOf(now, priorMarker?.through ?: 0), report.id.takeIf { discard }))
             if (discard) AtomicFile(reportFile(report.id)).delete()
         }
@@ -93,6 +114,13 @@ internal class ResearchStore(context: Context) {
     }
 
     private fun markerFile(improve: Boolean) = AtomicFile(File(directory, if (improve) "reset-improve" else "reset-create"))
+
+    private fun ensureDiscarded(id: String) {
+        val flag = discardedFile(id)
+        if (!flag.exists() && !flag.createNewFile()) throw IOException("Could not preserve prior research reset")
+    }
+
+    private fun discardedFile(id: String) = File(directory, "${reportFile(id).nameWithoutExtension}.discarded")
 
     private fun marker(improve: Boolean): ResetMarker? {
         val file = markerFile(improve)
@@ -131,11 +159,48 @@ internal class ResearchStore(context: Context) {
         return File(directory, "$id.json")
     }
 
-    private companion object {
-        val lock = Any()
-        val reportIdPattern = Regex("[a-f0-9-]{36}")
+    companion object {
+        private val lock = Any()
+        private val reportIdPattern = Regex("[a-f0-9-]{36}")
+
+        fun benchmark(context: Context, target: File): ResearchStore {
+            val directory = target.canonicalFile
+            val scratch = requireNotNull(directory.parentFile)
+            val run = requireNotNull(scratch.parentFile)
+            require(directory.name == "test-research-v2" && scratch.name == "scratch" &&
+                run.parentFile == File(context.noBackupFilesDir, "benchmark-v1/runs").canonicalFile &&
+                runCatching { UUID.fromString(run.name).toString() == run.name }.getOrDefault(false))
+            return ResearchStore(directory, null)
+        }
     }
 }
+
+// Persisted JSON predates several fields. Validate only the structure and execution parameters used by its readers.
+private fun ResearchReport.hasReadableCheckpoint(): Boolean {
+    val configuration: ResearchPlan? = plan
+    val rows: List<ResearchMeasurement?>? = measurements
+    return configuration != null && rows != null &&
+        hasValues(configuration.baseline, configuration.networkLabel, configuration.templates, configuration.hostLists,
+            configuration.listNames, configuration.sni) &&
+        readableResources(configuration.resources) && (configuration.profile?.isReadable() != false) &&
+        (configuration.timeLimitSeconds?.let { it >= 0 } != false) &&
+        rows.all { it?.isReadable() == true } && (manualPending?.isReadable() != false)
+}
+
+private fun ResearchMeasurement.isReadable(): Boolean {
+    val runProfile: ResearchProfile? = profile
+    val samples: List<ResearchProbe?>? = probes
+    return hasValues(command, engine, phase) && runProfile?.isReadable() == true &&
+        samples?.all { it != null && hasValues(it.url, it.category) } == true &&
+        (expectedResources?.let(::readableResources) != false)
+}
+
+private fun ResearchProfile.isReadable(): Boolean = hasValues(name, sni) && repeats > 0 && parallelism > 0 && timeoutSeconds > 0
+
+private fun readableResources(rows: List<ResearchResource?>?): Boolean =
+    rows?.all { it != null && hasValues(it.url, it.category) } == true
+
+private fun hasValues(vararg fields: Any?): Boolean = fields.none { it == null }
 
 
 internal fun compatibleResearchLeaders(history: List<ResearchReport>, plan: ResearchPlan): List<String> =
