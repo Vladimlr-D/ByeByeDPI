@@ -144,6 +144,31 @@ internal data class ResearchReport(
         else result.networkRating ?: Double.NEGATIVE_INFINITY
     }
 
+    fun improves(result: ResearchMeasurement, baseline: ResearchMeasurement): Boolean {
+        val resultScore = assessment(result).networkRating ?: return false
+        val baselineScore = assessment(baseline).networkRating ?: return false
+        if (result.profile != baseline.profile || result.generation != baseline.generation ||
+            resultScore - baselineScore < 0.5
+        ) return false
+        val originals = baseline.probes.groupBy(ResearchProbe::category)
+        val candidates = result.probes.groupBy(ResearchProbe::category)
+        return originals.keys == candidates.keys && originals.all { (category, before) ->
+            val after = candidates.getValue(category)
+            after.size == before.size && after.count(ResearchProbe::success) >= before.count(ResearchProbe::success)
+        }
+    }
+
+    private fun passingPair(attempts: List<ResearchMeasurement>): Boolean {
+        if (attempts.size < 2) return false
+        if (!plan.improve || algorithmVersion < CONFIRMED_IMPROVEMENT_ALGORITHM) return true
+        val entry = attempts.last()
+        val baseline = measurements.lastOrNull {
+            it.phase == ResearchPhase.COMPARISON && it.command == plan.baseline && it.generation == entry.generation &&
+                it.profile == entry.profile && assessment(it).validity == MeasurementValidity.VALID
+        } ?: return false
+        return attempts.takeLast(2).all { improves(it, baseline) }
+    }
+
     val comparisonProfile: ResearchProfile get() = plan.profile ?: ResearchProfile.precise
 
     val isManual: Boolean get() = plan.manualCommands != null
@@ -152,7 +177,7 @@ internal data class ResearchReport(
         .filter { it.phase == ResearchPhase.VALIDATION &&
             (algorithmVersion < MULTIFACTOR_ALGORITHM || it.profile == comparisonProfile) &&
             assessment(it).validity == MeasurementValidity.VALID }
-        .groupBy { Triple(it.command, it.generation, it.profile) }.values.filter { it.size >= 2 }.map { attempts ->
+        .groupBy { Triple(it.command, it.generation, it.profile) }.values.filter(::passingPair).map { attempts ->
             attempts.takeLast(2).minBy(::ranking)
         }.sortedWith(compareByDescending<ResearchMeasurement>(::ranking).thenBy { it.medianMs ?: Long.MAX_VALUE })
         .distinctBy { it.command }
@@ -164,7 +189,8 @@ internal data class ResearchReport(
     companion object {
         const val MULTIFACTOR_ALGORITHM = 4
         const val STRATIFIED_ALGORITHM = 5
-        const val CURRENT_ALGORITHM = 6
+        const val CONFIRMED_IMPROVEMENT_ALGORITHM = 7
+        const val CURRENT_ALGORITHM = CONFIRMED_IMPROVEMENT_ALGORITHM
     }
 }
 

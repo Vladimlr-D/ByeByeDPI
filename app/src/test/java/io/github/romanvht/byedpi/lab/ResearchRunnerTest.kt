@@ -32,6 +32,44 @@ class ResearchRunnerTest {
         assertEquals(1, result.confirmed.size)
     }
 
+    @Test fun timeOnlyImprovementConfirmsOnlyCandidatesThatBeatTheOriginal() = runBlocking {
+        val baseline = "-s6+s -d2+s"
+        val improvePlan = plan.copy(improve = true, baseline = baseline,
+            stopRules = ResearchStopRules(null, 2))
+        suspend fun run(originalWorks: Boolean): ResearchReport {
+            var clock = 0L
+            return runner({ clock }, { candidate, phase ->
+                clock += 50
+                phase != ResearchPhase.CONTROL && (candidate.args.original != baseline || originalWorks)
+            }).run(report().copy(plan = improvePlan))
+        }
+        val tied = run(true)
+        assertEquals(ResearchOutcome.TIME, tied.outcome)
+        assertTrue(tied.measurements.any { it.phase == ResearchPhase.VALIDATION })
+        assertTrue(tied.confirmed.isEmpty())
+        val improved = run(false)
+        assertEquals(ResearchOutcome.TIME, improved.outcome)
+        assertTrue(improved.confirmed.isNotEmpty())
+        assertTrue(improved.confirmed.all { finalist ->
+            val original = improved.measurements.first {
+                it.command == baseline && it.generation == finalist.generation && it.phase == ResearchPhase.COMPARISON
+            }
+            improved.improves(finalist, original)
+        })
+    }
+
+    @Test fun olderIncompleteScreeningCannotBecomeAParent() {
+        val resources = listOf(ResearchResource("https://example.org/", "web"), ResearchResource("https://example.net/", "edge"))
+        val researchPlan = plan.copy(resources = resources)
+        val row = ResearchMeasurement("-s10+s -d20+s", null, 1, ResearchPhase.SCREENING, ResearchProfile.quick,
+            listOf(ResearchProbe(resources.first().url, "web", 7, true)), "engine", 12)
+        val saved = report().copy(plan = researchPlan, measurements = listOf(row))
+        val next = AdaptiveSearch(researchPlan).generation(2, saved.measurements, saved::assessment)
+        assertEquals(MeasurementValidity.INCOMPLETE, saved.assessment(row).validity)
+        assertTrue(next.isNotEmpty())
+        assertTrue(next.none { it.parent == row.command })
+    }
+
     @Test fun elapsedBudgetCancelsAStalledMeasurement() = runBlocking {
         val result = runner({ 0L }, { _, _ -> delay(5_000); true })
             .run(report().copy(plan = plan.copy(durationSeconds = 1)))

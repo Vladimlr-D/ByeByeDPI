@@ -13,24 +13,12 @@ internal class ResearchRunner(
     var current: ResearchReport? = null
         private set
 
-    private fun improves(result: ResearchMeasurement, baseline: ResearchMeasurement, expert: ResearchExpert): Boolean {
-        val resultByCategory = result.probes.groupBy(ResearchProbe::category)
-        val baselineByCategory = baseline.probes.groupBy(ResearchProbe::category)
-        if (resultByCategory.keys != baselineByCategory.keys) return false
-        if (baselineByCategory.any { (category, before) ->
-                val after = resultByCategory.getValue(category)
-                after.size != before.size || after.count(ResearchProbe::success) < before.count(ResearchProbe::success)
-            }) return false
-        val baselineScore = baseline.assessment(expert).networkRating
-        val resultScore = result.assessment(expert).networkRating
-        return baselineScore != null && resultScore != null && resultScore - baselineScore >= 0.5
-    }
-
     private class Finished(val reason: ResearchOutcome) : RuntimeException()
 
     suspend fun run(checkpoint: ResearchReport): ResearchReport {
         val plan = checkpoint.plan
         val modern = checkpoint.algorithmVersion >= ResearchReport.MULTIFACTOR_ALGORITHM
+        val verifyImprovement = checkpoint.algorithmVersion >= ResearchReport.CONFIRMED_IMPROVEMENT_ALGORITHM
         val expert = plan.expert ?: ResearchExpert()
         require(expert.isValid())
         val initialElapsed = checkpoint.elapsedMs
@@ -79,14 +67,19 @@ internal class ResearchRunner(
             candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
             resources: List<ResearchResource> = plan.resources,
         ): ResearchMeasurement = report.measurements.lastOrNull {
-            it.command == candidate.args.original && it.profile == profile && it.phase == phase && it.generation == generation
+            it.command == candidate.args.original && it.profile == profile && it.phase == phase && it.generation == generation &&
+                (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID)
         } ?: record(candidate, profile, phase, generation, resources)
 
         suspend fun validate(candidate: Candidate, profile: ResearchProfile, generation: Int): List<ResearchMeasurement> {
             val validations = report.measurements.filter { it.phase == ResearchPhase.VALIDATION &&
-                it.command == candidate.args.original && it.generation == generation && it.profile == profile }.toMutableList()
-            while (validations.size < 2) {
-                validations.add(record(candidate, profile, ResearchPhase.VALIDATION, generation, plan.resources))
+                it.command == candidate.args.original && it.generation == generation && it.profile == profile &&
+                    (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID) }.toMutableList()
+            repeat((2 - validations.size).coerceAtLeast(0)) {
+                val result = record(candidate, profile, ResearchPhase.VALIDATION, generation, plan.resources)
+                if (!verifyImprovement || report.assessment(result).validity == MeasurementValidity.VALID) {
+                    validations.add(result)
+                }
             }
             return validations
         }
@@ -113,7 +106,7 @@ internal class ResearchRunner(
                 currentCoroutineContext().ensureActive()
                 if (pauseRequested()) return ResearchOutcome.PAUSED
                 val older = report.measurements.filter { it.generation < generation }
-                val candidates = search.generation(generation, older)
+                val candidates = search.generation(generation, older, report::assessment)
                 if (candidates.isEmpty()) {
                     dryGenerations++
                     if (!modern || dryGenerations >= 8) return ResearchOutcome.EXHAUSTED
@@ -137,6 +130,11 @@ internal class ResearchRunner(
                         target != null && !precheck.meetsTarget(plan) && (rank != 0 || report.confirmed.isNotEmpty())
                     ) continue
                     val validations = validate(candidate, advanced, generation)
+                    if (validations.size < 2) continue
+                    if (verifyImprovement && plan.improve) {
+                        val original = cached(baseline, advanced, ResearchPhase.COMPARISON, generation)
+                        if (!validations.all { report.improves(it, original) }) continue
+                    }
                     if (target == null || validations.any { !it.meetsTarget(plan) }) continue
                     // Borderline automatic finalists get a separate, longer pair of tests.
                     val floor = validations.mapNotNull(ResearchMeasurement::weakestCategoryReachability).minOrNull()
@@ -144,11 +142,11 @@ internal class ResearchRunner(
                         floor < 100.0 && floor <= target + 3
                     val finalProfile = if (needsExploration) ResearchProfile.exploratory else advanced
                     val finalResults = if (needsExploration) validate(candidate, finalProfile, generation) else validations
-                    if (finalResults.any { !it.meetsTarget(plan) }) continue
+                    if (finalResults.size < 2 || finalResults.any { !it.meetsTarget(plan) }) continue
                     if (!plan.improve) return ResearchOutcome.TARGET
                     val comparison = cached(baseline, finalProfile, ResearchPhase.COMPARISON, generation)
                     if (!modern && finalResults.minOf { it.score } > comparison.score) return ResearchOutcome.TARGET
-                    if (modern && finalResults.all { improves(it, comparison, expert) }) return ResearchOutcome.TARGET
+                    if (modern && finalResults.all { report.improves(it, comparison) }) return ResearchOutcome.TARGET
                 }
                 generation++
             }

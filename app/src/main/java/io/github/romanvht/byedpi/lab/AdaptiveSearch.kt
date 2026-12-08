@@ -15,7 +15,11 @@ internal class AdaptiveSearch(
         runCatching { StrategyArguments.parse(template) }.getOrNull()?.takeIf { it.blockedFlags.isEmpty() }
     }.filterNot { it.key() == baseline.key() }
 
-    fun generation(index: Int, measured: List<ResearchMeasurement>): List<Candidate> {
+    fun generation(
+        index: Int,
+        measured: List<ResearchMeasurement>,
+        assess: (ResearchMeasurement) -> ResearchAssessment = { it.assessment(expert) },
+    ): List<Candidate> {
         val random = Random(plan.seed xor (index.toLong() * 0x517cc1b727220a95))
         val seen = measured.mapNotNull { runCatching { StrategyArguments.parse(it.command).key() }.getOrNull() }
             .toMutableSet()
@@ -31,10 +35,10 @@ internal class AdaptiveSearch(
             }
         }
         val screens = measured.filter {
-            it.phase == ResearchPhase.SCREENING && it.assessment().validity == MeasurementValidity.VALID
+            it.phase == ResearchPhase.SCREENING && assess(it).validity == MeasurementValidity.VALID
         }
         val parents = screens.sortedWith(compareByDescending<ResearchMeasurement> {
-            if (modern) it.assessment(expert).networkRating ?: 0.0 else it.score
+            if (modern) assess(it).networkRating ?: 0.0 else it.score
         }.thenBy { it.medianMs ?: Long.MAX_VALUE }).take(expert.parentCount)
         for ((rank, parent) in parents.shuffled(random).withIndex()) {
             val parsed = StrategyArguments.parse(parent.command)
