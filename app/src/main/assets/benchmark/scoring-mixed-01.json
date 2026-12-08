@@ -1,0 +1,107 @@
+{
+  "fixtureId": "scoring-mixed-01",
+  "version": 1,
+  "description": "Полный валидный цикл: 5 ресурсов, по 3 повтора. Синтетические данные, не сеть.",
+  "validCycle": true,
+  "resources": [
+    {
+      "id": "R1",
+      "probes": [
+        {
+          "status": "success",
+          "latencyMs": 10
+        },
+        {
+          "status": "success",
+          "latencyMs": 20
+        },
+        {
+          "status": "success",
+          "latencyMs": 30
+        }
+      ]
+    },
+    {
+      "id": "R2",
+      "probes": [
+        {
+          "status": "success",
+          "latencyMs": 40
+        },
+        {
+          "status": "success",
+          "latencyMs": 50
+        },
+        {
+          "status": "valid_failure",
+          "latencyMs": null
+        }
+      ]
+    },
+    {
+      "id": "R3",
+      "probes": [
+        {
+          "status": "success",
+          "latencyMs": 60
+        },
+        {
+          "status": "valid_failure",
+          "latencyMs": null
+        },
+        {
+          "status": "valid_failure",
+          "latencyMs": null
+        }
+      ]
+    },
+    {
+      "id": "R4",
+      "probes": [
+        {
+          "status": "valid_failure",
+          "latencyMs": null
+        },
+        {
+          "status": "valid_failure",
+          "latencyMs": null
+        },
+        {
+          "status": "valid_failure",
+          "latencyMs": null
+        }
+      ]
+    },
+    {
+      "id": "R5",
+      "probes": [
+        {
+          "status": "success",
+          "latencyMs": 70
+        },
+        {
+          "status": "success",
+          "latencyMs": 80
+        },
+        {
+          "status": "success",
+          "latencyMs": 90
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "resourceCount": 5,
+    "plannedProbes": 15,
+    "completedProbes": 15,
+    "successfulProbes": 9,
+    "stableResources": 2,
+    "availableResources": 4,
+    "stabilityPercent": 40,
+    "availabilityPercent": 80,
+    "probeSuccessPercent": 60,
+    "p50Ms": 50,
+    "learningEligible": true
+  },
+  "note": "learningEligible означает валидность как входа тестовой памяти, запись в рабочую Memory запрещена. P95 проверять отдельным oracle по объявленному методу; не менять production convention."
+}

@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "r6-core-regression-v1",
+  "revision": 1,
+  "name": "R6 — проверка тракта, памяти и отчёта",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 240,
+    "maxProbes": 200,
+    "maxTrafficBytes": 1048576,
+    "maxReportBytes": 16777216
+  },
+  "steps": [
+    {
+      "id": "T001",
+      "action": "benchmark.verify_isolation",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 30,
+      "dependsOn": []
+    },
+    {
+      "id": "T002",
+      "action": "engine.verify_listener",
+      "actionVersion": 1,
+      "params": {
+        "profileId": "local-control"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "T001"
+      ]
+    },
+    {
+      "id": "T003",
+      "action": "scoring.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "scoring-invalid-01"
+      },
+      "timeoutSeconds": 30,
+      "dependsOn": [
+        "T001"
+      ]
+    },
+    {
+      "id": "T004",
+      "action": "benchmark.verify_report",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "T001"
+      ]
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

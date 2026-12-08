@@ -1,0 +1,224 @@
+package io.github.romanvht.byedpi.benchmark
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+internal object BenchmarkReport {
+    private const val MANIFEST = "manifest.json"
+    private const val CHECKSUMS = "SHA256SUMS.txt"
+    private val payloadNames = setOf("scenario.netest", "effective_plan.json", "capabilities.json", "summary.json",
+        "test_results.json", "evidence.json", "timeline.jsonl", "performance.csv", "report.html", "comparison.json")
+
+    fun archive(snapshot: BenchmarkSnapshot, compact: Boolean = false, baseline: BenchmarkSnapshot? = null): ByteArray {
+        check(snapshot.terminal)
+        val scenario = json(snapshot.plan)
+        val plan = effectivePlan(snapshot)
+        val capabilities = BenchmarkRegistry.export(snapshot.build)
+        val summary = mapOf(
+            "schemaVersion" to 1, "runId" to snapshot.runId, "runStatus" to snapshot.state.name.lowercase(),
+            "partial" to (snapshot.state != BenchmarkState.COMPLETED || snapshot.results.any { it.status == Verdict.ABORTED }),
+            "scenarioHash" to snapshot.scenarioHash, "effectivePlanHash" to plan.benchmarkHash(),
+            "capabilitiesHash" to capabilities.benchmarkHash(), "build" to snapshot.build,
+            "startedAtUtc" to snapshot.startedAtUtc, "endedAtUtc" to snapshot.endedAtUtc, "contexts" to emptyList<Any>(),
+            "counts" to snapshot.counts(), "results" to snapshot.results, "metrics" to snapshot.metrics,
+            "warnings" to snapshot.warnings,
+        )
+        val omitTimeline = compact || !snapshot.plan.report.logs
+        val files = linkedMapOf(
+            "scenario.netest" to scenario, "effective_plan.json" to plan, "capabilities.json" to capabilities,
+            "summary.json" to json(summary), "test_results.json" to json(snapshot.results),
+            "evidence.json" to json(snapshot.raw), "report.html" to html(snapshot),
+        )
+        if (!omitTimeline) files["timeline.jsonl"] = snapshot.events.joinToString("\n", postfix = "\n") {
+            benchmarkJson.toJson(it)
+        }.toByteArray()
+        if (!compact && snapshot.metrics.isNotEmpty()) files["performance.csv"] = performanceCsv(snapshot)
+        baseline?.let { files["comparison.json"] = json(compare(it, snapshot)) }
+        files[MANIFEST] = json(mapOf(
+            "schemaVersion" to 1, "runId" to snapshot.runId, "build" to snapshot.build,
+            "startedAtUtc" to snapshot.startedAtUtc, "endedAtUtc" to snapshot.endedAtUtc,
+            "runStatus" to summary["runStatus"], "partial" to summary["partial"], "compact" to compact,
+            "scenarioHash" to snapshot.scenarioHash, "effectivePlanHash" to plan.benchmarkHash(),
+            "scenarioRedacted" to true, "scenarioRepresentationHash" to scenario.benchmarkHash(),
+            "files" to files.map { (name, bytes) -> mapOf("path" to name, "sizeBytes" to bytes.size, "sha256" to bytes.benchmarkHash()) },
+            "unavailable" to mapOf("measurements.csv" to "NO_LIVE_PROBES", "engine_events.jsonl" to "NO_NATIVE_WORKER",
+                "memory_events.jsonl" to "ISOLATED_ASSERTIONS_IN_EVIDENCE", "exceptions.txt" to "RAW_STACKS_EXCLUDED_FOR_PRIVACY",
+                "screenshots" to "SCREENSHOTS_EXCLUDED_FOR_PRIVACY", "timeline.jsonl" to if (omitTimeline) "OMITTED" else "INCLUDED",
+                "performance.csv" to if (files.containsKey("performance.csv")) "INCLUDED" else "OMITTED"),
+        ))
+        files[CHECKSUMS] = files.entries.joinToString("\n", postfix = "\n") { (name, bytes) ->
+            "${bytes.benchmarkHash()}  $name"
+        }.toByteArray()
+        val limit = snapshot.plan.budgets.maxReportBytes
+        if (files.values.sumOf { it.size.toLong() } > limit) throw BenchmarkBlocked("REPORT_QUOTA")
+        val archive = ByteArrayOutputStream().use { output ->
+            ZipOutputStream(output).use { zip ->
+                files.forEach { (name, bytes) ->
+                    zip.putNextEntry(ZipEntry(name))
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
+            }
+            output.toByteArray()
+        }
+        if (archive.size > limit) throw BenchmarkBlocked("REPORT_QUOTA")
+        check(verify(archive))
+        return archive
+    }
+
+    private fun effectivePlan(snapshot: BenchmarkSnapshot) = json(mapOf(
+        "scenario" to snapshot.plan, "selectedStepIds" to snapshot.selectedStepIds,
+    ))
+
+    fun compare(before: BenchmarkSnapshot, after: BenchmarkSnapshot): Map<String, Any> {
+        val differences = buildList {
+            if (before.scenarioHash != after.scenarioHash) add("SCENARIO")
+            if (effectivePlan(before).benchmarkHash() != effectivePlan(after).benchmarkHash()) add("EFFECTIVE_PLAN")
+            if (before.build.coreVersion != after.build.coreVersion) add("CORE")
+            if (before.build.scoringVersion != after.build.scoringVersion) add("SCORING")
+            if (before.build.memoryVersion != after.build.memoryVersion) add("MEMORY")
+            if (!before.terminal || !after.terminal) add("ACTIVE_RUN")
+        }
+        val baseline = before.results.associateBy(BenchmarkResult::stepId)
+        val current = after.results.associateBy(BenchmarkResult::stepId)
+        val previousEvidence = before.raw.associateBy(BenchmarkEvidence::recordId)
+        val currentEvidence = after.raw.associateBy(BenchmarkEvidence::recordId)
+        val rows = (baseline.keys + current.keys).map { id ->
+            val old = baseline[id]
+            val now = current[id]
+            val fixtureSame = old?.attempts?.lastOrNull()?.attemptId?.let(previousEvidence::get)?.fixture ==
+                now?.attempts?.lastOrNull()?.attemptId?.let(currentEvidence::get)?.fixture
+            val comparable = differences.isEmpty() && old != null && now != null &&
+                old.action == now.action && old.actionVersion == now.actionVersion && fixtureSame &&
+                old.assertions.map { it.testId to it.testVersion } == now.assertions.map { it.testId to it.testVersion }
+            mapOf("stepId" to id, "before" to old?.status, "after" to now?.status, "comparable" to comparable,
+                "transition" to if (comparable) "${old?.status}_TO_${now?.status}" else null,
+                "reason" to if (comparable) null else when {
+                    old == null -> "NEW_STEP"
+                    now == null -> "MISSING_STEP"
+                    differences.isNotEmpty() -> "DIFFERENT_CONTEXT"
+                    else -> "DIFFERENT_OBSERVATIONS"
+                })
+        }
+        return mapOf("baselineRunId" to before.runId, "baselineHash" to json(before).benchmarkHash(),
+            "runId" to after.runId, "mismatches" to differences, "results" to rows)
+    }
+
+    fun verify(bytes: ByteArray): Boolean = runCatching {
+        require(bytes.size <= BenchmarkRunner.REPORT_HARD_LIMIT)
+        val files = linkedMapOf<String, ByteArray>()
+        var expanded = 0
+        ZipInputStream(bytes.inputStream()).use { source ->
+            while (true) {
+                val entry = source.nextEntry ?: break
+                val name = entry.name
+                require(!entry.isDirectory && (name in payloadNames || name == MANIFEST || name == CHECKSUMS))
+                require(name !in files)
+                val entryBytes = ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    expanded += count
+                    require(expanded <= BenchmarkRunner.REPORT_HARD_LIMIT)
+                    entryBytes.write(buffer, 0, count)
+                }
+                files[name] = entryBytes.toByteArray()
+            }
+        }
+        fun read(name: String) = files.getValue(name).toString(StandardCharsets.UTF_8)
+        val sum = files.filterKeys { it != CHECKSUMS }.map { (name, payload) -> "${payload.benchmarkHash()}  $name" }
+        require(read(CHECKSUMS).lineSequence().filter(String::isNotEmpty).toList().sorted() == sum.sorted())
+        val manifest = JsonParser.parseString(read(MANIFEST)).asJsonObject
+        val directory = manifest.getAsJsonArray("files").map { it.asJsonObject }
+        require(directory.size == files.size - 2)
+        require(directory.map { it.string("path") }.toSet() == files.keys - setOf(MANIFEST, CHECKSUMS))
+        for (row in directory) {
+            val actual = files.getValue(row.string("path"))
+            require(actual.benchmarkHash() == row.string("sha256") && actual.size == row.get("sizeBytes").asInt)
+        }
+        val summary = JsonParser.parseString(read("summary.json")).asJsonObject
+        val results = JsonParser.parseString(read("test_results.json")).asJsonArray
+        val evidence = JsonParser.parseString(read("evidence.json")).asJsonArray
+        require(summary.getAsJsonArray("results") == results)
+        require(summary.string("effectivePlanHash") == files.getValue("effective_plan.json").benchmarkHash())
+        require(summary.string("capabilitiesHash") == files.getValue("capabilities.json").benchmarkHash())
+        require(manifest.string("scenarioRepresentationHash") == files.getValue("scenario.netest").benchmarkHash())
+        require(summary.string("scenarioHash") == manifest.string("scenarioHash"))
+        val plan = JsonParser.parseString(read("effective_plan.json")).asJsonObject.getAsJsonObject("scenario")
+        val steps = plan.getAsJsonArray("steps").map { it.asJsonObject.string("id") }
+        require(results.map { it.asJsonObject.string("stepId") }.sorted() == steps.sorted())
+        val counts = summary.getAsJsonObject("counts")
+        require(results.size() == counts.get("planned").asInt)
+        val refs = evidence.map { it.asJsonObject.string("recordId") }
+        for (verdict in Verdict.entries) require(counts.get(verdict.name).asInt ==
+            results.count { it.asJsonObject.string("status") == verdict.name })
+        for (item in results) {
+            val result = item.asJsonObject
+            val assertions = result.getAsJsonArray("assertions")
+            if (result.string("status") == Verdict.PASS.name) require(assertions.size() > 0 &&
+                assertions.all { it.asJsonObject.string("status") == Verdict.PASS.name })
+            if (result.string("status") != Verdict.PASS.name) require(result.string("reasonCode").isNotBlank())
+            for (assertion in assertions.map { it.asJsonObject }) {
+                val found = assertion.getAsJsonArray("evidence")
+                require(found.size() > 0 && found.all {
+                    it.asJsonObject.string("path") == "evidence.json" && it.asJsonObject.string("recordId") in refs
+                })
+            }
+        }
+        true
+    }.getOrDefault(false)
+
+    fun verifyTestArchive(): Observation {
+        val imported = sampleReportScenario()
+        val step = imported.steps.single()
+        val fixedTime = benchmarkUtc(0)
+        val report = BenchmarkSnapshot("report-control", BenchmarkState.ABORTED, imported,
+            json(imported).benchmarkHash(), BenchmarkBuild("internal-control", null, null, null, null, null, null),
+            fixedTime, fixedTime, listOf(step.result(Verdict.SKIPPED, "CONTROL_PARTIAL")))
+        val clean = archive(report)
+        val changed = clean.take(clean.size / 2).toByteArray()
+        val actual = mapOf("valid" to verify(clean), "truncatedAccepted" to verify(changed))
+        return Observation("benchmark.report.v1", benchmarkJson.toJsonTree(mapOf("valid" to true, "truncatedAccepted" to false)),
+            benchmarkJson.toJsonTree(actual), benchmarkJson.toJsonTree(mapOf("reportHash" to clean.benchmarkHash(),
+                "changedHash" to changed.benchmarkHash(), "fixture" to "partial-report-v1")))
+    }
+
+    private fun sampleReportScenario() = BenchmarkScenario(1, "report-control", 1, "Report control", "quick", true, false,
+        BenchmarkBudgets(60, 0, 0, 1_048_576),
+        listOf(BenchmarkStep("step-1", BenchmarkCapability.REPORT.id, 1, JsonObject(), 20, emptyList())),
+        BenchmarkOptions(true, false, false, false, false))
+
+    private fun html(snapshot: BenchmarkSnapshot): ByteArray = buildString {
+        append("<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>NetEvolve benchmark</title>")
+        append("<h1>NetEvolve App Benchmark</h1><p>")
+        append(escape(snapshot.state.name))
+        append("</p><table><thead><tr><th>Step</th><th>Action</th><th>Result</th><th>Reason</th></tr></thead><tbody>")
+        for (row in snapshot.results) {
+            append("<tr>")
+            for (text in listOf(row.stepId, row.action, row.status.name, row.reasonCode.orEmpty())) {
+                append("<td>").append(escape(text)).append("</td>")
+            }
+            append("</tr>")
+        }
+        append("</tbody></table></html>")
+    }.toByteArray()
+
+    private fun performanceCsv(snapshot: BenchmarkSnapshot) = buildString {
+        appendLine("runId,stepId,contextId,elapsedMs,metricId,value,unit,source,scope,missingReason")
+        for (metric in snapshot.metrics) appendLine(listOf(snapshot.runId, "", "", snapshot.events.lastOrNull()?.elapsedMs,
+            metric.metricId, metric.value, metric.unit, metric.source, metric.scope, metric.missingReason)
+            .joinToString(",") { it?.toString().orEmpty() })
+    }.toByteArray()
+
+    private fun escape(value: String) = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        .replace("\"", "&quot;").replace("'", "&#39;")
+
+    private fun json(value: Any) = benchmarkJson.toJson(value).toByteArray()
+}

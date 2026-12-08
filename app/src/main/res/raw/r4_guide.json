@@ -269,5 +269,31 @@
       "summary": "NetEvolve follows the light or dark appearance selected in Android.",
       "details": "An explicit light or dark choice takes priority. The setting is saved. Verify that an active study continues when changing appearance on your device."
     }
+  },
+  {
+    "id": "app-benchmark",
+    "category": "tools",
+    "terms": [
+      ".netest",
+      "fixture",
+      "App Benchmark",
+      "бенчмарк",
+      "отчёт",
+      "privacy"
+    ],
+    "related": [
+      "stability",
+      "latency"
+    ],
+    "ru": {
+      "title": "Бенчмарк приложения",
+      "summary": "Импорт .netest, запуск проверки и локальный отчёт ZIP.",
+      "details": "Сначала экспортируйте возможности сборки. Выберите встроенный профиль или откройте сценарий. Проверьте лимиты и зависимости перед запуском. Fixture сравнивает известные входные данные с независимым эталоном. PASS означает совпадение, FAIL означает расхождение, BLOCKED означает недоступность условия, SKIPPED означает пропуск, ABORTED означает прерывание. Доля PASS и покрытие требований — разные показатели. Длительность берётся с монотонных часов. CPU и память измеряются для процесса целиком. Частичный отчёт остаётся доступен в истории после прерывания. Имена из импортированного сценария заменяются в ZIP, исходный файл остаётся локально."
+    },
+    "en": {
+      "title": "App Benchmark",
+      "summary": "Import a .netest scenario, run checks, and save a local ZIP report.",
+      "details": "Export this build’s capabilities first. Choose a built-in profile or open a scenario. Review the budget and dependencies before starting. A fixture compares known inputs with an independent oracle. PASS means a match, FAIL a mismatch, BLOCKED a missing prerequisite, SKIPPED an omitted step, and ABORTED an interrupted step. Pass rate and requirement coverage measure different things. Duration uses a monotonic clock. CPU and memory describe the entire process. Interrupted sessions can leave a partial report. Imported names are replaced in the ZIP and original bytes stay local."
+    }
   }
 ]

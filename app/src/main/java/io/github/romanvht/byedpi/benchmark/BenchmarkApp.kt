@@ -1,0 +1,277 @@
+package io.github.romanvht.byedpi.benchmark
+
+import android.app.Application
+import android.net.Uri
+import android.os.Build
+import android.os.Debug
+import android.os.PowerManager
+import android.os.Process
+import android.os.SystemClock
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import io.github.romanvht.byedpi.BuildConfig
+import io.github.romanvht.byedpi.lab.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.security.MessageDigest
+import java.util.UUID
+
+internal data class BenchmarkUiState(
+    val imported: ImportedBenchmark? = null,
+    val running: Boolean = false,
+    val transition: String? = null,
+    val notice: String? = null,
+    val current: BenchmarkSnapshot? = null,
+    val baseline: BenchmarkSnapshot? = null,
+    val history: List<BenchmarkSnapshot> = emptyList(),
+    val selected: Set<String>? = null,
+)
+
+internal class BenchmarkApp(private val app: Application) {
+    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    private val disk = BenchmarkDisk(File(app.noBackupFilesDir, "benchmark-v1"))
+    private val model = MutableStateFlow(BenchmarkUiState())
+    val state = model.asStateFlow()
+    private var running: Job? = null
+    private var importing: Job? = null
+    private var control: BenchmarkControl? = null
+    private var buildCache: BenchmarkBuild? = null
+
+    private val recovery = scope.async {
+        val recovered = disk.history(reconcile = true)
+        model.update { latest -> latest.copy(history = recovered, current = latest.current ?: recovered.firstOrNull()) }
+    }
+
+    private fun asset(name: String) = app.assets.open("benchmark/$name")
+
+    fun useBuiltIn(profile: String) = load { BenchmarkRegistry.builtIn(profile, ::asset) }
+
+    fun import(uri: Uri) = load {
+        val input = app.contentResolver.openInputStream(uri) ?: throw ScenarioRejected("FILE_UNAVAILABLE")
+        BenchmarkScenarioCodec.decode(input)
+    }
+
+    fun restoreScenario(id: String) {
+        if (state.value.running) return
+        scope.launch {
+            try {
+                val imported = disk.original(id)
+                model.update { if (it.running) it else it.copy(imported = imported, notice = null, selected = null) }
+            } catch (_: Exception) {
+                notice("FILE_UNAVAILABLE")
+            }
+        }
+    }
+
+    private fun load(load: () -> ImportedBenchmark) {
+        if (state.value.running) return
+        importing?.cancel()
+        importing = scope.launch {
+            try {
+                val scenario = withContext(Dispatchers.IO) { load() }
+                model.update { if (it.running) it else it.copy(imported = scenario, notice = null, selected = null) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: ScenarioRejected) {
+                model.update { it.copy(imported = null, selected = null, notice = error.code) }
+            } catch (_: Exception) {
+                model.update { it.copy(imported = null, selected = null, notice = "FILE_UNAVAILABLE") }
+            }
+        }
+    }
+
+    fun selection(ids: Set<String>?) {
+        model.update { if (it.running) it else it.copy(selected = ids?.toSet()) }
+    }
+
+    fun start() {
+        val displayed = state.value
+        val scenario = displayed.imported ?: return
+        if (displayed.running || running?.isActive == true || importing?.isActive == true) return
+        val decision = BenchmarkControl()
+        control = decision
+        model.update { it.copy(running = true, current = null, transition = "PREFLIGHT", notice = null) }
+        running = scope.launch {
+            try {
+                recovery.await()
+                val startCpu = Process.getElapsedCpuTime()
+                val runner = BenchmarkRunner(BenchmarkTestLibrary(::asset) { sandbox -> memory(sandbox) },
+                    SystemClock::elapsedRealtime, System::currentTimeMillis) { resources(startCpu) }
+                val report = runner.run(scenario, build(), disk, decision, displayed.selected) { point ->
+                    model.update {
+                        val transition = when {
+                            it.transition == "STOPPING" && !point.terminal -> it.transition
+                            it.transition == "PAUSING" && !point.terminal && point.state != BenchmarkState.PAUSED -> it.transition
+                            else -> null
+                        }
+                        it.copy(current = point, transition = transition)
+                    }
+                }
+                model.update { it.copy(current = report) }
+            } catch (stopped: BenchmarkBlocked) {
+                notice(stopped.code)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                notice("RUN_UNAVAILABLE")
+            } finally {
+                control = null
+                running = null
+                model.update { it.copy(running = false, transition = null) }
+                refresh()
+            }
+        }
+    }
+
+    fun pauseOrResume() {
+        val value = state.value
+        val decision = control ?: return
+        if (value.transition == "STOPPING") return
+        if (decision.paused) {
+            decision.resume()
+            model.update { it.copy(transition = null) }
+        } else {
+            decision.pause()
+            model.update { it.copy(transition = "PAUSING") }
+        }
+    }
+
+    fun stop() {
+        val decision = control ?: return
+        decision.stop()
+        model.update { it.copy(transition = "STOPPING") }
+        // Let the runner close the active attempt and persist it at a bounded cancellation boundary.
+        running?.cancel()
+    }
+
+    fun showHistory(entry: BenchmarkSnapshot) {
+        model.update { if (it.running) it else it.copy(current = entry, notice = null) }
+    }
+
+    fun selectBaseline(entry: BenchmarkSnapshot?) {
+        model.update { it.copy(baseline = entry) }
+    }
+
+    fun delete(entry: BenchmarkSnapshot) {
+        if (state.value.running) return
+        scope.launch {
+            val deleted = disk.delete(entry.runId)
+            if (deleted) model.update { it.copy(
+                current = it.current?.takeUnless { row -> row.runId == entry.runId },
+                baseline = it.baseline?.takeUnless { row -> row.runId == entry.runId },
+            ) } else notice("DELETE_UNAVAILABLE")
+            refresh()
+        }
+    }
+
+    private fun refresh() {
+        scope.launch {
+            val saved = disk.history()
+            model.update { it.copy(history = saved) }
+        }
+    }
+
+    private fun notice(code: String) { model.update { it.copy(notice = code) } }
+
+    suspend fun capabilities() = BenchmarkRegistry.export(build())
+
+    suspend fun report(entry: BenchmarkSnapshot, compact: Boolean) = withContext(Dispatchers.Default) {
+        BenchmarkReport.archive(entry, compact, state.value.baseline)
+    }
+
+    suspend fun shareFile(entry: BenchmarkSnapshot): Uri {
+        val archive = report(entry, compact = false)
+        return withContext(Dispatchers.IO) {
+            val root = File(app.cacheDir, "benchmark-share")
+            check(root.isDirectory || root.mkdirs())
+            val file = File(root, "NetEvolve-Benchmark-${entry.runId}.zip")
+            writeAtomic(file, archive)
+            FileProvider.getUriForFile(app, "${app.packageName}.knowledge-files", file)
+        }
+    }
+
+    suspend fun write(uri: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
+        checkNotNull(app.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+    }
+
+    suspend fun build(): BenchmarkBuild {
+        buildCache?.let { return it }
+        val value = withContext(Dispatchers.IO) {
+            val apkHash = if (app.applicationInfo.splitSourceDirs.isNullOrEmpty()) runCatching {
+                val digest = MessageDigest.getInstance("SHA-256")
+                File(app.applicationInfo.sourceDir).inputStream().use { input ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
+                }
+                digest.digest().joinToString("") { "%02x".format(it) }
+            }.getOrNull() else null
+            val version = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull()
+            BenchmarkBuild(version ?: BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
+                BuildConfig.BENCHMARK_SOURCE_COMMIT.ifBlank { null }, apkHash, RESEARCH_CORE_VERSION,
+                ADAPTIVE_SCORING_VERSION.toString(), KnowledgePackageCodec.SCHEMA.toString())
+        }
+        buildCache = value
+        return value
+    }
+
+    private fun resources(startCpu: Long): List<BenchmarkMetric> {
+        val heap = Runtime.getRuntime()
+        val pss = Debug.getPss().takeIf { it > 0 }
+        val therm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            app.getSystemService(PowerManager::class.java)?.currentThermalStatus else null
+        return listOf(
+            BenchmarkMetric("process_cpu", (Process.getElapsedCpuTime() - startCpu).coerceAtLeast(0L), "ms",
+                "android_process_cpu_time", "app_process_all_threads", null),
+            BenchmarkMetric("java_heap", heap.totalMemory() - heap.freeMemory(), "bytes", "java_runtime", "app_process_heap", null),
+            BenchmarkMetric("pss", pss, "KiB", "android_debug_pss", "app_process_pss", if (pss == null) "UNAVAILABLE" else null),
+            BenchmarkMetric("thermal", therm, "android_status", "android_power_manager", "system",
+                if (therm == null) "API_UNAVAILABLE" else null),
+            BenchmarkMetric("traffic", null, "bytes", "no_worker_counter", "benchmark_network_only", "NO_NETWORK_ACTIONS"),
+        )
+    }
+
+    private suspend fun memory(sandbox: BenchmarkSandbox): Observation {
+        val store = AdaptiveMemoryStore.benchmark(app, sandbox.memoryFile())
+        val productionRejected = runCatching {
+            AdaptiveMemoryStore.benchmark(app, File(app.noBackupFilesDir, "adaptive-memory-v1.db"))
+        }.isFailure
+        val record = StrategyKnowledge("1".repeat(64), UUID.randomUUID().toString(), "2".repeat(64),
+            RESEARCH_CORE_VERSION, ADAPTIVE_SCORING_VERSION, ResearchPhase.VALIDATION.name, "wifi", "mixed",
+            2, 1, 1, 1, 2, 2, 10, 15, 0)
+        val external = KnowledgePackageCodec.decode(KnowledgePackageCodec.encode(listOf(record)).inputStream())
+        val expected = mapOf("pathGuard" to true, "added" to 1, "duplicateAdded" to 0, "rolledBack" to true, "remaining" to 0)
+        val inserted = store.importPackage(external, KnowledgeImportMode.MERGE)
+        val duplicate = store.importPackage(external, KnowledgeImportMode.MERGE)
+        val rollback = store.rollback()
+        val actual = mapOf("pathGuard" to productionRejected, "added" to inserted, "duplicateAdded" to duplicate,
+            "rolledBack" to rollback, "remaining" to store.summary().observations)
+        return Observation("memory.rollback.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
+            benchmarkJson.toJsonTree(mapOf("testDatabase" to "test-adaptive-memory.db", "observationsSupplied" to 1)))
+    }
+
+    companion object {
+        @Volatile private var instance: BenchmarkApp? = null
+        fun get(app: Application): BenchmarkApp = instance ?: synchronized(this) {
+            instance ?: BenchmarkApp(app).also { instance = it }
+        }
+    }
+}
+
+internal class BenchmarkViewModel(app: Application) : AndroidViewModel(app) {
+    val benchmark = BenchmarkApp.get(app)
+    var pendingFile: ByteArray? = null
+}

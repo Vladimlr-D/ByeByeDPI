@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "r6-fixture-smoke-v1",
+  "revision": 1,
+  "name": "R6 — контрольные формулы и классификация",
+  "profile": "quick",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 120,
+    "maxProbes": 0,
+    "maxTrafficBytes": 0,
+    "maxReportBytes": 16777216
+  },
+  "steps": [
+    {
+      "id": "T001",
+      "action": "scoring.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "scoring-mixed-01"
+      },
+      "timeoutSeconds": 30,
+      "dependsOn": []
+    },
+    {
+      "id": "T002",
+      "action": "scoring.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "scoring-invalid-01"
+      },
+      "timeoutSeconds": 30,
+      "dependsOn": []
+    },
+    {
+      "id": "T003",
+      "action": "whitelist.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "whitelist-clear-01"
+      },
+      "timeoutSeconds": 30,
+      "dependsOn": []
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

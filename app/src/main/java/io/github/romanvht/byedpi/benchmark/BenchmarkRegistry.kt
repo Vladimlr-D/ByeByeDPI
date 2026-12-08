@@ -1,0 +1,150 @@
+package io.github.romanvht.byedpi.benchmark
+
+import androidx.annotation.Keep
+import com.google.gson.JsonObject
+import java.io.InputStream
+
+@Keep
+internal data class BenchmarkBuild(
+    val versionName: String,
+    val versionCode: Int?,
+    val commit: String?,
+    val apkSha256: String?,
+    val coreVersion: String?,
+    val scoringVersion: String?,
+    val memoryVersion: String?,
+)
+
+internal enum class EvidenceLevel { FIXTURE, INTEGRATION, LIVE, MANUAL, DEVELOPER }
+internal enum class SafetyClass { SANDBOX_ONLY, LIVE_READ_ONLY, RUNTIME_CONSENT, MANUAL, EXTERNAL }
+
+internal sealed class BenchmarkParam {
+    abstract val schema: Map<String, Any>
+    abstract fun validate(params: JsonObject, key: String)
+
+    data class Choice(val values: List<String>) : BenchmarkParam() {
+        override val schema = mapOf("type" to "string", "enum" to values)
+        override fun validate(params: JsonObject, key: String) = guard(params.string(key) in values, "PARAMETER_VALUE")
+    }
+
+    data class Number(val range: IntRange) : BenchmarkParam() {
+        override val schema = mapOf("type" to "integer", "minimum" to range.first, "maximum" to range.last)
+        override fun validate(params: JsonObject, key: String) { params.int(key, range) }
+    }
+
+    data object Flag : BenchmarkParam() {
+        override val schema = mapOf("type" to "boolean")
+        override fun validate(params: JsonObject, key: String) { params.flag(key) }
+    }
+}
+
+internal enum class BenchmarkCapability(
+    val id: String,
+    val evidenceLevel: EvidenceLevel,
+    val safetyClass: SafetyClass,
+    val testIds: List<String>,
+    val criterionIds: List<String>,
+    val params: Map<String, BenchmarkParam> = emptyMap(),
+    val reason: String? = null,
+    val prerequisites: List<String> = listOf("private-benchmark-store"),
+    val timeoutLimit: Int = 60,
+) {
+    SCORING("scoring.verify_fixture", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
+        listOf("scoring.mixed.v1", "scoring.invalid.v1"), listOf("R6-SCORE-01", "R5-SCORE-FORMULA", "R5-SCORE-VALID"),
+        mapOf("fixtureId" to BenchmarkParam.Choice(listOf("scoring-mixed-01", "scoring-invalid-01")))),
+    WHITELIST("whitelist.verify_fixture", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
+        listOf("whitelist.clear.v1"), listOf("R5-WHITE-FAST"),
+        mapOf("fixtureId" to BenchmarkParam.Choice(listOf("whitelist-clear-01")))),
+    ISOLATION("benchmark.verify_isolation", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
+        listOf("benchmark.isolation.v1"), listOf("R6-SANDBOX-01")),
+    REPORT("benchmark.verify_report", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
+        listOf("benchmark.report.v1"), listOf("R6-REPORT-01", "R6-REPORT-03", "R6-REPORT-04")),
+    MEMORY("memory.verify_rollback", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
+        listOf("memory.rollback.v1"), listOf("R6-SANDBOX-02", "R5-MEM-DEDUP", "R5-MEM-ATOMIC")),
+    DNS("dns.verify_statistics", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
+        listOf("dns.statistics.v1"), listOf("R5-DNS-KPI", "R5-DNS-DETAIL")),
+    PARSER("engine.verify_parser", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
+        listOf("engine.parser.v1"), listOf("R5-ENGINE-PARSER")),
+    LISTENER("engine.verify_listener", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
+        emptyList(), listOf("R5-ENGINE-LISTENER"),
+        mapOf("profileId" to BenchmarkParam.Choice(listOf("local-control"))),
+        reason = "ANDROID_ISOLATED_WORKER_PROOF_REQUIRED", prerequisites = listOf("isolated-worker", "network-arbiter")),
+    ROUTE("monitor.verify_route", EvidenceLevel.LIVE, SafetyClass.LIVE_READ_ONLY,
+        emptyList(), listOf("R5-SCORE-CONTROL"),
+        mapOf("profileId" to BenchmarkParam.Choice(listOf("selected-strategy"))), reason = "VERIFIED_ACTIVE_ROUTE_REQUIRED",
+        prerequisites = listOf("verified-active-vpn")),
+    MONITOR("monitor.collect", EvidenceLevel.LIVE, SafetyClass.LIVE_READ_ONLY,
+        emptyList(), listOf("R5-SCORE-MONITOR"),
+        mapOf("profileId" to BenchmarkParam.Choice(listOf("selected-strategy")), "durationSeconds" to BenchmarkParam.Number(1..900)),
+        reason = "ISOLATED_MONITOR_ADAPTER_UNAVAILABLE", prerequisites = listOf("verified-active-vpn"), timeoutLimit = 3600),
+    MORPHE("manual.morphe_observe", EvidenceLevel.MANUAL, SafetyClass.MANUAL,
+        emptyList(), listOf("R5-SCORE-CONTROL"),
+        mapOf("durationSeconds" to BenchmarkParam.Number(1..900), "collectMonitor" to BenchmarkParam.Flag),
+        reason = "PHYSICAL_OPERATOR_OBSERVATION_REQUIRED", prerequisites = listOf("physical-device"), timeoutLimit = 3600),
+    DOQ("dns.verify_doq", EvidenceLevel.LIVE, SafetyClass.LIVE_READ_ONLY,
+        emptyList(), listOf("R5-DNS-TRANSPORT"), reason = "DOQ_TRANSPORT_UNAVAILABLE", prerequisites = listOf("doq-transport"));
+
+    val actionVersion = 1
+    val supported get() = reason == null
+
+    fun validate(value: JsonObject, timeout: Int) {
+        guard(timeout <= timeoutLimit, "ACTION_TIMEOUT_LIMIT")
+        value.keys(*params.keys.toTypedArray())
+        params.forEach { (key, parameter) -> parameter.validate(value, key) }
+        if (value.has("durationSeconds")) guard(value.get("durationSeconds").asInt <= timeout, "STEP_DURATION")
+    }
+
+    fun exported(): Map<String, Any?> = mapOf(
+        "id" to id, "actionVersion" to actionVersion, "supported" to supported, "unavailableReason" to reason,
+        "evidenceLevel" to evidenceLevel, "safetyClass" to safetyClass,
+        "paramsSchema" to mapOf("type" to "object", "properties" to params.mapValues { it.value.schema },
+            "required" to params.keys, "additionalProperties" to false),
+        "fixtureIds" to ((params["fixtureId"] as? BenchmarkParam.Choice)?.values ?: emptyList<String>()),
+        "testIds" to testIds, "criterionIds" to criterionIds, "prerequisites" to prerequisites,
+        "limits" to BenchmarkBudgets(timeoutLimit, 0, 0, BenchmarkRunner.REPORT_HARD_LIMIT),
+    )
+}
+
+internal object BenchmarkRegistry {
+    const val VERSION = "1.0.0"
+
+    fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
+
+    fun export(build: BenchmarkBuild): ByteArray = benchmarkJson.toJson(mapOf(
+        "schemaVersion" to 1, "registryVersion" to VERSION, "build" to build,
+        "actions" to BenchmarkCapability.entries.map(BenchmarkCapability::exported),
+    )).toByteArray()
+
+    fun builtIn(profile: String, asset: (String) -> InputStream): ImportedBenchmark {
+        guard(profile in BenchmarkScenarioCodec.profiles, "PROFILE")
+        val smoke = BenchmarkScenarioCodec.decode(asset("01_Fixture_Smoke.netest"))
+        val regression = BenchmarkScenarioCodec.decode(asset("02_Core_Regression.netest"))
+        val empty = JsonObject()
+        fun step(id: String, action: BenchmarkCapability, dependsOn: List<String> = emptyList()) =
+            BenchmarkStep(id, action.id, action.actionVersion, empty, 30, dependsOn)
+        val offline = smoke.scenario.steps + listOf(
+            step("isolation", BenchmarkCapability.ISOLATION),
+            step("memory", BenchmarkCapability.MEMORY, listOf("isolation")),
+            step("report", BenchmarkCapability.REPORT),
+            step("dns", BenchmarkCapability.DNS),
+            step("parser", BenchmarkCapability.PARSER),
+        )
+        val steps = when (profile) {
+            "quick", "custom" -> smoke.scenario.steps
+            "standard" -> offline
+            "full" -> offline + regression.scenario.steps.filter { it.action == BenchmarkCapability.LISTENER.id }
+                .map { it.copy(id = "listener", dependsOn = listOf("isolation")) }
+            "regression" -> regression.scenario.steps +
+                listOf(step("memory", BenchmarkCapability.MEMORY, listOf("T001")), step("parser", BenchmarkCapability.PARSER))
+            else -> (1..15).flatMap { cycle -> offline.filter { it.action in setOf(
+                BenchmarkCapability.SCORING.id, BenchmarkCapability.WHITELIST.id, BenchmarkCapability.DNS.id,
+            ) }.map { it.copy(id = "cycle-$cycle-${it.id}", dependsOn = emptyList()) } }
+        }
+        val original = smoke.scenario.copy(
+            scenarioId = "r6-builtin-$profile-v1", name = profile, profile = profile,
+            budgets = BenchmarkBudgets(if (profile == "load") 3600 else 240, 0, 0, 16 * 1024 * 1024),
+            steps = steps,
+        )
+        return BenchmarkScenarioCodec.decode(benchmarkJson.toJson(original).byteInputStream())
+    }
+}

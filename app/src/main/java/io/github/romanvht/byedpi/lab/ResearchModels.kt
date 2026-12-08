@@ -1,5 +1,7 @@
 package io.github.romanvht.byedpi.lab
 
+internal const val RESEARCH_CORE_VERSION = "ba53229"
+
 internal enum class ResearchPhase { CONTROL, SCREENING, VALIDATION, COMPARISON, MANUAL }
 internal enum class ResearchOutcome { TARGET, MANUAL_COMPLETE, TIME, BUDGET, RESPONSE_BUDGET, EXHAUSTED, STOPPED, PAUSED, NETWORK_CHANGED, INFRASTRUCTURE, INTERRUPTED }
 internal fun requireIsolatedProbeBatch(probes: List<ResearchProbe>, manual: Boolean) {
@@ -121,7 +123,7 @@ internal data class ResearchReport(
     val elapsedMs: Long = 0,
     val outcome: ResearchOutcome? = null,
     val issue: String? = null,
-    val engineVersion: String = "ba53229",
+    val engineVersion: String = RESEARCH_CORE_VERSION,
     val algorithmVersion: Int = CURRENT_ALGORITHM,
     val reservedProbes: Int = 0,
     val reservedHttpBytes: Long = 0,

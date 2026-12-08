@@ -1,0 +1,28 @@
+{
+  "fixtureId": "whitelist-clear-01",
+  "version": 1,
+  "description": "Исторические счётчики R5 представлены как синтетический валидный сценарий, не доказательство реального маршрута.",
+  "groups": {
+    "A": {
+      "available": 24,
+      "total": 32
+    },
+    "B": {
+      "available": 24,
+      "total": 33
+    },
+    "C": {
+      "available": 47,
+      "total": 55
+    }
+  },
+  "routeVerified": true,
+  "independentResponsesVerified": true,
+  "internetAvailable": true,
+  "expected": {
+    "classification": "not_detected",
+    "available": 95,
+    "total": 120,
+    "requiresFullConfirmationOfPresence": false
+  }
+}

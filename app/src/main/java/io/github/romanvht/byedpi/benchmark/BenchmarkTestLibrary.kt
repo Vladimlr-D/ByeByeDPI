@@ -1,0 +1,134 @@
+package io.github.romanvht.byedpi.benchmark
+
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import io.github.romanvht.byedpi.lab.*
+import java.io.InputStream
+
+/** Inputs are selected from app assets. Scenario data cannot define an oracle or supply an executable target. */
+internal class BenchmarkTestLibrary(
+    private val asset: (String) -> InputStream,
+    private val verifyMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
+) {
+    suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox): Observation =
+        when (capability) {
+            BenchmarkCapability.SCORING -> score(fixture(step), step.params.string("fixtureId"))
+            BenchmarkCapability.WHITELIST -> whitelist(fixture(step))
+            BenchmarkCapability.ISOLATION -> sandbox.verifyIsolation()
+            BenchmarkCapability.REPORT -> BenchmarkReport.verifyTestArchive()
+            BenchmarkCapability.MEMORY -> verifyMemory(sandbox)
+            BenchmarkCapability.DNS -> dns()
+            BenchmarkCapability.PARSER -> parser()
+            else -> throw BenchmarkBlocked(capability.reason ?: "HANDLER_UNAVAILABLE")
+        }
+
+    private fun fixture(step: BenchmarkStep): JsonObject =
+        asset("${step.params.string("fixtureId")}.json").bufferedReader(Charsets.UTF_8).use {
+            JsonParser.parseReader(it).asJsonObject
+        }
+
+    private fun score(fixture: JsonObject, id: String): Observation {
+        val groups = fixture.getAsJsonArray("resources").map { it.asJsonObject }
+        val resources = groups.map { ResearchResource("https://${it.string("id").lowercase()}.example", "core") }
+        val probes = groups.zip(resources).flatMap { (group, resource) ->
+            group.getAsJsonArray("probes").map { sample ->
+                val row = sample.asJsonObject
+                val type = row.string("status")
+                ResearchProbe(resource.url, resource.category,
+                    row.get("latencyMs").takeUnless(JsonElement::isJsonNull)?.asLong ?: 0L,
+                    type == "success", failure = when (type) {
+                        "infrastructure_error" -> ProbeFailure.SOCKS
+                        "valid_failure" -> ProbeFailure.HTTP_STATUS
+                        else -> null
+                    })
+            }
+        }
+        val repeats = groups.first().getAsJsonArray("probes").size()
+        val profile = ResearchProfile.quick.copy(repeats = repeats)
+        val plan = ResearchPlan(false, "", 1, resources, emptyList(), profile, 90, 60, 100,
+            "fixture", 0, emptyList(), emptyMap(), "fixture.example")
+        val measurement = ResearchMeasurement("-s1", null, 1, ResearchPhase.VALIDATION, profile, probes,
+            "fixture", 0, resources, ADAPTIVE_SCORING_VERSION)
+        val report = ResearchReport("fixture", 0, plan)
+        val assessment = report.assessment(measurement)
+        val eligible = strategyKnowledge(measurement, report, "70a4ca5d-4825-4698-a18c-c1b51e8cf85d", 0, 0) != null
+        val expected = fixture.getAsJsonObject("expected").deepCopy().apply {
+            // Frozen oracle for nearest-rank P95 on the nine successful observations.
+            if (id == "scoring-mixed-01") addProperty("p95Ms", 90)
+        }
+        val candidates = mapOf(
+            "resourceCount" to assessment.resourceCount, "plannedProbes" to repeats * resources.size,
+            "completedProbes" to assessment.totalProbes, "successfulProbes" to assessment.successfulProbes,
+            "stableResources" to assessment.consistentlyReached, "availableResources" to assessment.reachedResources,
+            "stabilityPercent" to assessment.stability, "availabilityPercent" to assessment.availability,
+            "probeSuccessPercent" to assessment.successfulTrialRate, "p50Ms" to assessment.latencyP50Ms,
+            "p95Ms" to assessment.latencyP95Ms, "learningEligible" to eligible,
+        )
+        val actual = candidates.filterKeys(expected::has)
+        val testId = if (id == "scoring-mixed-01") "scoring.mixed.v1" else "scoring.invalid.v1"
+        return Observation(testId, expected, benchmarkJson.toJsonTree(actual), fixture,
+            mapOf("scoringVersion" to ADAPTIVE_SCORING_VERSION, "quantile" to "nearest_rank", "latencyUnit" to "ms",
+                "writeTarget" to "none", "sampleSize" to assessment.successfulProbes))
+    }
+
+    private fun whitelist(fixture: JsonObject): Observation {
+        val entries = fixture.getAsJsonObject("groups")
+        val shape = listOf("A", "B", "C").map { entries.getAsJsonObject(it) }
+        val groups = shape.mapIndexed { index, group ->
+            DiagnosticGroup(List(group.get("total").asInt) { "https://group-$index-$it.example" })
+        }
+        val samples = groups.flatMapIndexed { index, group ->
+            group.resources.mapIndexed { resourceIndex, url ->
+                val probe = if (resourceIndex < shape[index].get("available").asInt) {
+                    ProbeResult(mapOf(ProbeStage.TLS to 5L), status = 200, addressPrefix = "fixture-${resourceIndex % 6}")
+                } else ProbeResult(emptyMap(), failedStage = ProbeStage.TCP, error = ProbeError.TIMEOUT)
+                DiagnosticSample(index, url, 1, probe)
+            }
+        }
+        val route = DiagnosticRoute(DiagnosticTransport.WIFI, null, fixture.flag("routeVerified"), emptyList(), false)
+        val diagnostic = DiagnosticRun(0, route, groups, 1, 5000, 0, ProbeStage.HTTP, ALLOWLIST_PRESET_VERSION,
+            samples, DiagnosticExit.DONE, ALLOWLIST_CLASSIFIER_V2)
+        val finding = classifyAllowlist(diagnostic)
+        val actual = mapOf("classification" to when (finding) {
+            AllowlistFinding.REACHABLE -> "not_detected"
+            else -> finding.name.lowercase()
+        }, "available" to samples.count { it.result.authenticatedReachability() }, "total" to samples.size,
+            "requiresFullConfirmationOfPresence" to (finding != AllowlistFinding.REACHABLE))
+        return Observation("whitelist.clear.v1", fixture.get("expected"), benchmarkJson.toJsonTree(actual), fixture,
+            mapOf("classifierVersion" to ALLOWLIST_CLASSIFIER_V2, "physicalNetwork" to false))
+    }
+
+    private fun dns(): Observation {
+        val outcomes = listOf(10L to DnsOutcome.ADDRESS, 90L to DnsOutcome.ADDRESS, 3000L to DnsOutcome.TIMEOUT,
+            1L to DnsOutcome.ADDRESS)
+        val samples = outcomes.mapIndexed { index, (delay, result) ->
+            DnsObservation("offline", "fixture.example", DnsQueryType.A, index + 1, index == 3, result, delay)
+        }
+        val result = DnsSummary.measured(samples)
+        val expected = mapOf("measured" to 3, "responses" to 2, "p50" to 10, "p95" to 90)
+        val actual = mapOf("measured" to result.measurements.size, "responses" to result.protocolResponses,
+            "p50" to result.latency?.p50Ms, "p95" to result.latency?.p95Ms)
+        return Observation("dns.statistics.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
+            benchmarkJson.toJsonTree(samples))
+    }
+
+    private fun parser(): Observation {
+        val source = "-d1 -s6+s -s15+s -s20+s -s30+s"
+        val args = StrategyArguments.parse(source)
+        val expected = mapOf("source" to source, "tail" to listOf("-d", "1", "-s", "6+s", "-s", "15+s", "-s", "20+s", "-s", "30+s"))
+        val actual = mapOf("source" to args.original, "tail" to args.isolatedArgv(10222, "fixture.example").takeLast(10))
+        return Observation("engine.parser.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
+            benchmarkJson.toJsonTree(mapOf("args" to source, "socketOpened" to false)))
+    }
+}
+
+internal data class Observation(
+    val testId: String,
+    val expected: JsonElement,
+    val actual: JsonElement,
+    val input: JsonElement,
+    val metadata: Map<String, Any> = emptyMap(),
+)
+
+internal class BenchmarkBlocked(val code: String) : RuntimeException(code)

@@ -1,0 +1,349 @@
+package io.github.romanvht.byedpi.activities
+
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.text.format.Formatter
+import android.view.Gravity
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import io.github.romanvht.byedpi.BuildConfig
+import io.github.romanvht.byedpi.R
+import io.github.romanvht.byedpi.benchmark.*
+import io.github.romanvht.byedpi.data.AppStatus
+import io.github.romanvht.byedpi.services.TestService
+import io.github.romanvht.byedpi.services.appStatus
+import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.guideHelp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+class AppBenchmarkActivity : BaseActivity() {
+    private val ui by lazy { R2Ui(this) }
+    private lateinit var model: BenchmarkViewModel
+    private lateinit var board: LinearLayout
+    private lateinit var scroll: ScrollView
+    private val benchmark get() = model.benchmark
+    private val importFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) benchmark.import(uri)
+    }
+    private val exportJson = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json"), ::save)
+    private val exportZip = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip"), ::save)
+    private val profiles = listOf("quick", "standard", "full", "load", "regression", "custom")
+    private val profileLabels = listOf(R.string.r6_quick, R.string.r6_standard, R.string.r6_full,
+        R.string.r6_load, R.string.r6_regression, R.string.r6_custom)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        model = ViewModelProvider(this)[BenchmarkViewModel::class.java]
+        val root = ui.column().apply { setBackgroundColor(ui.color(R.color.lab_background)) }
+        root.addView(MaterialToolbar(this).apply {
+            title = getText(R.string.r6_benchmark)
+            setNavigationIcon(R.drawable.ic_r2_library_back)
+            navigationContentDescription = getText(R.string.r5_dns_back)
+            setNavigationOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(-1, ui.dp(56)))
+        board = ui.column().apply { setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(20)) }
+        scroll = ScrollView(this).apply { isFillViewport = true; addView(board) }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                benchmark.state.collect(::draw)
+            }
+        }
+    }
+
+    private fun draw(state: BenchmarkUiState) {
+        val offset = scroll.scrollY
+        board.removeAllViews()
+        val imported = state.imported
+        val scenario = imported?.scenario
+        val top = ui.panel(padding = 10)
+        ui.add(top, ui.row().apply {
+            addView(ui.icon(R.drawable.r2_latency), LinearLayout.LayoutParams(ui.dp(32), ui.dp(32)))
+            addView(ui.column().apply {
+                ui.add(this, ui.label(getText(R.string.r6_benchmark), 17, bold = true))
+                ui.add(this, ui.label(getString(R.string.r6_build, BuildConfig.VERSION_CODE,
+                    Build.MODEL.orEmpty(), Build.VERSION.SDK_INT), 12, R.color.lab_muted), 2)
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(8) })
+            addView(guideHelp(this@AppBenchmarkActivity, "app-benchmark"), LinearLayout.LayoutParams(ui.dp(50), -2))
+        })
+        ui.add(top, ui.label(getString(R.string.r6_context, currentNetwork(), connectionState()), 12, R.color.lab_muted), 3)
+        ui.add(board, top)
+        val left = ui.column()
+        val right = ui.column()
+        val source = panel(left, R.string.r6_scenario)
+        ui.add(source, button(R.string.r6_import, enabled = !state.running) { importFile.launch(arrayOf("*/*")) }, 4)
+        ui.add(source, button(R.string.r6_capabilities) {
+            action {
+                model.pendingFile = benchmark.capabilities()
+                exportJson.launch("NetEvolve-capabilities-${BuildConfig.VERSION_CODE}.json")
+            }
+        })
+        ui.add(source, button(R.string.r6_profile, enabled = !state.running) { chooseProfile() })
+        state.notice?.let { notice ->
+            ui.add(source, ui.label(getString(R.string.r6_reason, noticeText(notice)), 13, R.color.r2_danger), 4)
+        }
+        if (scenario == null) ui.add(source, ui.label(getText(R.string.r6_empty_scenario), 13, R.color.lab_muted))
+        else {
+            ui.add(source, ui.label(scenario.name, 16, bold = true), 5)
+            val index = profiles.indexOf(scenario.profile).coerceAtLeast(0)
+            ui.add(source, ui.label(getString(R.string.r6_preview, profileLabels[index].let(::getString),
+                scenario.schemaVersion, scenario.steps.size), 13), 3)
+            ui.add(source, ui.label(imported.hash, 11, R.color.lab_muted), 3)
+            val ready = scenario.steps.count { BenchmarkRegistry.find(it.action)?.supported == true }
+            ui.add(source, ui.label(getString(R.string.r6_availability, ready, scenario.steps.size - ready), 12, R.color.lab_muted), 4)
+            ui.add(source, button(R.string.r6_steps) { planDetails(scenario, state.selected) })
+            ui.add(source, button(R.string.r6_selection, enabled = !state.running) { selectSteps(scenario, state.selected) })
+            val plan = panel(left, R.string.r6_sandbox, gap = 8)
+            ui.add(plan, ui.label(getText(R.string.r6_sandbox_body), 13, R.color.lab_muted), 3)
+            val budget = scenario.budgets
+            val maxReport = minOf(budget.maxReportBytes, BenchmarkRunner.REPORT_HARD_LIMIT)
+            ui.add(plan, ui.label(getString(R.string.r6_budget, budget.maxDurationSeconds, budget.maxProbes,
+                Formatter.formatShortFileSize(this, budget.maxTrafficBytes.toLong()),
+                Formatter.formatShortFileSize(this, maxReport.toLong())), 12), 4)
+            if (maxReport < BenchmarkRunner.requiredReportBytes(scenario.steps.size)) {
+                ui.add(plan, ui.label(getText(R.string.r6_low_report), 12, R.color.r2_danger), 4)
+            }
+            ui.add(plan, button(R.string.r6_start, primary = true, enabled = !state.running) {
+                if (scenario.profile == "load") {
+                    AlertDialog.Builder(this).setTitle(R.string.r6_load).setMessage(R.string.r6_load_consent)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.r6_start) { _, _ -> benchmark.start() }.show()
+                } else benchmark.start()
+            })
+        }
+
+        val progress = panel(right, R.string.r6_progress)
+        val report = state.current
+        ui.add(progress, ui.label(state.transition?.let(::noticeText)
+            ?: report?.state?.let(::stateText) ?: getText(R.string.r6_empty_run), 14, bold = true), 4)
+        if (state.running) ui.add(progress, ui.row().apply {
+            ui.equal(this, button(if (report?.state == BenchmarkState.PAUSED || state.transition == "PAUSING")
+                R.string.r6_resume else R.string.r6_pause, enabled = state.transition != "STOPPING") { benchmark.pauseOrResume() })
+            ui.equal(this, button(R.string.r6_stop, enabled = state.transition != "STOPPING") { benchmark.stop() }, 6)
+        }, 4)
+        if (report != null) {
+            val done = report.results.size
+            val planned = report.plan.steps.size
+            ui.add(progress, ui.label(getString(R.string.r6_progress_count, done, planned), 18, R.color.lab_accent, true), 4)
+            ui.add(progress, LinearProgressIndicator(this).apply {
+                max = planned.coerceAtLeast(1)
+                setProgressCompat(done, false)
+            }, 4)
+            report.activeStep?.let { ui.add(progress, ui.label(it.action, 12, R.color.lab_muted), 5) }
+            val results = panel(right, R.string.r6_results, gap = 8)
+            val rows = report.counts()
+            val passed = rows.getValue("PASS")
+            val resolved = passed + rows.getValue("FAIL")
+            ui.add(results, ui.label(getString(R.string.r6_rates, passed, planned, passed, resolved), 13), 4)
+            ui.add(results, ui.label(Verdict.entries.joinToString(" · ") { "${it.name} ${rows.getValue(it.name)}" }, 13), 4)
+            report.results.takeLast(4).forEach { row ->
+                ui.add(results, ui.actionRow(R.drawable.ic_description, row.action, row.reasonCode?.let(::noticeText), row.status.name) {
+                    resultDetails(row)
+                }, 3)
+            }
+            if (report.results.size > 4) ui.add(results, button(R.string.r6_steps) { selectResult(report) })
+            if (report.terminal && !state.running) {
+                ui.add(results, button(R.string.r6_export) { exportReport(report, false) })
+                ui.add(results, button(R.string.r6_export_compact) { exportReport(report, true) })
+                ui.add(results, button(R.string.r6_share) { share(report) })
+                state.baseline?.let { older ->
+                    ui.add(results, button(R.string.r6_compare) {
+                        showJson(getString(R.string.r6_compare), BenchmarkReport.compare(older, report))
+                    })
+                }
+            }
+        }
+        ui.add(right, button(R.string.r6_history, enabled = state.history.isNotEmpty() && !state.running) {
+            history(state.history)
+        }, 8)
+
+        if (resources.configuration.screenWidthDp >= 720) {
+            ui.add(board, ui.row().apply {
+                gravity = Gravity.TOP
+                addView(left, LinearLayout.LayoutParams(0, -2, 40f))
+                addView(right, LinearLayout.LayoutParams(0, -2, 60f).apply { marginStart = ui.dp(10) })
+            }, 8)
+        } else {
+            ui.add(board, left, 8)
+            ui.add(board, right, 8)
+        }
+        scroll.post { scroll.scrollTo(0, offset) }
+    }
+
+    private fun connectionState(): String =
+        getString(when {
+            TestService.isRunning -> R.string.r6_research_active
+            appStatus.first == AppStatus.Running -> R.string.r6_connection_active
+            else -> R.string.r6_connection_idle
+        })
+
+    private fun currentNetwork(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return getString(R.string.r6_network_unknown)
+        val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork?.let(manager::getNetworkCapabilities)
+        return getString(when {
+            network == null -> R.string.r6_network_unknown
+            network.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> R.string.r2_diag_vpn
+            network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> R.string.r2_diag_wifi
+            network.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> R.string.r2_diag_cellular
+            else -> R.string.r2_diag_other
+        })
+    }
+
+    private fun chooseProfile() = AlertDialog.Builder(this).setTitle(R.string.r6_profile)
+        .setItems(profileLabels.map(::getText).toTypedArray()) { _, index -> benchmark.useBuiltIn(profiles[index]) }
+        .setNegativeButton(android.R.string.cancel, null).show()
+
+    private fun selectSteps(scenario: BenchmarkScenario, selected: Set<String>?) {
+        val choices = scenario.steps
+        val flags = BooleanArray(choices.size) { selected == null || choices[it].id in selected }
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.r6_selection).setMessageForLargePlan()
+            .setMultiChoiceItems(choices.map { it.action }.toTypedArray(), flags) { _, index, value -> flags[index] = value }
+            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok, null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val picked = choices.filterIndexed { index, _ -> flags[index] }.map(BenchmarkStep::id).toSet()
+                if (picked.isEmpty()) toast(R.string.r6_select_required)
+                else {
+                    benchmark.selection(picked.takeUnless { it.size == choices.size })
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun AlertDialog.Builder.setMessageForLargePlan(): AlertDialog.Builder =
+        setNeutralButton(R.string.r6_prerequisites) { _, _ ->
+            AlertDialog.Builder(this@AppBenchmarkActivity).setMessage(R.string.r6_prerequisites_body)
+                .setPositiveButton(android.R.string.ok, null).show()
+        }
+
+    private fun planDetails(scenario: BenchmarkScenario, selected: Set<String>?) {
+        val plan = scenario.steps.joinToString("\n\n") { step ->
+            val known = BenchmarkRegistry.find(step.action)
+            val dependency = step.dependsOn.joinToString().takeIf(String::isNotBlank)?.let {
+                "\n${getString(R.string.r6_depends, it)}"
+            }.orEmpty()
+            val availability = known?.reason?.let { "\n${noticeText(it)}" }.orEmpty()
+            val excluded = if (selected != null && step.id !in selected) "\n${getString(R.string.r6_not_selected)}" else ""
+            "${step.id} · ${step.action} · ${step.timeoutSeconds}s$dependency$availability$excluded"
+        }
+        AlertDialog.Builder(this).setTitle(R.string.r6_steps).setMessage(plan)
+            .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    private fun history(rows: List<BenchmarkSnapshot>) {
+        AlertDialog.Builder(this).setTitle(R.string.r6_history)
+            .setItems(rows.map { "${it.startedAtUtc} · #${it.build.versionCode} · ${stateText(it.state)}" }.toTypedArray()) { _, index ->
+                val row = rows[index]
+                val labels = listOf(R.string.r6_open, R.string.r6_baseline, R.string.r6_repeat, R.string.r6_delete)
+                AlertDialog.Builder(this).setItems(labels.map(::getText).toTypedArray()) { _, action ->
+                    when (action) {
+                        0 -> benchmark.showHistory(row)
+                        1 -> benchmark.selectBaseline(row)
+                        2 -> benchmark.restoreScenario(row.runId)
+                        3 -> AlertDialog.Builder(this).setMessage(R.string.r6_delete_confirm)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.r6_delete) { _, _ -> benchmark.delete(row) }.show()
+                    }
+                }.setNegativeButton(android.R.string.cancel, null).show()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun selectResult(snapshot: BenchmarkSnapshot) = AlertDialog.Builder(this)
+        .setTitle(R.string.r6_results).setItems(snapshot.results.map { "${it.status} · ${it.action}" }.toTypedArray()) { _, index ->
+            resultDetails(snapshot.results[index])
+        }.setNegativeButton(android.R.string.cancel, null).show()
+
+    private fun resultDetails(row: BenchmarkResult) = showJson("${row.status} · ${row.action}", row)
+
+    private fun showJson(title: String, data: Any) {
+        val text = com.google.gson.GsonBuilder().setPrettyPrinting().serializeNulls().create().toJson(data)
+        AlertDialog.Builder(this).setTitle(title).setMessage(text)
+            .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    private fun exportReport(report: BenchmarkSnapshot, compact: Boolean) = action {
+        model.pendingFile = benchmark.report(report, compact)
+        exportZip.launch("NetEvolve_Benchmark_${report.build.versionCode}_${report.runId}.zip")
+    }
+
+    private fun share(report: BenchmarkSnapshot) = action {
+        val uri = benchmark.shareFile(report)
+        val target = Intent(Intent.ACTION_SEND).setType("application/zip")
+            .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(target, getText(R.string.r6_share)))
+    }
+
+    private fun save(uri: Uri?) {
+        val bytes = model.pendingFile
+        model.pendingFile = null
+        if (uri != null && bytes != null) action {
+            benchmark.write(uri, bytes)
+            toast(R.string.r2_diag_saved)
+        }
+    }
+
+    private fun action(block: suspend () -> Unit) {
+        lifecycleScope.launch {
+            try { block() } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                toast(R.string.r6_file_error)
+            }
+        }
+    }
+
+    private fun noticeText(code: String): String = when (code) {
+        "PREFLIGHT" -> getString(R.string.r6_preflight)
+        "STOPPING" -> getString(R.string.r6_stopping)
+        "PAUSING" -> getString(R.string.r6_pausing)
+        "LOW_STORAGE" -> getString(R.string.r6_low_storage)
+        "REPORT_BUDGET_TOO_SMALL" -> getString(R.string.r6_low_report)
+        "HISTORY_QUOTA" -> getString(R.string.r6_history_full)
+        else -> code
+    }
+
+    private fun stateText(state: BenchmarkState) = getString(when (state) {
+        BenchmarkState.RUNNING -> R.string.r6_running
+        BenchmarkState.PAUSED -> R.string.r6_paused
+        BenchmarkState.COMPLETED -> R.string.r6_completed
+        BenchmarkState.ABORTED -> R.string.r6_aborted
+        BenchmarkState.ERROR -> R.string.r6_file_error
+        BenchmarkState.INTERRUPTED -> R.string.r6_interrupted
+    })
+
+    private fun panel(parent: LinearLayout, title: Int, gap: Int = 0): LinearLayout =
+        ui.panel().also { child ->
+            ui.add(child, ui.label(getText(title), 15, bold = true))
+            ui.add(parent, child, gap)
+        }
+
+    private fun button(title: Int, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) =
+        MaterialButton(this).apply {
+            setText(title)
+            isAllCaps = false
+            isEnabled = enabled
+            ui.styleR3Button(this, primary)
+            setOnClickListener { onClick() }
+        }
+
+    private fun toast(message: Int) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+}

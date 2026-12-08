@@ -21,9 +21,12 @@ android {
         minSdk = 21
         //noinspection OldTargetApi
         targetSdk = 34
-        versionCode = 1828
-        versionName = "1.8.2-netevolve-r5"
+        versionCode = 1829
+        versionName = "1.8.2-netevolve-r6"
 
+        val sourceCommit = providers.gradleProperty("netevolveSourceCommit").orNull
+            ?.takeIf { it.matches(Regex("[a-f0-9]{40}")) }.orEmpty()
+        buildConfigField("String", "BENCHMARK_SOURCE_COMMIT", "\"$sourceCommit\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {

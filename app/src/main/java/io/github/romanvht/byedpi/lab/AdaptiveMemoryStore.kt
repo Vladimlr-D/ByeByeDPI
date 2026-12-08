@@ -13,10 +13,19 @@ import java.util.UUID
 internal data class MemorySummary(val observations: Int, val strategies: Int, val contexts: Int, val imported: Int, val bytes: Long)
 internal enum class KnowledgeImportMode { MERGE, REPLACE }
 
-internal class AdaptiveMemoryStore(context: Context) {
-    private val file = File(context.noBackupFilesDir, "adaptive-memory-v1.db")
+internal class AdaptiveMemoryStore private constructor(context: Context, private val file: File) {
+    constructor(context: Context) : this(context, File(context.noBackupFilesDir, "adaptive-memory-v1.db"))
     private val database = MemoryDatabase(context.applicationContext, file.path)
     private val gson = Gson()
+
+    fun usesBenchmarkPath(context: Context): Boolean {
+        val root = File(context.noBackupFilesDir, "benchmark-v1/runs").canonicalFile
+        val expected = file.canonicalFile
+        val scratch = expected.parentFile ?: return false
+        val run = scratch.parentFile ?: return false
+        return run.parentFile == root && runCatching { UUID.fromString(run.name).toString() == run.name }.getOrDefault(false) &&
+            scratch.name == "scratch" && expected.name == "test-adaptive-memory.db"
+    }
 
     suspend fun epoch(): String = useDatabase(::source)
 
@@ -133,6 +142,16 @@ internal class AdaptiveMemoryStore(context: Context) {
         db.execSQL("INSERT INTO memory_snapshot VALUES (1)")
     }
 
+    internal companion object {
+        private val lock = Any()
+
+        fun benchmark(context: Context, file: File): AdaptiveMemoryStore {
+            val store = AdaptiveMemoryStore(context, file)
+            require(store.usesBenchmarkPath(context))
+            return store
+        }
+    }
+
     private suspend fun <T> useDatabase(action: (SQLiteDatabase) -> T): T = withContext(Dispatchers.IO) {
         synchronized(lock) {
             try {
@@ -171,7 +190,4 @@ internal class AdaptiveMemoryStore(context: Context) {
         }
     }
 
-    private companion object {
-        val lock = Any()
-    }
 }

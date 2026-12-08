@@ -1,0 +1,192 @@
+package io.github.romanvht.byedpi.benchmark
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.InputStream
+import java.util.UUID
+import java.util.zip.ZipInputStream
+
+class BenchmarkProtocolTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val assets = File("src/main/assets/benchmark")
+    private val build = BenchmarkBuild("developer-host", null, null, null, "ba53229", "2", "1")
+    private fun asset(name: String): InputStream = File(assets, name).inputStream()
+    private fun fixture(name: String = "01_Fixture_Smoke.netest") =
+        BenchmarkScenarioCodec.decode(asset(name))
+
+    private fun runner(library: BenchmarkTestLibrary = BenchmarkTestLibrary(::asset)) =
+        BenchmarkRunner(library, { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
+
+    @Test fun packageExamplesAndEveryBuiltInProfilePassStrictValidation() {
+        for (scenario in assets.listFiles().orEmpty().filter { it.extension == "netest" }) {
+            val parsed = BenchmarkScenarioCodec.decode(scenario.inputStream())
+            assertArrayEquals(scenario.readBytes(), parsed.original)
+            assertTrue(parsed.scenario.steps.isNotEmpty())
+        }
+        for (profile in BenchmarkScenarioCodec.profiles) {
+            assertEquals(profile, BenchmarkRegistry.builtIn(profile, ::asset).scenario.profile)
+        }
+        val export = benchmarkJson.fromJson(BenchmarkRegistry.export(build).decodeToString(), JsonObject::class.java)
+        val actions = export.getAsJsonArray("actions").map { it.asJsonObject }
+        assertEquals(actions.size, actions.map { it.string("id") }.distinct().size)
+        assertTrue(actions.all {
+            it.flag("supported") && it.getAsJsonArray("testIds").size() > 0 ||
+                !it.flag("supported") && it.string("unavailableReason").isNotBlank()
+        })
+    }
+
+    @Test fun malformedOversizeUnsupportedAndUnsafeInputsNeverReachExecution() {
+        val original = fixture().original.decodeToString()
+        val invalid = listOf(
+            original.replaceFirst("\"schemaVersion\": 1", "\"schemaVersion\": 1, \"schemaVersion\": 1"),
+            original.replaceFirst("\"schemaVersion\": 1", "\"schemaVersion\": 2"),
+            original.replaceFirst("\"revision\": 1", "\"revision\": NaN"),
+            original.replaceFirst("\"isolation\": true", "\"isolation\": false"),
+            original.replaceFirst("\"writeToAdaptiveMemory\": false", "\"writeToAdaptiveMemory\": true"),
+            original.replaceFirst("scoring.verify_fixture", "android.run.command"),
+            original.replaceFirst("\"actionVersion\": 1", "\"actionVersion\": 2"),
+            original.replaceFirst("scoring-mixed-01", "https://example.test/x.sh"),
+            original.replaceFirst("\"fixtureId\":", "\"path\":\"../../db\", \"fixtureId\":"),
+            original.replaceFirst("\"dependsOn\": []", "\"dependsOn\": [\"T001\"]"),
+            original.replaceFirst("\"dependsOn\": []", "\"dependsOn\": [\"T003\"]"),
+            original.replaceFirst("\"maxProbes\": 0", "\"maxProbes\": -1"),
+            original.replaceFirst("\"timeoutSeconds\": 30", "\"timeoutSeconds\": 3600"),
+            original.replaceFirst("\"revision\": 1", "\"revision\": " + "[".repeat(18) + "0" + "]".repeat(18)),
+            original + "x",
+            original + " ".repeat(BenchmarkScenarioCodec.MAX_BYTES),
+        )
+        invalid.forEachIndexed { index, candidate ->
+            assertNotEquals("Invalid fixture $index", original, candidate)
+            assertTrue("Invalid input accepted at index $index", runCatching {
+                BenchmarkScenarioCodec.decode(candidate.byteInputStream())
+            }.exceptionOrNull() is ScenarioRejected)
+        }
+        val invalidUtf8 = byteArrayOf(123, 34, 0xC0.toByte(), 0xAF.toByte(), 34, 125)
+        assertTrue(runCatching { BenchmarkScenarioCodec.decode(invalidUtf8.inputStream()) }.exceptionOrNull() is ScenarioRejected)
+    }
+
+    @Test fun smokeRunsProductionFunctionsAndExportsIndependentRecomputableEvidence() = runBlocking {
+        val disk = BenchmarkDisk(folder.newFolder())
+        val input = fixture()
+        val result = runner().run(input, build, disk, BenchmarkControl())
+        assertEquals(listOf(Verdict.PASS, Verdict.PASS, Verdict.PASS), result.results.map { it.status })
+        assertEquals(3, result.raw.size)
+        assertEquals(input.hash, disk.original(result.runId).hash)
+        assertEquals(result.runId, disk.history().single().runId)
+        val packed = BenchmarkReport.archive(result)
+        assertTrue(BenchmarkReport.verify(packed))
+        assertFalse(BenchmarkReport.verify(packed.copyOf(packed.size / 2)))
+        assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(result, compact = true)))
+    }
+
+    @Test fun wrongOracleFailsAndBlocksDependentsWhileIndependentStepsStillRun() = runBlocking {
+        val precondition = fixture().scenario.steps.first()
+        val links = listOf(precondition, BenchmarkStep("needs-proof", BenchmarkCapability.REPORT.id, 1, JsonObject(),
+            30, listOf(precondition.id)), fixture().scenario.steps.last())
+        val original = fixture().scenario.copy(steps = links)
+        val altered = BenchmarkTestLibrary({ name ->
+            if (name == "scoring-mixed-01.json") asset(name).bufferedReader().use {
+                it.readText().replace("\"stabilityPercent\": 40", "\"stabilityPercent\": 41").byteInputStream()
+            } else asset(name)
+        })
+        val result = runner(altered).run(BenchmarkScenarioCodec.decode(benchmarkJson.toJson(original).byteInputStream()),
+            build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+        assertEquals(listOf(Verdict.FAIL, Verdict.BLOCKED, Verdict.PASS), result.results.map { it.status })
+        assertEquals("ORACLE_MISMATCH", result.results.first().reasonCode)
+        assertEquals("PREREQUISITE_NOT_PASSED", result.results[1].reasonCode)
+    }
+
+    @Test fun unresolvedLiveActionsAndSelectedDependenciesHaveExplicitResults() = runBlocking {
+        val disk = BenchmarkDisk(folder.newFolder())
+        val live = fixture("03_Monitor_Live.netest")
+        val result = runner().run(live, build, disk, BenchmarkControl(), selected = setOf("T002"))
+        assertEquals(listOf(Verdict.BLOCKED, Verdict.BLOCKED, Verdict.SKIPPED), result.results.map { it.status })
+        assertEquals(setOf("step-1", "step-2"), result.selectedStepIds)
+        assertTrue(result.raw.isEmpty())
+        assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(result)))
+    }
+
+    @Test fun pauseStopsAtBoundaryAndCancellationKeepsTheAttempt() = runBlocking {
+        val disk = BenchmarkDisk(folder.newFolder())
+        val step = BenchmarkStep("slow", BenchmarkCapability.MEMORY.id, 1, JsonObject(), 20, emptyList())
+        val input = fixture().scenario.copy(steps = listOf(step, fixture().scenario.steps.first()))
+        val control = BenchmarkControl().apply { pause() }
+        val started = CompletableDeferred<Unit>()
+        val paused = CompletableDeferred<Unit>()
+        val library = BenchmarkTestLibrary(::asset) {
+            started.complete(Unit)
+            delay(100_000)
+            error("Cancelled action must never publish an observation")
+        }
+        val task = async {
+            runner(library).run(BenchmarkScenarioCodec.decode(benchmarkJson.toJson(input).byteInputStream()),
+                build, disk, control) {
+                if (it.state == BenchmarkState.PAUSED) paused.complete(Unit)
+            }
+        }
+        withTimeout(3_000) { paused.await() }
+        assertFalse(started.isCompleted)
+        control.resume()
+        withTimeout(3_000) { started.await() }
+        task.cancel()
+        task.join()
+        val partial = disk.history().single()
+        assertEquals(BenchmarkState.ABORTED, partial.state)
+        assertEquals(listOf(Verdict.ABORTED, Verdict.SKIPPED), partial.results.map { it.status })
+        assertEquals(1, partial.results.first().attempts.size)
+        assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(partial)))
+    }
+
+    @Test fun restartRetainsPriorAttemptsAndMarksTheStartedStepInterrupted() = runBlocking {
+        val disk = BenchmarkDisk(folder.newFolder())
+        val imported = fixture()
+        val values = imported.sanitized()
+        val runId = UUID.randomUUID().toString()
+        disk.create(runId, imported.original, BenchmarkRunner.REPORT_HARD_LIMIT)
+        val active = values.steps[1]
+        disk.write(BenchmarkSnapshot(runId, BenchmarkState.RUNNING, values, imported.hash, build, benchmarkUtc(0),
+            results = listOf(values.steps.first().result(Verdict.BLOCKED, "CONTROL")),
+            activeStep = active, activeAttempt = "old-attempt"))
+        val recovered = disk.history(reconcile = true).single()
+        assertEquals(BenchmarkState.INTERRUPTED, recovered.state)
+        assertEquals(listOf(Verdict.BLOCKED, Verdict.ABORTED, Verdict.SKIPPED), recovered.results.map { it.status })
+        assertEquals("old-attempt", recovered.results[1].attempts.single().attemptId)
+        assertEquals(recovered.events, disk.history(reconcile = true).single().events)
+        assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(recovered)))
+    }
+
+    @Test fun exportedReportHidesImportedFieldsAndComparisonRejectsDifferentBuildContexts() = runBlocking {
+        val plan = fixture().scenario.copy(name = "example token sk-never-export", scenarioId = "sensitive-private-id")
+        val bytes = benchmarkJson.toJson(plan).toByteArray()
+        val imported = BenchmarkScenarioCodec.decode(bytes.inputStream())
+        val disk = BenchmarkDisk(folder.newFolder())
+        val before = runner().run(imported, build, disk, BenchmarkControl())
+        val after = runner().run(imported, build.copy(scoringVersion = "changing"), disk, BenchmarkControl())
+        val archive = BenchmarkReport.archive(after, baseline = before)
+        val content = readArchive(archive)
+        assertTrue(content.values.none { "sk-never-export" in it || "sensitive-private-id" in it })
+        assertTrue("SCORING" in content.getValue("comparison.json"))
+        assertTrue(bytes.contentEquals(disk.original(after.runId).original))
+    }
+
+    private fun readArchive(bytes: ByteArray): Map<String, String> = ZipInputStream(bytes.inputStream()).use { input ->
+        buildMap {
+            while (true) {
+                val row = input.nextEntry ?: break
+                put(row.name, input.readBytes().decodeToString())
+                input.closeEntry()
+            }
+        }
+    }
+}
