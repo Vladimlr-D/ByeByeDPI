@@ -107,16 +107,9 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
     // Spend alpha across comparisons, mandatory resources and both predeclared looks.
     val looks = if (design.rejectionLook == null) 1 else 2
     val alpha = 0.05 / (index * (index + 1) * mandatory.size * looks)
-    val log = ln(4.0 / alpha)
     val effects = mandatory.mapIndexed { scenarioIndex, (resourceIndex, resource) ->
-        val sample = eligible.map { it[scenarioIndex] }
-        val mean = sample.average()
-        val variance = sample.sumOf { (it - mean) * (it - mean) } / (sample.size - 1)
-        // Split alpha between two finite-sample bounds before selecting the tighter interval.
-        val hoeffding = sqrt(2.0 * log / sample.size)
-        val bernstein = sqrt(2.0 * variance * log / sample.size) + 14.0 * log / (3.0 * (sample.size - 1))
-        val radius = minOf(hoeffding, bernstein)
-        ScenarioEffect(resource.category, resourceIndex + 1, mean, (mean - radius).coerceAtLeast(-1.0), (mean + radius).coerceAtMost(1.0))
+        val interval = boundedMeanInterval(eligible.map { it[scenarioIndex] }, alpha)
+        ScenarioEffect(resource.category, resourceIndex + 1, interval.mean, interval.lower, interval.upper)
     }
     val verdict = when {
         effects.any { it.upper < -design.margin } -> PairedVerdict.DEGRADED
@@ -132,3 +125,18 @@ internal fun ResearchReport.confirmedPairedCandidate(design: ResearchPairDesign,
     rows.takeIf { evaluatePairs(design, it).verdict == PairedVerdict.IMPROVED }
         ?.filter { it.pair?.design == design && it.pair?.baseline == false }
         ?.minByOrNull(::ranking)
+
+
+internal data class BoundedMeanInterval(val mean: Double, val lower: Double, val upper: Double)
+
+/** The tighter of two bounds, each budgeted half of the stated error probability. */
+internal fun boundedMeanInterval(sample: List<Double>, alpha: Double): BoundedMeanInterval {
+    require(sample.size >= 2 && sample.all { it in -1.0..1.0 } && alpha in 0.0..1.0 && alpha > 0.0)
+    val log = ln(4.0 / alpha)
+    val mean = sample.average()
+    val variance = sample.sumOf { (it - mean) * (it - mean) } / (sample.size - 1)
+    val hoeffding = sqrt(2.0 * log / sample.size)
+    val bernstein = sqrt(2.0 * variance * log / sample.size) + 14.0 * log / (3.0 * (sample.size - 1))
+    val radius = minOf(hoeffding, bernstein)
+    return BoundedMeanInterval(mean, (mean - radius).coerceAtLeast(-1.0), (mean + radius).coerceAtMost(1.0))
+}

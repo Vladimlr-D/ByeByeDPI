@@ -206,6 +206,7 @@ internal data class ResearchReport(
     val lastWorkerStopConfirmed: Boolean? = null,
     val memoryEpoch: String? = null,
     val memoryShadow: MemoryShadow? = null,
+    val informationGainShadow: InformationGainAdvice? = null,
 ) {
     fun assessment(measurement: ResearchMeasurement): ResearchAssessment {
         val expected = measurement.expectedResources ?: if (

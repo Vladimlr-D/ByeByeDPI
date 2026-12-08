@@ -113,7 +113,8 @@ class ResearchPairedScoringTest {
                         socksReplyCode = 0, plannedOrdinal = index + 1, repeatOrdinal = 1, deadlineMs = 3000)
                 }, "controlled", 100, resources, ADAPTIVE_SCORING_VERSION, task, origin)
             row.copy(routeReceipt = ResearchRouteReceipt(task, origin, initial.plan.networkHandle, id(), row.appliedStrategyHash(), control()))
-        }, { accepted.add(it) }, runRouteControl = true, currentMeasurementOrigin = origin)
+        }, { accepted.add(it) }, runRouteControl = true, currentMeasurementOrigin = origin,
+            recommendInShadow = { _, _, _ -> MemoryShadow(KnowledgeLevel.L3, ShadowReason.RECHECK_REGRESSION, "unrelated", 4) })
         return runner.run(initial, screeningWorkers = 3)
     }
 
@@ -130,6 +131,8 @@ class ResearchPairedScoringTest {
         assertEquals(64, pairs.mapNotNull { it.workerTask?.attemptId }.distinct().size)
         assertTrue(accepted.any { it.pairedDecisions().lastOrNull()?.second?.verdict == PairedVerdict.INSUFFICIENT_EVIDENCE })
         assertEquals(listOf(comparison.first.candidate), completed.confirmed.map { it.command })
+        assertEquals(ShadowReason.RECHECK_REGRESSION, completed.memoryShadow?.reason)
+        assertNotNull(completed.informationGainShadow)
     }
 
     @Test fun budgetExhaustionDoesNotStartHalfAPair() = runBlocking {
@@ -141,5 +144,17 @@ class ResearchPairedScoringTest {
         assertTrue(paired.groupBy { it.pair?.block }.values.all { it.size == 2 })
         assertTrue(stopped.reservedProbes <= initial.plan.maxProbes)
         assertTrue(stopped.confirmed.isEmpty())
+    }
+
+    @Test fun informationGainAdvisesAnUnsampledMandatoryResourceOnlyAfterValidScreening() {
+        val design = ResearchPairDesign("-s2", 1, 64)
+        val sample = samples(design) { baseline, _ -> !baseline }.last()
+        val screen = sample.copy(phase = ResearchPhase.SCREENING, pair = null,
+            expectedResources = listOf(targets.first()), probes = listOf(sample.probes.first()))
+        assertNull(report.informationGainAdvice(listOf(screen.copy(routeReceipt = null)), screen.generation))
+        val advice = checkNotNull(report.informationGainAdvice(listOf(screen), screen.generation))
+        assertEquals(2, advice.resourceOrdinal)
+        assertEquals(0, advice.priorObservations)
+        assertTrue(advice.expectedBits > expectedProbeInformation(0.0, 1))
     }
 }

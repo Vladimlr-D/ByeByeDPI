@@ -25,6 +25,8 @@ internal class BenchmarkTestLibrary(
         when (capability) {
             BenchmarkCapability.SCORING -> score(fixture(step), step.params.string("fixtureId"))
             BenchmarkCapability.EVIDENCE_GATE -> verifyEvidenceGate()
+            BenchmarkCapability.PAIRED_SCORING -> verifyPairedScoringContract()
+            BenchmarkCapability.EVOLUTION_CONTRACT -> verifyEvolutionContract(EvolutionComparisonMode.valueOf(step.params.string("mode")))
             BenchmarkCapability.WHITELIST -> whitelist(fixture(step))
             BenchmarkCapability.ISOLATION -> sandbox.verifyIsolation()
             BenchmarkCapability.LISTENER -> verifyListener()

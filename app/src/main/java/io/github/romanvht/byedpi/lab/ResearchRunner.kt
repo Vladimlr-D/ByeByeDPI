@@ -34,7 +34,7 @@ internal class ResearchRunner(
         val initialElapsed = checkpoint.elapsedMs
         val deadline = plan.timeLimitSeconds?.times(1000L)
         val started = now()
-        var report = checkpoint.copy(outcome = null, issue = null, memoryShadow = null)
+        var report = checkpoint.copy(outcome = null, issue = null, memoryShadow = null, informationGainShadow = null)
         current = report
         val staged = checkpoint.algorithmVersion >= ResearchReport.STRATIFIED_ALGORITHM && plan.stopRules != null
         val screen = plan.profile ?: if (staged) ResearchProfile.quick.copy(repeats = 2) else ResearchProfile.quick
@@ -270,6 +270,14 @@ internal class ResearchRunner(
                 val ranked = screenGeneration(candidates, generation, screenResources)
                     .sortedWith(compareByDescending<Pair<Candidate, ResearchMeasurement>> { report.ranking(it.second) }
                     .thenBy { it.second.medianMs ?: Long.MAX_VALUE })
+                if (currentMeasurementOrigin != null) {
+                    val advice = report.informationGainAdvice(ranked.map { it.second }, generation)
+                    if (advice != report.informationGainShadow) {
+                        report = report.copy(informationGainShadow = advice)
+                        current = report
+                        save(report)
+                    }
+                }
                 // A zero score is a legitimate resource result; keep exploring once infrastructure is established.
                 for ((rank, entry) in ranked.take(expert.finalistCount).withIndex()) {
                     val (candidate, measured) = entry

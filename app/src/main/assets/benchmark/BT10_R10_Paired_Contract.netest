@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT10-R10-paired-contract",
+  "revision": 1,
+  "name": "BT10 · Парная оценка (контрольный набор)",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 120,
+    "maxProbes": 0,
+    "maxTrafficBytes": 0,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "paired",
+      "action": "scoring.verify_paired_contract",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 15,
+      "dependsOn": []
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

@@ -58,6 +58,26 @@ class AndroidBenchmarkFlowTest {
         assertTrue(WorkerIsolationStore(context).availableLevels().isEmpty())
     }
 
+    @Test fun bt10AndBt15ExerciseControlledScoringWithoutWritingWorkingMemory() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val asset = { name: String -> context.assets.open("benchmark/$name") }
+        val working = File(context.noBackupFilesDir, "adaptive-memory-v1.db")
+        val original = working.takeIf(File::isFile)?.readBytes()
+        val runner = BenchmarkRunner(BenchmarkTestLibrary(asset), { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
+        val disk = BenchmarkDisk(File(context.noBackupFilesDir, "benchmark-v1"))
+        val build = BenchmarkApp(context).build().copy(apkSha256 = null)
+        val evidence = File("build/benchmark-r6-evidence").apply { mkdirs() }
+        for ((file, steps) in listOf("BT10_R10_Paired_Contract.netest" to 1, "BT15_R10_Evolution_Contract.netest" to 4)) {
+            val result = runner.run(BenchmarkScenarioCodec.decode(asset(file)), build, disk, BenchmarkControl())
+            assertEquals(List(steps) { Verdict.PASS }, result.results.map { it.status })
+            assertTrue(result.results.flatMap(BenchmarkResult::assertions).all { it.level == EvidenceLevel.FIXTURE })
+            val archive = BenchmarkReport.archive(result)
+            assertTrue(BenchmarkReport.verify(archive))
+            File(evidence, "host-${file.substringBefore('_')}-controlled-report.zip").writeBytes(archive)
+        }
+        if (original == null) assertFalse(working.exists()) else assertArrayEquals(original, working.readBytes())
+    }
+
     @Test fun bt14CertificateStoreRequiresAnUnbrokenChainAndFailsClosedOnRevocationOrDamage() {
         val context = RuntimeEnvironment.getApplication()
         val store = WorkerIsolationStore(context)
