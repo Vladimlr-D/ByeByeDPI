@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.lab.ADAPTIVE_SCORING_VERSION
 import io.github.romanvht.byedpi.lab.KnowledgePackageCodec
@@ -12,6 +13,8 @@ import io.github.romanvht.byedpi.lab.RESEARCH_CORE_VERSION
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.services.appStatus
 import io.github.romanvht.byedpi.data.AppStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 internal object DiagnosticRuntime {
@@ -25,6 +28,20 @@ internal object DiagnosticRuntime {
                 ADAPTIVE_SCORING_VERSION, KnowledgePackageCodec.SCHEMA),
             System::currentTimeMillis, SystemClock::elapsedRealtime, { snapshot(app) }).also { sessions = it }
     }
+
+    suspend fun researchDependencyUnavailable(context: Context, operation: String, reason: String, failure: Exception) =
+        withContext(Dispatchers.IO) {
+            try {
+                val journal = get(context)
+                journal.append(journal.current().sessionId, DiagnosticCategory.EXCEPTION, DiagnosticKind.DEPENDENCY_UNAVAILABLE,
+                    DiagnosticDetails(stage = operation, reason = reason, exceptionType = failure.javaClass.simpleName,
+                        exceptionData = failure.cause?.javaClass?.simpleName))
+            } catch (journalFailure: RuntimeException) {
+                Log.w("DiagnosticRuntime", "Research entry diagnostic unavailable: ${journalFailure.javaClass.simpleName}")
+            } catch (journalFailure: java.io.IOException) {
+                Log.w("DiagnosticRuntime", "Research entry diagnostic unavailable: ${journalFailure.javaClass.simpleName}")
+            }
+        }
 
     fun snapshot(context: Context): DiagnosticSnapshot {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager

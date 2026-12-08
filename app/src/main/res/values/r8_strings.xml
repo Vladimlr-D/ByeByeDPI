@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r8_research_loading">Загрузка ресурсов и сохранённого исследования…</string>
+    <string name="r8_research_catalog_unavailable">Каталог ресурсов недоступен. Повторите загрузку перед запуском.</string>
+    <string name="r8_research_checkpoint_unavailable">Не удалось прочитать состояние сброса. История сохранена. Запуск временно недоступен.</string>
+    <string name="r8_retry">Повторить загрузку</string>
+</resources>

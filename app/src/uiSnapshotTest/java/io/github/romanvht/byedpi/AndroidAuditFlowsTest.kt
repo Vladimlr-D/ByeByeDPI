@@ -12,6 +12,7 @@ import io.github.romanvht.byedpi.utility.getPreferences
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import io.github.romanvht.byedpi.activities.LabDashboardActivity
+import io.github.romanvht.byedpi.activities.LabResearchActivity
 import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.services.appStatus
 import io.github.romanvht.byedpi.utility.HistoryUtils
@@ -41,6 +42,65 @@ import java.util.UUID
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidAuditFlowsTest {
+    @Test fun startupDoesNotCrashOrRestoreDraftThroughMalformedResetMarker() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val store = ResearchStore(app)
+        val checkpoint = report(System.currentTimeMillis(), improve = false, null)
+        store.write(checkpoint)
+        val marker = File(app.filesDir, "research_v2/reset-create")
+        val malformed = """{"through":[],"discarded":null}"""
+        marker.writeText(malformed)
+
+        TestService.restoreResearch(app)
+
+        assertNull(TestService.research.value.report)
+        assertFalse(TestService.isRunning)
+        assertEquals(malformed, marker.readText())
+        assertTrue(File(marker.parentFile, "${checkpoint.id}.json").isFile)
+    }
+
+    @Test fun creationEntryWithUnavailableCheckpointPreservesDraftAndAllowsRetry() {
+        val app = RuntimeEnvironment.getApplication()
+        val checkpoint = report(System.currentTimeMillis(), improve = false, null)
+        runBlocking { ResearchStore(app).write(checkpoint) }
+        val marker = File(app.filesDir, "research_v2/reset-create")
+        marker.writeText("""{"through":[],"discarded":null}""")
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { dashboard ->
+            val activity = dashboard.get()
+            activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_tools
+            val tileLabel = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                .first { it.text.toString() == activity.getString(R.string.ne_create) }
+            assertTrue(generateSequence<View>(tileLabel) { it.parent as? View }.first { it.isClickable }.performClick())
+            val intent = shadowOf(activity).nextStartedActivity
+            assertEquals(LabResearchActivity::class.java.name, intent.component?.className)
+            Robolectric.buildActivity(LabResearchActivity::class.java, intent).setup().use { creation ->
+                val screen = creation.get()
+                fun label(id: Int) = descendants(screen.window.decorView).filterIsInstance<TextView>()
+                    .firstOrNull { it.text.toString() == screen.getString(id) }
+                awaitUi { label(R.string.r8_research_checkpoint_unavailable) != null }
+                assertFalse(checkNotNull(label(R.string.r3_start_create)).isEnabled)
+                assertFalse(TestService.isRunning)
+                assertTrue(marker.isFile)
+                assertTrue(File(marker.parentFile, "${checkpoint.id}.json").isFile)
+                marker.writeText("""{"through":1,"discarded":null}""")
+                assertTrue(checkNotNull(label(R.string.r8_retry)).performClick())
+                awaitUi { label(R.string.r2_resume) != null }
+                assertTrue(checkNotNull(label(R.string.r3_start_create)).isEnabled)
+                assertFalse(TestService.isRunning)
+            }
+        }
+    }
+
+    private fun awaitUi(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (condition()) return
+            Thread.sleep(10)
+        }
+        assertTrue("Expected UI state", condition())
+    }
+
     @Test fun historyKeepsOtherModesAndInterruptedRunsAndRestoresLastCheckpoint() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
         val preferences = ResearchPreferences(app)

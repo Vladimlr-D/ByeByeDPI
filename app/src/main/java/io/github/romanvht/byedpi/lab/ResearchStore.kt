@@ -3,9 +3,12 @@ package io.github.romanvht.byedpi.lab
 import android.content.Context
 import android.util.AtomicFile
 import com.google.gson.Gson
+import com.google.gson.JsonParseException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
 
 internal class ResearchStore(context: Context) {
     private val directory = File(context.filesDir, "research_v2")
@@ -13,6 +16,7 @@ internal class ResearchStore(context: Context) {
     private val gson = Gson()
 
     private data class ResetMarker(val through: Long, val discarded: String?)
+    class ResetMarkerUnavailable(val improve: Boolean, cause: Throwable) : IOException(cause)
 
     suspend fun write(report: ResearchReport) = withContext(Dispatchers.IO) {
         synchronized(lock) {
@@ -35,7 +39,7 @@ internal class ResearchStore(context: Context) {
             val files = directory.listFiles().orEmpty().map { it.name.removeSuffix(".bak") }
                 .filter { it.endsWith(".json") }.distinct()
             val now = System.currentTimeMillis()
-            val reset = if (manual) emptyMap() else listOf(false, true).associateWith(::marker)
+            val reset = if (manual) emptyMap() else (improve?.let(::listOf) ?: listOf(false, true)).associateWith(::marker)
             files.mapNotNull { name ->
                 val file = AtomicFile(File(directory, name))
                 val report = runCatching {
@@ -85,9 +89,21 @@ internal class ResearchStore(context: Context) {
     private fun marker(improve: Boolean): ResetMarker? {
         val file = markerFile(improve)
         return try {
-            file.openRead().bufferedReader().use { gson.fromJson(it, ResetMarker::class.java) }
-        } catch (_: java.io.FileNotFoundException) {
+            file.openRead().bufferedReader().use { reader ->
+                val marker = gson.fromJson(reader, ResetMarker::class.java)
+                if (marker == null || marker.through <= 0L ||
+                    marker.discarded?.let { !it.matches(reportIdPattern) } == true
+                ) throw JsonParseException("Invalid research reset marker")
+                marker
+            }
+        } catch (missing: FileNotFoundException) {
+            val base = file.baseFile
+            if (base.exists() || File("${base.path}.bak").exists()) throw ResetMarkerUnavailable(improve, missing)
             null
+        } catch (failure: JsonParseException) {
+            throw ResetMarkerUnavailable(improve, failure)
+        } catch (failure: IOException) {
+            throw ResetMarkerUnavailable(improve, failure)
         }
     }
 
@@ -103,12 +119,13 @@ internal class ResearchStore(context: Context) {
     }
 
     private fun reportFile(id: String): File {
-        require(id.matches(Regex("[a-f0-9-]{36}")))
+        require(id.matches(reportIdPattern))
         return File(directory, "$id.json")
     }
 
     private companion object {
         val lock = Any()
+        val reportIdPattern = Regex("[a-f0-9-]{36}")
     }
 }
 

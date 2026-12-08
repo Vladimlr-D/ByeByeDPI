@@ -100,7 +100,16 @@ class TestService : Service() {
 
         internal suspend fun restoreResearch(context: Context) {
             if (isRunning || research.value.report != null) return
-            val latest = ResearchStore(context.applicationContext).history(improve = null, currentOnly = true)
+            val store = ResearchStore(context.applicationContext)
+            val latest = listOf(false, true).mapNotNull { improve ->
+                try {
+                    store.history(improve, currentOnly = true).maxByOrNull { it.updatedAt ?: it.createdAt }
+                } catch (failure: ResearchStore.ResetMarkerUnavailable) {
+                    DiagnosticRuntime.researchDependencyUnavailable(context, "RESTORE_RESEARCH",
+                        if (improve) "IMPROVE_RESET_MARKER" else "CREATE_RESET_MARKER", failure)
+                    null
+                }
+            }
                 .maxByOrNull { it.updatedAt ?: it.createdAt } ?: return
             if (!isRunning && research.value.report == null) {
                 mutableResearch.value = ResearchStatus(latest.afterProcessRestart())

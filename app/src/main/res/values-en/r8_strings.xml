@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r8_research_loading">Loading resources and saved research…</string>
+    <string name="r8_research_catalog_unavailable">The resource catalog is unavailable. Retry loading before starting.</string>
+    <string name="r8_research_checkpoint_unavailable">The reset state could not be read. History is preserved. Starting is temporarily unavailable.</string>
+    <string name="r8_retry">Retry loading</string>
+</resources>

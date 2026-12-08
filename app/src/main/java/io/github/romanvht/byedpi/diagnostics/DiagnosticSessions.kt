@@ -12,7 +12,7 @@ internal enum class DiagnosticCategory { GENERAL, EXCEPTION, NETWORK, ENGINE, SC
 internal enum class DiagnosticLevel { NORMAL, DETAILED, RESEARCH }
 internal enum class DiagnosticKind {
     OPENED, CLOSED, USER_MARKER, CLEARED, RUN_STATE, ATTEMPT, WORKER_READY, PREFLIGHT, BATCH, RECOVERY,
-    TERMINAL, CLEANUP, CHECKPOINT,
+    TERMINAL, CLEANUP, CHECKPOINT, DEPENDENCY_UNAVAILABLE,
 }
 
 @Keep
@@ -190,7 +190,8 @@ internal class DiagnosticSessions(
     companion object {
         private const val EVENT_LIMIT = 400
         private const val FILE_LIMIT = 2 * 1024 * 1024
-        private val boundaryEvents = setOf(DiagnosticKind.OPENED, DiagnosticKind.CLOSED, DiagnosticKind.TERMINAL, DiagnosticKind.CLEARED)
+        private val boundaryEvents = setOf(DiagnosticKind.OPENED, DiagnosticKind.CLOSED, DiagnosticKind.TERMINAL,
+            DiagnosticKind.CLEARED, DiagnosticKind.DEPENDENCY_UNAVAILABLE)
         private val code = Regex("[A-Za-z0-9][A-Za-z0-9_-]*")
     }
 }

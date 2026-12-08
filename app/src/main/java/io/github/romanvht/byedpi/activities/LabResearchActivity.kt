@@ -32,6 +32,7 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.data.DomainList
+import io.github.romanvht.byedpi.diagnostics.DiagnosticRuntime
 import io.github.romanvht.byedpi.lab.*
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.utility.DomainListUtils
@@ -39,8 +40,10 @@ import io.github.romanvht.byedpi.utility.HistoryUtils
 import io.github.romanvht.byedpi.utility.getCmdArgs
 import io.github.romanvht.byedpi.utility.getPreferences
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.Instant
 import java.util.Date
 import java.util.UUID
@@ -58,6 +61,8 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var panel: LinearLayout
     private lateinit var form: LinearLayout
     private lateinit var status: LinearLayout
+    private lateinit var dependencyPanel: LinearLayout
+    private lateinit var startButton: MaterialButton
     private lateinit var networkButton: MaterialButton
     private lateinit var appButton: MaterialButton
     private lateinit var bindButton: MaterialButton
@@ -83,6 +88,9 @@ class LabResearchActivity : BaseActivity() {
     private var exportReport: ResearchReport? = null
     private var latest: ResearchReport? = null
     private var preparing = false
+    private var loadingDependencies: Job? = null
+    private var catalogUnavailable = false
+    private var checkpointUnavailable = false
     private val store by lazy { ResearchStore(this) }
     private val gson = Gson()
     private val export = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -104,6 +112,7 @@ class LabResearchActivity : BaseActivity() {
             setNavigationOnClickListener { finish() }
         }
         panel = findViewById(R.id.lab_content)
+        dependencyPanel = column().also(panel::addView)
         status = column().also(panel::addView)
         form = column().also(panel::addView)
         val prefs = getPreferences()
@@ -185,7 +194,7 @@ class LabResearchActivity : BaseActivity() {
         goalSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
         durationSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
         ui.add(form, goals, 8)
-        form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
+        startButton = form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
         workerSetup = form.button(R.string.r4_workers) { showWorkerPolicy() }.apply {
             text = workerPolicyLabel(false)
         }
@@ -236,18 +245,60 @@ class LabResearchActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
-        lifecycleScope.launch {
-            availableLists = withContext(Dispatchers.IO) {
-                DomainListUtils.syncLists(this@LabResearchActivity)
-                DomainListUtils.getLists(this@LabResearchActivity)
+        refreshDependencies()
+    }
+
+    private fun refreshDependencies() {
+        loadingDependencies?.cancel()
+        renderDependencies(loading = true)
+        loadingDependencies = lifecycleScope.launch {
+            try {
+                availableLists = withContext(Dispatchers.IO) {
+                    DomainListUtils.syncLists(this@LabResearchActivity)
+                    DomainListUtils.getLists(this@LabResearchActivity)
+                }
+                catalogUnavailable = false
+            } catch (failure: IOException) {
+                catalogUnavailable = true
+                DiagnosticRuntime.researchDependencyUnavailable(this@LabResearchActivity, "RESEARCH_ENTRY", "RESOURCE_CATALOG", failure)
             }
             updateResourceLabel()
             updateTargetLabels()
-            if (latest == null) {
-                latest = store.history(improve, currentOnly = true).firstOrNull()?.afterProcessRestart()
-                if (!TestService.isRunning) renderStatus(ResearchStatus(latest))
-            }
+            refreshCurrentCheckpoint()
+            renderDependencies()
         }
+    }
+
+    private fun renderDependencies(loading: Boolean = false) {
+        dependencyPanel.removeAllViews()
+        startButton.isEnabled = !loading && !catalogUnavailable && !checkpointUnavailable
+        if (loading) dependencyPanel.label(getString(R.string.r8_research_loading))
+        if (loading || !catalogUnavailable && !checkpointUnavailable) return
+        if (catalogUnavailable) dependencyPanel.label(getString(R.string.r8_research_catalog_unavailable))
+        if (checkpointUnavailable) dependencyPanel.label(getString(R.string.r8_research_checkpoint_unavailable))
+        dependencyPanel.button(R.string.r8_retry) { refreshDependencies() }
+        dependencyPanel.button(R.string.r7_diagnostic_details) {
+            startActivity(Intent(this, DiagnosticSessionsActivity::class.java))
+        }
+    }
+
+    private suspend fun refreshCurrentCheckpoint() {
+        val before = TestService.research.value
+        val saved = readHistory(currentOnly = true) ?: return
+        if (TestService.research.value !== before || TestService.isRunning) return
+        latest = before.report?.takeIf { !it.isManual && it.plan.improve == improve }
+            ?: saved.firstOrNull()?.afterProcessRestart()
+        renderStatus(ResearchStatus(latest))
+    }
+
+    private suspend fun readHistory(currentOnly: Boolean = false): List<ResearchReport>? = try {
+        store.history(improve, TestService.research.value.takeIf { it.running }?.report?.id, currentOnly = currentOnly)
+            .also { checkpointUnavailable = false }
+    } catch (failure: ResearchStore.ResetMarkerUnavailable) {
+        checkpointUnavailable = true
+        DiagnosticRuntime.researchDependencyUnavailable(this, "RESEARCH_ENTRY",
+            if (improve) "IMPROVE_RESET_MARKER" else "CREATE_RESET_MARKER", failure)
+        null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -412,7 +463,11 @@ class LabResearchActivity : BaseActivity() {
         preparing = true
         lifecycleScope.launch {
             try {
-                val known = if (improve) emptyList() else compatibleResearchLeaders(store.history(null), plan)
+                val history = readHistory() ?: run {
+                    renderDependencies()
+                    return@launch
+                }
+                val known = if (improve) emptyList() else compatibleResearchLeaders(history, plan)
                 val report = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(),
                     plan.copy(priorCommands = known.takeIf { it.isNotEmpty() }))
                 if (TestService.startResearch(this@LabResearchActivity, report)) {
@@ -572,7 +627,13 @@ class LabResearchActivity : BaseActivity() {
             } else if (!report.issue.isNullOrBlank()) status.label(report.issue)
             if (report.canResume) {
                 status.button(R.string.r2_resume) {
-                    if (!TestService.startResearch(this, report)) Toast.makeText(this, R.string.r2_resume_network, Toast.LENGTH_LONG).show()
+                    lifecycleScope.launch {
+                        if (readHistory(currentOnly = true)?.any { it.id == report.id } == true &&
+                            !TestService.startResearch(this@LabResearchActivity, report)) {
+                            Toast.makeText(this@LabResearchActivity, R.string.r2_resume_network, Toast.LENGTH_LONG).show()
+                        }
+                        renderDependencies()
+                    }
                 }
             }
         }
@@ -636,7 +697,10 @@ class LabResearchActivity : BaseActivity() {
     }
 
     private fun showHistory() = lifecycleScope.launch {
-        val rows = loadHistory()
+        val rows = readHistory()?.map { it.afterProcessRestart() } ?: run {
+            renderDependencies()
+            return@launch
+        }
         AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.r2_history).setItems(
             rows.map { "${java.text.DateFormat.getDateTimeInstance().format(Date(it.createdAt))} · ${it.plan.networkLabel} · ${it.candidatesChecked}" }
                 .toTypedArray(),
@@ -665,8 +729,8 @@ class LabResearchActivity : BaseActivity() {
                             lifecycleScope.launch {
                                 store.delete(report)
                                 if (latest?.id == report.id && !TestService.isRunning) {
-                                    latest = store.history(improve, currentOnly = true).firstOrNull()?.afterProcessRestart()
-                                    renderStatus(ResearchStatus(latest))
+                                    refreshCurrentCheckpoint()
+                                    renderDependencies()
                                 }
                             }
                         }
@@ -828,10 +892,6 @@ class LabResearchActivity : BaseActivity() {
         dialog.show()
     }
 
-    private suspend fun loadHistory(): List<ResearchReport> =
-        store.history(improve, TestService.research.value.takeIf { it.running }?.report?.id)
-            .map { it.afterProcessRestart() }
-
     private fun editRetention() {
         val days = listOf(0, 7, 30, 90, 365)
         val choices = days.map { if (it == 0) getString(R.string.audit_history_forever) else getString(R.string.audit_history_days, it) }
@@ -843,8 +903,8 @@ class LabResearchActivity : BaseActivity() {
                         preferences.setRetentionDays(improve, days[index])
                         lifecycleScope.launch {
                             if (!TestService.isRunning) {
-                                latest = store.history(improve, currentOnly = true).firstOrNull()?.afterProcessRestart()
-                                renderStatus(ResearchStatus(latest))
+                                refreshCurrentCheckpoint()
+                                renderDependencies()
                             }
                         }
                     }.show()
