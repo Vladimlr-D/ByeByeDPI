@@ -1,6 +1,7 @@
 package io.github.romanvht.byedpi.benchmark
 
 import io.github.romanvht.byedpi.lab.PairedVerdict
+import io.github.romanvht.byedpi.lab.evaluatePairs
 
 internal fun verifyEvolutionContract(mode: EvolutionComparisonMode): Observation {
     val reference = EvolutionFingerprint("champion", "fixture-core", "fixture-scoring", "holdout-v1",

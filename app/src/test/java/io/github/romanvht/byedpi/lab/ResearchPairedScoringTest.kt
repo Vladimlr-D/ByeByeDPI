@@ -136,14 +136,21 @@ class ResearchPairedScoringTest {
     }
 
     @Test fun budgetExhaustionDoesNotStartHalfAPair() = runBlocking {
-        val initial = report.copy(plan = report.plan.copy(maxProbes = 38, expert = ResearchExpert(confirmationBlocks = 32)))
+        val initial = report.copy(plan = report.plan.copy(maxProbes = 100, expert = ResearchExpert(confirmationBlocks = 32)))
         val stopped = runControlledSearch(initial, mutableListOf())
         val paired = stopped.measurements.filter { it.pair != null }
         assertEquals(ResearchOutcome.BUDGET, stopped.outcome)
-        assertTrue(paired.isNotEmpty())
+        assertEquals(32, paired.size)
         assertTrue(paired.groupBy { it.pair?.block }.values.all { it.size == 2 })
         assertTrue(stopped.reservedProbes <= initial.plan.maxProbes)
         assertTrue(stopped.confirmed.isEmpty())
+    }
+
+    @Test fun confirmationDoesNotStartIfTheFirstRegisteredLookCannotFit() = runBlocking {
+        val initial = report.copy(plan = report.plan.copy(maxProbes = 38, expert = ResearchExpert(confirmationBlocks = 32)))
+        val stopped = runControlledSearch(initial, mutableListOf())
+        assertEquals(ResearchOutcome.BUDGET, stopped.outcome)
+        assertTrue(stopped.measurements.none { it.pair != null })
     }
 
     @Test fun informationGainAdvisesAnUnsampledMandatoryResourceOnlyAfterValidScreening() {

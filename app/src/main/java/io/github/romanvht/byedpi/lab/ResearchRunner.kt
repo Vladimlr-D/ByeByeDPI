@@ -203,8 +203,11 @@ internal class ResearchRunner(
             val design = ResearchPairDesign(candidate.args.original, comparisonOrdinal,
                 plannedBlocks = expert.confirmationBlocks ?: 32, margin = (expert.pairedMarginBasisPoints ?: 500) / 10_000.0)
             val rows = mutableListOf<ResearchMeasurement>()
+            val firstLook = design.rejectionLook ?: design.plannedBlocks
             for (block in 1..design.plannedBlocks) {
-                reserveBatch(profile, plan.resources, batches = 2)
+                // Reserve through the next statistical look before collecting its first probe.
+                if (block == 1) reserveBatch(profile, plan.resources, batches = firstLook * 2)
+                if (block == firstLook + 1) reserveBatch(profile, plan.resources, batches = (design.plannedBlocks - firstLook) * 2)
                 val order = if (design.baselineFirst(block)) listOf(true, false) else listOf(false, true)
                 for (original in order) {
                     rows += record(if (original) baseline else candidate, profile, ResearchPhase.VALIDATION,
