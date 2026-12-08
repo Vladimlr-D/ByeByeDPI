@@ -702,15 +702,25 @@ class LabResearchActivity : BaseActivity() {
             contentDescription = getString(R.string.r2_duration)
         }, 6)
         ui.add(status, header, 6)
+        report.memoryShadow?.let { recommendation ->
+            val detail = when (recommendation.reason) {
+                ShadowReason.RECHECK_GAIN -> R.string.r10_shadow_gain
+                ShadowReason.RECHECK_REGRESSION -> R.string.r10_shadow_regression
+                ShadowReason.REVALIDATE -> R.string.r10_shadow_revalidate
+                ShadowReason.NO_MATCHED_EVIDENCE, ShadowReason.NO_CONFIRMED_ROUTE -> R.string.r10_shadow_no_matches
+            }
+            ui.add(status, ui.label(getString(R.string.r10_shadow_trace, getText(detail), recommendation.independentRuns), 13,
+                R.color.lab_muted), 6)
+        }
         ui.add(status, ui.row().apply {
             ui.equal(this, progressMetric(R.string.r4_generation, generation?.toString() ?: "—"))
             ui.equal(this, progressMetric(R.string.r2_checked_candidates, report.candidatesChecked.toString()), 6)
             ui.equal(this, progressMetric(R.string.r4_probes, report.probesUsed.toString()), 6)
         }, 6)
         ui.add(status, ui.row().apply {
-            ui.equal(this, progressMetric(R.string.r4_workers, if (value.workerPid != null) "1" else "0"))
+            ui.equal(this, progressMetric(R.string.r4_workers, value.activeWorkers.toString()))
             ui.equal(this, progressMetric(R.string.r4_duplicates, "—"), 6)
-            ui.equal(this, progressMetric(R.string.r4_reserve, "—"), 6)
+            ui.equal(this, progressMetric(R.string.r4_reserve, report.reservedProbes.toString()), 6)
         }, 6)
         ui.add(status, ui.actionRow(R.drawable.baseline_settings_24, getText(R.string.r4_workers),
             workerPolicyLabel(report.plan.workerPolicy ?: ResearchWorkerPolicy(false, 1), value)) { showWorkerPolicy() }, 6)
@@ -1066,6 +1076,7 @@ class LabResearchActivity : BaseActivity() {
     private fun exportJson(report: ResearchReport): String {
         val writer = GsonBuilder().serializeNulls().create()
         val json = writer.toJsonTree(report).asJsonObject
+        json.remove("memoryEpoch")
         val policy = report.plan.expert ?: ResearchExpert()
         json.add("networkAssessmentPolicy", writer.toJsonTree(policy))
         json.addProperty("adaptiveScoringVersion", ADAPTIVE_SCORING_VERSION)

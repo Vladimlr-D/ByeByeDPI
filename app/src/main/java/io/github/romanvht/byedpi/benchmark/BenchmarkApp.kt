@@ -178,7 +178,8 @@ internal class BenchmarkApp(private val app: Application) {
                 val startCpu = Process.getElapsedCpuTime()
                 val runner = BenchmarkRunner(BenchmarkTestLibrary(::asset, { verifyBenchmarkListener(app) }, ::observeMorphe,
                     verifyCheckpoint = ::checkpointRecovery, verifyWorkers = { verifyWorkerPool(app, it) },
-                    verifyManualWorkers = { verifyWorkerPool(app, it, manual = true) }, verifyMemory = ::memory),
+                    verifyManualWorkers = { verifyWorkerPool(app, it, manual = true) }, verifyMemory = ::memory,
+                    verifyPairedMemory = ::pairedMemory),
                     SystemClock::elapsedRealtime, System::currentTimeMillis,
                     checkRuntime = { if (scenario.scenario.profile == "load") unsafeForLoad() else null },
                     measureResources = { resources(startCpu) },
@@ -376,6 +377,44 @@ internal class BenchmarkApp(private val app: Application) {
             "rolledBack" to rollback, "remaining" to store.summary().observations)
         return Observation("memory.rollback.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
             benchmarkJson.toJsonTree(mapOf("testDatabase" to "test-adaptive-memory.db", "observationsSupplied" to 1)))
+    }
+
+    internal suspend fun pairedMemory(sandbox: BenchmarkSandbox): Observation {
+        val file = sandbox.memoryFile()
+        val store = AdaptiveMemoryStore.benchmark(app, file)
+        val now = 2_000_000L
+        val first = controlledPairReport(now - 200L)
+        val second = controlledPairReport(now - 100L)
+        val current = controlledPairReport(now)
+        val unrelated = controlledPairReport(now, routeName = "other-fixture-route")
+        val design = checkNotNull(first.measurements.first().pair).design
+        val epoch = store.epoch()
+        val initial = store.recordComparison(first, design, epoch)
+        val replayRun = UUID.randomUUID().toString()
+        val replay = first.copy(id = replayRun, measurements = first.measurements.map { measurement ->
+            val task = checkNotNull(measurement.workerTask).copy(runId = replayRun)
+            measurement.copy(workerTask = task, routeReceipt = checkNotNull(measurement.routeReceipt).copy(task = task))
+        })
+        val repeated = store.recordComparison(replay, design, epoch)
+        val partial = store.recordComparison(second.copy(measurements = second.measurements.dropLast(1)), design, epoch)
+        val one = store.shadow(current, current.measurements.first(), current.comparisonProfile, now)
+        val saved = store.recordComparison(second, design, epoch)
+        val reopened = AdaptiveMemoryStore.benchmark(app, file)
+        val two = reopened.shadow(current, current.measurements.first(), current.comparisonProfile, now)
+        val other = reopened.shadow(unrelated, unrelated.measurements.first(), unrelated.comparisonProfile, now)
+        val aged = reopened.shadow(current, current.measurements.first(), current.comparisonProfile, now + 31L * 24 * 60 * 60 * 1000)
+        val intact = reopened.pairedSummary()
+        reopened.clear()
+        val stale = reopened.recordComparison(first, design, epoch)
+        val actual = mapOf("first" to initial.name, "replay" to repeated.name, "partial" to partial.name, "second" to saved.name,
+            "firstLevel" to one.level.name, "secondLevel" to two.level.name, "independentRuns" to two.independentRuns,
+            "otherRoute" to other.reason.name, "aged" to aged.level.name, "retained" to intact.comparisons,
+            "stale" to stale.name, "remaining" to reopened.pairedSummary().comparisons)
+        val expected = mapOf("first" to "RECORDED", "replay" to "DUPLICATE", "partial" to "SERIES_INELIGIBLE",
+            "second" to "RECORDED", "firstLevel" to "L2", "secondLevel" to "L3", "independentRuns" to 2,
+            "otherRoute" to "NO_MATCHED_EVIDENCE", "aged" to "L1", "retained" to 2, "stale" to "STALE_EPOCH", "remaining" to 0)
+        return Observation("memory.paired-projection.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
+            benchmarkJson.toJsonTree(mapOf("source" to "controlled-route-fixture", "database" to "benchmark-sandbox")))
     }
 
     internal suspend fun checkpointRecovery(sandbox: BenchmarkSandbox): Observation = withContext(Dispatchers.IO) {

@@ -147,6 +147,7 @@ internal data class ResearchRouteReceipt(
     val networkHandle: Long,
     val evidenceId: String,
     val appliedStrategySha256: String,
+    val control: ResearchControlTrail? = null,
 )
 
 internal data class ResearchMeasurement(
@@ -203,6 +204,8 @@ internal data class ResearchReport(
     val manualPending: ResearchMeasurement? = null,
     val lastTransportIssue: ResearchTransportIssue? = null,
     val lastWorkerStopConfirmed: Boolean? = null,
+    val memoryEpoch: String? = null,
+    val memoryShadow: MemoryShadow? = null,
 ) {
     fun assessment(measurement: ResearchMeasurement): ResearchAssessment {
         val expected = measurement.expectedResources ?: if (

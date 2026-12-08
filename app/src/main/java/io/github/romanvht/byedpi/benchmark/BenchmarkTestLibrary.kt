@@ -18,6 +18,7 @@ internal class BenchmarkTestLibrary(
     private val verifyCheckpoint: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("ANDROID_CHECKPOINT_STORE_REQUIRED") },
     private val verifyWorkers: suspend (Int) -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
     private val verifyManualWorkers: suspend (Int) -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
+    private val verifyPairedMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
     private val verifyMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
 ) {
     suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox): Observation =
@@ -34,6 +35,7 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.CHECKPOINT -> verifyCheckpoint(sandbox)
             BenchmarkCapability.JOURNAL -> verifyJournalRecovery(sandbox)
             BenchmarkCapability.MEMORY -> verifyMemory(sandbox)
+            BenchmarkCapability.PAIRED_MEMORY -> verifyPairedMemory(sandbox)
             BenchmarkCapability.DNS -> dns()
             BenchmarkCapability.PARSER -> parser()
             BenchmarkCapability.RECOVERY -> researchRecoveryFixture(step.params.string("fixtureId"))
@@ -57,18 +59,27 @@ internal class BenchmarkTestLibrary(
             plannedOrdinal = 2, repeatOrdinal = 2, transportDetail = "PROBE_DEADLINE")
         val unverified = ResearchMeasurement("-s1", null, 1, ResearchPhase.COMPARISON, profile, listOf(success, failure),
             "fixture", 17, plan.resources, ADAPTIVE_SCORING_VERSION, task, origin)
-        val proof = ResearchRouteReceipt(task, origin, plan.networkHandle, id(), unverified.appliedStrategyHash())
+        val payload = knowledgeDigest("controlled-test-content")
+        val observer = id()
+        val before = ResearchControlWitness(id(), observer, 10, knowledgeDigest("controlled-route"), 200, 23, payload)
+        val control = ResearchControlTrail(knowledgeDigest("controlled-contract"), 23, payload, 12, 14,
+            before, before.copy(id = id(), elapsedMs = 16))
+        val proof = ResearchRouteReceipt(task, origin, plan.networkHandle, id(), unverified.appliedStrategyHash(), control)
         val row = unverified.copy(routeReceipt = proof)
         val stale = row.copy(routeReceipt = proof.copy(task = task.copy(attemptId = id())))
         val wrongNetwork = report.copy(plan = plan.copy(networkHandle = 8))
+        val drift = row.copy(routeReceipt = proof.copy(control = control.copy(after = control.after.copy(routeFingerprint = knowledgeDigest("different-route")))))
+        val staleControl = row.copy(routeReceipt = proof.copy(control = control.copy(after = control.after.copy(elapsedMs = 12_000))))
         val wrongStrategy = row.copy(engine = "different applied arguments")
         val incomplete = row.copy(probes = listOf(success))
         val expected = mapOf("matched" to listOf("VALID_SUCCESS", "VALID_FAILURE"), "unverified" to listOf("INVALID", "INVALID"),
             "staleAttempt" to listOf("INVALID", "INVALID"), "wrongNetwork" to listOf("INVALID", "INVALID"),
-            "wrongStrategy" to listOf("INVALID", "INVALID"), "incomplete" to listOf("INVALID"), "unverifiedScoring" to false)
+            "wrongStrategy" to listOf("INVALID", "INVALID"), "drift" to listOf("INVALID", "INVALID"),
+            "expiredControl" to listOf("INVALID", "INVALID"), "incomplete" to listOf("INVALID"), "unverifiedScoring" to false)
         val actual = mapOf("matched" to row.evidenceOutcomes(report), "unverified" to unverified.evidenceOutcomes(report),
             "staleAttempt" to stale.evidenceOutcomes(report), "wrongNetwork" to row.evidenceOutcomes(wrongNetwork),
-            "wrongStrategy" to wrongStrategy.evidenceOutcomes(report), "incomplete" to incomplete.evidenceOutcomes(report), "unverifiedScoring" to (report.assessment(unverified).networkRating != null))
+            "wrongStrategy" to wrongStrategy.evidenceOutcomes(report), "drift" to drift.evidenceOutcomes(report),
+            "expiredControl" to staleControl.evidenceOutcomes(report), "incomplete" to incomplete.evidenceOutcomes(report), "unverifiedScoring" to (report.assessment(unverified).networkRating != null))
         return Observation("scoring.evidence-gate.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
             input = benchmarkJson.toJsonTree(mapOf("sampleCount" to 2, "deadlineMs" to 3000)),
             metadata = mapOf("scope" to "CONTROLLED_FIXTURE", "externalRouteVerified" to false, "workingMemoryWritten" to false))

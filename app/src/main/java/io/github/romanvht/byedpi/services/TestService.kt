@@ -431,6 +431,16 @@ class TestService : Service() {
                 pauseRequested = { research.value.pausing },
                 runRouteControl = true,
                 currentMeasurementOrigin = measurementOrigin,
+                recommendInShadow = { report, baseline, profile ->
+                    try {
+                        memory.shadow(report, baseline, profile, System.currentTimeMillis())
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Log.w(TAG, "Adaptive memory shadow reading failed", error)
+                        null
+                    }
+                },
                 recoverTransport = { fault ->
                     if (!stoppedCleanly) throw ResearchBatchFault(fault.copy(stage = ResearchPathStage.CLEANUP,
                         reason = "WORKER_STOP_UNVERIFIED", retryable = false))
@@ -451,7 +461,12 @@ class TestService : Service() {
                         val measurement = checkpoint.measurements[index]
                         if (measurement.workerTask?.runId != checkpoint.id) continue
                         try {
-                            memory.record(measurement, checkpoint, index, epoch)
+                            val pair = measurement.pair
+                            if (pair == null) memory.record(measurement, checkpoint, index, epoch)
+                            else if (pair.baseline != pair.design.baselineFirst(pair.block) &&
+                                (pair.block == pair.design.plannedBlocks || pair.block == pair.design.rejectionLook)) {
+                                memory.recordComparison(checkpoint, pair.design, epoch)
+                            }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -646,14 +661,31 @@ class TestService : Service() {
                 admission = policy.admission(productionWorkerLimits(this@TestService, certified ?: 0))
                 mutableResearch.value = research.value.copy(admittedWorkers = admission.count, workerAdmissionReason = admission.blocker ?: admission.notice)
                 memoryEpoch = try {
-                    memory.epoch()
+                    val activeEpoch = memory.epoch()
+                    when {
+                        initial.memoryEpoch == activeEpoch -> activeEpoch
+                        initial.memoryEpoch == null && initial.measurements.isEmpty() -> activeEpoch
+                        else -> null
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     Log.w(TAG, "Adaptive memory unavailable at startup", error)
                     null
                 }
-                if (!store.write(initial.copy(outcome = null, issue = null))) throw CheckpointDiscarded()
+                val checkpoint = initial.copy(outcome = null, issue = null, memoryEpoch = initial.memoryEpoch ?: memoryEpoch)
+                if (!store.write(checkpoint)) throw CheckpointDiscarded()
+                memoryEpoch?.let { epoch ->
+                    for (design in checkpoint.measurements.mapNotNull { it.pair?.design }.distinct()) {
+                        try {
+                            memory.recordComparison(checkpoint, design, epoch)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Log.w(TAG, "Adaptive memory checkpoint recovery failed", error)
+                        }
+                    }
+                }
                 if (!admission.allowed) throw NativeWorkerUnavailable(admission.blocker.orEmpty())
                 outcome = NativeWorkerPool.use(this@TestService, admission.count, onState = { ready, busy ->
                     mutableResearch.value = research.value.copy(readyWorkers = ready, busyWorkers = busy, activeWorkers = ready)
@@ -673,7 +705,7 @@ class TestService : Service() {
                         if (!trial.passed) throw NativeWorkerUnavailable("WORKER_LOCAL_ISOLATION_FAILED")
                         mutableResearch.value = research.value.copy(preflighting = false)
                     }
-                    runner.run(initial, screeningWorkers = admission.count, currentScreeningLimit = {
+                    runner.run(checkpoint, screeningWorkers = admission.count, currentScreeningLimit = {
                         requireWorkerResources()
                         if (policy.fixed) admission.count else ResearchWorkerPolicy.certificationLevels
                             .lastOrNull { level -> level <= minOf(admission.count, workerRuntimeLimit(this@TestService)) } ?: 0

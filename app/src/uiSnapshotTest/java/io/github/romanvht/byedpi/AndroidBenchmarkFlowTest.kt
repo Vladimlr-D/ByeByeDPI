@@ -30,14 +30,16 @@ class AndroidBenchmarkFlowTest {
     @Test fun bt07ExercisesEvidenceGateAndSandboxMemoryWithoutWritingWorkingMemory() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val app = BenchmarkApp(context)
-        val plan = BenchmarkScenarioCodec.decode(context.assets.open("benchmark/BT07_R9_Evidence_Gate.netest"))
+        val plan = BenchmarkScenarioCodec.decode(context.assets.open("benchmark/BT07_R10_Adaptive_Memory.netest"))
         val working = File(context.noBackupFilesDir, "adaptive-memory-v1.db")
         val original = working.takeIf(File::isFile)?.readBytes()
-        val library = BenchmarkTestLibrary({ context.assets.open("benchmark/$it") }, verifyMemory = app::memory)
+        val library = BenchmarkTestLibrary({ context.assets.open("benchmark/$it") }, verifyMemory = app::memory,
+            verifyPairedMemory = app::pairedMemory)
         val result = BenchmarkRunner(library, { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
             .run(plan, app.build().copy(apkSha256 = null),
             BenchmarkDisk(File(context.noBackupFilesDir, "benchmark-v1")), BenchmarkControl())
-        assertEquals(listOf(Verdict.PASS, Verdict.PASS), result.results.map { it.status })
+        assertEquals(result.results.map { "${it.action}: ${it.reasonCode}" }.toString(),
+            List(3) { Verdict.PASS }, result.results.map { it.status })
         if (original == null) assertFalse(working.exists()) else assertArrayEquals(original, working.readBytes())
         val evidence = File("build/benchmark-r6-evidence").apply { mkdirs() }
         File(evidence, "host-bt07-evidence-gate-report.zip").writeBytes(BenchmarkReport.archive(result))

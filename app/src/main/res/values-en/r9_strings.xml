@@ -49,4 +49,10 @@
     <string name="r10_bt14_manual">Manual worker isolation · 1–8</string>
     <string name="r10_paired_blocks">Paired confirmation blocks (default 32)</string>
     <string name="r10_paired_margin">Comparison margin in basis points (500 = 5 percentage points)</string>
+    <string name="r10_paired_memory_summary">Paired comparisons %1$d · gains %2$d · regressions %3$d · other outcomes %4$d. The .nek v1 format carries legacy aggregates only.</string>
+    <string name="r10_shadow_gain">Recheck the observed gain</string>
+    <string name="r10_shadow_regression">Recheck the observed regression</string>
+    <string name="r10_shadow_revalidate">Revalidate earlier evidence</string>
+    <string name="r10_shadow_no_matches">No comparable evidence</string>
+    <string name="r10_shadow_trace">Shadow advice · %1$s · independent runs %2$d</string>
 </resources>

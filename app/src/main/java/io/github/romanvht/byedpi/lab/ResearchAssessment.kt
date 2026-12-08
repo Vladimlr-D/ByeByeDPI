@@ -48,8 +48,8 @@ internal fun ResearchMeasurement.routeEvidence(report: ResearchReport): Research
         receipt.appliedStrategySha256 == appliedStrategyHash() &&
         receipt.networkHandle == report.plan.networkHandle && receipt.networkHandle != 0L && activePid > 0 &&
         source.buildCode > 0 && commit?.matches(Regex("[a-f0-9]{7,40}")) == true &&
-        listOf(source.contextId, receipt.evidenceId, task.taskId, task.attemptId, task.workerInstanceId)
-            .all { runCatching { java.util.UUID.fromString(it).toString() == it }.getOrDefault(false) } &&
+        listOf(source.contextId, receipt.evidenceId, task.taskId, task.attemptId, task.workerInstanceId).all(::isResearchUuid) &&
+        receipt.control?.verifiedRoute(task.workerInstanceId) != null &&
         probes.all { it.plannedOrdinal != null && it.socksReplyCode != null }
 }
 

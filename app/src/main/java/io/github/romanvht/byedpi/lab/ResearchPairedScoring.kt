@@ -4,13 +4,14 @@ import kotlin.math.ln
 import kotlin.math.sqrt
 
 internal enum class PairedVerdict { IMPROVED, DEGRADED, PRACTICALLY_EQUIVALENT, INSUFFICIENT_EVIDENCE }
+internal const val PAIRED_SCORING_METHOD = 1
 
 internal data class ResearchPairDesign(
     val candidate: String,
     val comparisonOrdinal: Int,
     val plannedBlocks: Int,
     val margin: Double = 0.05,
-    val methodVersion: Int = 1,
+    val methodVersion: Int = PAIRED_SCORING_METHOD,
 ) {
     init {
         require(isValid())
@@ -19,7 +20,7 @@ internal data class ResearchPairDesign(
     fun isValid(): Boolean {
         val command: String? = candidate
         return !command.isNullOrBlank() && comparisonOrdinal > 0 && plannedBlocks in 2..4096 &&
-            margin > 0 && margin < 1 && methodVersion == 1
+            margin > 0 && margin < 1 && methodVersion == PAIRED_SCORING_METHOD
     }
 
     fun baselineFirst(block: Int): Boolean = (block + comparisonOrdinal) % 2 == 0
@@ -53,15 +54,19 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
     val seenControl = mutableSetOf<String>()
     var commonOrigin: ResearchMeasurementOrigin? = null
     var commonProfile: ResearchProfile? = null
+    var commonControl: ResearchControlScope? = null
     var excluded = 0
     for ((slot, pair) in blocks) {
         val receipts = pair.map { it.routeEvidence(this) }
+        val scopes = receipts.mapNotNull { it?.controlScope() }
+        val controls = receipts.filterNotNull().flatMap(ResearchRouteReceipt::controlIds)
         val origin = pair.firstOrNull()?.origin
         val profile = pair.firstOrNull()?.profile
         val baselineFirst = design.baselineFirst(slot)
         val valid = slot in 1..design.plannedBlocks && pair.size == 2 && mandatory.isNotEmpty() &&
             pair[0].pair?.baseline == baselineFirst && pair[1].pair?.baseline == !baselineFirst &&
             receipts.all { it != null } && origin != null &&
+            scopes.size == 2 && scopes[0] == scopes[1] && (commonControl == null || commonControl == scopes[0]) &&
             (commonOrigin == null || commonOrigin == origin) && (commonProfile == null || commonProfile == profile) &&
             pair.all { row ->
                 row.origin == origin && row.profile == profile && row.scoringVersion == ADAPTIVE_SCORING_VERSION &&
@@ -71,17 +76,18 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
             pair.all { row -> row.evidenceOutcomes(this).let { it.isNotEmpty() && EvidenceOutcome.INVALID !in it } } &&
             receipts.mapNotNull { it?.task?.attemptId }.let { it.toSet().size == 2 && it.none(seenAttempts::contains) } &&
             receipts.mapNotNull { it?.task?.workerInstanceId }.let { it.toSet().size == 2 && it.none(seenWorkers::contains) } &&
-            receipts.mapNotNull { it?.evidenceId }.let { it.toSet().size == 2 && it.none(seenControl::contains) }
+            controls.toSet().size == 6 && controls.none(seenControl::contains)
         if (!valid) {
             excluded++
             continue
         }
         commonOrigin = origin
         commonProfile = profile
+        commonControl = scopes.first()
+        seenControl.addAll(controls)
         for (proof in receipts.filterNotNull()) {
             seenAttempts.add(proof.task.attemptId)
             seenWorkers.add(proof.task.workerInstanceId)
-            seenControl.add(proof.evidenceId)
         }
         val a = pair[if (baselineFirst) 0 else 1].probes.groupBy { ResearchResource(it.url, it.category) }
         val b = pair[if (baselineFirst) 1 else 0].probes.groupBy { ResearchResource(it.url, it.category) }

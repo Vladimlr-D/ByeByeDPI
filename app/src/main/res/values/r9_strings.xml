@@ -49,4 +49,10 @@
     <string name="r10_bt14_manual">Изоляция в ручном режиме · 1–8</string>
     <string name="r10_paired_blocks">Парные блоки подтверждения (по умолчанию 32)</string>
     <string name="r10_paired_margin">Порог сравнения в базисных пунктах (500 = 5 п. п.)</string>
+    <string name="r10_paired_memory_summary">Парные сравнения %1$d · улучшения %2$d · регрессии %3$d · прочие исходы %4$d. Формат .nek v1 переносит только прежние агрегаты.</string>
+    <string name="r10_shadow_gain">Перепроверить найденное улучшение</string>
+    <string name="r10_shadow_regression">Перепроверить найденное ухудшение</string>
+    <string name="r10_shadow_revalidate">Подтвердить актуальность прежних данных</string>
+    <string name="r10_shadow_no_matches">Нет сопоставимых данных</string>
+    <string name="r10_shadow_trace">Теневая подсказка · %1$s · независимых запусков %2$d</string>
 </resources>

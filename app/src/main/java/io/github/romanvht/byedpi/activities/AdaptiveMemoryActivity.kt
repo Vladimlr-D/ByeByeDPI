@@ -179,10 +179,12 @@ class AdaptiveMemoryActivity : BaseActivity() {
             try {
                 task()
                 val evidence = store.evidenceSummary()
+                val pairs = store.pairedSummary()
                 val info = evidence.totals
                 counts.text = getString(R.string.r5_memory_counts, info.observations, info.strategies, info.contexts,
                     info.imported, Formatter.formatShortFileSize(this@AdaptiveMemoryActivity, info.bytes)) + "\n" +
-                    getString(R.string.r9_memory_evidence_counts, evidence.routeVerified, evidence.localWithoutProvenance)
+                    getString(R.string.r9_memory_evidence_counts, evidence.routeVerified, evidence.localWithoutProvenance) + "\n" +
+                    getString(R.string.r10_paired_memory_summary, pairs.comparisons, pairs.gains, pairs.regressions, pairs.undecided)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: KnowledgeIdentityConflict) {

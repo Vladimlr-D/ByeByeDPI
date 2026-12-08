@@ -49,6 +49,72 @@ internal class AdaptiveMemoryStore private constructor(
         return insertObservation(row, report, sequence, epoch, proof)
     }
 
+    suspend fun recordComparison(report: ResearchReport, design: ResearchPairDesign, epoch: String): MemoryWriteResult {
+        val evidence = report.pairedKnowledge(design) ?: return MemoryWriteResult.SERIES_INELIGIBLE
+        val row = evidence.value
+        return useDatabase { db ->
+            if (source(db) != epoch) return@useDatabase MemoryWriteResult.STALE_EPOCH
+            try {
+                db.transaction {
+                    if (db.insertWithOnConflict("paired_knowledge", null, ContentValues().apply {
+                            put("id", row.id)
+                            put("run_id", row.runId)
+                            put("scope", row.scope)
+                            put("candidate_key", row.candidateKey)
+                            put("captured_at", row.capturedAtMs)
+                            put("verdict", row.verdict.name)
+                            put("data", gson.toJson(row))
+                        }, SQLiteDatabase.CONFLICT_IGNORE) < 0) throw ReusedEvidence()
+                    for (claim in evidence.claims) {
+                        if (db.insertWithOnConflict("paired_claims", null, ContentValues().apply {
+                                put("id", claim)
+                            }, SQLiteDatabase.CONFLICT_IGNORE) < 0) throw ReusedEvidence()
+                    }
+                    MemoryWriteResult.RECORDED
+                }
+            } catch (_: ReusedEvidence) {
+                MemoryWriteResult.DUPLICATE
+            }
+        }
+    }
+
+    suspend fun pairedSummary(): PairedKnowledgeSummary = useDatabase { db ->
+        db.rawQuery("""SELECT count(*), coalesce(sum(verdict='IMPROVED'), 0),
+            coalesce(sum(verdict='DEGRADED'), 0) FROM paired_knowledge""", null).use {
+            check(it.moveToFirst())
+            PairedKnowledgeSummary(it.getInt(0), it.getInt(1), it.getInt(2), it.getInt(0) - it.getInt(1) - it.getInt(2))
+        }
+    }
+
+    suspend fun shadow(report: ResearchReport, control: ResearchMeasurement, profile: ResearchProfile, now: Long): MemoryShadow {
+        val scope = report.knowledgeScope(control, profile)
+            ?: return MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_CONFIRMED_ROUTE)
+        return useDatabase { db ->
+            val selected = db.rawQuery("""SELECT candidate_key, min(verdict), count(DISTINCT run_id)
+                FROM paired_knowledge
+                WHERE scope=? AND run_id<>? AND captured_at BETWEEN ? AND ?
+                AND verdict IN ('IMPROVED', 'DEGRADED')
+                GROUP BY candidate_key HAVING count(DISTINCT verdict)=1
+                ORDER BY count(DISTINCT run_id) DESC, candidate_key LIMIT 1""",
+                arrayOf(scope, report.id, (now - SHADOW_MAX_AGE_MS).toString(), now.toString())).use { rows ->
+                if (rows.moveToFirst()) Triple(rows.getString(0), PairedVerdict.valueOf(rows.getString(1)), rows.getInt(2)) else null
+            }
+            if (selected != null) {
+                val (candidate, verdict, runs) = selected
+                val reason = if (verdict == PairedVerdict.IMPROVED) ShadowReason.RECHECK_GAIN else ShadowReason.RECHECK_REGRESSION
+                MemoryShadow(if (runs >= 2) KnowledgeLevel.L3 else KnowledgeLevel.L2, reason, candidate, runs)
+            } else {
+                val known = db.rawQuery(
+                    "SELECT 1 FROM paired_knowledge WHERE scope=? AND run_id<>? LIMIT 1", arrayOf(scope, report.id),
+                ).use { it.moveToFirst() }
+                if (known) MemoryShadow(KnowledgeLevel.L1, ShadowReason.REVALIDATE)
+                else MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_MATCHED_EVIDENCE)
+            }
+        }
+    }
+
+    private class ReusedEvidence : RuntimeException()
+
     suspend fun recordBenchmarkFixture(row: ResearchMeasurement, report: ResearchReport, sequence: Int, epoch: String): MemoryWriteResult {
         check(benchmarkOnly) { "Fixture evidence requires the benchmark database" }
         return insertObservation(row, report, sequence, epoch)
@@ -87,7 +153,7 @@ internal class AdaptiveMemoryStore private constructor(
 
     private fun summarizeEvidence(db: SQLiteDatabase): MemoryEvidenceSummary {
         val totals = summarize(db)
-        val verified = if (db.version < SCHEMA) 0 else db.rawQuery(
+        val verified = if (db.version < 2) 0 else db.rawQuery(
             "SELECT count(*) FROM observations WHERE imported = 0 AND route_evidence IS NOT NULL", null,
         ).use { cursor ->
             check(cursor.moveToFirst())
@@ -199,6 +265,8 @@ internal class AdaptiveMemoryStore private constructor(
             db.delete("snapshot_observations", null, null)
             db.delete("memory_snapshot", null, null)
             db.delete("import_log", null, null)
+            db.delete("paired_claims", null, null)
+            db.delete("paired_knowledge", null, null)
             db.delete("memory_identity", null, null)
             db.insertOrThrow("memory_identity", null, ContentValues().apply { put("source", UUID.randomUUID().toString()) })
         }
@@ -221,7 +289,8 @@ internal class AdaptiveMemoryStore private constructor(
     }
 
     internal companion object {
-        private const val SCHEMA = 2
+        private const val SCHEMA = 3
+        private const val SHADOW_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
         private val lock = Any()
 
         fun benchmark(context: Context, file: File): AdaptiveMemoryStore {
@@ -263,16 +332,27 @@ internal class AdaptiveMemoryStore private constructor(
             db.execSQL("CREATE TABLE memory_snapshot (exists_flag INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE import_log (package_id TEXT NOT NULL, time INTEGER NOT NULL, added INTEGER NOT NULL)")
             db.insertOrThrow("memory_identity", null, ContentValues().apply { put("source", UUID.randomUUID().toString()) })
+            createPairedTables(db)
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            check(oldVersion == 1 && newVersion == SCHEMA)
-            for (table in listOf("observations", "snapshot_observations")) {
-                db.execSQL("ALTER TABLE $table ADD COLUMN build_code INTEGER")
-                db.execSQL("ALTER TABLE $table ADD COLUMN build_commit TEXT")
-                db.execSQL("ALTER TABLE $table ADD COLUMN route_context TEXT")
-                db.execSQL("ALTER TABLE $table ADD COLUMN route_evidence TEXT")
+            check(oldVersion in 1 until SCHEMA && newVersion == SCHEMA)
+            if (oldVersion < 2) {
+                for (table in listOf("observations", "snapshot_observations")) {
+                    db.execSQL("ALTER TABLE $table ADD COLUMN build_code INTEGER")
+                    db.execSQL("ALTER TABLE $table ADD COLUMN build_commit TEXT")
+                    db.execSQL("ALTER TABLE $table ADD COLUMN route_context TEXT")
+                    db.execSQL("ALTER TABLE $table ADD COLUMN route_evidence TEXT")
+                }
             }
+            createPairedTables(db)
+        }
+
+        private fun createPairedTables(db: SQLiteDatabase) {
+            db.execSQL("""CREATE TABLE paired_knowledge (id TEXT PRIMARY KEY NOT NULL, run_id TEXT NOT NULL, scope TEXT NOT NULL,
+                candidate_key TEXT NOT NULL, captured_at INTEGER NOT NULL, verdict TEXT NOT NULL, data TEXT NOT NULL)""")
+            db.execSQL("CREATE INDEX paired_knowledge_scope ON paired_knowledge (scope, captured_at)")
+            db.execSQL("CREATE TABLE paired_claims (id TEXT PRIMARY KEY NOT NULL)")
         }
     }
 

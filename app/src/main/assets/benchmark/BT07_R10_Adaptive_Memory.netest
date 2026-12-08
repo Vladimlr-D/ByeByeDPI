@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT07-R9-evidence-gate",
+  "revision": 2,
+  "name": "BT07 · Контроль маршрута и Adaptive Memory",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 100,
+    "maxProbes": 0,
+    "maxTrafficBytes": 0,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "evidence-gate",
+      "action": "scoring.verify_evidence_gate",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 20,
+      "dependsOn": []
+    },
+    {
+      "id": "memory-rollback",
+      "action": "memory.verify_rollback",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 20,
+      "dependsOn": [
+        "evidence-gate"
+      ]
+    },
+    {
+      "id": "paired-projection",
+      "action": "memory.verify_paired_projection",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 30,
+      "dependsOn": [
+        "memory-rollback"
+      ]
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

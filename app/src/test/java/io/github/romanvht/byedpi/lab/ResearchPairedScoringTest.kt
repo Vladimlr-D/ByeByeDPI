@@ -12,6 +12,12 @@ class ResearchPairedScoringTest {
     private fun id() = UUID.randomUUID().toString()
     private val report = ResearchReport(id(), 0, ResearchPlan(true, "-s1", 1, targets, emptyList(), profile,
         90, 60, 200, "controlled", 17L, emptyList(), emptyMap(), "fixture.example"))
+    private fun control(): ResearchControlTrail {
+        val payload = knowledgeDigest("test-object")
+        val before = ResearchControlWitness(id(), id(), 10, knowledgeDigest("test-route"), 200, 11, payload)
+        return ResearchControlTrail(knowledgeDigest("test-contract"), 11, payload, 11, 12,
+            before, before.copy(id = id(), elapsedMs = 13))
+    }
     private val origin = ResearchMeasurementOrigin(1837, "0123456", id())
 
     private fun samples(design: ResearchPairDesign, works: (baseline: Boolean, resource: Int) -> Boolean): List<ResearchMeasurement> =
@@ -28,7 +34,7 @@ class ResearchPairedScoringTest {
                             plannedOrdinal = index + 1, repeatOrdinal = 1, deadlineMs = 3000)
                     }, "fixture", 100, targets, ADAPTIVE_SCORING_VERSION, task, origin,
                     pair = ResearchPairMember(design, block, baseline))
-                row.copy(routeReceipt = ResearchRouteReceipt(task, origin, report.plan.networkHandle, id(), row.appliedStrategyHash()))
+                row.copy(routeReceipt = ResearchRouteReceipt(task, origin, report.plan.networkHandle, id(), row.appliedStrategyHash(), control()))
             }
         }
 
@@ -106,7 +112,7 @@ class ResearchPairedScoringTest {
                     ResearchProbe(resource.url, resource.category, 9L, works, failure = ProbeFailure.TIMEOUT.takeUnless { works },
                         socksReplyCode = 0, plannedOrdinal = index + 1, repeatOrdinal = 1, deadlineMs = 3000)
                 }, "controlled", 100, resources, ADAPTIVE_SCORING_VERSION, task, origin)
-            row.copy(routeReceipt = ResearchRouteReceipt(task, origin, initial.plan.networkHandle, id(), row.appliedStrategyHash()))
+            row.copy(routeReceipt = ResearchRouteReceipt(task, origin, initial.plan.networkHandle, id(), row.appliedStrategyHash(), control()))
         }, { accepted.add(it) }, runRouteControl = true, currentMeasurementOrigin = origin)
         return runner.run(initial, screeningWorkers = 3)
     }

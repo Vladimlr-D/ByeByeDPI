@@ -16,6 +16,7 @@ internal class ResearchRunner(
     private val runRouteControl: Boolean = false,
     private val recoverTransport: (suspend (ResearchTransportIssue) -> Unit)? = null,
     private val currentMeasurementOrigin: ResearchMeasurementOrigin? = null,
+    private val recommendInShadow: (suspend (ResearchReport, ResearchMeasurement, ResearchProfile) -> MemoryShadow?)? = null,
 ) {
     var current: ResearchReport? = null
         private set
@@ -33,7 +34,7 @@ internal class ResearchRunner(
         val initialElapsed = checkpoint.elapsedMs
         val deadline = plan.timeLimitSeconds?.times(1000L)
         val started = now()
-        var report = checkpoint.copy(outcome = null, issue = null)
+        var report = checkpoint.copy(outcome = null, issue = null, memoryShadow = null)
         current = report
         val staged = checkpoint.algorithmVersion >= ResearchReport.STRATIFIED_ALGORITHM && plan.stopRules != null
         val screen = plan.profile ?: if (staged) ResearchProfile.quick.copy(repeats = 2) else ResearchProfile.quick
@@ -244,6 +245,11 @@ internal class ResearchRunner(
                     current = report
                     save(report)
                     throw fault
+                }
+                recommendInShadow?.invoke(report, original, advanced)?.let { advice ->
+                    report = report.copy(memoryShadow = advice)
+                    current = report
+                    save(report)
                 }
             }
             var generation = report.measurements.maxOfOrNull { it.generation }?.coerceAtLeast(1) ?: 1
