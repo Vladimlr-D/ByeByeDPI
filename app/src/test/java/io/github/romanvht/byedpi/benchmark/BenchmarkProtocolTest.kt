@@ -234,7 +234,11 @@ class BenchmarkProtocolTest {
         assertEquals("diagnostic-1", result.results.last().stepId)
         assertEquals(Verdict.PASS, result.results.last().status)
         assertEquals(BenchmarkDiagnostic("diagnostic-1", "step-1", "ORACLE_MISMATCH"), result.adaptiveDiagnostics.single())
-        assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(result)))
+        val archive = BenchmarkReport.archive(result)
+        assertTrue(BenchmarkReport.verify(archive))
+        val redacted = BenchmarkScenarioCodec.decode(readArchive(archive).getValue("scenario.netest").byteInputStream())
+        assertEquals(4, redacted.scenario.steps.size)
+        assertFalse(redacted.scenario.steps.any { it.id == "diagnostic-1" })
     }
 
     private fun readArchive(bytes: ByteArray): Map<String, String> = ZipInputStream(bytes.inputStream()).use { input ->

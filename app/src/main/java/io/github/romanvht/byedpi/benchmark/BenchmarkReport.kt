@@ -16,7 +16,7 @@ internal object BenchmarkReport {
 
     fun archive(snapshot: BenchmarkSnapshot, compact: Boolean = false, baseline: BenchmarkSnapshot? = null): ByteArray {
         check(snapshot.terminal)
-        val scenario = json(snapshot.plan)
+        val scenario = json(redactedScenario(snapshot))
         val plan = effectivePlan(snapshot)
         val capabilities = snapshot.capabilitiesJson?.toByteArray() ?: BenchmarkRegistry.export(snapshot.build)
         val summary = mapOf(
@@ -84,14 +84,26 @@ internal object BenchmarkReport {
         return archive
     }
 
-    private fun effectivePlan(snapshot: BenchmarkSnapshot) = json(mapOf(
-        "scenario" to snapshot.plan, "selectedStepIds" to snapshot.selectedStepIds, "adaptiveDiagnostics" to snapshot.adaptiveDiagnostics,
-    ))
+    private fun redactedScenario(snapshot: BenchmarkSnapshot): BenchmarkScenario {
+        val added = snapshot.adaptiveDiagnostics.map(BenchmarkDiagnostic::stepId).toSet()
+        return snapshot.plan.copy(steps = snapshot.plan.steps.filterNot { it.id in added })
+    }
+
+    private fun effectivePlan(snapshot: BenchmarkSnapshot, includeDiagnostics: Boolean = true): ByteArray {
+        val added = snapshot.adaptiveDiagnostics.map(BenchmarkDiagnostic::stepId).toSet()
+        return json(mapOf(
+            "scenario" to if (includeDiagnostics) snapshot.plan else redactedScenario(snapshot),
+            "selectedStepIds" to if (includeDiagnostics) snapshot.selectedStepIds else snapshot.selectedStepIds?.minus(added),
+            "adaptiveDiagnostics" to if (includeDiagnostics) snapshot.adaptiveDiagnostics else emptyList<BenchmarkDiagnostic>(),
+        ))
+    }
 
     fun compare(before: BenchmarkSnapshot, after: BenchmarkSnapshot): Map<String, Any> {
         val differences = buildList {
             if (before.scenarioHash != after.scenarioHash) add("SCENARIO")
-            if (effectivePlan(before).benchmarkHash() != effectivePlan(after).benchmarkHash()) add("EFFECTIVE_PLAN")
+            if (effectivePlan(before, includeDiagnostics = false).benchmarkHash() !=
+                effectivePlan(after, includeDiagnostics = false).benchmarkHash()
+            ) add("EFFECTIVE_PLAN")
             if (before.build.coreVersion != after.build.coreVersion) add("CORE")
             if (before.build.scoringVersion != after.build.scoringVersion) add("SCORING")
             if (before.build.memoryVersion != after.build.memoryVersion) add("MEMORY")
@@ -173,8 +185,13 @@ internal object BenchmarkReport {
         require(summary.string("capabilitiesHash") == files.getValue("capabilities.json").benchmarkHash())
         require(manifest.string("scenarioRepresentationHash") == files.getValue("scenario.netest").benchmarkHash())
         require(summary.string("scenarioHash") == manifest.string("scenarioHash"))
-        val plan = JsonParser.parseString(read("effective_plan.json")).asJsonObject.getAsJsonObject("scenario")
+        val effective = JsonParser.parseString(read("effective_plan.json")).asJsonObject
+        val plan = effective.getAsJsonObject("scenario")
         val steps = plan.getAsJsonArray("steps").map { it.asJsonObject.string("id") }
+        val origin = BenchmarkScenarioCodec.decode(files.getValue("scenario.netest").inputStream()).scenario
+        val adaptive = effective.getAsJsonArray("adaptiveDiagnostics").map { it.asJsonObject }
+        require(adaptive.size <= 1 && adaptive.all { it.string("parentStepId") in origin.steps.map(BenchmarkStep::id) })
+        require(steps == origin.steps.map(BenchmarkStep::id) + adaptive.map { it.string("stepId") })
         require(results.map { it.asJsonObject.string("stepId") }.sorted() == steps.sorted())
         val counts = summary.getAsJsonObject("counts")
         require(results.size() == counts.get("planned").asInt)
