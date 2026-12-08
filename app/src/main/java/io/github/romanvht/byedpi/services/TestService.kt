@@ -425,6 +425,7 @@ class TestService : Service() {
                 now = SystemClock::elapsedRealtime,
                 pauseRequested = { research.value.pausing },
                 runRouteControl = true,
+                currentMeasurementOrigin = measurementOrigin,
                 recoverTransport = { fault ->
                     if (!stoppedCleanly) throw ResearchBatchFault(fault.copy(stage = ResearchPathStage.CLEANUP,
                         reason = "WORKER_STOP_UNVERIFIED", retryable = false))
@@ -525,7 +526,6 @@ class TestService : Service() {
                                 val exit = async { applied.awaitExit() }
                                 val measured = async {
                                     val partial = mutableListOf<ResearchProbe>()
-                                    val checkpointWrites = Mutex()
                                     ResearchProbeClient(port).measure(resources, profile,
                                         sharedPermits = sharedProbeBudget.takeIf { admission.count > 1 }) { probe ->
                                         observed++
@@ -538,12 +538,6 @@ class TestService : Service() {
                                                 expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION,
                                                 origin = measurementOrigin)
                                             mutableResearch.value = research.value.copy(manualProgress = progress)
-                                            if (partial.size % 8 == 0) {
-                                                val checkpoint = checkNotNull(research.value.report)
-                                                checkpointWrites.withLock {
-                                                    if (!store.write(checkpoint.copy(manualPending = progress))) throw CheckpointDiscarded()
-                                                }
-                                            }
                                         }
                                     }
                                 }
@@ -592,7 +586,7 @@ class TestService : Service() {
                         val (records, omitted) = probeEvidence()
                         recordDiagnostic(DiagnosticKind.TERMINAL, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                             stage = stats.stage.name, reason = stats.reason, planned = stats.planned, completed = stats.completed,
-                            invalid = stats.invalid, stageCounts = stats.stageCounts, replyCodes = stats.replyCodes,
+                            invalid = stats.completed, stageCounts = stats.stageCounts, replyCodes = stats.replyCodes,
                             httpCodes = observedProbes.mapNotNull(ResearchProbe::statusCode).groupingBy { it }.eachCount(),
                             probes = records, omittedProbeRecords = omitted,
                             decision = if (stats.retryable && !retry) "STOP_WORKER_BEFORE_RETRY" else "STOP_RESEARCH"))
@@ -612,7 +606,7 @@ class TestService : Service() {
                         recordDiagnostic(DiagnosticKind.TERMINAL,
                             if (error is CancellationException || error is NetworkChanged) DiagnosticCategory.ENGINE else DiagnosticCategory.EXCEPTION,
                             details.copy(pid = pid, stage = terminalStage.name, reason = reason, completed = observed,
-                                probes = records, omittedProbeRecords = omitted, exceptionType = error.javaClass.simpleName,
+                                invalid = observed, probes = records, omittedProbeRecords = omitted, exceptionType = error.javaClass.simpleName,
                                 exceptionData = "MESSAGE_WITHHELD_PRIVACY", decision = "STOP_RESEARCH",
                                 causes = error.diagnosticCauses().takeUnless { error is CancellationException || error is NetworkChanged }))
                         throw error
@@ -678,7 +672,7 @@ class TestService : Service() {
                 withContext(NonCancellable) {
                     val checkpoint = runner.current ?: initial
                     val report = checkpoint.copy(outcome = outcome,
-                        manualPending = if (initial.isManual) research.value.manualProgress ?: checkpoint.manualPending else null,
+                        manualPending = checkpoint.manualPending.takeIf { initial.isManual },
                         elapsedMs = initial.elapsedMs + SystemClock.elapsedRealtime() - startedAt,
                         issue = issue, lastTransportIssue = latestIssue ?: checkpoint.lastTransportIssue,
                         lastWorkerStopConfirmed = stoppedCleanly)

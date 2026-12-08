@@ -508,13 +508,11 @@ class LabResearchActivity : BaseActivity() {
         preparing = true
         lifecycleScope.launch {
             try {
-                val history = readHistory() ?: run {
+                readHistory() ?: run {
                     renderDependencies()
                     return@launch
                 }
-                val known = if (improve) emptyList() else compatibleResearchLeaders(history, plan)
-                val report = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(),
-                    plan.copy(priorCommands = known.takeIf { it.isNotEmpty() }))
+                val report = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(), plan)
                 if (TestService.startResearch(this@LabResearchActivity, report)) {
                     getPreferences().edit().putString("r3_last_goal_$improve", goalField.text.toString())
                         .putString("r3_last_duration_$improve", durationField.text.toString())
@@ -678,7 +676,9 @@ class LabResearchActivity : BaseActivity() {
                 val stage = resources.getStringArray(R.array.r7_research_stages)[fault.stage.ordinal]
                 ui.add(status, ui.panel(padding = 10, danger = true).apply {
                     ui.add(this, ui.label(getString(R.string.r7_research_fault, stage, fault.invalid, fault.completed, fault.planned), 14, bold = true))
-                    ui.add(this, ui.label(fault.technicalMessage, 12), 4)
+                    val explanation = if (fault.reason == "EXTERNAL_ROUTE_UNATTESTED") getString(R.string.r9_route_unattested)
+                        else fault.technicalMessage
+                    ui.add(this, ui.label(explanation, 12), 4)
                     button(R.string.r7_diagnostic_details, gap = 4) {
                         startActivity(Intent(this@LabResearchActivity, DiagnosticSessionsActivity::class.java))
                     }

@@ -28,4 +28,6 @@
     <string name="r9_archive_deleted">Архивная сессия удалена.</string>
     <string name="r9_run_diagnostics_export">Экспорт сессий исследования</string>
     <string name="r9_memory_evidence_counts">С подтверждённым маршрутом · %1$d. Локальные записи без доказательств маршрута · %2$d.</string>
+    <string name="r9_route_unattested">Внешний маршрут не подтверждён. Пробы доступны в диагностике.</string>
+    <string name="r9_raw_probe_progress">Получено проб %1$d из %2$d. Достоверность проверяется.</string>
 </resources>

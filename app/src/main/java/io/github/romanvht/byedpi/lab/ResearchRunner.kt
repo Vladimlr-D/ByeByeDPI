@@ -15,6 +15,7 @@ internal class ResearchRunner(
     private val pauseRequested: () -> Boolean = { false },
     private val runRouteControl: Boolean = false,
     private val recoverTransport: (suspend (ResearchTransportIssue) -> Unit)? = null,
+    private val currentMeasurementOrigin: ResearchMeasurementOrigin? = null,
 ) {
     var current: ResearchReport? = null
         private set
@@ -37,6 +38,9 @@ internal class ResearchRunner(
         val staged = checkpoint.algorithmVersion >= ResearchReport.STRATIFIED_ALGORITHM && plan.stopRules != null
         val screen = plan.profile ?: if (staged) ResearchProfile.quick.copy(repeats = 2) else ResearchProfile.quick
         val advanced = plan.profile ?: ResearchProfile.precise
+        fun belongsToCurrentEvidence(measurement: ResearchMeasurement): Boolean =
+            currentMeasurementOrigin == null || measurement.origin == currentMeasurementOrigin &&
+                measurement.routeEvidence(report) != null && measurement.scoringVersion == ADAPTIVE_SCORING_VERSION
 
         suspend fun reserveBatch(profile: ResearchProfile, resources: List<ResearchResource>) {
                 currentCoroutineContext().ensureActive()
@@ -57,7 +61,7 @@ internal class ResearchRunner(
         }
 
         suspend fun checkpointFault(fault: ResearchBatchFault) {
-                report = report.copy(lastTransportIssue = fault.issue, manualPending = null, elapsedMs = initialElapsed + now() - started)
+                report = report.copy(lastTransportIssue = fault.issue, elapsedMs = initialElapsed + now() - started)
                 current = report
                 save(report)
         }
@@ -72,6 +76,14 @@ internal class ResearchRunner(
                 }
             }
             val result = measured.copy(expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION)
+            if (currentMeasurementOrigin != null && (!belongsToCurrentEvidence(result) ||
+                    result.evidenceOutcomes(report).any { it == EvidenceOutcome.INVALID } || result.probes.isEmpty())) {
+                val issue = ResearchTransportIssue(ResearchPathStage.CONTEXT, "MEASUREMENT_EVIDENCE_REJECTED",
+                    result.total, result.total, resources.size * profile.repeats, retryable = false)
+                val fault = ResearchBatchFault(issue)
+                checkpointFault(fault)
+                throw fault
+            }
             report = report.copy(measurements = report.measurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
             current = report
             save(report)
@@ -106,7 +118,7 @@ internal class ResearchRunner(
             resources: List<ResearchResource> = plan.resources,
         ): ResearchMeasurement? = report.measurements.lastOrNull {
             it.command == candidate.args.original && it.profile == profile && it.phase == phase && it.generation == generation &&
-                (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID)
+                belongsToCurrentEvidence(it) && (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID)
         }?.takeIf { it.expectedResources == null || it.expectedResources == resources }
 
         suspend fun cached(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
@@ -174,7 +186,7 @@ internal class ResearchRunner(
         suspend fun validate(candidate: Candidate, profile: ResearchProfile, generation: Int): List<ResearchMeasurement> {
             val validations = report.measurements.filter { it.phase == ResearchPhase.VALIDATION &&
                 it.command == candidate.args.original && it.generation == generation && it.profile == profile &&
-                    (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID) }.toMutableList()
+                    belongsToCurrentEvidence(it) && (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID) }.toMutableList()
             repeat((2 - validations.size).coerceAtLeast(0)) {
                 val result = record(candidate, profile, ResearchPhase.VALIDATION, generation, plan.resources)
                 if (!verifyImprovement || report.assessment(result).validity == MeasurementValidity.VALID) {
@@ -195,7 +207,9 @@ internal class ResearchRunner(
                 }
                 return ResearchOutcome.MANUAL_COMPLETE
             }
-            val search = AdaptiveSearch(plan, checkpoint.algorithmVersion)
+            // Until Learning Progress is independently validated, saved recommendations cannot steer production.
+            val search = AdaptiveSearch(if (currentMeasurementOrigin == null) plan else plan.copy(priorCommands = null),
+                checkpoint.algorithmVersion)
             val direct = Candidate(StrategyArguments.parse(""))
             val baseline = Candidate(StrategyArguments.parse(plan.baseline))
             if (runRouteControl) record(direct, screen, ResearchPhase.CONTROL, 0, plan.resources)
@@ -218,7 +232,7 @@ internal class ResearchRunner(
             while (true) {
                 currentCoroutineContext().ensureActive()
                 if (pauseRequested()) return ResearchOutcome.PAUSED
-                val older = report.measurements.filter { it.generation < generation }
+                val older = report.measurements.filter { it.generation < generation && belongsToCurrentEvidence(it) }
                 val candidates = search.generation(generation, older, report::assessment)
                 if (candidates.isEmpty()) {
                     dryGenerations++

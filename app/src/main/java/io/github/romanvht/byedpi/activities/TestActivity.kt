@@ -289,17 +289,23 @@ class TestActivity : BaseActivity() {
         }
         ui.add(resultBox, ui.label(getText(status), bold = true))
         ui.add(resultBox, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 2)
+        if (report.lastTransportIssue?.reason == "EXTERNAL_ROUTE_UNATTESTED") {
+            ui.add(resultBox, ui.label(getText(R.string.r9_route_unattested), 13, R.color.lab_muted), 4)
+        }
         val results = report.measurements + listOfNotNull(draft)
         if (results.isEmpty() && !active) ui.add(resultBox, ui.label(getText(R.string.r3_manual_no_probes), 13), 4)
         for (row in results) {
             val card = ui.panel()
             val expected = report.plan.resources.size * row.profile.repeats
             ui.add(card, ui.label(row.command, 13, bold = true).apply { typeface = Typeface.MONOSPACE })
-            ui.add(card, ui.label(getString(R.string.r3_manual_results, row.total, expected, row.successes), 13), 5)
             val assessment = report.assessment(row)
-            if (assessment.optionalServiceProbes > 0) ui.add(card, ui.label(getString(R.string.r8_morphe_optional_probes,
-                assessment.successfulOptionalServiceProbes, assessment.optionalServiceProbes), 12, R.color.lab_muted), 2)
+            val label = if (row.origin != null && assessment.validity != MeasurementValidity.VALID)
+                getString(R.string.r9_raw_probe_progress, row.total, expected)
+            else getString(R.string.r3_manual_results, row.total, expected, row.successes)
+            ui.add(card, ui.label(label, 13), 5)
             if (assessment.validity == MeasurementValidity.VALID) {
+                if (assessment.optionalServiceProbes > 0) ui.add(card, ui.label(getString(R.string.r8_morphe_optional_probes,
+                    assessment.successfulOptionalServiceProbes, assessment.optionalServiceProbes), 12, R.color.lab_muted), 2)
                 val stability = assessment.stability?.let(::localizedResearchPercent).orEmpty()
                 val availability = assessment.availability?.let(::localizedResearchPercent).orEmpty()
                 ui.add(card, ui.label(getString(R.string.r5_manual_scoring, stability, availability), 12, R.color.lab_muted), 2)

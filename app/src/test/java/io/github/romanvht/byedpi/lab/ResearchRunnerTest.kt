@@ -54,6 +54,25 @@ class ResearchRunnerTest {
         assertEquals(1, saved.last().measurements.size)
     }
 
+    @Test fun unattestedHttpSuccessIsDiagnosticOnlyInAutomaticAndManualRuns() = runBlocking {
+        fun id() = java.util.UUID.randomUUID().toString()
+        val origin = ResearchMeasurementOrigin(1836, "abcdef0", id())
+        for (manual in listOf(false, true)) {
+            val saved = mutableListOf<ResearchReport>()
+            val initial = report().copy(plan = plan.copy(manualCommands = listOf("-s2").takeIf { manual }))
+            val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                    resources.map { ResearchProbe(it.url, it.category, 3, true, statusCode = 200) }, "applied", 100,
+                    workerTask = ResearchWorkerTask(initial.id, id(), id(), id()), origin = origin)
+            }, { saved.add(it) }, currentMeasurementOrigin = origin)
+            val fault = runCatching { runner.run(initial) }.exceptionOrNull() as ResearchBatchFault
+            assertEquals("MEASUREMENT_EVIDENCE_REJECTED", fault.issue.reason)
+            assertEquals(1, fault.issue.invalid)
+            assertTrue(saved.all { it.measurements.isEmpty() })
+            assertEquals(0, saved.last().probesUsed)
+        }
+    }
+
     @Test fun searchesBeyondTwoGenerationsAndStopsAtProbeBudget() = runBlocking {
         var clock = 0L
         val runner = runner({ clock }, { _, _ -> clock += 50; false })
