@@ -11,10 +11,13 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.util.UUID
+import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 class BenchmarkProtocolTest {
     @get:Rule val folder = TemporaryFolder()
@@ -88,6 +91,18 @@ class BenchmarkProtocolTest {
         assertTrue(BenchmarkReport.verify(packed))
         assertFalse(BenchmarkReport.verify(packed.copyOf(packed.size / 2)))
         assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(result, compact = true)))
+        fun repack(tamper: String): ByteArray = ByteArrayOutputStream().also { bytes ->
+            ZipOutputStream(bytes).use { zip ->
+                readArchive(packed).forEach { (name, data) ->
+                    val path = if (tamper == "path" && name == "summary.json") "../summary.json" else name
+                    zip.putNextEntry(ZipEntry(path))
+                    zip.write((if (tamper == "payload" && name == "summary.json") "$data " else data).toByteArray())
+                    zip.closeEntry()
+                }
+            }
+        }.toByteArray()
+        assertFalse(BenchmarkReport.verify(repack("path")))
+        assertFalse(BenchmarkReport.verify(repack("payload")))
     }
 
     @Test fun wrongOracleFailsAndBlocksDependentsWhileIndependentStepsStillRun() = runBlocking {
@@ -115,6 +130,15 @@ class BenchmarkProtocolTest {
         assertEquals(setOf("step-1", "step-2"), result.selectedStepIds)
         assertTrue(result.raw.isEmpty())
         assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(result)))
+        val doq = live.scenario.copy(steps = listOf(
+            BenchmarkStep("quic", BenchmarkCapability.DOQ.id, 1, JsonObject(), 20, emptyList()),
+            BenchmarkStep("dependent", BenchmarkCapability.REPORT.id, 1, JsonObject(), 20, listOf("quic")),
+        ))
+        val blocked = runner().run(BenchmarkScenarioCodec.decode(benchmarkJson.toJson(doq).byteInputStream()),
+            build, disk, BenchmarkControl())
+        assertEquals(listOf(Verdict.BLOCKED, Verdict.BLOCKED), blocked.results.map { it.status })
+        assertEquals(listOf("DOQ_TRANSPORT_UNAVAILABLE", "PREREQUISITE_NOT_PASSED"), blocked.results.map { it.reasonCode })
+        assertTrue(blocked.raw.isEmpty())
     }
 
     @Test fun pauseStopsAtBoundaryAndCancellationKeepsTheAttempt() = runBlocking {

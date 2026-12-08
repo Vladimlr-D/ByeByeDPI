@@ -4,12 +4,14 @@
 import argparse
 import csv
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
+SPEC = DOCS / "updates/NE-R9-001-006/NetEvolve_R9_Consolidated_v1.6.1.md"
 REGISTER_FIELDS = ("Set", "ID", "Criterion", "RequiredEvidence", "implementationStatus",
                    "evidenceStatus", "Mapping", "EvidenceOrNext")
 IMPLEMENTATION = {"COMPLETE", "PARTIAL", "NOT_IMPLEMENTED", "BLOCKED", "UNKNOWN"}
@@ -62,7 +64,9 @@ def check():
     gates = read_table("R9_RELEASE_GATES.tsv", ("Gate", "Status", "EvidenceOrBlocker"), "Gate")
     require(len(original) == 402 and set(current) == set(original), "The original 402 IDs must remain traceable")
     core = {key for key, row in original.items() if row["Set"] == "CORE"}
-    require(len(core) == 85 and core == {key for key, row in current.items() if row["Set"] == "CORE"},
+    expected_core = set(re.findall(
+        r"^\| (R[89]-(?:\d{3}|VIS|REL)-\d{2}) \|", SPEC.read_text(encoding="utf-8"), re.MULTILINE))
+    require(len(expected_core) == 85 and core == expected_core == {key for key, row in current.items() if row["Set"] == "CORE"},
             "The original 85 core IDs must remain active")
     trace = {key for key, row in current.items() if row["Set"] == "TRACE_ONLY"}
     counted = set(current) - trace
