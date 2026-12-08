@@ -1,5 +1,9 @@
 # Работа над NetEvolve
 
+## NetEvolve R9
+
+Актуальная ветка `netevolve/round9`. Начать с [R9_RESUME](docs/R9_RESUME.md), [R9_PROGRESS](docs/R9_PROGRESS.md), [R9_ACCEPTANCE](docs/R9_ACCEPTANCE.tsv) и [ТЗ v1.6.1](docs/updates/NE-R9-001-006/NetEvolve_R9_Consolidated_v1.6.1.md). Проверить стабильность и сохранность данных на Huawei перед внешними испытаниями и масштабированием. Исторический [снимок G0](docs/R9_G0.tsv) сохраняет исходные статусы и знаменатели.
+
 ## NetEvolve R8
 
 Актуальная ветка `netevolve/round8`. Начать с [точки продолжения](docs/R8_RESUME.md), [отчёта](docs/R8_PROGRESS.md), [матрицы критериев](docs/R8_ACCEPTANCE.tsv) и [ТЗ v1.5.0](docs/updates/NE-R8-001-015/NetEvolve_R8_Consolidated.md). Сохранять утверждённые эталоны R5/R6/R7 и доказательства предыдущих раундов. Внешний тракт на одном исполнителе подтверждается до масштабирования.

@@ -1,0 +1,25 @@
+ScreenOrRoute	Entry	Source	DeveloperEvidence	DeviceEvidence
+LabDashboardActivity	Android manifest or own intent factory	app/src/main/java/io/github/romanvht/byedpi/activities/LabDashboardActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+DnsBenchmarkActivity	Android manifest or own intent factory	app/src/main/java/io/github/romanvht/byedpi/activities/DnsBenchmarkActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+DiagnosticSessionsActivity	LabDashboardActivity.kt:578 · LabResearchActivity.kt:307 · LabResearchActivity.kt:665	app/src/main/java/io/github/romanvht/byedpi/activities/DiagnosticSessionsActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+AppBenchmarkActivity	LabDashboardActivity.kt:557	app/src/main/java/io/github/romanvht/byedpi/activities/AppBenchmarkActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+AdaptiveMemoryActivity	LabDashboardActivity.kt:560	app/src/main/java/io/github/romanvht/byedpi/activities/AdaptiveMemoryActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+GuideActivity	Android manifest or own intent factory	app/src/main/java/io/github/romanvht/byedpi/activities/GuideActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+ConnectionAnalyticsActivity	LabDashboardActivity.kt:318	app/src/main/java/io/github/romanvht/byedpi/activities/ConnectionAnalyticsActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+DataManagerActivity	LabDashboardActivity.kt:554	app/src/main/java/io/github/romanvht/byedpi/activities/DataManagerActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+LabResearchActivity	LabDashboardActivity.kt:531 · StrategyLibraryActivity.kt:376 · Выбор «Создание» либо «Улучшение» в Лаборатории, «Открыть исследование» в карточке	app/src/main/java/io/github/romanvht/byedpi/activities/LabResearchActivity.kt	Robolectric bothResearchRoutes	NOT_RUN
+ConnectionControlsActivity	LabDashboardActivity.kt:592	app/src/main/java/io/github/romanvht/byedpi/activities/ConnectionControlsActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+ToolsDetailsActivity	LabDashboardActivity.kt:563 · LabDashboardActivity.kt:595	app/src/main/java/io/github/romanvht/byedpi/activities/ToolsDetailsActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+StrategyLibraryActivity	LabDashboardActivity.kt:352 · LabDashboardActivity.kt:416	app/src/main/java/io/github/romanvht/byedpi/activities/StrategyLibraryActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+NetworkDiagnosticsActivity	LabDashboardActivity.kt:566	app/src/main/java/io/github/romanvht/byedpi/activities/NetworkDiagnosticsActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+MainActivity	Android manifest or own intent factory	app/src/main/java/io/github/romanvht/byedpi/activities/MainActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+ToggleActivity	Android manifest or own intent factory	app/src/main/java/io/github/romanvht/byedpi/activities/ToggleActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+SettingsActivity	LabDashboardActivity.kt:525 · LabDashboardActivity.kt:845 · LabResearchActivity.kt:232 · MainActivity.kt:202 · MainActivity.kt:214 · MainActivity.kt:224 · TestActivity.kt:194	app/src/main/java/io/github/romanvht/byedpi/activities/SettingsActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+FileActivity	MainActivity.kt:284 · SettingsActivity.kt:203	app/src/main/java/io/github/romanvht/byedpi/activities/FileActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+TestActivity	LabDashboardActivity.kt:516 · MainActivity.kt:220	app/src/main/java/io/github/romanvht/byedpi/activities/TestActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+TestSettingsActivity	LabDashboardActivity.kt:525 · LabResearchActivity.kt:232 · MainActivity.kt:224 · TestActivity.kt:194	app/src/main/java/io/github/romanvht/byedpi/activities/TestSettingsActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+Главная	Нижняя навигация	LabDashboardActivity.selectSection	Robolectric	NOT_RUN
+Лаборатория	Нижняя навигация	LabDashboardActivity.selectSection	Robolectric	NOT_RUN
+DNS	Нижняя навигация	LabDashboardActivity.selectSection	Robolectric	NOT_RUN
+Белые списки	Нижняя навигация	LabDashboardActivity.selectSection	Robolectric	NOT_RUN
+Инструменты	Нижняя навигация	LabDashboardActivity.selectSection	Robolectric	NOT_RUN
