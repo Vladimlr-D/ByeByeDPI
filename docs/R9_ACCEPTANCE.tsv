@@ -401,3 +401,5 @@ HIST	NE-R3-008	Управление данными, хранение и безо
 HIST	NE-R3-009	Системная тема по умолчанию	Исходные условия приёмки	UNKNOWN	NOT_RUN	docs/updates/NE-R3-001-011/NetEvolve_Round3.md	Сверить действующие условия с более поздними уточнениями; ID сохранить.
 HIST	NE-R3-010	Smart Laboratory для создания и улучшения	Исходные условия приёмки	UNKNOWN	NOT_RUN	docs/updates/NE-R3-001-011/NetEvolve_Round3.md	Сверить действующие условия с более поздними уточнениями; ID сохранить.
 HIST	NE-R3-011	HTML-каталог как обязательный визуальный эталон всего приложения	Исходные условия приёмки	UNKNOWN	NOT_RUN	docs/updates/NE-R3-001-011/NetEvolve_Round3.md	Сверить действующие условия с более поздними уточнениями; ID сохранить.
+R10_P1	R10-UI-01	Компактная панель настроек DNS Benchmark по dnsbench, дизайн NetEvolve и 31/69	DEVELOPER/MANUAL	NOT_IMPLEMENTED	NOT_RUN	REQUIREMENTS.md · R10 P1	Зарегистрировано. Реализация после приоритетного блока N.A.E.
+R10_P1	R10-UI-02	Четыре общих двухколоночных ряда восьми инструментов, полноширинные Центр, отчёты и остановка	DEVELOPER/MANUAL	NOT_IMPLEMENTED	NOT_RUN	REQUIREMENTS.md · R10 P1	Зарегистрировано. Реализация после приоритетного блока N.A.E.

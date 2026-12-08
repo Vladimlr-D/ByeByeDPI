@@ -41,7 +41,7 @@ def measure(rows, before):
     implemented = Counter(row["implementationStatus"] for row in rows)
     evidence = Counter(row["evidenceStatus"] for row in rows)
     done = implemented["COMPLETE"]
-    before_open = [row for row in rows if before[row["ID"]]["implementationStatus"] != "COMPLETE"]
+    before_open = [row for row in rows if row["ID"] in before and before[row["ID"]]["implementationStatus"] != "COMPLETE"]
     return {
         "total": total,
         "implementation": dict(sorted(implemented.items())),
@@ -52,6 +52,7 @@ def measure(rows, before):
         "target": (99 * total + 99) // 100,
         "g0Backlog": len(before_open),
         "g0BacklogCompleted": sum(row["implementationStatus"] == "COMPLETE" for row in before_open),
+        "newSinceG0": sum(row["ID"] not in before for row in rows),
     }
 
 
@@ -62,7 +63,12 @@ def check():
                          ("HistoricalId", "CountedIn", "Decision", "PreservedConditions", "NormativeSource"),
                          "HistoricalId")
     gates = read_table("R9_RELEASE_GATES.tsv", ("Gate", "Status", "EvidenceOrBlocker"), "Gate")
-    require(len(original) == 402 and set(current) == set(original), "The original 402 IDs must remain traceable")
+    additions = set(re.findall(r"^\| (R10-UI-\d{2}) \| P1 \|",
+                               (ROOT / "REQUIREMENTS.md").read_text(encoding="utf-8"), re.MULTILINE))
+    require(len(original) == 402 and set(current) == set(original) | additions,
+            "The original 402 IDs and approved R10 additions must remain traceable")
+    require(not (set(original) & additions) and all(current[key]["Set"] == "R10_P1" for key in additions),
+            "Approved R10 additions must be distinct and counted once")
     core = {key for key, row in original.items() if row["Set"] == "CORE"}
     expected_core = set(re.findall(
         r"^\| (R[89]-(?:\d{3}|VIS|REL)-\d{2}) \|", SPEC.read_text(encoding="utf-8"), re.MULTILINE))
@@ -70,9 +76,9 @@ def check():
             "The original 85 core IDs must remain active")
     trace = {key for key, row in current.items() if row["Set"] == "TRACE_ONLY"}
     counted = set(current) - trace
-    require(trace == set(aliases) and len(counted) == 397, "The canonical 397 and explicit supersessions must agree")
+    require(trace == set(aliases) and len(counted) == 397 + len(additions), "The canonical 397 and explicit supersessions must agree")
     for key, row in current.items():
-        require(row["Set"] in {"CORE", "HIST", "TRACE_ONLY"}, f"{key}: invalid register set")
+        require(row["Set"] in {"CORE", "HIST", "TRACE_ONLY", "R10_P1"}, f"{key}: invalid register set")
         require(row["Criterion"].strip() and row["Mapping"].strip() and row["EvidenceOrNext"].strip(),
                 f"{key}: missing contract, mapping or evidence/next step")
         require(row["implementationStatus"] in IMPLEMENTATION and row["evidenceStatus"] in EVIDENCE,
