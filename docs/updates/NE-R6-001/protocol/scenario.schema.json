@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NetEvolve Test Scenario v1",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "scenarioId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "profile": {
+      "enum": [
+        "quick",
+        "standard",
+        "full",
+        "load",
+        "regression",
+        "custom"
+      ]
+    },
+    "isolation": {
+      "const": true
+    },
+    "writeToAdaptiveMemory": {
+      "const": false
+    },
+    "budgets": {
+      "type": "object",
+      "properties": {
+        "maxDurationSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 28800
+        },
+        "maxProbes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "maxTrafficBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 268435456
+        },
+        "maxReportBytes": {
+          "type": "integer",
+          "minimum": 4096,
+          "maximum": 268435456
+        }
+      },
+      "required": [
+        "maxDurationSeconds",
+        "maxProbes",
+        "maxTrafficBytes",
+        "maxReportBytes"
+      ],
+      "additionalProperties": false
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "action": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "actionVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "params": {
+            "type": "object",
+            "maxProperties": 64
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          },
+          "dependsOn": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+            },
+            "minItems": 0,
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "actionVersion",
+          "params",
+          "timeoutSeconds"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 500
+    },
+    "report": {
+      "type": "object",
+      "properties": {
+        "rawMeasurements": {
+          "type": "boolean"
+        },
+        "metrics": {
+          "type": "boolean"
+        },
+        "logs": {
+          "type": "boolean"
+        },
+        "exceptions": {
+          "type": "boolean"
+        },
+        "screenshots": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rawMeasurements",
+        "metrics",
+        "logs",
+        "exceptions",
+        "screenshots"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "scenarioId",
+    "revision",
+    "name",
+    "profile",
+    "isolation",
+    "writeToAdaptiveMemory",
+    "budgets",
+    "steps",
+    "report"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,242 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NetEvolve Capability Registry v1",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "registryVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "build": {
+      "type": "object",
+      "properties": {
+        "versionName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "versionCode": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        },
+        "apkSha256": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "coreVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        },
+        "scoringVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        },
+        "memoryVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "versionName",
+        "versionCode",
+        "commit",
+        "apkSha256",
+        "coreVersion",
+        "scoringVersion",
+        "memoryVersion"
+      ],
+      "additionalProperties": false
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "actionVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "supported": {
+            "type": "boolean"
+          },
+          "unavailableReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          },
+          "evidenceLevel": {
+            "enum": [
+              "FIXTURE",
+              "INTEGRATION",
+              "LIVE",
+              "MANUAL",
+              "DEVELOPER"
+            ]
+          },
+          "safetyClass": {
+            "enum": [
+              "SANDBOX_ONLY",
+              "LIVE_READ_ONLY",
+              "RUNTIME_CONSENT",
+              "MANUAL",
+              "EXTERNAL"
+            ]
+          },
+          "paramsSchema": {
+            "type": "object"
+          },
+          "fixtureIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+            },
+            "minItems": 0,
+            "maxItems": 100000
+          },
+          "testIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+            },
+            "minItems": 0,
+            "maxItems": 100000
+          },
+          "criterionIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+            },
+            "minItems": 0,
+            "maxItems": 100000
+          },
+          "prerequisites": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "minItems": 0,
+            "maxItems": 100000
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "maxDurationSeconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 28800
+              },
+              "maxProbes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100000
+              },
+              "maxTrafficBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 268435456
+              },
+              "maxReportBytes": {
+                "type": "integer",
+                "minimum": 4096,
+                "maximum": 268435456
+              }
+            },
+            "required": [
+              "maxDurationSeconds",
+              "maxProbes",
+              "maxTrafficBytes",
+              "maxReportBytes"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "actionVersion",
+          "supported",
+          "unavailableReason",
+          "evidenceLevel",
+          "safetyClass",
+          "paramsSchema",
+          "fixtureIds",
+          "testIds",
+          "criterionIds",
+          "prerequisites",
+          "limits"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "supported": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "unavailableReason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              }
+            }
+          }
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 10000
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "registryVersion",
+    "build",
+    "actions"
+  ],
+  "additionalProperties": false
+}

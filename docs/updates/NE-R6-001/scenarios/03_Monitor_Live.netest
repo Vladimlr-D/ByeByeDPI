@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "r6-monitor-live-v1",
+  "revision": 1,
+  "name": "R6 — мониторинг выбранной стратегии и Morphe",
+  "profile": "custom",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 720,
+    "maxProbes": 500,
+    "maxTrafficBytes": 16777216,
+    "maxReportBytes": 16777216
+  },
+  "steps": [
+    {
+      "id": "T001",
+      "action": "monitor.verify_route",
+      "actionVersion": 1,
+      "params": {
+        "profileId": "selected-strategy"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": []
+    },
+    {
+      "id": "T002",
+      "action": "monitor.collect",
+      "actionVersion": 1,
+      "params": {
+        "profileId": "selected-strategy",
+        "durationSeconds": 180
+      },
+      "timeoutSeconds": 240,
+      "dependsOn": [
+        "T001"
+      ]
+    },
+    {
+      "id": "T003",
+      "action": "manual.morphe_observe",
+      "actionVersion": 1,
+      "params": {
+        "durationSeconds": 180,
+        "collectMonitor": true
+      },
+      "timeoutSeconds": 300,
+      "dependsOn": [
+        "T001"
+      ]
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

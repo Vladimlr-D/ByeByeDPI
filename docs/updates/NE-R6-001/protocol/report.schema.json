@@ -1,0 +1,708 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NetEvolve report summary v1",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+    },
+    "runStatus": {
+      "enum": [
+        "completed",
+        "aborted",
+        "error",
+        "interrupted"
+      ]
+    },
+    "partial": {
+      "type": "boolean"
+    },
+    "scenarioHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "effectivePlanHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "capabilitiesHash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "build": {
+      "type": "object",
+      "properties": {
+        "versionName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "versionCode": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        },
+        "apkSha256": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "coreVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        },
+        "scoringVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        },
+        "memoryVersion": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "versionName",
+        "versionCode",
+        "commit",
+        "apkSha256",
+        "coreVersion",
+        "scoringVersion",
+        "memoryVersion"
+      ],
+      "additionalProperties": false
+    },
+    "startedAtUtc": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "endedAtUtc": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 4096
+    },
+    "contexts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "contextId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "networkType": {
+            "enum": [
+              "wifi",
+              "mobile",
+              "offline",
+              "other",
+              "unknown"
+            ]
+          },
+          "operatorAlias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          },
+          "routeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          },
+          "strategyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          },
+          "profileId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          },
+          "catalogVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          },
+          "verifiedRoute": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "contextId",
+          "networkType",
+          "operatorAlias",
+          "routeId",
+          "strategyId",
+          "profileId",
+          "catalogVersion",
+          "verifiedRoute"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 100000
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "planned": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "PASS": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "FAIL": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "BLOCKED": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "SKIPPED": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "ABORTED": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        }
+      },
+      "required": [
+        "planned",
+        "PASS",
+        "FAIL",
+        "BLOCKED",
+        "SKIPPED",
+        "ABORTED"
+      ],
+      "additionalProperties": false
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "stepId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "action": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "actionVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "BLOCKED",
+              "SKIPPED",
+              "ABORTED"
+            ]
+          },
+          "contextId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 28800000
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "attemptId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                },
+                "status": {
+                  "enum": [
+                    "PASS",
+                    "FAIL",
+                    "BLOCKED",
+                    "SKIPPED",
+                    "ABORTED"
+                  ]
+                },
+                "durationMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 28800000
+                },
+                "reasonCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 4096
+                },
+                "evidence": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096
+                      },
+                      "recordId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 4096
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "recordId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 0,
+                  "maxItems": 100000
+                },
+                "assertions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "testId": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                      },
+                      "testVersion": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 65535
+                      },
+                      "status": {
+                        "enum": [
+                          "PASS",
+                          "FAIL",
+                          "BLOCKED",
+                          "SKIPPED",
+                          "ABORTED"
+                        ]
+                      },
+                      "level": {
+                        "enum": [
+                          "FIXTURE",
+                          "INTEGRATION",
+                          "LIVE",
+                          "MANUAL",
+                          "DEVELOPER"
+                        ]
+                      },
+                      "expected": {},
+                      "actual": {},
+                      "reasonCode": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 4096
+                      },
+                      "evidence": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4096
+                            },
+                            "recordId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "maxLength": 4096
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "recordId"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 0,
+                        "maxItems": 100000
+                      },
+                      "required": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "testId",
+                      "testVersion",
+                      "status",
+                      "level",
+                      "expected",
+                      "actual",
+                      "reasonCode",
+                      "evidence",
+                      "required"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "PASS"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "evidence": {
+                              "minItems": 1
+                            }
+                          }
+                        },
+                        "else": {
+                          "properties": {
+                            "reasonCode": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 4096
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "minItems": 0,
+                  "maxItems": 100000
+                }
+              },
+              "required": [
+                "attemptId",
+                "status",
+                "durationMs",
+                "reasonCode",
+                "evidence",
+                "assertions"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 100000
+          },
+          "assertions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "testId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+                },
+                "testVersion": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "status": {
+                  "enum": [
+                    "PASS",
+                    "FAIL",
+                    "BLOCKED",
+                    "SKIPPED",
+                    "ABORTED"
+                  ]
+                },
+                "level": {
+                  "enum": [
+                    "FIXTURE",
+                    "INTEGRATION",
+                    "LIVE",
+                    "MANUAL",
+                    "DEVELOPER"
+                  ]
+                },
+                "expected": {},
+                "actual": {},
+                "reasonCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 4096
+                },
+                "evidence": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096
+                      },
+                      "recordId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 4096
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "recordId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 0,
+                  "maxItems": 100000
+                },
+                "required": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "testId",
+                "testVersion",
+                "status",
+                "level",
+                "expected",
+                "actual",
+                "reasonCode",
+                "evidence",
+                "required"
+              ],
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "status": {
+                        "const": "PASS"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "evidence": {
+                        "minItems": 1
+                      }
+                    }
+                  },
+                  "else": {
+                    "properties": {
+                      "reasonCode": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "minItems": 0,
+            "maxItems": 100000
+          }
+        },
+        "required": [
+          "stepId",
+          "action",
+          "actionVersion",
+          "status",
+          "contextId",
+          "reasonCode",
+          "durationMs",
+          "attempts",
+          "assertions"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "PASS"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "assertions": {
+                  "minItems": 1
+                },
+                "attempts": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "reasonCode": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              }
+            }
+          }
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 100000
+    },
+    "metrics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "metricId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "missingReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "metricId",
+          "value",
+          "unit",
+          "source",
+          "scope",
+          "missingReason"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 100000
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096
+      },
+      "minItems": 0,
+      "maxItems": 100000
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "runId",
+    "runStatus",
+    "partial",
+    "scenarioHash",
+    "effectivePlanHash",
+    "capabilitiesHash",
+    "build",
+    "startedAtUtc",
+    "endedAtUtc",
+    "contexts",
+    "counts",
+    "results",
+    "metrics",
+    "warnings"
+  ],
+  "additionalProperties": false
+}

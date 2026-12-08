@@ -1,0 +1,27 @@
+{
+  "fixtureId": "scoring-invalid-01",
+  "version": 1,
+  "description": "Инфраструктурный сбой до маршрутизации, не отказ стратегии.",
+  "validCycle": false,
+  "resources": [
+    {
+      "id": "R1",
+      "probes": [
+        {
+          "status": "infrastructure_error",
+          "latencyMs": null,
+          "reason": "isolated_listener_unreachable"
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "stabilityPercent": null,
+    "availabilityPercent": null,
+    "probeSuccessPercent": null,
+    "p50Ms": null,
+    "p95Ms": null,
+    "learningEligible": false
+  },
+  "note": "Сырые счётчики попыток сохранять отдельно, не выдавать invalid за 0%."
+}

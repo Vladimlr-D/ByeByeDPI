@@ -1,0 +1,86 @@
+ID	Requirement	Priority	Criterion	Evidence_required	Status	Actual_evidence
+R5-DNS-UI	NE-R5-001	P1	Три точных изображения: широкая 31/69 и узкая сворачиваемая; 8 сочетаний/системная тема	Скриншоты каждого состояния и сопоставление	TODO	
+R5-DNS-HEADER	NE-R5-001	P1	Header, логотип, назад, тема, история без прерывания	Навигация и тест в процессе	TODO	
+R5-DNS-PRESET	NE-R5-001	P1	Четыре действительных пресета без выдуманных параметров	Снимок конфигурации и сравнение с источником	TODO	
+R5-DNS-FILTER	NE-R5-001	P1	IPv4/IPv6, протоколы, категории, первый адрес/крупные, поиск	Выбранные адреса до/после фильтра	TODO	
+R5-DNS-TRANSPORT	NE-R5-001	P1	UDP/TCP/DoT/DoH/DoQ фактически соответствуют транспорту; отсутствие DoQ честно, R4 долг открыт	Проверка фактического транспорта, DoQ integration или BLOCKED	TODO	
+R5-DNS-GROUP	NE-R5-001	P1	Чекбоксы все/часть/нет, раскрытие и счётчик	UI/состояние выбора	TODO	
+R5-DNS-CUSTOM	NE-R5-001	P1	Добавление, редактирование и проверка резолвера	Валидные/невалидные endpoints, сохранность	TODO	
+R5-DNS-PARAMS	NE-R5-001	P1	Редактор доменов/типов, повторы/timeout/parallel/warmup	Проверка snapshot; 1800+180 для исследовательского	TODO	
+R5-DNS-STATE	NE-R5-001	P1	Старт, стоп, сброс без гонок и удаления истории	Lifecycle tests, отмена и повтор	TODO	
+R5-DNS-KPI	NE-R5-001	P1	Все 4 KPI и реальные счётчики, нет измерений !=0	Fixture и реальный тест	TODO	
+R5-DNS-PLOT	NE-R5-001	P1	log x, P50/P95, точки, тайм-ауты отдельно	Числовые fixtures + визуал	TODO	
+R5-DNS-DETAIL	NE-R5-001	P1	Сортировка и раскрытие по доменам	UI и сверка сырых данных	TODO	
+R5-DNS-EXPORT	NE-R5-001	P1	История/CSV/JSON с фактическими параметрами	Roundtrip и просмотр	TODO	
+R5-DNS-HELP	NE-R5-001	P2	Общая справка по сложным понятиям, RU/EN	Переход и сохранение состояния	TODO	
+R5-HOME-FOLDER	NE-R5-002	P1	Inline раскрытие и сворачивание, несколько папок, меню независимо	UI test, нет перехода	TODO	
+R5-HOME-PARITY	NE-R5-002	P1	Все функции библиотеки доступны локально	Матрица операций на обоих экранах	TODO	
+R5-HOME-STRATEGY	NE-R5-002	P1	Одиночный тап выбирает, выделение и сохранение без перехода/закрытия	UI, restart, exact args/ID	TODO	
+R5-HOME-OFF	NE-R5-002	P1	VPN off: выбор не запускает VPN	Runtime state	TODO	
+R5-HOME-ON	NE-R5-002	P0	VPN on: безопасное применение, pending/active, при ошибке прежняя конфигурация	Runtime/log, negative test	TODO	
+R5-HOME-SYNC	NE-R5-002	P1	Единая база, изменения синхронны и ID/данные не потеряны	Repository test, migration	TODO	
+R5-HOME-UI	NE-R5-002	P1	Поиск, сортировка, фильтры, локальные диалоги, сохранение scroll/expanded	UI обе темы/ширины/ориентации	TODO	
+R5-HOME-ROUTE	NE-R5-002	P0	Не изменять per-app маршрутизацию при выборе	Regression test	TODO	
+R5-SCORE-CONTROL	NE-R5-003	P0	Контроль S14.39 manual vs active monitor vs Morphe, доказать фактический маршрут	Логи каждого тракта и сопоставимые сырые результаты	TODO	
+R5-SCORE-VALID	NE-R5-003	P0	Разделить валидный отказ и ошибку инфраструктуры/отмену/неполный цикл	Fixtures и fault injection	TODO	
+R5-SCORE-FORMULA	NE-R5-003	P0	Единые стабильность/доступность/успешные пробы/P50/P95	Unit fixtures, границы/размер выборки	TODO	
+R5-SCORE-GLOBAL	NE-R5-003	P0	Один модуль оценки во всех местах, включая Engine, мониторинг, библиотеку, экспорт	Аудит call sites и тест равных входов	TODO	
+R5-SCORE-CONTEXT	NE-R5-003	P0	Версия/контекст; старые несопоставимые результаты не смешивать и не обучать	Migration fixtures	TODO	
+R5-SCORE-CATEGORIES	NE-R5-003	P0	Оценка по назначению, худшая критическая категория не скрывается	Fixtures YouTube Core/Images/Video	TODO	
+R5-SCORE-LIVE	NE-R5-003	P1	Три кольца и свежесть/статус, refresh, settings, аналитика	Реальная активная сессия и выключение	TODO	
+R5-SCORE-HISTORY	NE-R5-003	P1	1ч/6ч/24ч/7д/30д, 6 KPI, график с настоящим временем/пропусками	История, single point, no data	TODO	
+R5-SCORE-PASSIVE	NE-R5-003	P1	Только реальные агрегаты, per-app при атрибуции, интенсивность != скорость	Сверка счётчиков и метаданных	TODO	
+R5-SCORE-MONITOR	NE-R5-003	P1	R4 режимы/интервалы/смена контекста/пауза/подтверждение ухудшения	Lifecycle и разные сети	TODO	
+R5-SCORE-RETENTION	NE-R5-003	P1	7d/90d, сравнение последних 5 с сопоставимой историей	TTL/агрегация и контроль	TODO	
+R5-SCORE-NO-AUTO	NE-R5-003	P0	Нет автоматического переключения; пользовательский отзыв отдельно	Отказ/ухудшение, контроль конфигурации	TODO	
+R5-RESET-BUTTON	NE-R5-004	P1	Создание/улучшение: reset отдельно во всех применимых состояниях	UI running/paused/stopped/completed/error	TODO	
+R5-RESET-CONFIRM	NE-R5-004	P1	Подтверждение и отмена без изменений	UI + снимок состояния	TODO	
+R5-RESET-CANCEL	NE-R5-004	P0	Безопасная остановка workers до атомарного сброса, нет поздних записей	Race/kill/restart tests	TODO	
+R5-RESET-KEEP	NE-R5-004	P0	Сохранить историю/стратегии/домены/настройки/оригинал/Memory/VPN	Сравнение до/после	TODO	
+R5-RESET-RESUME	NE-R5-004	P1	Pause/stop/resume не эквивалент reset	Checkpoint tests	TODO	
+R5-NAMES-FRESH	NE-R5-005	P2	6 заводских имён без Universal из коробки	Чистая установка	TODO	
+R5-NAMES-MIGRATION	NE-R5-005	P1	Миграция по ID, не трогать пользовательски изменённые, 79 записей и связи	Upgrade/idempotency test	TODO	
+R5-NAMES-EVERYWHERE	NE-R5-005	P2	Новые имена в актуальных разделах, исторические snapshots сохранены	UI и data check	TODO	
+R5-ENGINE-PARSER	NE-R5-006	P0	Структурный парсер и совместимость, дедуп без изменения смысла	Fixtures и реальный core	TODO	
+R5-ENGINE-LISTENER	NE-R5-006	P0	Готовность и маршрут одного изолированного listener, точные args	Listener counters + positive/negative controls	TODO	
+R5-ENGINE-ISOLATION	NE-R5-006	P0	Не вмешиваться в пользовательский VPN; масштабирование только после 1 worker	1/2/4/8 при наличии подтверждения, ресурсные тесты	TODO	
+R5-ENGINE-PIPELINE	NE-R5-006	P0	Весь R4 pipeline, отбор/эволюция/диверсификация/память	Интеграционные тесты и решения	TODO	
+R5-ENGINE-ORIGINAL	NE-R5-006	P0	Оригинал при улучшении неизменён, независимое сравнение, честное отсутствие улучшения	Контрольный эксперимент	TODO	
+R5-ENGINE-STOP	NE-R5-006	P0	Четыре сочетания условий time/goal; нет скрытого лимита	State machine tests	TODO	
+R5-ENGINE-CHECKPOINT	NE-R5-006	P0	Восстановление seed/RNG/queue/versions; защищённая память	Pause/stop/process death/restart	TODO	
+R5-ENGINE-CONFIRM	NE-R5-006	P0	Независимый финал; invalid не учится; критические категории	Controlled tests	TODO	
+R5-ENGINE-BENCH	NE-R5-006	P0	Сравнение old/random/adaptive на одинаковом времени и условиях	Повторяемые тесты ASARTA/T2 отдельно	TODO	
+R5-ENGINE-PROGRESS	NE-R5-006	P1	Графики/счётчики/workers/решения/кандидаты фактические	UI, данные, журнал	TODO	
+R5-ENGINE-DEFECTS	NE-R5-006	P0	TD-01/02/03/04/05/06 закрывать только с evidence	Свежий logcat и regression tests	TODO	
+R5-MEM-PROTECT	NE-R5-007	P0	Очистка истории/кэша/логов/всех файлов/TTL/reset/settings не трогает Memory	Hash/record counts до и после	TODO	
+R5-MEM-UPGRADE	NE-R5-007	P0	Сохранение при миграции ядра/приложения	Upgrade/recovery test	TODO	
+R5-MEM-CATEGORIES	NE-R5-007	P0	9 типов знаний, provenance/валидность/версии/контекст	Schema и fixtures	TODO	
+R5-MEM-UI	NE-R5-007	P1	Отдельная карточка в инструментах, реальные объёмы и состав, справка	UI обе темы/формфакторы	TODO	
+R5-MEM-RESET	NE-R5-007	P0	Отдельный сброс двойное подтверждение, backup offer, безопасная блокировка записей	Cancel/confirm/concurrency/old checkpoint	TODO	
+R5-MEM-EXPORT	NE-R5-007	P0	Локальный backup .nek, share Android, preview	Roundtrip, sharesheet	TODO	
+R5-MEM-PRIVACY	NE-R5-007	P0	Отсутствуют секреты/личные адреса/SSID/содержимое трафика	Privacy fixtures и проверка экспортных bytes	TODO	
+R5-MEM-FORMAT	NE-R5-007	P0	Версионированный data-only формат, размер/схема/целостность/опасные пути	Malformed/zip bomb/traversal/executable cases	TODO	
+R5-MEM-IMPORT	NE-R5-007	P0	Merge default, выборочный, restore, replace confirm	All modes, no silent overwrite	TODO	
+R5-MEM-DEDUP	NE-R5-007	P0	Повтор пакета не увеличивает вес/число знаний	Idempotency and provenance	TODO	
+R5-MEM-VALID	NE-R5-007	P0	Внешние знания изолированы, локальное подтверждение, cross-network hypotheses	Foreign context/invalid data test	TODO	
+R5-MEM-ATOMIC	NE-R5-007	P0	Snapshot/rollback/atomic import, low storage safe abort	Interrupted import/rollback/low storage	TODO	
+R5-MEM-INSPECT	NE-R5-007	P1	История импорта, Inspector, compact without loss of meaningful data	Provenance and compaction test	TODO	
+R5-WHITE-PARITY	NE-R5-008	P1	Сравнить точные URL/маршрут оригинала 1.1 и NetEvolve, объяснить 24 расхождения	Парный журнал каждого ресурса	TODO	
+R5-WHITE-HTTP	NE-R5-008	P1	Лёгкие запросы, fallback, 403/404/redirect/5xx различать, bounded concurrency	Controlled HTTP fixtures	TODO	
+R5-WHITE-TLS	NE-R5-008	P0	Не отключать TLS доверие глобально; неподлинный ответ не успешный	Invalid cert/MITM/portal fixtures	TODO	
+R5-WHITE-FAST	NE-R5-008	P1	C≥80% при валидных независимых ответах, A/B дополнительные; 24/24/47 fixture	Classifier tests, пороги калибровать	TODO	
+R5-WHITE-POS	NE-R5-008	P1	Наличие требует независимого подтверждения; A≥85/B≤40/C≤20 начальная эвристика	Симуляция и полевой тест или BLOCKED	TODO	
+R5-WHITE-ADAPT	NE-R5-008	P1	Спорные результаты — углубление DNS/TCP/TLS/HTTP, ограниченные retries/stop	Fault and state tests	TODO	
+R5-WHITE-INVALID	NE-R5-008	P0	Нет сети/VPN/portal/смена маршрута/ошибка — не ложный итог	Negative fixtures	TODO	
+R5-WHITE-COUNTS	NE-R5-008	P1	Прогресс отдельно от классификации, 360/360 не писать неполный без основания	UI/данные, техническая причина отдельно	TODO	
+R5-WHITE-UI	NE-R5-008	P1	Два вердикта, группы/проценты/уверенность/обоснование/детали	Визуальная приёмка обе темы	TODO	
+R5-WHITE-NET	NE-R5-008	P1	Wi-Fi и mobile, предупреждение VPN, раздельный контекст	Реальное устройство ASARTA/T2	TODO	
+R5-WHITE-HISTORY	NE-R5-008	P1	История, редактирование, пользовательская группа вне классификатора	UI/data regression	TODO	
+R5-WHITE-BG	NE-R5-008	P1	Фоновый default off, интервалы, сокращённая выборка, полное подтверждение, pause	Background/notification tests	TODO	
+R5-WHITE-CALIB	NE-R5-008	P1	Проверить пороги и зависимые инфраструктуры, не выдавать симуляцию за факт	Отчёт controlled/physical отдельно	TODO	
+R5-CARRY	Cross-cutting	P0	Все 77 R4 критериев сохранены, переопределения явны	Сводная матрица R4+R5	TODO	
+R5-BUILD	Cross-cutting	P0	Фактические HEAD/branch/versionCode/signature/ABI/APK SHA256	Build artifacts и git	TODO	
+R5-DEVICE	Cross-cutting	P0	Физическая приёмка HUAWEI ASARTA/T2, отдельно от эмулятора	Отчёт пользователя/устройства или BLOCKED	TODO	
+R5-UPGRADE	Cross-cutting	P0	Обновление с сохранением всех пользовательских данных	Upgrade regression	TODO	
+R5-DESIGN	Cross-cutting	P0	Сопоставить затронутые экраны с R5 и неизменённые R4/R3	Скриншоты, матрица	TODO	
+R5-GUIDE	Cross-cutting	P1	Единая документация и контекстная помощь фактическим функциям	Build validation + UI	TODO	
