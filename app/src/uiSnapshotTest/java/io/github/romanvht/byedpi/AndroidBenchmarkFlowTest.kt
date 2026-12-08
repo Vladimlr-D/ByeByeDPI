@@ -134,7 +134,23 @@ class AndroidBenchmarkFlowTest {
         val checkpointArchive = BenchmarkReport.archive(checkedCheckpoint)
         assertTrue(BenchmarkReport.verify(checkpointArchive))
         File(out, "host-r9-checkpoint-report.zip").writeBytes(checkpointArchive)
-        assertEquals(setOf(report.runId, regression.runId, recovery.runId, checkedCrash.runId, checkedCheckpoint.runId),
+        val revisionFour = BenchmarkScenarioCodec.decode(asset("BT16_R9_Journal.netest"))
+        assertEquals(revisionThree.scenario.steps + revisionFour.scenario.steps.last(), revisionFour.scenario.steps)
+        val journalOnly = revisionFour.scenario.copy(steps = revisionFour.scenario.steps.filter {
+            it.action == BenchmarkCapability.JOURNAL.id
+        })
+        val journalScenario = BenchmarkScenarioCodec.decode(benchmarkJson.toJson(journalOnly).byteInputStream())
+        val journalControl = File(app.noBackupFilesDir, "diagnostic-sessions-v1").apply { mkdirs() }.resolve("guard")
+        journalControl.writeBytes(sentinel)
+        val checkedJournal = runner.run(journalScenario, hostBuild, disk, BenchmarkControl())
+        assertEquals(1, checkedJournal.counts().getValue("PASS"))
+        assertArrayEquals(sentinel, journalControl.readBytes())
+        assertArrayEquals(sentinel, productionResearch.readBytes())
+        assertArrayEquals(sentinel, production.readBytes())
+        val journalArchive = BenchmarkReport.archive(checkedJournal)
+        assertTrue(BenchmarkReport.verify(journalArchive))
+        File(out, "host-r9-journal-recovery-report.zip").writeBytes(journalArchive)
+        assertEquals(setOf(report.runId, regression.runId, recovery.runId, checkedCrash.runId, checkedCheckpoint.runId, checkedJournal.runId),
             disk.history().map { it.runId }.toSet())
     }
 

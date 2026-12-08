@@ -5,6 +5,8 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.github.romanvht.byedpi.lab.*
 import io.github.romanvht.byedpi.diagnostics.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.util.UUID
 
@@ -25,6 +27,7 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.REPORT -> BenchmarkReport.verifyTestArchive()
             BenchmarkCapability.CRASH_CAPSULE -> verifyCrashCapsule(sandbox)
             BenchmarkCapability.CHECKPOINT -> verifyCheckpoint(sandbox)
+            BenchmarkCapability.JOURNAL -> verifyJournalRecovery(sandbox)
             BenchmarkCapability.MEMORY -> verifyMemory(sandbox)
             BenchmarkCapability.DNS -> dns()
             BenchmarkCapability.PARSER -> parser()
@@ -55,6 +58,39 @@ internal class BenchmarkTestLibrary(
         return Observation("reliability.crash-capsule.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
             input = benchmarkJson.toJsonTree(mapOf("operation" to "REPORT_BIND", "fault" to "VIEW_ALREADY_ATTACHED")),
             metadata = mapOf("source" to "CONTROLLED_EXCEPTION", "scope" to "BENCHMARK_SCRATCH", "terminatedProcess" to false))
+    }
+
+    private suspend fun verifyJournalRecovery(sandbox: BenchmarkSandbox): Observation = withContext(Dispatchers.IO) {
+        val directory = sandbox.journalDirectory()
+        val build = DiagnosticBuild("benchmark", 0, null, RESEARCH_CORE_VERSION,
+            ADAPTIVE_SCORING_VERSION, KnowledgePackageCodec.SCHEMA)
+        val snapshot = DiagnosticSnapshot("none", null, false, false)
+        val journal = DiagnosticSessions(directory, build, { 0L }, { 0L }, { snapshot })
+        val session = journal.begin(DiagnosticOrigin.BENCHMARK)
+        val committed = directory.resolve("${session.sessionId}.json")
+        val before = committed.readBytes()
+        val blockedPath = directory.resolve("${session.sessionId}.json.pending")
+        check(blockedPath.mkdir())
+        val fault = try {
+            runCatching { journal.append(session.sessionId, DiagnosticCategory.GENERAL,
+                DiagnosticKind.RUN_STATE, DiagnosticDetails()) }.exceptionOrNull()
+        } finally {
+            if (blockedPath.exists()) check(blockedPath.delete())
+        }
+        val preserved = before.contentEquals(committed.readBytes())
+        val writer = journal.recentForExport(1, 8192).writer
+        val added = journal.append(session.sessionId, DiagnosticCategory.GENERAL,
+            DiagnosticKind.CHECKPOINT, DiagnosticDetails(checkpointSaved = true))
+        val closed = journal.close(session.sessionId)
+        val expected = mapOf("rejected" to true, "previousBytesPreserved" to true, "reportedWriterFailures" to 1L,
+            "checkpointRetained" to true, "closed" to true)
+        val actual = mapOf("rejected" to (fault is java.io.IOException), "previousBytesPreserved" to preserved,
+            "reportedWriterFailures" to writer.failures["ATOMIC_WRITE_FAILED"],
+            "checkpointRetained" to (added && closed?.events?.any { it.kind == DiagnosticKind.CHECKPOINT } == true),
+            "closed" to (closed?.closedAt != null))
+        Observation("reliability.journal-recovery.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
+            input = benchmarkJson.toJsonTree(mapOf("fault" to "TEMP_PATH_IS_DIRECTORY")),
+            metadata = mapOf("scope" to "BENCHMARK_SCRATCH", "protectedStoresWritten" to false))
     }
 
     private fun fixture(step: BenchmarkStep): JsonObject =

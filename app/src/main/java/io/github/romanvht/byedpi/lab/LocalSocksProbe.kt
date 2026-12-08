@@ -48,10 +48,10 @@ internal suspend fun localSocksProbe(port: Int): LocalSocksResult {
                     Triple(false, null, null)
                 }
             }
-            val resource = ResearchResource("http://$LOOPBACK:${endpoint.localPort}$path", "core")
             val sampled = try {
-                ResearchProbeClient(port).measure(listOf(resource),
-                    ResearchProfile.quick.copy(parallelism = 1, timeoutSeconds = 3)).single()
+                ResearchProbeClient(port).measureControl("http://$LOOPBACK:${endpoint.localPort}$path",
+                    // SHA-256 of the fixed four-byte body in the endpoint contract.
+                    ResearchControlResponse(4, "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5"), 3000)
             } finally {
                 withContext(Dispatchers.IO + NonCancellable) { endpoint.close() }
             }

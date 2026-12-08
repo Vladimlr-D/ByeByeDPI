@@ -15,7 +15,10 @@ const temp = await mkdtemp(join(tmpdir(), 'netevolve-native-r2-'));
 const native = resolve(dirname(fileURLToPath(import.meta.url)), '../app/src/main/cpp/byedpi');
 const binary = join(temp, 'ciadpi');
 const workers = [];
-const server = createServer((_request, reply) => reply.end('NetEvolve local control'));
+const server = createServer((request, reply) => {
+    const marker = /^\/workers\/\d+\/\d+\/(before|after|restart)$/.test(request.url) ? request.url : '';
+    reply.end('NetEvolve local control' + marker);
+});
 const sourceFiles = ['packets', 'main', 'conev', 'proxy', 'desync', 'mpool', 'extend'];
 
 function listen(socket, address) {
@@ -35,13 +38,13 @@ async function freePort() {
     return port;
 }
 
-async function request(proxyPort, endpointPort, resolveAtProxy = false) {
+async function request(proxyPort, endpointPort, resolveAtProxy = false, path = '') {
     const { stdout } = await exec('curl', [
         '--silent', '--show-error', '--fail', '--noproxy', '', '--max-time', '2',
         resolveAtProxy ? '--socks5-hostname' : '--socks5', '127.0.0.1:' + proxyPort,
-        'http://' + (resolveAtProxy ? 'localhost' : '127.0.0.1') + ':' + endpointPort,
+        'http://' + (resolveAtProxy ? 'localhost' : '127.0.0.1') + ':' + endpointPort + path,
     ]);
-    assert.equal(stdout, 'NetEvolve local control');
+    assert.equal(stdout, 'NetEvolve local control' + path);
 }
 
 async function checkConnectFraming(proxyPort, endpointPort, split) {
@@ -96,6 +99,35 @@ async function stop(worker, signal) {
     await exited;
 }
 
+async function confirmWorkerLevel(level, endpoint, flags) {
+    const reservations = Array.from({ length: level }, () => tcpServer());
+    const ports = await Promise.all(reservations.map(reservation => listen(reservation, '127.0.0.1')));
+    await Promise.all(reservations.map(reservation => new Promise(resolve => reservation.close(resolve))));
+    assert.equal(new Set(ports).size, level);
+    const localWorkers = await Promise.all(ports.map((port, index) =>
+        start(port, endpoint, index % 2 === 0 ? flags : [...flags, '--no-domain'])));
+    assert.equal(new Set(localWorkers.map(worker => worker.pid)).size, level);
+    await Promise.all(ports.map(async (port, index) => {
+        await request(port, endpoint, false, '/workers/' + level + '/' + index + '/before');
+        if (index % 2 === 0) await request(port, endpoint, true);
+        else await assert.rejects(request(port, endpoint, true));
+    }));
+    await Promise.all([
+        stop(localWorkers[0], 'SIGKILL'),
+        ...ports.slice(1).map((port, index) => request(port, endpoint, false, '/workers/' + level + '/' + (index + 1) + '/after')),
+    ]);
+    await assert.rejects(request(ports[0], endpoint));
+    const replacement = await start(ports[0], endpoint, [...flags, '--no-domain']);
+    assert.notEqual(replacement.pid, localWorkers[0].pid);
+    await request(ports[0], endpoint, false, '/workers/' + level + '/0/restart');
+    await assert.rejects(request(ports[0], endpoint, true));
+    await Promise.all([replacement, ...localWorkers.slice(1)].map(worker => stop(worker, 'SIGTERM')));
+    await Promise.all(ports.map(port => assert.rejects(request(port, endpoint))));
+    console.log(JSON.stringify({ scope: 'linux-loopback', level, workerPids: localWorkers.map(worker => worker.pid),
+        ports, replacementPid: replacement.pid, independentOptions: true, remainingWorkersAvailable: true,
+        cleanupVerified: true }));
+}
+
 try {
     await exec(process.env.CC || 'cc', [
         '-D_DEFAULT_SOURCE', '-std=c99', '-O2', '-I' + native,
@@ -121,6 +153,9 @@ try {
     await request(working, endpoint, true);
     await stop(next, 'SIGTERM');
     console.log('PASS relative arguments, SOCKS routing and CONNECT framing, changed candidate, endpoint reuse, worker isolation');
+    if (process.argv.includes('--worker-isolation')) {
+        for (const level of [1, 2, 4, 8]) await confirmWorkerLevel(level, endpoint, relative);
+    }
 } finally {
     await Promise.all(workers.map(worker => stop(worker, 'SIGKILL')));
     server.close();

@@ -5,6 +5,7 @@ import io.github.romanvht.byedpi.benchmark.benchmarkJson
 import io.github.romanvht.byedpi.benchmark.benchmarkUtc
 import io.github.romanvht.byedpi.benchmark.writeAtomic
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 internal enum class DiagnosticOrigin { APP, RESEARCH, BENCHMARK }
@@ -73,6 +74,7 @@ internal data class DiagnosticSession(
     val closedAt: String? = null, val endSnapshot: DiagnosticSnapshot? = null,
     val events: List<DiagnosticEvent> = emptyList(), val nextSeq: Int = 1, val omittedEvents: Int = 0,
     val protected: Boolean = origin != DiagnosticOrigin.APP,
+    val byteLimitOmissions: Int = 0,
 )
 
 internal data class DiagnosticSelection(val categories: Set<DiagnosticCategory>, val events: Int, val bytes: Int,
@@ -82,6 +84,11 @@ internal data class DiagnosticSelection(val categories: Set<DiagnosticCategory>,
 
 internal data class DiagnosticSessionWindow(
     val rows: List<DiagnosticSession>, val omitted: List<OmittedDiagnosticSession>, val storeStatus: String,
+    val writer: DiagnosticWriterStatus,
+)
+
+internal data class DiagnosticWriterStatus(
+    val segmentId: String, val failures: Map<String, Long>, val lastFailureUtc: String?,
 )
 
 /** One writer process, immutable operation IDs and an atomic checkpoint per session. */
@@ -93,6 +100,9 @@ internal class DiagnosticSessions(
     private val operationState: () -> DiagnosticSnapshot,
     private val owner: String = UUID.randomUUID().toString(),
 ) {
+    private val writeFailures = mutableMapOf<String, Long>()
+    private var lastWriteFailureUtc: String? = null
+
     @Synchronized fun current(): DiagnosticSession {
         val existing = history().firstOrNull { it.origin == DiagnosticOrigin.APP && it.closedAt == null }
         if (existing != null && existing.build == build && existing.ownerSegment == owner) return existing
@@ -114,13 +124,15 @@ internal class DiagnosticSessions(
     @Synchronized fun begin(origin: DiagnosticOrigin, relatedRunId: String? = null,
                             level: DiagnosticLevel = DiagnosticLevel.NORMAL,
                             sessionId: String = UUID.randomUUID().toString()): DiagnosticSession {
-        check(directory.isDirectory || directory.mkdirs())
+        if (!directory.isDirectory && !directory.mkdirs()) {
+            recordWriteFailure("DIRECTORY_UNAVAILABLE")
+            throw IOException("Diagnostic journal directory unavailable")
+        }
         require(isId(sessionId) && !File(directory, "$sessionId.json").exists())
         val initial = DiagnosticSession(1, sessionId, origin, owner, build, safe(relatedRunId),
             benchmarkUtc(wall()), monotonic(), operationState(), level)
             .add(DiagnosticCategory.GENERAL, DiagnosticKind.OPENED, DiagnosticDetails(runId = safe(relatedRunId)))
-        save(initial)
-        return initial
+        return save(initial)
     }
 
     @Synchronized fun close(id: String, reason: String = "FINISHED", endResearchRunning: Boolean? = null): DiagnosticSession? {
@@ -129,8 +141,7 @@ internal class DiagnosticSessions(
         val end = operationState().let { if (endResearchRunning == null) it else it.copy(researchRunning = endResearchRunning) }
         val updated = session.copy(closedAt = benchmarkUtc(wall()), endSnapshot = end)
             .add(DiagnosticCategory.GENERAL, DiagnosticKind.CLOSED, DiagnosticDetails(reason = safe(reason)))
-        save(updated)
-        return updated
+        return save(updated)
     }
 
     @Synchronized fun append(id: String, category: DiagnosticCategory, kind: DiagnosticKind, details: DiagnosticDetails): Boolean {
@@ -189,10 +200,12 @@ internal class DiagnosticSessions(
             }
             omitted.add(OmittedDiagnosticSession(id, reason))
         }
-        return DiagnosticSessionWindow(rows, omitted, "READABLE")
+        return DiagnosticSessionWindow(rows, omitted, "READABLE", writerStatus())
     }
 
-    private fun unavailableWindow(status: String) = DiagnosticSessionWindow(emptyList(), emptyList(), status)
+    private fun unavailableWindow(status: String) = DiagnosticSessionWindow(emptyList(), emptyList(), status, writerStatus())
+
+    private fun writerStatus() = DiagnosticWriterStatus(owner, writeFailures.toMap(), lastWriteFailureUtc)
 
     @Synchronized fun read(id: String): DiagnosticSession? {
         if (!isId(id)) return null
@@ -206,7 +219,8 @@ internal class DiagnosticSessions(
     private fun DiagnosticSession.isReadable(): Boolean {
         val records: List<DiagnosticEvent?>? = events
         if (listOf(origin, ownerSegment, build, openedAt, startSnapshot, level).any { it == null } ||
-            records.isNullOrEmpty() || nextSeq <= 1 || omittedEvents !in 0..(nextSeq - 1 - records.size)) return false
+            records.isNullOrEmpty() || nextSeq <= 1 || omittedEvents !in 0..(nextSeq - 1 - records.size) ||
+            byteLimitOmissions !in 0..omittedEvents) return false
         var previous = 0
         return records.all { event ->
             if (event == null || event.seq !in previous + 1 until nextSeq || event.eventId != "$sessionId-${event.seq}" ||
@@ -243,19 +257,62 @@ internal class DiagnosticSessions(
             events.lastOrNull()?.elapsedMs ?: 0L
         val next = DiagnosticEvent("$sessionId-$nextSeq", nextSeq, benchmarkUtc(wall()), elapsed, category, kind, details,
             build = this@DiagnosticSessions.build, segmentId = owner)
-        val rows = events + next
-        // Keep the opening and durable terminal records when trimming routine samples.
-        if (rows.size <= EVENT_LIMIT) return copy(events = rows, nextSeq = nextSeq + 1)
-        val routine = rows.indexOfFirst { it.kind !in boundaryEvents }
-        val drop = if (routine in 0 until rows.lastIndex) routine else 1
-        return copy(events = rows.filterIndexed { index, _ -> index != drop },
-            nextSeq = nextSeq + 1, omittedEvents = omittedEvents + 1)
+        val updated = copy(events = events + next, nextSeq = nextSeq + 1)
+        val overflow = updated.events.size - EVENT_LIMIT
+        return if (overflow > 0) updated.withoutEvents(updated.evictionOrder().take(overflow).toSet()) else updated
     }
 
-    private fun save(session: DiagnosticSession) {
-        val bytes = benchmarkJson.toJson(session).toByteArray()
-        check(bytes.size <= FILE_LIMIT)
-        writeAtomic(File(directory, "${session.sessionId}.json"), bytes)
+    private fun DiagnosticSession.evictionOrder(): List<Int> {
+        val newestBoundaries = boundaryEvents.mapNotNull { kind ->
+            events.indexOfLast { it.kind == kind }.takeIf { it >= 0 }
+        }.toSet()
+        return (1 until events.lastIndex).sortedBy { index ->
+            when {
+                events[index].kind !in boundaryEvents -> 0
+                index !in newestBoundaries -> 1
+                else -> 2
+            }
+        }
+    }
+
+    private fun DiagnosticSession.withoutEvents(indices: Set<Int>, byteLimit: Boolean = false): DiagnosticSession {
+        if (indices.isEmpty()) return this
+        return copy(events = events.filterIndexed { index, _ -> index !in indices },
+            omittedEvents = omittedEvents + indices.size,
+            byteLimitOmissions = byteLimitOmissions + if (byteLimit) indices.size else 0)
+    }
+
+    private fun save(session: DiagnosticSession): DiagnosticSession {
+        var stored = session
+        var bytes = benchmarkJson.toJson(stored).toByteArray()
+        if (bytes.size > FILE_LIMIT) {
+            // Each removed event frees its JSON bytes and a comma. Leave room for both counters to grow.
+            var excess = bytes.size - FILE_LIMIT + 20
+            val removed = mutableSetOf<Int>()
+            for (index in session.evictionOrder()) {
+                removed.add(index)
+                excess -= benchmarkJson.toJson(session.events[index]).toByteArray().size + 1
+                if (excess <= 0) break
+            }
+            stored = session.withoutEvents(removed, byteLimit = true)
+            bytes = benchmarkJson.toJson(stored).toByteArray()
+        }
+        if (bytes.size > FILE_LIMIT) {
+            recordWriteFailure("SESSION_BYTE_LIMIT")
+            throw IOException("Diagnostic session exceeds byte limit")
+        }
+        try {
+            writeAtomic(File(directory, "${session.sessionId}.json"), bytes)
+        } catch (error: Exception) {
+            recordWriteFailure("ATOMIC_WRITE_FAILED")
+            throw error
+        }
+        return stored
+    }
+
+    private fun recordWriteFailure(reason: String) {
+        writeFailures[reason] = (writeFailures[reason] ?: 0L) + 1
+        lastWriteFailureUtc = benchmarkUtc(wall())
     }
 
     private fun isId(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
@@ -266,7 +323,7 @@ internal class DiagnosticSessions(
         private const val EVENT_LIMIT = 400
         private const val FILE_LIMIT = 2 * 1024 * 1024
         private val boundaryEvents = setOf(DiagnosticKind.OPENED, DiagnosticKind.CLOSED, DiagnosticKind.TERMINAL,
-            DiagnosticKind.CLEARED, DiagnosticKind.DEPENDENCY_UNAVAILABLE)
+            DiagnosticKind.CHECKPOINT, DiagnosticKind.CLEARED, DiagnosticKind.DEPENDENCY_UNAVAILABLE)
         private val code = Regex("[A-Za-z0-9][A-Za-z0-9_-]*")
         private val symbol = Regex("[A-Za-z0-9_.$<>-]+")
     }

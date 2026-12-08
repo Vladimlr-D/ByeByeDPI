@@ -35,12 +35,13 @@ internal object FullDiagnostics {
     internal data class Source(val status: String, val reason: String, val path: String, val data: Any? = null)
 
     fun write(context: Context, target: OutputStream, baseline: DiagnosticArchiveBaseline? = null) {
-        val (sessions, omittedSessions, journalStatus) = DiagnosticRuntime.get(context).recentForExport(SESSION_LIMIT, 4L * 1024 * 1024)
+        val (sessions, omittedSessions, journalStatus, writer) =
+            DiagnosticRuntime.get(context).recentForExport(SESSION_LIMIT, 4L * 1024 * 1024)
         val runtime = Runtime.getRuntime()
         write(target, DiagnosticRuntime.build(), DiagnosticRuntime.snapshot(context), TestService.research.value,
             sessions, omittedSessions.size, System.currentTimeMillis(), Process.myPid(), runtime.totalMemory() - runtime.freeMemory(),
             context.filesDir.usableSpace, DiagnosticExport.journal(), systemExits(context), readSources(context),
-            ReliabilityRuntime.evidence(context).snapshot(), omittedSessions, baseline, RecoveryMode.enabled(context), journalStatus)
+            ReliabilityRuntime.evidence(context).snapshot(), omittedSessions, baseline, RecoveryMode.enabled(context), journalStatus, writer)
     }
 
     fun write(target: OutputStream, build: DiagnosticBuild, device: DiagnosticSnapshot, state: ResearchStatus,
@@ -48,7 +49,7 @@ internal object FullDiagnostics {
               javaHeapBytes: Long, usableSpace: Long, safeLegacyJournal: String = "", osExits: Map<String, Any>? = null,
               capturedSources: Map<String, Source> = emptyMap(), crashes: List<CrashCapsule> = emptyList(),
               omittedDetails: List<OmittedDiagnosticSession> = emptyList(), baseline: DiagnosticArchiveBaseline? = null,
-              safeStartup: Boolean? = null, journalStatus: String? = null) {
+              safeStartup: Boolean? = null, journalStatus: String? = null, writer: DiagnosticWriterStatus? = null) {
         val reportId = UUID.randomUUID().toString()
         val captured = benchmarkUtc(capturedAt)
         val entries = linkedMapOf<String, ByteArray>()
@@ -69,6 +70,8 @@ internal object FullDiagnostics {
             "storeStatus" to journalStatus,
             "capturedAtUtc" to captured,
             "scope" to "SELECTED_SESSION_FILES",
+            "writer" to writer?.let { mapOf("scope" to "CURRENT_PROCESS", "segmentId" to it.segmentId,
+                "writeFailuresByReason" to it.failures, "lastFailureUtc" to it.lastFailureUtc) },
             "readableSessions" to sessions.size,
             "omittedSessions" to omittedSessions,
             "omittedByReason" to omittedDetails.groupingBy(OmittedDiagnosticSession::reason).eachCount(),
@@ -78,6 +81,7 @@ internal object FullDiagnostics {
                     .sumOf { (it.details.completed ?: 0).coerceAtLeast(0).toLong() }
                 mapOf("sessionId" to session.sessionId, "eventsRetained" to session.events.size,
                     "missingSequenceSlots" to absent, "retentionOmissions" to session.omittedEvents,
+                    "byteLimitOmissions" to session.byteLimitOmissions,
                     "userClearsInRetainedEvents" to cleared,
                     "unattributedSequenceSlots" to (absent - session.omittedEvents - cleared).coerceAtLeast(0L),
                     "lastRetainedUtc" to session.events.lastOrNull()?.timestampUtc)

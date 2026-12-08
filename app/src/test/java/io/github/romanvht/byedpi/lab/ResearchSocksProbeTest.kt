@@ -10,6 +10,68 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 class ResearchSocksProbeTest {
+    @Test fun matchedLoopbackDeadlinesKeepRequestAndContentContractConstant() = runBlocking {
+        val expected = ResearchControlResponse(4, "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5")
+        val requests = java.util.concurrent.LinkedBlockingQueue<String>()
+        val served = java.util.concurrent.CompletableFuture<Unit>()
+        ServerSocket(0, 2, InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 4000
+            thread(isDaemon = true) {
+                try {
+                    repeat(2) {
+                        server.accept().use { socket ->
+                            socket.soTimeout = 3000
+                            val (domain, input) = negotiate(socket)
+                            requests.put(domain + " " + input.readLine())
+                            while (input.readLine().orEmpty().isNotEmpty()) Unit
+                            val output = socket.getOutputStream()
+                            output.write("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nb".toByteArray())
+                            Thread.sleep(500)
+                            runCatching { output.write("ody".toByteArray()) }
+                        }
+                    }
+                    served.complete(Unit)
+                } catch (issue: Throwable) {
+                    served.completeExceptionally(issue)
+                }
+            }
+            val client = ResearchProbeClient(server.localPort) { System.nanoTime() / 1_000_000L }
+            val url = "http://127.0.0.1/control"
+            val short = client.measureControl(url, expected, 250)
+            val long = client.measureControl(url, expected, 1800)
+            served.get(5, TimeUnit.SECONDS)
+            assertEquals(ProbeFailure.TIMEOUT, short.failure)
+            assertEquals(ResearchPathStage.DESTINATION_HTTP, short.pathStage)
+            assertTrue(short.transportDetail in listOf("PROBE_DEADLINE", "SOCKET_TIMEOUT"))
+            assertEquals(250, short.deadlineMs)
+            assertTrue(long.success)
+            assertEquals("CONTROL_BODY_VERIFIED", long.transportDetail)
+            assertEquals(1800, long.deadlineMs)
+            assertEquals(listOf("127.0.0.1 GET /control HTTP/1.1", "127.0.0.1 GET /control HTTP/1.1"), requests.toList())
+        }
+    }
+
+    @Test fun controlRequiresCompleteIdentityEncodedBodyWithExactHash() = runBlocking {
+        val expected = ResearchControlResponse(4, "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5")
+        val header = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 4\r\n"
+        val genuine = exchange("core", "$header\r\nbody", expected)
+        assertTrue(genuine.success)
+        assertEquals("CONTROL_BODY_VERIFIED", genuine.transportDetail)
+        assertEquals(header.length + 6, genuine.bytes)
+        assertEquals("CONTROL_BODY_TRUNCATED", exchange("core", "$header\r\nbod", expected).transportDetail)
+        assertEquals("CONTROL_BODY_HASH", exchange("core", "$header\r\nfake", expected).transportDetail)
+        assertEquals("CONTROL_TRAILING_BYTES", exchange("core", "$header\r\nbody!", expected).transportDetail)
+        assertEquals("CONTROL_CONTENT_ENCODING",
+            exchange("core", "${header}Content-Encoding: gzip\r\n\r\nbody", expected).transportDetail)
+        assertEquals("CONTROL_BODY_FRAMING",
+            exchange("core", "${header}Transfer-Encoding: chunked\r\n\r\nbody", expected).transportDetail)
+        assertEquals("CONTROL_CONTENT_LENGTH",
+            exchange("core", "${header}Content-Length: 4\r\n\r\nbody", expected).transportDetail)
+        val redirect = exchange("core", "HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\n\r\n", expected)
+        assertEquals(ProbeFailure.HTTP_STATUS, redirect.failure)
+        assertFalse(redirect.success)
+    }
+
     @Test fun preservesHostnameAndPathAndRejectsFailedResourceContracts() = runBlocking {
         val response = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 3\r\n\r\nPNG"
         val accepted = exchange("images", response)
@@ -86,7 +148,7 @@ class ResearchSocksProbeTest {
         assertEquals(mapOf(4 to 11), mixed.replyCodes)
     }
 
-    private suspend fun exchange(kind: String, response: String): ResearchProbe {
+    private suspend fun exchange(kind: String, response: String, expected: ResearchControlResponse? = null): ResearchProbe {
         val transcript = java.util.concurrent.CompletableFuture<Pair<String, String>>()
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
             server.soTimeout = 4000
@@ -94,17 +156,8 @@ class ResearchSocksProbeTest {
                 try {
                     server.accept().use { socket ->
                         socket.soTimeout = 4000
-                        val input = DataInputStream(socket.getInputStream())
                         val output = socket.getOutputStream()
-                        val greeting = ByteArray(3).also(input::readFully)
-                        check(greeting.contentEquals(byteArrayOf(5, 1, 0)))
-                        output.write(byteArrayOf(5, 0))
-                        val connect = ByteArray(4).also(input::readFully)
-                        check(connect.contentEquals(byteArrayOf(5, 1, 0, 3)))
-                        val domain = ByteArray(input.readUnsignedByte()).also(input::readFully).toString(Charsets.US_ASCII)
-                        check(input.readUnsignedShort() == 80)
-                        output.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 0, 0))
-                        val request = input.bufferedReader()
+                        val (domain, request) = negotiate(socket)
                         val firstLine = request.readLine()
                         while (request.readLine().orEmpty().isNotEmpty()) Unit
                         output.write(response.toByteArray(Charsets.US_ASCII))
@@ -115,10 +168,28 @@ class ResearchSocksProbeTest {
                 }
             }
             val client = ResearchProbeClient(server.localPort) { System.nanoTime() / 1_000_000L }
-            val result = client.measure(listOf(ResearchResource("http://example.org/maps?q=1", kind)), ResearchProfile.quick)
-                .single()
-            assertEquals("example.org" to "GET /maps?q=1 HTTP/1.1", transcript.get(5, TimeUnit.SECONDS))
+            val host = if (expected == null) "example.org" else "127.0.0.1"
+            val result = if (expected == null) {
+                client.measure(listOf(ResearchResource("http://$host/maps?q=1", kind)), ResearchProfile.quick).single()
+            } else {
+                client.measureControl("http://$host/maps?q=1", expected, 3000)
+            }
+            assertEquals(host to "GET /maps?q=1 HTTP/1.1", transcript.get(5, TimeUnit.SECONDS))
             return result
         }
+    }
+
+    private fun negotiate(socket: java.net.Socket): Pair<String, java.io.BufferedReader> {
+        val input = DataInputStream(socket.getInputStream())
+        val output = socket.getOutputStream()
+        val greeting = ByteArray(3).also(input::readFully)
+        check(greeting.contentEquals(byteArrayOf(5, 1, 0)))
+        output.write(byteArrayOf(5, 0))
+        val connect = ByteArray(4).also(input::readFully)
+        check(connect.contentEquals(byteArrayOf(5, 1, 0, 3)))
+        val domain = ByteArray(input.readUnsignedByte()).also(input::readFully).toString(Charsets.US_ASCII)
+        check(input.readUnsignedShort() == 80)
+        output.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 0, 0))
+        return domain to input.bufferedReader()
     }
 }

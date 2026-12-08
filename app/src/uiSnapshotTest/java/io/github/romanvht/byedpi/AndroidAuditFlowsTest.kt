@@ -99,6 +99,43 @@ class AndroidAuditFlowsTest {
         }
     }
 
+    @Test fun stoppingResearchStillPersistsCheckpointWhenJournalCannotWrite() {
+        val context = RuntimeEnvironment.getApplication()
+        val journalPath = File(context.noBackupFilesDir, "diagnostic-sessions-v1")
+        val journal = DiagnosticRuntime.get(context)
+        val committedJournal = File(journalPath, "${journal.current().sessionId}.json")
+        val originalBytes = committedJournal.readBytes()
+        // The journal root ordinarily exists before this point on the device. Redirect only this sandbox's writer.
+        val blockedPath = File(context.cacheDir, "blocked-journal").apply { writeText("unchanged") }
+        val isolated = io.github.romanvht.byedpi.diagnostics.DiagnosticSessions(blockedPath, DiagnosticRuntime.build(),
+            System::currentTimeMillis, android.os.SystemClock::elapsedRealtime, { DiagnosticRuntime.snapshot(context) })
+        val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
+        val previous = flow.value
+        val report = report(System.currentTimeMillis(), false, null)
+        val controller = Robolectric.buildService(TestService::class.java).create()
+        try {
+            ReflectionHelpers.setStaticField(DiagnosticRuntime::class.java, "sessions", isolated)
+            flow.value = ResearchStatus(report, running = true)
+            synchronized(isolated) {
+                controller.get().onStartCommand(Intent(context, TestService::class.java)
+                    .setAction(START_ACTION).putExtra("research", true), 0, 1)
+                assertTrue(flow.value.running)
+                TestService.stop()
+            }
+            awaitUi { !flow.value.running }
+            assertEquals(ResearchOutcome.STOPPED, flow.value.report?.outcome)
+            val stored = runBlocking { ResearchStore(context).history(false).single { it.id == report.id } }
+            assertEquals(ResearchOutcome.STOPPED, stored.outcome)
+            assertEquals(mapOf("DIRECTORY_UNAVAILABLE" to 1L), isolated.recentForExport(12, 100000).writer.failures)
+            assertEquals("unchanged", blockedPath.readText())
+            assertArrayEquals(originalBytes, committedJournal.readBytes())
+        } finally {
+            controller.destroy()
+            ReflectionHelpers.setStaticField(DiagnosticRuntime::class.java, "sessions", journal)
+            flow.value = previous
+        }
+    }
+
     @Test fun persistedResetRejectsLateWriteAfterAnotherDraftIsReset() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val store = ResearchStore(context)

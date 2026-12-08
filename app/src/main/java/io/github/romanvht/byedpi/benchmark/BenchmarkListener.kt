@@ -65,7 +65,8 @@ internal suspend fun verifyBenchmarkListener(context: Context): Observation = wi
                 "probeSucceeded" to probe.success, "failure" to probe.failure?.name, "timeoutMs" to 3_000,
                  "endpointRxBytes" to endpointObservation.endpointRxBytes, "endpointTxBytes" to endpointObservation.endpointTxBytes,
                 "inspectedResponseBytes" to probe.bytes)),
-            mapOf("controlId" to "local-socks-http-v1", "byteScope" to "loopback_http_application_payload"))
+            mapOf("controlId" to "local-socks-http-v1", "byteScope" to "loopback_http_application_payload",
+                "bodyVerified" to (probe.transportDetail == "CONTROL_BODY_VERIFIED")))
     } finally {
         withContext(NonCancellable) {
             if (runCatching { worker.stop() }.isFailure) {

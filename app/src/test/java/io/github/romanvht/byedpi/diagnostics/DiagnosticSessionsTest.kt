@@ -2,6 +2,7 @@ package io.github.romanvht.byedpi.diagnostics
 
 import com.google.gson.JsonParser
 import io.github.romanvht.byedpi.benchmark.benchmarkHash
+import io.github.romanvht.byedpi.benchmark.benchmarkJson
 import io.github.romanvht.byedpi.lab.ResearchStatus
 import org.junit.Assert.*
 import org.junit.Rule
@@ -19,6 +20,33 @@ class DiagnosticSessionsTest {
     private var now = 100L
     private fun store(build: DiagnosticBuild = currentBuild, owner: String = "operator") =
         DiagnosticSessions(folder.root, build, { now }, { ++now }, { DiagnosticSnapshot("wifi", "VPN", false, false) }, owner)
+
+    @Test fun sessionAtByteLimitRetainsTerminalCheckpointAndCloses() {
+        val journal = store()
+        val session = journal.begin(DiagnosticOrigin.RESEARCH, "research-run")
+        val file = folder.root.resolve("${session.sessionId}.json")
+        val limit = 2 * 1024 * 1024
+        val priorCheckpoint = session.events.single().copy(eventId = "${session.sessionId}-2",
+            seq = 2, kind = DiagnosticKind.CHECKPOINT, details = DiagnosticDetails(decision = "PAUSED"))
+        val routine = priorCheckpoint.copy(eventId = "${session.sessionId}-3", seq = 3, kind = DiagnosticKind.BATCH)
+        val padded = session.copy(events = session.events + listOf(priorCheckpoint, routine), nextSeq = 4)
+        val base = benchmarkJson.toJson(padded)
+        val payload = "x".repeat(limit - base.length - 32)
+        file.writeText(benchmarkJson.toJson(padded.copy(
+            events = padded.events.dropLast(1) + routine.copy(details = routine.details.copy(exceptionData = payload)))))
+        assertTrue(file.length() in (limit - 64)..limit)
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+            DiagnosticDetails(decision = "STOPPED", checkpointSaved = true, workerStopped = true)))
+        val closed = checkNotNull(journal.close(session.sessionId, "STOPPED"))
+        assertEquals(listOf(1, 2, 4, 5), closed.events.map(DiagnosticEvent::seq))
+        assertEquals(1, closed.omittedEvents)
+        assertEquals(1, closed.byteLimitOmissions)
+        assertTrue(journal.recentForExport(1, limit.toLong()).writer.failures.isEmpty())
+        assertEquals(listOf("PAUSED", "STOPPED"), closed.events.filter { it.kind == DiagnosticKind.CHECKPOINT }
+            .map { it.details.decision })
+        assertNotNull(journal.read(session.sessionId)?.closedAt)
+        assertTrue(file.length() < limit)
+    }
 
     @Test fun rollingAppSessionKeepsConcurrentOperationsWithTheirOwnBuildAndId() {
         val records = store()
@@ -225,16 +253,19 @@ class DiagnosticSessionsTest {
         assertTrue(runCatching { records.begin(DiagnosticOrigin.RESEARCH, "failed-write") }.isFailure)
         val window = records.recentForExport(12, 100000)
         assertEquals("UNREADABLE", window.storeStatus)
+        assertEquals(mapOf("DIRECTORY_UNAVAILABLE" to 1L), window.writer.failures)
         assertTrue(window.rows.isEmpty())
         val bytes = ByteArrayOutputStream()
         FullDiagnostics.write(bytes, currentBuild, snapshot, ResearchStatus(), window.rows,
-            window.omitted.size, 1000, 100, 2048, 4096, journalStatus = window.storeStatus)
+            window.omitted.size, 1000, 100, 2048, 4096, journalStatus = window.storeStatus, writer = window.writer)
         val files = unzip(bytes.toByteArray())
         assertTrue(files.getValue("timeline.jsonl").isEmpty())
         assertTrue("device.json" in files && "nae/snapshot.json" in files)
         val coverage = JsonParser.parseString(files.getValue("reliability/journal-coverage.json").decodeToString()).asJsonObject
         assertEquals("UNREADABLE", coverage.get("storeStatus").asString)
         assertEquals(0, coverage.get("readableSessions").asInt)
+        assertEquals(1, coverage.getAsJsonObject("writer").getAsJsonObject("writeFailuresByReason")
+            .get("DIRECTORY_UNAVAILABLE").asInt)
     }
 
     private fun testCrash(): CrashCapsule {

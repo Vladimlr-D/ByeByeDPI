@@ -98,6 +98,7 @@ internal class BenchmarkSandbox(private val run: File) {
     fun memoryFile() = File(scratch, "test-adaptive-memory.db")
     fun crashEvidenceDirectory() = File(scratch, "test-crash-capsules")
     fun researchDirectory() = File(scratch, "test-research-v2")
+    fun journalDirectory() = File(scratch, "test-diagnostic-journal-${UUID.randomUUID()}")
 
     suspend fun verifyIsolation(): Observation = withContext(Dispatchers.IO) {
         val expected = mapOf("inPrivateNamespace" to true, "readback" to "isolated", "deleted" to true)
