@@ -617,6 +617,37 @@ class AndroidAuditFlowsTest {
         }
     }
 
+    @Test fun memoryMigrationPreservesLegacyRowsAndTheirRollbackWithoutGrantingRouteTrust() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val file = File(context.noBackupFilesDir, "adaptive-memory-v1.db")
+        val legacy = io.github.romanvht.byedpi.lab.AdaptiveKnowledgeTest.observation()
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            val columns = "id TEXT NOT NULL, source TEXT NOT NULL, strategy TEXT NOT NULL, context TEXT NOT NULL, imported INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (id, source)"
+            db.execSQL("CREATE TABLE observations ($columns)")
+            db.execSQL("CREATE TABLE snapshot_observations ($columns)")
+            db.execSQL("CREATE TABLE memory_identity (source TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE memory_snapshot (exists_flag INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE import_log (package_id TEXT NOT NULL, time INTEGER NOT NULL, added INTEGER NOT NULL)")
+            db.execSQL("INSERT INTO memory_identity VALUES (?)", arrayOf(legacy.source))
+            db.execSQL("INSERT INTO memory_snapshot VALUES (1)")
+            db.execSQL("INSERT INTO observations VALUES (?, ?, ?, ?, 0, ?)",
+                arrayOf(legacy.id, legacy.source, legacy.strategy, "wifi/youtube", Gson().toJson(legacy)))
+            db.execSQL("INSERT INTO snapshot_observations SELECT * FROM observations")
+            db.version = 1
+        }
+        val memory = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore(context)
+        val before = checkNotNull(memory.readExistingEvidenceSummary())
+        assertEquals(1, before.localWithoutProvenance)
+        assertEquals(0, before.routeVerified)
+        assertEquals(before.totals.observations, memory.evidenceSummary().totals.observations)
+        assertTrue(memory.rollback())
+        val after = memory.evidenceSummary()
+        assertEquals(1, after.localWithoutProvenance)
+        assertEquals(0, after.routeVerified)
+        val roundtrip = io.github.romanvht.byedpi.lab.KnowledgePackageCodec.decode(memory.export().inputStream())
+        assertEquals(listOf(legacy), roundtrip.observations)
+    }
+
     @Test fun homeSelectsSavedStrategyInsideFolderWithoutStartingVpn() {
         val app = RuntimeEnvironment.getApplication()
         val preferences = app.getPreferences()

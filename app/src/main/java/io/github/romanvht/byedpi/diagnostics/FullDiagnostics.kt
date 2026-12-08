@@ -34,14 +34,20 @@ internal object FullDiagnostics {
     private const val SOURCE_FILE_LIMIT = 4L * 1024 * 1024
     internal data class Source(val status: String, val reason: String, val path: String, val data: Any? = null)
 
-    fun write(context: Context, target: OutputStream, baseline: DiagnosticArchiveBaseline? = null) {
-        val (sessions, omittedSessions, journalStatus, writer) =
-            DiagnosticRuntime.get(context).recentForExport(byteLimit = SESSION_BYTES)
+    fun write(context: Context, target: OutputStream, baseline: DiagnosticArchiveBaseline? = null, runId: String? = null) {
+        require(runId == null || baseline == null)
+        val (sessions, omittedSessions, journalStatus, writer, excludedEvents) =
+            DiagnosticRuntime.get(context).recentForExport(byteLimit = SESSION_BYTES, runId = runId)
         val runtime = Runtime.getRuntime()
-        write(target, DiagnosticRuntime.build(), DiagnosticRuntime.snapshot(context), TestService.research.value,
+        if (runId != null) require(sessions.isNotEmpty()) { "Requested run has no readable diagnostic sessions" }
+        val state = TestService.research.value.let { if (runId == null || it.report?.id == runId) it else ResearchStatus() }
+        write(target, DiagnosticRuntime.build(), DiagnosticRuntime.snapshot(context), state,
             sessions, omittedSessions.size, System.currentTimeMillis(), Process.myPid(), runtime.totalMemory() - runtime.freeMemory(),
-            context.filesDir.usableSpace, DiagnosticExport.journal(), systemExits(context), readSources(context),
-            ReliabilityRuntime.evidence(context).snapshot(), omittedSessions, baseline, RecoveryMode.enabled(context), journalStatus, writer)
+            context.filesDir.usableSpace, if (runId == null) DiagnosticExport.journal() else "",
+            if (runId == null) systemExits(context) else null,
+            if (runId == null) readSources(context) else emptyMap(),
+            if (runId == null) ReliabilityRuntime.evidence(context).snapshot() else emptyList(),
+            omittedSessions, baseline, RecoveryMode.enabled(context), journalStatus, writer, runId, excludedEvents)
     }
 
     fun write(target: OutputStream, build: DiagnosticBuild, device: DiagnosticSnapshot, state: ResearchStatus,
@@ -49,7 +55,8 @@ internal object FullDiagnostics {
               javaHeapBytes: Long, usableSpace: Long, safeLegacyJournal: String = "", osExits: Map<String, Any>? = null,
               capturedSources: Map<String, Source> = emptyMap(), crashes: List<CrashCapsule> = emptyList(),
               omittedDetails: List<OmittedDiagnosticSession> = emptyList(), baseline: DiagnosticArchiveBaseline? = null,
-              safeStartup: Boolean? = null, journalStatus: String? = null, writer: DiagnosticWriterStatus? = null) {
+              safeStartup: Boolean? = null, journalStatus: String? = null, writer: DiagnosticWriterStatus? = null,
+              scopedRunId: String? = null, excludedEvents: Map<String, Int> = emptyMap()) {
         val reportId = UUID.randomUUID().toString()
         val captured = benchmarkUtc(capturedAt)
         val entries = linkedMapOf<String, ByteArray>()
@@ -69,7 +76,7 @@ internal object FullDiagnostics {
         json("reliability/journal-coverage.json", mapOf(
             "storeStatus" to journalStatus,
             "capturedAtUtc" to captured,
-            "scope" to "SELECTED_SESSION_FILES",
+            "scope" to if (scopedRunId == null) "SELECTED_SESSION_FILES" else "SELECTED_RUN_ID",
             "sessionFileBudgetBytes" to SESSION_BYTES,
             "writer" to writer?.let { mapOf("scope" to "CURRENT_PROCESS", "segmentId" to it.segmentId,
                 "writeFailuresByReason" to it.failures, "lastFailureUtc" to it.lastFailureUtc) },
@@ -78,11 +85,13 @@ internal object FullDiagnostics {
             "omittedSessions" to omittedSessions,
             "omittedByReason" to omittedDetails.groupingBy(OmittedDiagnosticSession::reason).eachCount(),
             "sessions" to sessions.map { session ->
-                val absent = (session.nextSeq - 1 - session.events.size).coerceAtLeast(0)
+                val excluded = excludedEvents[session.sessionId] ?: 0
+                val absent = (session.nextSeq - 1 - session.events.size - excluded).coerceAtLeast(0)
                 val cleared = session.events.filter { it.kind == DiagnosticKind.CLEARED }
                     .sumOf { (it.details.completed ?: 0).coerceAtLeast(0).toLong() }
                 mapOf("sessionId" to session.sessionId, "eventsRetained" to session.events.size,
                     "missingSequenceSlots" to absent, "retentionOmissions" to session.omittedEvents,
+                    "excludedByRunScope" to excluded,
                     "byteLimitOmissions" to session.byteLimitOmissions,
                     "userClearsInRetainedEvents" to cleared,
                     "unattributedSequenceSlots" to (absent - session.omittedEvents - cleared).coerceAtLeast(0L),
@@ -140,11 +149,14 @@ internal object FullDiagnostics {
             capture.data?.let { json(capture.path, it) }
             sources[key] = source(capture.status, capture.reason, capture.path.takeIf { capture.data != null })
         }
+        val omissions = omittedDetails.groupingBy(OmittedDiagnosticSession::reason).eachCount()
         entries["ANALYSIS.md"] = buildString {
             appendLine("# NetEvolve diagnostics")
             appendLine()
             appendLine("Report $reportId · $captured · Build ${build.versionCode}")
             appendLine("Exported ${exportedEvents.size} events from ${sessions.size} sessions. Sessions omitted or unreadable: $omittedSessions.")
+            if (omissions.isNotEmpty()) appendLine("Omissions by reason: $omissions. For byte-budget omissions, open Diagnostic Sessions and export the selected session or its linked run.")
+            if (scopedRunId != null) appendLine("Scoped to run $scopedRunId. Unreadable files may belong to other runs.")
             if (baseline != null) appendLine("Compared event and crash identities with full report ${baseline.reportId}. Other source snapshots are current.")
             appendLine("Event loss reported by selected sessions: ${sessions.sumOf { it.omittedEvents }}.")
             appendLine("Exported Java/Kotlin fatal events: ${exportedCrashes.size}. See reliability/crash-capsules.json.")
@@ -153,7 +165,11 @@ internal object FullDiagnostics {
         }.toByteArray(Charsets.UTF_8)
         val files = entries.map { (path, data) -> mapOf("path" to path, "sizeBytes" to data.size, "sha256" to data.benchmarkHash()) }
         json("manifest.json", mapOf("schemaVersion" to 3, "reportId" to reportId, "capturedAtUtc" to captured,
-            "mode" to if (baseline == null) "FULL" else "DIFFERENTIAL", "baseReportId" to baseline?.reportId,
+            "mode" to when {
+                scopedRunId != null -> "RUN"
+                baseline == null -> "FULL"
+                else -> "DIFFERENTIAL"
+            }, "scopedRunId" to scopedRunId, "baseReportId" to baseline?.reportId,
             "baseMatch" to if (baseline == null) null else "EXACT_EVENT_ID_AND_PAYLOAD",
             "matchingEventsOmitted" to (timeline.size - exportedEvents.size),
             "matchingCrashesOmitted" to (crashes.size - exportedCrashes.size),

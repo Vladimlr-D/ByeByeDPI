@@ -178,9 +178,11 @@ class AdaptiveMemoryActivity : BaseActivity() {
         lifecycleScope.launch {
             try {
                 task()
-                val info = store.summary()
+                val evidence = store.evidenceSummary()
+                val info = evidence.totals
                 counts.text = getString(R.string.r5_memory_counts, info.observations, info.strategies, info.contexts,
-                    info.imported, Formatter.formatShortFileSize(this@AdaptiveMemoryActivity, info.bytes))
+                    info.imported, Formatter.formatShortFileSize(this@AdaptiveMemoryActivity, info.bytes)) + "\n" +
+                    getString(R.string.r9_memory_evidence_counts, evidence.routeVerified, evidence.localWithoutProvenance)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: KnowledgeIdentityConflict) {

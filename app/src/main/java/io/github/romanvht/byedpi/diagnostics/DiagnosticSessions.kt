@@ -94,6 +94,7 @@ internal val DiagnosticSession.canDeleteArchive: Boolean
 internal data class DiagnosticSessionWindow(
     val rows: List<DiagnosticSession>, val omitted: List<OmittedDiagnosticSession>, val storeStatus: String,
     val writer: DiagnosticWriterStatus,
+    val excludedEvents: Map<String, Int> = emptyMap(),
 )
 
 internal data class DiagnosticWriterStatus(
@@ -226,25 +227,34 @@ internal class DiagnosticSessions(
         directory.listFiles().orEmpty().filter { it.extension == "json" }.mapNotNull { read(it.nameWithoutExtension) }
             .sortedByDescending(DiagnosticSession::openedAt)
 
-    @Synchronized fun recentForExport(limit: Int = Int.MAX_VALUE, byteLimit: Long): DiagnosticSessionWindow {
+    @Synchronized fun recentForExport(limit: Int = Int.MAX_VALUE, byteLimit: Long, runId: String? = null): DiagnosticSessionWindow {
+        require(runId == null || isId(runId))
         val listed = try { directory.listFiles() } catch (_: SecurityException) { return unavailableWindow("UNREADABLE") }
         if (listed == null) return unavailableWindow(if (directory.exists()) "UNREADABLE" else "NOT_PRESENT")
         val files = listed.filter { it.extension == "json" }.sortedByDescending(File::lastModified)
         var remaining = byteLimit
         val omitted = mutableListOf<OmittedDiagnosticSession>()
         val rows = mutableListOf<DiagnosticSession>()
+        val excluded = mutableMapOf<String, Int>()
         for (file in files) {
             val id = file.nameWithoutExtension.takeIf(::isId)
             val bytes = file.length()
+            val scoped = if (runId != null && id != null && bytes in 1..FILE_LIMIT.toLong()) read(id) else null
+            // Unreadable files remain visible as omissions because their run membership is unknown.
+            if (scoped != null && scoped.relatedRunId != runId && scoped.events.none { it.details.runId == runId }) continue
             val reason = when {
-                id == null || bytes !in 1..FILE_LIMIT.toLong() -> "UNREADABLE_OR_INVALID"
+                id == null || bytes !in 1..FILE_LIMIT.toLong() || runId != null && scoped == null -> "UNREADABLE_OR_INVALID"
                 rows.size >= limit -> "SESSION_COUNT_LIMIT"
                 bytes > remaining -> "SESSION_BYTE_LIMIT"
                 else -> {
-                    val session = read(id)
+                    val session = scoped ?: read(id)
                     if (session != null) {
                         remaining -= bytes
-                        rows.add(session)
+                        if (runId == null || session.relatedRunId == runId) rows.add(session) else {
+                            val events = session.events.filter { it.details.runId == runId }
+                            excluded[session.sessionId] = session.events.size - events.size
+                            rows.add(session.copy(events = events))
+                        }
                         continue
                     }
                     "UNREADABLE_OR_INVALID"
@@ -252,7 +262,7 @@ internal class DiagnosticSessions(
             }
             omitted.add(OmittedDiagnosticSession(id, reason))
         }
-        return DiagnosticSessionWindow(rows, omitted, "READABLE", writerStatus())
+        return DiagnosticSessionWindow(rows, omitted, "READABLE", writerStatus(), excluded)
     }
 
     private fun unavailableWindow(status: String) = DiagnosticSessionWindow(emptyList(), emptyList(), status, writerStatus())

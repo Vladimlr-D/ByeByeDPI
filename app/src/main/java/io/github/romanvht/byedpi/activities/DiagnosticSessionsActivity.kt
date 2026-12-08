@@ -39,6 +39,11 @@ class DiagnosticSessionsActivity : BaseActivity() {
     private val fullDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
         if (destination != null) saveDiagnostics(destination, baseline = null)
     }
+    private val runDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
+        val runId = exportState.runId
+        exportState.runId = null
+        if (destination != null && runId != null) saveDiagnostics(destination, baseline = null, runId = runId)
+    }
     private val deltaDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
         val baseline = exportState.baseline
         exportState.baseline = null
@@ -174,9 +179,11 @@ class DiagnosticSessionsActivity : BaseActivity() {
         }
     }
 
-    private fun saveDiagnostics(destination: Uri, baseline: DiagnosticArchiveBaseline?) = work {
+    private fun saveDiagnostics(destination: Uri, baseline: DiagnosticArchiveBaseline?, runId: String? = null) = work {
         withContext(Dispatchers.IO) {
-            checkNotNull(contentResolver.openOutputStream(destination)).use { FullDiagnostics.write(this@DiagnosticSessionsActivity, it, baseline) }
+            checkNotNull(contentResolver.openOutputStream(destination)).use {
+                FullDiagnostics.write(this@DiagnosticSessionsActivity, it, baseline, runId)
+            }
         }
         toast(R.string.r2_diag_saved)
     }
@@ -199,6 +206,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
 
     private fun inspect(session: DiagnosticSession) {
         val menu = mutableListOf(R.string.r7_diagnostic_view_events, R.string.r7_diagnostic_full, R.string.r7_diagnostic_select_export)
+        if (session.relatedRunId != null) menu.add(R.string.r9_run_diagnostics_export)
         if (!session.protected) menu.add(R.string.r7_diagnostic_clear)
         if (session.canDeleteArchive) menu.add(R.string.r9_delete_archive)
         val title = if (session.protected) getString(R.string.r7_diagnostic_protected) else describe(session)
@@ -207,6 +215,11 @@ class DiagnosticSessionsActivity : BaseActivity() {
                 R.string.r7_diagnostic_view_events -> showEvents(session)
                 R.string.r7_diagnostic_full -> prepare(session, DiagnosticCategory.entries.toSet())
                 R.string.r7_diagnostic_select_export -> chooseCategories(false, session)
+                R.string.r9_run_diagnostics_export -> {
+                    val runId = requireNotNull(session.relatedRunId)
+                    exportState.runId = runId
+                    runDocument.launch("NetEvolve-run-$runId.zip")
+                }
                 R.string.r7_diagnostic_clear -> chooseCategories(true, session)
                 R.string.r9_delete_archive -> confirmArchiveDeletion(session)
             }
@@ -340,4 +353,5 @@ internal class DiagnosticExportState : ViewModel() {
     var session: DiagnosticSession? = null
     var categories: Set<DiagnosticCategory> = emptySet()
     var baseline: DiagnosticArchiveBaseline? = null
+    var runId: String? = null
 }

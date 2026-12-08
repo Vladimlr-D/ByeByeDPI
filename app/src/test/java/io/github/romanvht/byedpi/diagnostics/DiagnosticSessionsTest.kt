@@ -33,6 +33,22 @@ class DiagnosticSessionsTest {
         assertEquals(36, coverage.get("indexedSessions").asInt)
         DiagnosticArchiveBaseline.read(zip.inputStream())
     }
+
+    @Test fun runExportFindsAllMatchingSessionsAndFiltersUnrelatedEvents() {
+        val journal = store()
+        val runId = UUID.randomUUID().toString()
+        val otherRun = UUID.randomUUID().toString()
+        val app = journal.current()
+        val own = List(3) { journal.begin(DiagnosticOrigin.RESEARCH, runId) }
+        journal.begin(DiagnosticOrigin.RESEARCH, otherRun)
+        journal.append(app.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH, DiagnosticDetails(runId = runId))
+        journal.append(app.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH, DiagnosticDetails(runId = otherRun))
+        val scoped = journal.recentForExport(byteLimit = FullDiagnostics.SESSION_BYTES, runId = runId)
+        assertEquals(own.map(DiagnosticSession::sessionId).toSet() + app.sessionId, scoped.rows.map(DiagnosticSession::sessionId).toSet())
+        assertEquals(runId, scoped.rows.single { it.sessionId == app.sessionId }.events.single().details.runId)
+        assertEquals(2, scoped.excludedEvents[app.sessionId])
+        assertTrue(scoped.omitted.isEmpty())
+    }
     @get:Rule val folder = TemporaryFolder()
     private val currentBuild = DiagnosticBuild("1.8.2-test", 1830, "source", "core", 2, 1)
     private var now = 100L

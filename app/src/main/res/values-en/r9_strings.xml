@@ -26,4 +26,6 @@
     <string name="r9_delete_archive">Delete archive copy</string>
     <string name="r9_delete_archive_preview">One archived diagnostic session (%1$d bytes) will be deleted.</string>
     <string name="r9_archive_deleted">Archived session deleted.</string>
+    <string name="r9_run_diagnostics_export">Export linked run sessions</string>
+    <string name="r9_memory_evidence_counts">Verified route · %1$d. Local records without route evidence · %2$d.</string>
 </resources>

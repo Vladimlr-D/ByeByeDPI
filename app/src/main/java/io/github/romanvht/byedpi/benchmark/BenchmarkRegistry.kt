@@ -52,6 +52,8 @@ internal enum class BenchmarkCapability(
     SCORING("scoring.verify_fixture", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
         listOf("scoring.mixed.v1", "scoring.invalid.v1"), listOf("R6-SCORE-01", "R5-SCORE-FORMULA", "R5-SCORE-VALID"),
         mapOf("fixtureId" to BenchmarkParam.Choice(listOf("scoring-mixed-01", "scoring-invalid-01")))),
+    EVIDENCE_GATE("scoring.verify_evidence_gate", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
+        listOf("scoring.evidence-gate.v1"), listOf("R9-004-02", "R8-003-01", "R8-008-01")),
     WHITELIST("whitelist.verify_fixture", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
         listOf("whitelist.clear.v1"), listOf("R5-WHITE-FAST"),
         mapOf("fixtureId" to BenchmarkParam.Choice(listOf("whitelist-clear-01")))),
@@ -130,7 +132,7 @@ internal enum class BenchmarkCapability(
 }
 
 internal object BenchmarkRegistry {
-    const val VERSION = "1.5.0"
+    const val VERSION = "1.6.0"
 
     fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
 

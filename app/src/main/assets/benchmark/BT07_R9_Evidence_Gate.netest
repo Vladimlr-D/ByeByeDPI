@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT07-R9-evidence-gate",
+  "revision": 1,
+  "name": "BT07 · проверка допуска наблюдений",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 60,
+    "maxProbes": 0,
+    "maxTrafficBytes": 0,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "evidence-gate",
+      "action": "scoring.verify_evidence_gate",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 20,
+      "dependsOn": []
+    },
+    {
+      "id": "memory-rollback",
+      "action": "memory.verify_rollback",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 20,
+      "dependsOn": [
+        "evidence-gate"
+      ]
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

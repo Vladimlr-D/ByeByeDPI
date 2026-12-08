@@ -22,6 +22,7 @@ internal class BenchmarkTestLibrary(
     suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox): Observation =
         when (capability) {
             BenchmarkCapability.SCORING -> score(fixture(step), step.params.string("fixtureId"))
+            BenchmarkCapability.EVIDENCE_GATE -> verifyEvidenceGate()
             BenchmarkCapability.WHITELIST -> whitelist(fixture(step))
             BenchmarkCapability.ISOLATION -> sandbox.verifyIsolation()
             BenchmarkCapability.LISTENER -> verifyListener()
@@ -37,6 +38,38 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.MORPHE -> observeMorphe(step)
             else -> throw BenchmarkBlocked(capability.reason ?: "HANDLER_UNAVAILABLE")
         }
+
+    private fun verifyEvidenceGate(): Observation {
+        fun id() = UUID.randomUUID().toString()
+        val target = ResearchResource("https://control.invalid/", "core")
+        val profile = ResearchProfile.quick.copy(repeats = 2)
+        val plan = ResearchPlan(false, "", 1, listOf(target), emptyList(), profile, 90, 60, 2,
+            "fixture", 7, emptyList(), emptyMap(), "")
+        val report = ResearchReport(id(), 0, plan)
+        val task = ResearchWorkerTask(report.id, id(), id(), id())
+        val origin = ResearchMeasurementOrigin(1, "0000000", id())
+        val proof = ResearchRouteReceipt(task, origin, plan.networkHandle, id())
+        val success = ResearchProbe(target.url, target.category, 20, true, 200,
+            pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0, plannedOrdinal = 1, repeatOrdinal = 1,
+            deadlineMs = 3000, transportDetail = "HTTP_SAMPLE_VERIFIED")
+        val failure = success.copy(elapsedMs = 3000, success = false, statusCode = null, failure = ProbeFailure.TIMEOUT,
+            plannedOrdinal = 2, repeatOrdinal = 2, transportDetail = "PROBE_DEADLINE")
+        val row = ResearchMeasurement("-s1", null, 1, ResearchPhase.COMPARISON, profile, listOf(success, failure),
+            "fixture", 17, plan.resources, ADAPTIVE_SCORING_VERSION, task, origin, proof)
+        val unverified = row.copy(routeReceipt = null)
+        val stale = row.copy(routeReceipt = proof.copy(task = task.copy(attemptId = id())))
+        val wrongNetwork = report.copy(plan = plan.copy(networkHandle = 8))
+        val incomplete = row.copy(probes = listOf(success))
+        val expected = mapOf("matched" to listOf("VALID_SUCCESS", "VALID_FAILURE"), "unverified" to listOf("INVALID", "INVALID"),
+            "staleAttempt" to listOf("INVALID", "INVALID"), "wrongNetwork" to listOf("INVALID", "INVALID"),
+            "incomplete" to listOf("INVALID"), "unverifiedScoring" to false)
+        val actual = mapOf("matched" to row.evidenceOutcomes(report), "unverified" to unverified.evidenceOutcomes(report),
+            "staleAttempt" to stale.evidenceOutcomes(report), "wrongNetwork" to row.evidenceOutcomes(wrongNetwork),
+            "incomplete" to incomplete.evidenceOutcomes(report), "unverifiedScoring" to (report.assessment(unverified).networkRating != null))
+        return Observation("scoring.evidence-gate.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
+            input = benchmarkJson.toJsonTree(mapOf("sampleCount" to 2, "deadlineMs" to 3000)),
+            metadata = mapOf("scope" to "CONTROLLED_FIXTURE", "externalRouteVerified" to false, "workingMemoryWritten" to false))
+    }
 
     private fun verifyCrashCapsule(sandbox: BenchmarkSandbox): Observation {
         val directory = sandbox.crashEvidenceDirectory()
