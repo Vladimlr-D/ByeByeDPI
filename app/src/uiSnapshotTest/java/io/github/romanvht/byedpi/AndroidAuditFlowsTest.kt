@@ -61,7 +61,9 @@ class AndroidAuditFlowsTest {
         prefs.edit().putBoolean("auto_connect", true).commit()
         assertTrue(RecoveryMode.set(context, true))
         try {
-            Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { dashboard ->
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClass(context, LabDashboardActivity::class.java)
+            Robolectric.buildActivity(LabDashboardActivity::class.java, launcher).setup().use { dashboard ->
                 val activity = dashboard.get()
                 assertNull(shadowOf(activity).nextStartedActivity)
                 assertTrue(prefs.getBoolean("auto_connect", false))
@@ -77,6 +79,48 @@ class AndroidAuditFlowsTest {
         }
     }
 
+    @Test fun systemDashboardAndCachedLegacyIntentDoNotStartServicesOrClearPreferences() {
+        val context = RuntimeEnvironment.getApplication()
+        val preferences = context.getPreferences()
+        preferences.edit().putBoolean("auto_connect", true).putString("fixture_preserved", "present").commit()
+        val system = Intent("android.service.quicksettings.action.QS_TILE_PREFERENCES")
+            .addCategory(Intent.CATEGORY_DEFAULT).setPackage(context.packageName)
+        val resolved = context.packageManager.resolveActivity(system, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+        assertEquals(LabDashboardActivity::class.java.name, resolved?.activityInfo?.name)
+        Robolectric.buildActivity(io.github.romanvht.byedpi.activities.MainActivity::class.java).create().use { controller ->
+            val activity = controller.get()
+            val next = checkNotNull(shadowOf(activity).nextStartedActivity)
+            assertEquals(LabDashboardActivity::class.java.name, next.component?.className)
+            assertTrue(next.flags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT != 0)
+            assertTrue(activity.isFinishing)
+        }
+        for (intent in listOf(system, io.github.romanvht.byedpi.utility.dashboardIntent(context))) {
+            Robolectric.buildActivity(LabDashboardActivity::class.java, intent).setup().use { controller ->
+                val activity = controller.get()
+                assertNull(shadowOf(activity).nextStartedActivity)
+                assertEquals(AppStatus.Halted, appStatus.first)
+                assertTrue(preferences.getBoolean("auto_connect", false))
+                assertEquals("present", preferences.getString("fixture_preserved", null))
+            }
+        }
+    }
+
+    @Test fun activeAndPausedNotificationBodiesOpenDashboardAndKeepExplicitActions() {
+        val context = RuntimeEnvironment.getApplication()
+        val notifications = listOf(
+            io.github.romanvht.byedpi.utility.createConnectionNotification(context, "test",
+                R.string.notification_title, R.string.vpn_notification_content, io.github.romanvht.byedpi.data.Mode.VPN),
+            io.github.romanvht.byedpi.utility.createPauseNotification(context, "test",
+                R.string.notification_title, R.string.vpn_notification_content, io.github.romanvht.byedpi.data.Mode.VPN),
+        )
+        for (notification in notifications) {
+            val destination = shadowOf(notification.contentIntent).savedIntent
+            assertEquals(LabDashboardActivity::class.java.name, destination.component?.className)
+            assertTrue(destination.flags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT != 0)
+            assertTrue(notification.actions.all { shadowOf(it.actionIntent).savedIntent.action != null })
+        }
+    }
+
     @Test fun recoveryScreenOffersFullDiagnosticExportDirectly() {
         Robolectric.buildActivity(DiagnosticSessionsActivity::class.java).setup().use { controller ->
             val activity = controller.get()
@@ -88,6 +132,29 @@ class AndroidAuditFlowsTest {
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, intent.action)
             assertEquals("application/zip", intent.type)
             assertEquals("NetEvolve_Full_Diagnostics.zip", intent.getStringExtra(Intent.EXTRA_TITLE))
+        }
+    }
+
+    @Test fun researchCloseFinishesOnceWithoutStoppingTheRunningServiceState() {
+        val context = RuntimeEnvironment.getApplication()
+        val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
+        val previous = flow.value
+        val active = report(System.currentTimeMillis(), false, null)
+        try {
+            flow.value = ResearchStatus(active, running = true, recovering = true)
+            Robolectric.buildActivity(LabResearchActivity::class.java,
+                Intent(context, LabResearchActivity::class.java)).setup().use { controller ->
+                val activity = controller.get()
+                val toolbar = activity.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar)
+                val close = descendants(toolbar).first { it.contentDescription == activity.getText(android.R.string.cancel) }
+                assertTrue(close.performClick())
+                assertTrue(activity.isFinishing)
+                assertTrue(flow.value.running)
+                assertFalse(flow.value.stopping)
+                assertEquals(active.id, flow.value.report?.id)
+            }
+        } finally {
+            flow.value = previous
         }
     }
 
@@ -494,7 +561,9 @@ class AndroidAuditFlowsTest {
 
     @Test fun memoryImportIsIdempotentAndRollbackKeepsLaterLocalEvidence() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        val memory = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore(context)
+        val file = File(context.noBackupFilesDir, "benchmark-v1/runs/${UUID.randomUUID()}/scratch/test-adaptive-memory.db")
+        check(file.parentFile!!.mkdirs())
+        val memory = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore.benchmark(context, file)
         val fixture = io.github.romanvht.byedpi.lab.AdaptiveKnowledgeTest
         val knowledge = io.github.romanvht.byedpi.lab.KnowledgePackage("fixture", listOf(fixture.observation()))
         val merge = io.github.romanvht.byedpi.lab.KnowledgeImportMode.MERGE
@@ -508,7 +577,9 @@ class AndroidAuditFlowsTest {
 
         assertEquals(1, memory.importPackage(knowledge, merge))
         assertEquals(0, memory.importPackage(knowledge, merge))
-        memory.record(row, report, 0, source)
+        assertEquals(io.github.romanvht.byedpi.lab.MemoryWriteResult.ROUTE_UNVERIFIED, memory.record(row, report, 0, source))
+        assertEquals(1, memory.summary().observations)
+        memory.recordBenchmarkFixture(row, report, 0, source)
         assertEquals(2, memory.summary().observations)
         assertTrue(memory.rollback())
         assertEquals(1, memory.summary().observations)
@@ -517,10 +588,10 @@ class AndroidAuditFlowsTest {
         val prefs = context.getPreferences()
         prefs.edit().putString("fixture", "value").commit()
         prefs.edit().clear().commit()
-        val reopened = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore(context)
+        val reopened = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore.benchmark(context, file)
         assertEquals(1, reopened.summary().observations)
         reopened.clear()
-        memory.record(row, report, 1, source)
+        memory.recordBenchmarkFixture(row, report, 1, source)
         assertEquals(0, reopened.summary().observations)
         assertFalse(reopened.rollback())
     }

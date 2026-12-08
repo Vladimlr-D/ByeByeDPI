@@ -11,12 +11,19 @@ import android.os.Process
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import io.github.romanvht.byedpi.R
-import io.github.romanvht.byedpi.activities.MainActivity
+import io.github.romanvht.byedpi.activities.LabDashboardActivity
 import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.PAUSE_ACTION
 import io.github.romanvht.byedpi.data.RESUME_ACTION
 import io.github.romanvht.byedpi.data.STOP_ACTION
 import io.github.romanvht.byedpi.receiver.ServiceActionReceiver
+
+internal fun dashboardIntent(context: Context): Intent =
+    Intent(context, LabDashboardActivity::class.java)
+        .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+internal fun dashboardPendingIntent(context: Context): PendingIntent =
+    PendingIntent.getActivity(context, 0, dashboardIntent(context), PendingIntent.FLAG_IMMUTABLE)
 
 fun registerNotificationChannel(context: Context, id: String, @StringRes name: Int) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -67,14 +74,7 @@ fun createConnectionNotification(
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         )
-        .setContentIntent(
-            PendingIntent.getActivity(
-                context,
-                0,
-                Intent(context, MainActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE,
-            )
-        )
+        .setContentIntent(dashboardPendingIntent(context))
         .build()
 
 fun createPauseNotification(
@@ -98,12 +98,5 @@ fun createPauseNotification(
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         )
-        .setContentIntent(
-            PendingIntent.getActivity(
-                context,
-                0,
-                Intent(context, MainActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE,
-            )
-        )
+        .setContentIntent(dashboardPendingIntent(context))
         .build()

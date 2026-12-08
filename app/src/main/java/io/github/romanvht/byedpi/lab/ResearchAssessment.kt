@@ -24,13 +24,34 @@ internal data class ResearchExpert(
     }
 }
 
-internal const val ADAPTIVE_SCORING_VERSION = 3
+internal const val ADAPTIVE_SCORING_VERSION = 4
 
 internal fun ResearchMeasurement.scoredProbes(): List<ResearchProbe> = if ((scoringVersion ?: 0) >= 3) {
     probes.filterNot { it.category.isOptionalResearchCategory() }
 } else probes
 
 internal enum class MeasurementValidity { VALID, EMPTY, INCOMPLETE, INFRASTRUCTURE }
+internal enum class EvidenceOutcome { VALID_SUCCESS, VALID_FAILURE, INVALID }
+
+internal fun ResearchMeasurement.routeEvidence(report: ResearchReport): ResearchRouteReceipt? = routeReceipt?.takeIf { receipt ->
+    origin == receipt.origin && workerTask == receipt.task && receipt.task.runId == report.id &&
+        receipt.networkHandle == report.plan.networkHandle && receipt.networkHandle != 0L && activePid > 0 &&
+        receipt.origin.buildCode > 0 && receipt.origin.commit.matches(Regex("[a-f0-9]{7,40}")) &&
+        listOf(receipt.origin.contextId, receipt.evidenceId, receipt.task.taskId, receipt.task.attemptId, receipt.task.workerInstanceId)
+            .all { runCatching { java.util.UUID.fromString(it).toString() == it }.getOrDefault(false) } &&
+        probes.all { it.plannedOrdinal != null && it.socksReplyCode != null }
+}
+
+internal fun ResearchMeasurement.evidenceOutcomes(report: ResearchReport): List<EvidenceOutcome> {
+    val valid = routeEvidence(report) != null && report.assessment(this).validity == MeasurementValidity.VALID
+    return probes.map {
+        when {
+            !valid -> EvidenceOutcome.INVALID
+            it.success -> EvidenceOutcome.VALID_SUCCESS
+            else -> EvidenceOutcome.VALID_FAILURE
+        }
+    }
+}
 
 internal data class ResearchAssessment(
     val validity: MeasurementValidity,
@@ -68,7 +89,8 @@ internal fun ResearchMeasurement.assessment(
     val resources = core.groupBy { ResearchResource(it.url, it.category) }
     val expectedSet = expected?.toSet()
     val validity = when {
-        probes.any { it.failure == ProbeFailure.SOCKS || it.failure == ProbeFailure.IO ||
+        origin != null && routeReceipt == null ||
+            probes.any { it.failure == ProbeFailure.SOCKS || it.failure == ProbeFailure.IO ||
             it.elapsedMs < 0 || it.success && it.failure != null } -> MeasurementValidity.INFRASTRUCTURE
         probes.isEmpty() -> MeasurementValidity.EMPTY
         profile.repeats < 1 || allResources.values.any { it.size != profile.repeats } ||

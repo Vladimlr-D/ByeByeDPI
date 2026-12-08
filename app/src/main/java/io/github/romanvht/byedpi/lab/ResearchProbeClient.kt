@@ -39,6 +39,8 @@ internal class ResearchProbeClient(
     private val listenerHost: String = "127.0.0.1",
     private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
+    private val byteRange = Regex("bytes 0-([0-9]{1,4})/([0-9]{1,19}|\\*)")
+
     suspend fun measure(
         resources: List<ResearchResource>,
         profile: ResearchProfile,
@@ -202,35 +204,46 @@ internal class ResearchProbeClient(
                 }
                 throw IOException("HTTP header too large")
             }
-            val status = parseHttpStatus(line()) ?: return fail(ProbeFailure.RESPONSE)
-            if (status !in 200..299 || (expected != null && status != 200)) return fail(ProbeFailure.HTTP_STATUS, status)
+            val status = parseHttpStatus(line()) ?: return fail(ProbeFailure.RESPONSE, detail = "HTTP_STATUS_LINE_INVALID")
+            if (status != 200 && (expected != null || status != 206)) {
+                return fail(ProbeFailure.HTTP_STATUS, status, "HTTP_STATUS_OUTSIDE_CONTRACT")
+            }
             var contentType: String? = null
-            var contentLength: Int? = null
+            var contentLength: Long? = null
+            var contentRange: String? = null
+            var transferEncoding: String? = null
             while (true) {
                 val header = line()
                 if (header.isEmpty()) break
                 val value = header.substringAfter(':', "").trim()
                 when (header.substringBefore(':').lowercase()) {
                     "content-type" -> contentType = value.lowercase()
-                    "content-length" -> if (expected != null) {
-                        if (contentLength != null || value.toIntOrNull() != expected.bytes) {
-                            return fail(ProbeFailure.RESPONSE, status, "CONTROL_CONTENT_LENGTH")
-                        }
-                        contentLength = expected.bytes
+                    "content-length" -> {
+                        val length = value.toLongOrNull()?.takeIf { it >= 0 && value.all(Char::isDigit) }
+                        if (contentLength != null || length == null || expected != null && length != expected.bytes.toLong())
+                            return fail(ProbeFailure.RESPONSE, status, if (expected == null) "HTTP_CONTENT_LENGTH" else "CONTROL_CONTENT_LENGTH")
+                        contentLength = length
                     }
-                    "transfer-encoding", "content-range" -> if (expected != null) {
-                        return fail(ProbeFailure.RESPONSE, status, "CONTROL_BODY_FRAMING")
+                    "transfer-encoding" -> {
+                        if (expected != null || transferEncoding != null)
+                            return fail(ProbeFailure.RESPONSE, status, if (expected == null) "HTTP_BODY_FRAMING" else "CONTROL_BODY_FRAMING")
+                        transferEncoding = value
                     }
-                    "content-encoding" -> if (expected != null && !value.equals("identity", true)) {
-                        return fail(ProbeFailure.RESPONSE, status, "CONTROL_CONTENT_ENCODING")
+                    "content-range" -> {
+                        if (expected != null || contentRange != null)
+                            return fail(ProbeFailure.RESPONSE, status, if (expected == null) "HTTP_RANGE_INVALID" else "CONTROL_BODY_FRAMING")
+                        contentRange = value
+                    }
+                    "content-encoding" -> if (!value.equals("identity", true)) {
+                        return fail(ProbeFailure.RESPONSE, status, if (expected == null) "HTTP_CONTENT_ENCODING" else "CONTROL_CONTENT_ENCODING")
                     }
                 }
             }
             if (expected != null) {
                 if (contentLength == null) return fail(ProbeFailure.RESPONSE, status, "CONTROL_CONTENT_LENGTH")
                 val digest = MessageDigest.getInstance("SHA-256")
-                val buffer = ByteArray(minOf(4096, contentLength))
-                var remaining = contentLength
+                val buffer = ByteArray(minOf(4096, expected.bytes))
+                var remaining = expected.bytes
                 while (remaining > 0) {
                     timeout(tunnel)
                     val read = replyStream.read(buffer, 0, minOf(buffer.size, remaining))
@@ -250,15 +263,67 @@ internal class ResearchProbeClient(
                     pathStage = progress.stage, socksReplyCode = progress.reply, transportDetail = "CONTROL_BODY_VERIFIED")
             }
             if (resource.category == "images" && contentType?.startsWith("image/") != true) {
-                return fail(ProbeFailure.RESPONSE, status)
+                return fail(ProbeFailure.RESPONSE, status, "HTTP_CONTENT_TYPE")
             }
-            timeout(tunnel)
-            if (progress.bytes >= ResearchExpert.MAX_HTTP_BYTES_PER_PROBE || replyStream.read() == -1) {
-                return fail(ProbeFailure.RESPONSE, status)
+            val rangeLength = if (status == 206) {
+                val range = contentRange?.let(byteRange::matchEntire)
+                    ?: return fail(ProbeFailure.RESPONSE, status, "HTTP_RANGE_INVALID")
+                val last = range.groupValues[1].toInt()
+                val complete = range.groupValues[2]
+                if (last >= 2048 || complete != "*" && (complete.toLongOrNull() ?: 0) <= last) {
+                    return fail(ProbeFailure.RESPONSE, status, "HTTP_RANGE_INVALID")
+                }
+                (last + 1).toLong().also {
+                    if (contentLength != null && contentLength != it)
+                        return fail(ProbeFailure.RESPONSE, status, "HTTP_RANGE_LENGTH")
+                }
+            } else {
+                if (contentRange != null) return fail(ProbeFailure.RESPONSE, status, "HTTP_RANGE_INVALID")
+                null
             }
-            progress.bytes++
+            if (transferEncoding != null && (contentLength != null || !transferEncoding.equals("chunked", true))) {
+                return fail(ProbeFailure.RESPONSE, status, "HTTP_BODY_FRAMING")
+            }
+            val sampleBudget = minOf(2048, ResearchExpert.MAX_HTTP_BYTES_PER_PROBE - progress.bytes)
+            val declared = rangeLength ?: contentLength
+            val sampleSize = minOf(declared ?: sampleBudget.toLong(), sampleBudget.toLong()).toInt()
+            if (sampleSize <= 0 || rangeLength != null && rangeLength > sampleBudget) {
+                return fail(ProbeFailure.RESPONSE, status, "HTTP_NO_SAMPLE")
+            }
+            val buffer = ByteArray(sampleSize)
+            fun readSample(count: Int): Int {
+                var received = 0
+                while (received < count) {
+                    val remainingBudget = ResearchExpert.MAX_HTTP_BYTES_PER_PROBE - progress.bytes
+                    if (remainingBudget <= 0) break
+                    timeout(tunnel)
+                    val read = replyStream.read(buffer, 0, minOf(count - received, remainingBudget))
+                    if (read < 0) break
+                    received += read
+                    progress.bytes += read
+                }
+                return received
+            }
+            var sampled = 0
+            if (transferEncoding != null) {
+                while (sampled < sampleSize) {
+                    val chunk = line().substringBefore(';').takeIf { it.matches(Regex("[0-9a-fA-F]{1,15}")) }
+                        ?.toLongOrNull(16) ?: return fail(ProbeFailure.RESPONSE, status, "HTTP_CHUNK_INVALID")
+                    if (chunk == 0L) break
+                    if (rangeLength != null && chunk > rangeLength - sampled)
+                        return fail(ProbeFailure.RESPONSE, status, "HTTP_RANGE_LENGTH")
+                    val count = minOf(chunk, (sampleSize - sampled).toLong()).toInt()
+                    if (readSample(count) != count) return fail(ProbeFailure.RESPONSE, status, "HTTP_BODY_TRUNCATED")
+                    sampled += count
+                    if (count.toLong() == chunk && line().isNotEmpty())
+                        return fail(ProbeFailure.RESPONSE, status, "HTTP_CHUNK_INVALID")
+                }
+            } else sampled = readSample(sampleSize)
+            if (sampled == 0 || declared != null && sampled != sampleSize) {
+                return fail(ProbeFailure.RESPONSE, status, "HTTP_BODY_TRUNCATED")
+            }
             return ResearchProbe(resource.url, resource.category, elapsed(), true, status, bytes = progress.bytes,
-                pathStage = progress.stage, socksReplyCode = progress.reply)
+                pathStage = progress.stage, socksReplyCode = progress.reply, transportDetail = "HTTP_SAMPLE_VERIFIED")
         } catch (_: SSLPeerUnverifiedException) {
             return fail(ProbeFailure.CERTIFICATE)
         } catch (_: SSLException) {

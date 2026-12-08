@@ -79,7 +79,7 @@ class ResearchSocksProbeTest {
         assertEquals(1, accepted.plannedOrdinal)
         assertEquals(1, accepted.repeatOrdinal)
         assertEquals(3000, accepted.deadlineMs)
-        assertEquals(response.substringBefore("\r\n\r\n").length + 5, accepted.bytes)
+        assertEquals(response.length, accepted.bytes)
         val notAnImage = exchange("images", response.replace("image/png", "text/html"))
         assertEquals(ProbeFailure.RESPONSE, notAnImage.failure)
         val redirect = exchange("core", "HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\n\r\n")
@@ -88,6 +88,27 @@ class ResearchSocksProbeTest {
         val oversized = exchange("core", "HTTP/1.1 200 OK\r\nX-Test: " + "x".repeat(9000))
         assertEquals(ProbeFailure.RESPONSE, oversized.failure)
         assertEquals(ResearchExpert.MAX_HTTP_BYTES_PER_PROBE, oversized.bytes)
+    }
+
+    @Test fun ordinaryHttpSuccessRequiresAnIntactSampleAndMatchingRange() = runBlocking {
+        assertEquals("HTTP_BODY_TRUNCATED", exchange("core",
+            "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nb").transportDetail)
+        val matched = exchange("core", "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/10\r\nContent-Length: 4\r\n\r\nbody")
+        assertTrue(matched.success)
+        assertEquals("HTTP_SAMPLE_VERIFIED", matched.transportDetail)
+        assertEquals("HTTP_RANGE_INVALID", exchange("core",
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 2-3/10\r\n\r\ndy").transportDetail)
+        assertEquals("HTTP_RANGE_LENGTH", exchange("core",
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/10\r\nContent-Length: 1\r\n\r\nb").transportDetail)
+        assertEquals("HTTP_BODY_FRAMING", exchange("core",
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 4\r\n\r\n4\r\nbody\r\n0\r\n\r\n").transportDetail)
+        assertTrue(exchange("core", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nbody\r\n0\r\n\r\n").success)
+        for (code in listOf(202, 204, 403, 429, 503)) {
+            val result = exchange("core", "HTTP/1.1 $code Other\r\n\r\nbody")
+            assertFalse(result.success)
+            assertEquals(code, result.statusCode)
+            assertEquals(ProbeFailure.HTTP_STATUS, result.failure)
+        }
     }
 
     @Test fun distinguishesBrokenLocalGreetingFromAValidDestinationRefusal() = runBlocking {

@@ -14,10 +14,18 @@ import java.util.UUID
 @Keep
 internal data class MemorySummary(val observations: Int, val strategies: Int, val contexts: Int, val imported: Int, val bytes: Long)
 internal data class MemoryContextSummary(val context: String, val observations: Int, val imported: Int)
+internal data class MemoryEvidenceGroup(val buildCode: Int, val commit: String, val contextId: String, val observations: Int)
+internal data class MemoryEvidenceSummary(
+    val totals: MemorySummary, val routeVerified: Int, val localWithoutProvenance: Int,
+    val attributed: List<MemoryEvidenceGroup>, val omittedAttributedObservations: Int,
+)
 internal enum class KnowledgeImportMode { MERGE, REPLACE }
+internal enum class MemoryWriteResult { ROUTE_UNVERIFIED, SERIES_INELIGIBLE, STALE_EPOCH, DUPLICATE, RECORDED }
 internal class KnowledgeIdentityConflict : IllegalArgumentException("KNOWLEDGE_IDENTITY_CONFLICT")
 
-internal class AdaptiveMemoryStore private constructor(context: Context, private val file: File) {
+internal class AdaptiveMemoryStore private constructor(
+    context: Context, private val file: File, private val benchmarkOnly: Boolean = false,
+) {
     constructor(context: Context) : this(context, File(context.noBackupFilesDir, "adaptive-memory-v1.db"))
     private val database = MemoryDatabase(context.applicationContext, file.path)
     private val gson = Gson()
@@ -33,12 +41,32 @@ internal class AdaptiveMemoryStore private constructor(context: Context, private
 
     suspend fun epoch(): String = useDatabase(::source)
 
-    suspend fun record(row: ResearchMeasurement, report: ResearchReport, sequence: Int, epoch: String) = useDatabase { db ->
-        if (source(db) != epoch) return@useDatabase
+    suspend fun record(row: ResearchMeasurement, report: ResearchReport, sequence: Int, epoch: String): MemoryWriteResult {
+        val proof = row.routeEvidence(report) ?: return MemoryWriteResult.ROUTE_UNVERIFIED
+        if (report.measurements.getOrNull(sequence) != row) return MemoryWriteResult.SERIES_INELIGIBLE
+        return insertObservation(row, report, sequence, epoch, proof)
+    }
+
+    suspend fun recordBenchmarkFixture(row: ResearchMeasurement, report: ResearchReport, sequence: Int, epoch: String): MemoryWriteResult {
+        check(benchmarkOnly) { "Fixture evidence requires the benchmark database" }
+        return insertObservation(row, report, sequence, epoch)
+    }
+
+    private suspend fun insertObservation(row: ResearchMeasurement, report: ResearchReport, sequence: Int, epoch: String,
+                                          proof: ResearchRouteReceipt? = null) = useDatabase { db ->
+        if (source(db) != epoch) return@useDatabase MemoryWriteResult.STALE_EPOCH
         val record = strategyKnowledge(row, report, epoch, sequence, System.currentTimeMillis())
-            ?: return@useDatabase
-        db.insertWithOnConflict("observations", null, values(record, imported = false), SQLiteDatabase.CONFLICT_IGNORE)
-        Unit
+            ?: return@useDatabase MemoryWriteResult.SERIES_INELIGIBLE
+        val values = values(record, imported = false).apply {
+            proof?.let {
+                put("build_code", it.origin.buildCode)
+                put("build_commit", it.origin.commit)
+                put("route_context", it.origin.contextId)
+                put("route_evidence", it.evidenceId)
+            }
+        }
+        if (db.insertWithOnConflict("observations", null, values, SQLiteDatabase.CONFLICT_IGNORE) >= 0)
+            MemoryWriteResult.RECORDED else MemoryWriteResult.DUPLICATE
     }
 
     private fun source(db: SQLiteDatabase): String =
@@ -48,9 +76,32 @@ internal class AdaptiveMemoryStore private constructor(context: Context, private
 
     suspend fun summary(): MemorySummary = useDatabase(::summarize)
 
-    fun readExistingSummary(): MemorySummary? = synchronized(lock) {
+    fun readExistingEvidenceSummary(): MemoryEvidenceSummary? = synchronized(lock) {
         if (!file.isFile) return@synchronized null
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use(::summarize)
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use(::summarizeEvidence)
+    }
+
+    suspend fun evidenceSummary(): MemoryEvidenceSummary = useDatabase(::summarizeEvidence)
+
+    private fun summarizeEvidence(db: SQLiteDatabase): MemoryEvidenceSummary {
+        val totals = summarize(db)
+        val verified = if (db.version < SCHEMA) 0 else db.rawQuery(
+            "SELECT count(*) FROM observations WHERE imported = 0 AND route_evidence IS NOT NULL", null,
+        ).use { cursor ->
+            check(cursor.moveToFirst())
+            cursor.getInt(0)
+        }
+        val attributed = if (verified == 0) emptyList() else db.rawQuery(
+            """SELECT build_code, build_commit, route_context, count(*) FROM observations
+                WHERE imported = 0 AND route_evidence IS NOT NULL GROUP BY build_code, build_commit, route_context
+                ORDER BY count(*) DESC, build_code DESC, build_commit, route_context LIMIT 50""", null,
+        ).use { rows ->
+            buildList {
+                while (rows.moveToNext()) add(MemoryEvidenceGroup(rows.getInt(0), rows.getString(1), rows.getString(2), rows.getInt(3)))
+            }
+        }
+        return MemoryEvidenceSummary(totals, verified, totals.observations - totals.imported - verified, attributed,
+            verified - attributed.sumOf(MemoryEvidenceGroup::observations))
     }
 
     suspend fun contextSummary(): List<MemoryContextSummary> = useDatabase { db ->
@@ -168,10 +219,11 @@ internal class AdaptiveMemoryStore private constructor(context: Context, private
     }
 
     internal companion object {
+        private const val SCHEMA = 2
         private val lock = Any()
 
         fun benchmark(context: Context, file: File): AdaptiveMemoryStore {
-            val store = AdaptiveMemoryStore(context, file)
+            val store = AdaptiveMemoryStore(context, file, benchmarkOnly = true)
             require(store.usesBenchmarkPath(context))
             return store
         }
@@ -198,10 +250,11 @@ internal class AdaptiveMemoryStore private constructor(context: Context, private
         }
     }
 
-    private class MemoryDatabase(context: Context, path: String) : SQLiteOpenHelper(context, path, null, 1) {
+    private class MemoryDatabase(context: Context, path: String) : SQLiteOpenHelper(context, path, null, SCHEMA) {
         override fun onCreate(db: SQLiteDatabase) {
             val fields = """id TEXT NOT NULL, source TEXT NOT NULL, strategy TEXT NOT NULL, context TEXT NOT NULL,
-                imported INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (id, source)"""
+                imported INTEGER NOT NULL, data TEXT NOT NULL, build_code INTEGER, build_commit TEXT,
+                route_context TEXT, route_evidence TEXT, PRIMARY KEY (id, source)"""
             db.execSQL("CREATE TABLE observations ($fields)")
             db.execSQL("CREATE TABLE snapshot_observations ($fields)")
             db.execSQL("CREATE TABLE memory_identity (source TEXT NOT NULL)")
@@ -211,7 +264,13 @@ internal class AdaptiveMemoryStore private constructor(context: Context, private
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            error("Unsupported adaptive-memory migration")
+            check(oldVersion == 1 && newVersion == SCHEMA)
+            for (table in listOf("observations", "snapshot_observations")) {
+                db.execSQL("ALTER TABLE $table ADD COLUMN build_code INTEGER")
+                db.execSQL("ALTER TABLE $table ADD COLUMN build_commit TEXT")
+                db.execSQL("ALTER TABLE $table ADD COLUMN route_context TEXT")
+                db.execSQL("ALTER TABLE $table ADD COLUMN route_evidence TEXT")
+            }
         }
     }
 

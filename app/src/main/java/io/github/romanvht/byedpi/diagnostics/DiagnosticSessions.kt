@@ -54,6 +54,7 @@ internal data class DiagnosticDetails(
     val reason: String? = null, val planned: Int? = null, val completed: Int? = null,
     val valid: Int? = null, val successful: Int? = null, val invalid: Int? = null, val retry: Int? = null,
     val stageCounts: Map<String, Int>? = null, val replyCodes: Map<Int, Int>? = null,
+    val httpCodes: Map<Int, Int>? = null,
     val checkpointSaved: Boolean? = null, val workerStopped: Boolean? = null,
     val exceptionType: String? = null, val exceptionData: String? = null,
     val probes: List<DiagnosticProbe>? = null, val omittedProbeRecords: Int? = null,
@@ -203,6 +204,7 @@ internal class DiagnosticSessions(
             phase = safe(details.phase), stage = safe(details.stage), decision = safe(details.decision), reason = safe(details.reason),
             stageCounts = details.stageCounts?.filterKeys { safe(it) != null }?.entries?.take(24)?.associate { it.toPair() },
             replyCodes = details.replyCodes?.filterKeys { it in 0..255 }?.entries?.take(32)?.associate { it.toPair() },
+            httpCodes = details.httpCodes?.filterKeys { it in 100..599 }?.entries?.take(32)?.associate { it.toPair() },
             exceptionType = safe(details.exceptionType), exceptionData = safe(details.exceptionData),
             causes = details.causes?.take(4)?.mapNotNull { cause ->
                 val type = cause.type.takeIf(::safeSymbol) ?: return@mapNotNull null
@@ -224,7 +226,7 @@ internal class DiagnosticSessions(
         directory.listFiles().orEmpty().filter { it.extension == "json" }.mapNotNull { read(it.nameWithoutExtension) }
             .sortedByDescending(DiagnosticSession::openedAt)
 
-    @Synchronized fun recentForExport(limit: Int, byteLimit: Long): DiagnosticSessionWindow {
+    @Synchronized fun recentForExport(limit: Int = Int.MAX_VALUE, byteLimit: Long): DiagnosticSessionWindow {
         val listed = try { directory.listFiles() } catch (_: SecurityException) { return unavailableWindow("UNREADABLE") }
         if (listed == null) return unavailableWindow(if (directory.exists()) "UNREADABLE" else "NOT_PRESENT")
         val files = listed.filter { it.extension == "json" }.sortedByDescending(File::lastModified)

@@ -156,7 +156,10 @@ class LabDashboardActivity : BaseActivity() {
         navigation.menu.findItem(section)?.isChecked = true
         selectSection(section)
 
-        if (savedInstanceState == null && getPreferences().getBoolean("auto_connect", false) && !RecoveryMode.enabled(this) &&
+        val launchedFromIcon = intent?.let {
+            it.action == Intent.ACTION_MAIN && (it.hasCategory(Intent.CATEGORY_LAUNCHER) || it.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER))
+        } == true
+        if (savedInstanceState == null && launchedFromIcon && getPreferences().getBoolean("auto_connect", false) && !RecoveryMode.enabled(this) &&
             NativeEngine.running(this) == null && appStatus.first == AppStatus.Halted && !TestService.isRunning) {
             toggleConnection()
         }

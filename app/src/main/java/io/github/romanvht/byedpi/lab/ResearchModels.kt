@@ -137,6 +137,13 @@ internal data class ResearchProbe(
 
 internal data class ResearchWorkerTask(val runId: String, val taskId: String, val attemptId: String, val workerInstanceId: String)
 
+internal data class ResearchMeasurementOrigin(val buildCode: Int, val commit: String, val contextId: String)
+
+/** Issued by a trusted external route check for this worker and attempt. A SOCKS preflight cannot issue it. */
+internal data class ResearchRouteReceipt(
+    val task: ResearchWorkerTask, val origin: ResearchMeasurementOrigin, val networkHandle: Long, val evidenceId: String,
+)
+
 internal data class ResearchMeasurement(
     val command: String,
     val parent: String?,
@@ -149,6 +156,8 @@ internal data class ResearchMeasurement(
     val expectedResources: List<ResearchResource>? = null,
     val scoringVersion: Int? = null,
     val workerTask: ResearchWorkerTask? = null,
+    val origin: ResearchMeasurementOrigin? = null,
+    val routeReceipt: ResearchRouteReceipt? = null,
 ) {
     val successes: Int get() = probes.count { it.success }
     val total: Int get() = probes.size
@@ -195,7 +204,9 @@ internal data class ResearchReport(
         ) {
             screeningResources(plan.resources, plan.seed, measurement.generation)
         } else plan.resources
-        return measurement.assessment(plan.expert ?: ResearchExpert(), expected)
+        val scoped = if (measurement.origin != null && measurement.routeEvidence(this) == null)
+            measurement.copy(routeReceipt = null) else measurement
+        return scoped.assessment(plan.expert ?: ResearchExpert(), expected)
     }
 
     fun ranking(measurement: ResearchMeasurement): Double {

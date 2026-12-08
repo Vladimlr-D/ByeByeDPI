@@ -38,6 +38,7 @@ import android.net.NetworkCapabilities
 import android.os.SystemClock
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.activities.LabResearchActivity
 import io.github.romanvht.byedpi.lab.*
 import kotlinx.coroutines.flow.combine
@@ -406,6 +407,8 @@ class TestService : Service() {
             var memoryEpoch: String? = null
             var discarded = false
             val diagnosticContext = UUID.randomUUID().toString()
+            val measurementOrigin = ResearchMeasurementOrigin(BuildConfig.VERSION_CODE,
+                BuildConfig.BENCHMARK_SOURCE_COMMIT, diagnosticContext)
             val resourceIds = initial.plan.resources.associate { it.url to UUID.randomUUID().toString() }
             suspend fun recordDiagnostic(kind: DiagnosticKind, category: DiagnosticCategory, details: DiagnosticDetails) {
                 val id = diagnosticId ?: return
@@ -467,7 +470,7 @@ class TestService : Service() {
                     fun probeEvidence(): Pair<List<DiagnosticProbe>, Int> {
                         val indexed = observedProbes.withIndex()
                         val selected = if (observedProbes.size <= 24) indexed.toList()
-                            else indexed.sortedByDescending { it.value.failure == ProbeFailure.SOCKS }
+                            else indexed.sortedByDescending { !it.value.success }
                                 .take(24).sortedBy { it.index }
                         return selected.map { (index, probe) ->
                             DiagnosticProbe("$attemptId-${probe.plannedOrdinal ?: index + 1}", probe.pathStage?.name,
@@ -532,7 +535,8 @@ class TestService : Service() {
                                             partial.add(probe)
                                             val progress = ResearchMeasurement(candidate.args.original, null, generation, phase,
                                                 profile, partial.toList(), argv.joinToString(" "), applied.processId,
-                                                expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION)
+                                                expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION,
+                                                origin = measurementOrigin)
                                             mutableResearch.value = research.value.copy(manualProgress = progress)
                                             if (partial.size % 8 == 0) {
                                                 val checkpoint = checkNotNull(research.value.report)
@@ -556,22 +560,28 @@ class TestService : Service() {
                             if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                             val fault = transportIssue(probes, planned)
                             if (fault != null) throw ResearchBatchFault(fault)
-                            if (preflight && phase == ResearchPhase.CONTROL && probes.none { it.success && it.socksReplyCode == 0 }) {
-                                val stages = probes.groupingBy { it.pathStage ?: ResearchPathStage.UNKNOWN }.eachCount()
-                                throw ResearchBatchFault(ResearchTransportIssue(stages.maxByOrNull { it.value }?.key ?: ResearchPathStage.UNKNOWN,
-                                    "RESOURCE_REACHABILITY_UNVERIFIED", probes.size, 0, planned, retryable = false,
-                                    stageCounts = stages.mapKeys { it.key.name },
+                            val measurement = ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                                probes, argv.joinToString(" "), applied.processId, expectedResources = resources,
+                                scoringVersion = ADAPTIVE_SCORING_VERSION,
+                                workerTask = ResearchWorkerTask(initial.id, candidateId, attemptId, id), origin = measurementOrigin)
+                            val evidence = measurement.evidenceOutcomes(initial)
+                            if (EvidenceOutcome.INVALID in evidence || evidence.isEmpty()) {
+                                val reason = if (measurement.routeEvidence(initial) == null) "EXTERNAL_ROUTE_UNATTESTED"
+                                    else "SERIES_EVIDENCE_INCOMPLETE"
+                                throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.CONTEXT, reason,
+                                    probes.size, probes.size, planned, retryable = false,
+                                    stageCounts = probes.groupingBy { it.pathStage?.name ?: "UNKNOWN" }.eachCount(),
                                     replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount()))
                             }
-                            val (records, omitted) = if (phase == ResearchPhase.CONTROL) probeEvidence() else emptyList<DiagnosticProbe>() to probes.size
+                            val (records, omitted) = probeEvidence()
                             recordDiagnostic(DiagnosticKind.BATCH, DiagnosticCategory.ENGINE, details.copy(pid = pid,
-                                completed = probes.size, successful = probes.count(ResearchProbe::success), invalid = 0,
-                                valid = probes.size, decision = "BATCH_ACCEPTED",
+                                completed = probes.size, successful = evidence.count { it == EvidenceOutcome.VALID_SUCCESS },
+                                invalid = 0, valid = probes.size, decision = "BATCH_ACCEPTED",
                                 stageCounts = probes.groupingBy { it.pathStage?.name ?: "UNKNOWN" }.eachCount(),
                                 replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount(),
+                                httpCodes = probes.mapNotNull(ResearchProbe::statusCode).groupingBy { it }.eachCount(),
                                 probes = records, omittedProbeRecords = omitted))
-                            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
-                                probes, argv.joinToString(" "), applied.processId, workerTask = ResearchWorkerTask(initial.id, candidateId, attemptId, id))
+                            measurement
                         }
                     } catch (fault: ResearchBatchFault) {
                         cleanupFailed = fault.suppressed.any { it is NativeWorkerUnavailable && it.code == "WORKER_CLEANUP_UNVERIFIED" }
@@ -583,6 +593,7 @@ class TestService : Service() {
                         recordDiagnostic(DiagnosticKind.TERMINAL, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                             stage = stats.stage.name, reason = stats.reason, planned = stats.planned, completed = stats.completed,
                             invalid = stats.invalid, stageCounts = stats.stageCounts, replyCodes = stats.replyCodes,
+                            httpCodes = observedProbes.mapNotNull(ResearchProbe::statusCode).groupingBy { it }.eachCount(),
                             probes = records, omittedProbeRecords = omitted,
                             decision = if (stats.retryable && !retry) "STOP_WORKER_BEFORE_RETRY" else "STOP_RESEARCH"))
                         throw fault

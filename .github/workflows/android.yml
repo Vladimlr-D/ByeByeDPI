@@ -31,13 +31,8 @@ jobs:
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
       - name: Build debug and unsigned release
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
-      - name: Check APK package and signature
-        run: |
-          debug=app/build/outputs/apk/debug/app-universal-debug.apk
-          tools="$ANDROID_HOME/build-tools/35.0.0"
-          "$tools/aapt" dump badging "$debug" > "$RUNNER_TEMP/lab-apk.txt"
-          grep "^package: name='io.github.romanvht.byedpi.lab'" "$RUNNER_TEMP/lab-apk.txt"
-          "$tools/apksigner" verify "$debug"
+      - name: Check APK package, version and signature
+        run: python3 scripts/check-r9-apk.py app/build/outputs/apk/debug/app-universal-debug.apk "$ANDROID_HOME/build-tools/35.0.0"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ByeByeDPI-Lab-debug

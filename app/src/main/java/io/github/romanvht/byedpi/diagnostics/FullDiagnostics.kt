@@ -30,13 +30,13 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 internal object FullDiagnostics {
-    private const val SESSION_LIMIT = 12
+    internal const val SESSION_BYTES = 4L * 1024 * 1024
     private const val SOURCE_FILE_LIMIT = 4L * 1024 * 1024
     internal data class Source(val status: String, val reason: String, val path: String, val data: Any? = null)
 
     fun write(context: Context, target: OutputStream, baseline: DiagnosticArchiveBaseline? = null) {
         val (sessions, omittedSessions, journalStatus, writer) =
-            DiagnosticRuntime.get(context).recentForExport(SESSION_LIMIT, 4L * 1024 * 1024)
+            DiagnosticRuntime.get(context).recentForExport(byteLimit = SESSION_BYTES)
         val runtime = Runtime.getRuntime()
         write(target, DiagnosticRuntime.build(), DiagnosticRuntime.snapshot(context), TestService.research.value,
             sessions, omittedSessions.size, System.currentTimeMillis(), Process.myPid(), runtime.totalMemory() - runtime.freeMemory(),
@@ -70,9 +70,11 @@ internal object FullDiagnostics {
             "storeStatus" to journalStatus,
             "capturedAtUtc" to captured,
             "scope" to "SELECTED_SESSION_FILES",
+            "sessionFileBudgetBytes" to SESSION_BYTES,
             "writer" to writer?.let { mapOf("scope" to "CURRENT_PROCESS", "segmentId" to it.segmentId,
                 "writeFailuresByReason" to it.failures, "lastFailureUtc" to it.lastFailureUtc) },
             "readableSessions" to sessions.size,
+            "indexedSessions" to sessions.size + omittedSessions,
             "omittedSessions" to omittedSessions,
             "omittedByReason" to omittedDetails.groupingBy(OmittedDiagnosticSession::reason).eachCount(),
             "sessions" to sessions.map { session ->
@@ -173,7 +175,7 @@ internal object FullDiagnostics {
     private fun isUuid(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
 
     private fun readSources(context: Context): Map<String, Source> {
-        val memory = capture("memory/summary.json") { AdaptiveMemoryStore(context).readExistingSummary() }
+        val memory = capture("memory/summary.json") { AdaptiveMemoryStore(context).readExistingEvidenceSummary() }
         val dns = capture("dns/summary.json") {
             val current = DnsRunEvidence.current
             val stored = readJson(context, DNS_BENCHMARK_HISTORY_FILE, Array<DnsBenchmarkRun>::class.java)?.take(3)?.map { run ->

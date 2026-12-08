@@ -41,7 +41,7 @@ internal object NativeWorkerPool {
 
     suspend fun <T> use(context: Context, count: Int, block: suspend (Lease) -> T): T = withContext(Dispatchers.Main.immediate) {
         require(count in 1..capacity)
-        if (cleanupUnverified) throw NativeWorkerUnavailable("WORKER_CLEANUP_UNVERIFIED")
+        verifyCleanup()
         if (!ownership.tryLock()) throw NativeWorkerUnavailable("WORKER_POOL_BUSY")
         val lease = Lease(context, count)
         try {
@@ -50,6 +50,10 @@ internal object NativeWorkerPool {
             lease.active = false
             ownership.unlock()
         }
+    }
+
+    private fun verifyCleanup() {
+        if (cleanupUnverified) throw NativeWorkerUnavailable("WORKER_CLEANUP_UNVERIFIED")
     }
 
     internal data class Running(val id: String, val port: Int, val configuration: Configuration, val native: NativeEngine) {
@@ -89,6 +93,8 @@ internal object NativeWorkerPool {
                             socket.localPort
                         }
                     }
+                    // Another slot can lose cleanup while this slot is waiting for its port.
+                    verifyCleanup()
                     if (!portsInUse.add(available)) throw NativeWorkerUnavailable("WORKER_PORT_REUSED")
                     port = available
                     val config = configuration(available)

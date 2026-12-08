@@ -17,6 +17,22 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 class DiagnosticSessionsTest {
+    @Test fun fullSessionWindowKeepsAllThirtySixSmallSessionsAndCanBeReadAsBaseline() {
+        val store = store()
+        val ids = List(36) {
+            val session = store.begin(DiagnosticOrigin.RESEARCH)
+            store.close(session.sessionId, "TEST", false)
+            session.sessionId
+        }.toSet()
+        val window = store.recentForExport(byteLimit = FullDiagnostics.SESSION_BYTES)
+        assertEquals(ids, window.rows.map(DiagnosticSession::sessionId).toSet())
+        assertTrue(window.omitted.isEmpty())
+        val zip = archive(window.rows, emptyList())
+        val entries = unzip(zip)
+        val coverage = com.google.gson.JsonParser.parseString(entries.getValue("reliability/journal-coverage.json").decodeToString()).asJsonObject
+        assertEquals(36, coverage.get("indexedSessions").asInt)
+        DiagnosticArchiveBaseline.read(zip.inputStream())
+    }
     @get:Rule val folder = TemporaryFolder()
     private val currentBuild = DiagnosticBuild("1.8.2-test", 1830, "source", "core", 2, 1)
     private var now = 100L

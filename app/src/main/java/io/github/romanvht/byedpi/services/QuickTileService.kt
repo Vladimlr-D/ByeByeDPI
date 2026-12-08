@@ -9,6 +9,8 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import io.github.romanvht.byedpi.data.*
 import io.github.romanvht.byedpi.receiver.ServiceActionReceiver
+import io.github.romanvht.byedpi.utility.dashboardIntent
+import io.github.romanvht.byedpi.utility.dashboardPendingIntent
 import io.github.romanvht.byedpi.utility.getPreferences
 import io.github.romanvht.byedpi.utility.mode
 
@@ -61,8 +63,14 @@ class QuickTileService : TileService() {
         Log.i(TAG, "Tile clicked")
     }
 
+    @Suppress("DEPRECATION")
     private fun startService(mode: Mode) {
         if (mode == Mode.VPN && VpnService.prepare(this) != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startActivityAndCollapse(dashboardPendingIntent(this))
+            } else {
+                startActivityAndCollapse(dashboardIntent(this))
+            }
             return
         }
 

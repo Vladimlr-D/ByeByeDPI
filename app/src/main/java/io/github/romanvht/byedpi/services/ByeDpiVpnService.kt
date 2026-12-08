@@ -3,7 +3,6 @@ package io.github.romanvht.byedpi.services
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.VpnService
@@ -13,7 +12,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.util.Log
 import io.github.romanvht.byedpi.R
-import io.github.romanvht.byedpi.activities.MainActivity
+import io.github.romanvht.byedpi.utility.dashboardPendingIntent
 import io.github.romanvht.byedpi.data.*
 import io.github.romanvht.byedpi.receiver.ServiceActionReceiver
 import io.github.romanvht.byedpi.utility.*
@@ -99,14 +98,7 @@ class ByeDpiVpnService : VpnService() {
         Log.d(TAG, "DNS: ${configuration.dns}")
         val builder = Builder()
         builder.setSession(getString(R.string.app_name))
-        builder.setConfigureIntent(
-            PendingIntent.getActivity(
-                this,
-                0,
-                Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE,
-            )
-        )
+        builder.setConfigureIntent(dashboardPendingIntent(this))
 
         builder.addAddress("10.10.10.10", 32)
             .addRoute("0.0.0.0", 0)
