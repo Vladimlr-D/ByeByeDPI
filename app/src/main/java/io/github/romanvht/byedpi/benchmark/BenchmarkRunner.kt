@@ -58,6 +58,9 @@ internal data class BenchmarkMetric(
 )
 
 @Keep
+internal data class BenchmarkDiagnostic(val stepId: String, val parentStepId: String, val reasonCode: String)
+
+@Keep
 internal data class BenchmarkSnapshot(
     val runId: String,
     val state: BenchmarkState,
@@ -74,6 +77,8 @@ internal data class BenchmarkSnapshot(
     val warnings: List<String> = emptyList(),
     val metrics: List<BenchmarkMetric> = emptyList(),
     val selectedStepIds: Set<String>? = null,
+    val adaptiveDiagnostics: List<BenchmarkDiagnostic> = emptyList(),
+    val capabilitiesJson: String? = null,
 ) {
     val terminal get() = state !in setOf(BenchmarkState.RUNNING, BenchmarkState.PAUSED)
     fun counts(): Map<String, Int> = mapOf("planned" to plan.steps.size) +
@@ -144,7 +149,11 @@ internal class BenchmarkRunner(
             input.zip(effective.steps).filter { (before, _) -> before.id in required }.map { (_, after) -> after.id }.toSet()
         }
         val limit = effective.budgets.maxDurationSeconds * 1000L
-        val minimumReport = requiredReportBytes(effective.steps.size)
+        val requestedDiagnostic = effective.steps.firstOrNull {
+            effective.profile == "regression" && it.action == BenchmarkCapability.REPORT.id &&
+                (activeSelection == null || it.id in activeSelection)
+        }
+        val minimumReport = requiredReportBytes(effective.steps.size + if (requestedDiagnostic != null) 1 else 0)
         if (effective.budgets.maxReportBytes < minimumReport) throw BenchmarkBlocked("REPORT_BUDGET_TOO_SMALL")
         val sandbox = withContext(NonCancellable) {
             store.create(uuid, imported.original, effective.budgets.maxReportBytes)
@@ -152,7 +161,7 @@ internal class BenchmarkRunner(
         var probeReservation = 0
         var trafficReservation = 0
         var snapshot = BenchmarkSnapshot(uuid, BenchmarkState.RUNNING, effective, imported.hash, build, isoTime(),
-            selectedStepIds = activeSelection)
+            selectedStepIds = activeSelection, capabilitiesJson = BenchmarkRegistry.export(build).decodeToString())
 
         suspend fun checkpoint(next: BenchmarkSnapshot) {
             withContext(NonCancellable) {
@@ -183,10 +192,26 @@ internal class BenchmarkRunner(
             return null
         }
 
+        suspend fun maybeQueueDiagnostic(result: BenchmarkResult) {
+            val template = requestedDiagnostic ?: return
+            if (result.status !in setOf(Verdict.FAIL, Verdict.BLOCKED) || result.action == template.action ||
+                snapshot.adaptiveDiagnostics.isNotEmpty() || snapshot.plan.steps.size >= 500 ||
+                template.dependsOn.any { id -> snapshot.results.none { it.stepId == id && it.status == Verdict.PASS } }
+            ) return
+            val diagnostic = template.copy(id = "diagnostic-1")
+            val metadata = BenchmarkDiagnostic(diagnostic.id, result.stepId, result.reasonCode ?: result.status.name)
+            event("diagnostic_queued", diagnostic, reason = metadata.reasonCode, next = snapshot.copy(
+                plan = snapshot.plan.copy(steps = snapshot.plan.steps + diagnostic),
+                selectedStepIds = snapshot.selectedStepIds?.plus(diagnostic.id), adaptiveDiagnostics = listOf(metadata),
+            ))
+        }
+
         try {
             event("start")
             event("preflight", reason = "PRIVATE_STORAGE_AVAILABLE")
-            for (step in effective.steps) {
+            var index = 0
+            while (index < snapshot.plan.steps.size) {
+                val step = snapshot.plan.steps[index++]
                 val reason = stoppedOrDeadline()
                 if (reason != null) {
                     checkpoint(snapshot.finish(BenchmarkState.ABORTED, reason, isoTime(), elapsed()))
@@ -195,7 +220,7 @@ internal class BenchmarkRunner(
                 val capability = checkNotNull(BenchmarkRegistry.find(step.action))
                 val unavailable = capability.unavailable(step.params)
                 val preliminary = when {
-                    activeSelection != null && step.id !in activeSelection -> step.result(Verdict.SKIPPED, "NOT_SELECTED")
+                    snapshot.selectedStepIds?.let { step.id !in it } == true -> step.result(Verdict.SKIPPED, "NOT_SELECTED")
                     step.dependsOn.any { id -> snapshot.results.none { it.stepId == id && it.status == Verdict.PASS } } ->
                         step.result(Verdict.BLOCKED, "PREREQUISITE_NOT_PASSED")
                     unavailable != null -> step.result(Verdict.BLOCKED, unavailable)
@@ -207,6 +232,7 @@ internal class BenchmarkRunner(
                 if (preliminary != null) {
                     event("step_skipped_or_blocked", step, reason = preliminary.reasonCode,
                         next = snapshot.copy(results = snapshot.results + preliminary))
+                    maybeQueueDiagnostic(preliminary)
                     continue
                 }
                 probeReservation += capability.probeLimit
@@ -248,6 +274,7 @@ internal class BenchmarkRunner(
                 event("attempt_result", step, attemptId, result.reasonCode,
                     snapshot.copy(results = snapshot.results + result, raw = snapshot.raw + listOfNotNull(evidence),
                         activeStep = null, activeAttempt = null))
+                maybeQueueDiagnostic(result)
             }
             if (control.stopped || elapsed() >= limit) {
                 checkpoint(snapshot.finish(BenchmarkState.ABORTED,

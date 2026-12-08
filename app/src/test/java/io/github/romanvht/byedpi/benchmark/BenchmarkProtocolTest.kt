@@ -219,6 +219,24 @@ class BenchmarkProtocolTest {
         assertEquals("MANUAL_MONITOR_ADAPTER_UNAVAILABLE", prereq.results.single().reasonCode)
     }
 
+    @Test fun regressionCanAddOneExplicitlyPlannedDiagnosticWithoutHidingFailure() = runBlocking {
+        val template = BenchmarkStep("report", BenchmarkCapability.REPORT.id, 1, JsonObject(), 20, emptyList())
+        val scenario = fixture().scenario.copy(profile = "regression", steps = fixture().scenario.steps + template)
+        val library = BenchmarkTestLibrary({ name ->
+            if (name == "scoring-mixed-01.json") asset(name).bufferedReader().use {
+                it.readText().replace("\"stabilityPercent\": 40", "\"stabilityPercent\": 39").byteInputStream()
+            } else asset(name)
+        })
+        val result = runner(library).run(BenchmarkScenarioCodec.decode(benchmarkJson.toJson(scenario).byteInputStream()),
+            build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+        assertEquals(Verdict.FAIL, result.results.first().status)
+        assertEquals(5, result.results.size)
+        assertEquals("diagnostic-1", result.results.last().stepId)
+        assertEquals(Verdict.PASS, result.results.last().status)
+        assertEquals(BenchmarkDiagnostic("diagnostic-1", "step-1", "ORACLE_MISMATCH"), result.adaptiveDiagnostics.single())
+        assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(result)))
+    }
+
     private fun readArchive(bytes: ByteArray): Map<String, String> = ZipInputStream(bytes.inputStream()).use { input ->
         buildMap {
             while (true) {

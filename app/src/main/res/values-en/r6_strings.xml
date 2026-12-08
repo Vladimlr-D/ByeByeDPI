@@ -77,4 +77,5 @@
     <string name="r6_manual_previews">Did the video previews load?</string>
     <string name="r6_yes">Yes</string>
     <string name="r6_no">No</string>
+    <string name="r6_adaptive_report">A failed or blocked step may add one ZIP check from the selected plan. The original result is preserved.</string>
 </resources>

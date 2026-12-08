@@ -18,7 +18,7 @@ internal object BenchmarkReport {
         check(snapshot.terminal)
         val scenario = json(snapshot.plan)
         val plan = effectivePlan(snapshot)
-        val capabilities = BenchmarkRegistry.export(snapshot.build)
+        val capabilities = snapshot.capabilitiesJson?.toByteArray() ?: BenchmarkRegistry.export(snapshot.build)
         val summary = mapOf(
             "schemaVersion" to 1, "runId" to snapshot.runId, "runStatus" to snapshot.state.name.lowercase(),
             "partial" to (snapshot.state != BenchmarkState.COMPLETED || snapshot.results.any { it.status == Verdict.ABORTED }),
@@ -32,7 +32,7 @@ internal object BenchmarkReport {
                 }
             },
             "counts" to snapshot.counts(), "results" to snapshot.results, "metrics" to snapshot.metrics,
-            "warnings" to snapshot.warnings,
+            "warnings" to snapshot.warnings + listOfNotNull("REGISTRY_SNAPSHOT_UNAVAILABLE".takeIf { snapshot.capabilitiesJson == null }),
         )
         val omitTimeline = compact || !snapshot.plan.report.logs
         val files = linkedMapOf(
@@ -85,7 +85,7 @@ internal object BenchmarkReport {
     }
 
     private fun effectivePlan(snapshot: BenchmarkSnapshot) = json(mapOf(
-        "scenario" to snapshot.plan, "selectedStepIds" to snapshot.selectedStepIds,
+        "scenario" to snapshot.plan, "selectedStepIds" to snapshot.selectedStepIds, "adaptiveDiagnostics" to snapshot.adaptiveDiagnostics,
     ))
 
     fun compare(before: BenchmarkSnapshot, after: BenchmarkSnapshot): Map<String, Any> {

@@ -114,6 +114,9 @@ class AppBenchmarkActivity : BaseActivity() {
             ui.add(source, button(R.string.r6_selection, enabled = !state.running) { selectSteps(scenario, state.selected) })
             val plan = panel(left, R.string.r6_sandbox, gap = 8)
             ui.add(plan, ui.label(getText(R.string.r6_sandbox_body), 13, R.color.lab_muted), 3)
+            if (scenario.profile == "regression" && scenario.steps.any { it.action == BenchmarkCapability.REPORT.id }) {
+                ui.add(plan, ui.label(getText(R.string.r6_adaptive_report), 12, R.color.lab_muted), 4)
+            }
             val budget = scenario.budgets
             val maxReport = minOf(budget.maxReportBytes, BenchmarkRunner.REPORT_HARD_LIMIT)
             ui.add(plan, ui.label(getString(R.string.r6_budget, budget.maxDurationSeconds, budget.maxProbes,

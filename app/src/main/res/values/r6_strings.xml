@@ -77,4 +77,5 @@
     <string name="r6_manual_previews">Превью роликов загрузились?</string>
     <string name="r6_yes">Да</string>
     <string name="r6_no">Нет</string>
+    <string name="r6_adaptive_report">Если шаг завершится с ошибкой или блокировкой, профиль может добавить одну проверку ZIP из выбранного плана. Исходный результат сохранится.</string>
 </resources>
