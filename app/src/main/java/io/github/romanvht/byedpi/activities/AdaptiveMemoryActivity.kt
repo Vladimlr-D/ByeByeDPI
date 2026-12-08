@@ -19,6 +19,7 @@ import io.github.romanvht.byedpi.lab.KnowledgeImportMode
 import io.github.romanvht.byedpi.lab.KnowledgeIdentityConflict
 import io.github.romanvht.byedpi.lab.KnowledgePackage
 import io.github.romanvht.byedpi.lab.KnowledgePackageCodec
+import io.github.romanvht.byedpi.lab.PairedVerdict
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.ui.R2Ui
 import kotlinx.coroutines.CancellationException
@@ -73,6 +74,7 @@ class AdaptiveMemoryActivity : BaseActivity() {
         action(panel, R.drawable.r2_import, R.string.r5_memory_import) { openDocument.launch(arrayOf(MIME, "application/json")) }
         action(panel, R.drawable.ic_documentation, R.string.r5_memory_history, ::history)
         action(panel, R.drawable.r2_database, R.string.r8_memory_contexts, ::contexts)
+        action(panel, R.drawable.ic_speed, R.string.r10_paired_history, ::pairedHistory)
         action(panel, R.drawable.ic_autorenew, R.string.r5_memory_rollback, ::confirmRollback)
         action(panel, R.drawable.ic_close, R.string.r5_memory_reset, ::confirmReset)
         operation { Unit }
@@ -127,6 +129,27 @@ class AdaptiveMemoryActivity : BaseActivity() {
         }
         AlertDialog.Builder(this).setTitle(R.string.r8_memory_contexts)
             .setMessage(rows.joinToString("\n").ifEmpty { getString(R.string.r2_dns_empty) })
+            .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    private fun pairedHistory() = operation {
+        val date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+        val rows = store.recentComparisons().map { entry ->
+            val label = when (entry.verdict) {
+                PairedVerdict.IMPROVED -> R.string.r10_paired_improved
+                PairedVerdict.DEGRADED -> R.string.r10_paired_degraded
+                PairedVerdict.PRACTICALLY_EQUIVALENT -> R.string.r10_paired_equivalent
+                PairedVerdict.INSUFFICIENT_EVIDENCE -> R.string.r10_paired_unknown
+            }
+            val interval = entry.effects.minByOrNull { it.lower }?.let {
+                getString(R.string.r10_paired_interval, it.lower * 100, it.upper * 100)
+            }
+            listOfNotNull(date.format(Date(entry.capturedAtMs)), getText(label), entry.normalizedCandidate,
+                getString(R.string.r10_paired_block_count, entry.observations), interval,
+                getString(R.string.r10_paired_context_id, entry.scope.take(12))).joinToString(" · ")
+        }
+        AlertDialog.Builder(this).setTitle(R.string.r10_paired_history)
+            .setMessage(rows.joinToString("\n\n").ifEmpty { getString(R.string.r10_paired_unknown) })
             .setPositiveButton(android.R.string.ok, null).show()
     }
 

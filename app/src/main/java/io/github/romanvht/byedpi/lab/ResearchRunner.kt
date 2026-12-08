@@ -47,14 +47,17 @@ internal class ResearchRunner(
                 currentCoroutineContext().ensureActive()
                 if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
                 if (deadline != null && initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
-                val planned = resources.size * profile.repeats * batches
-                if (plan.stopRules == null && report.reservedProbes + planned > plan.maxProbes) throw Finished(ResearchOutcome.BUDGET)
-                val reservation = planned.toLong() * ResearchExpert.MAX_HTTP_BYTES_PER_PROBE
+                val planned = resources.size.toLong() * profile.repeats * batches
+                val reserved = report.reservedProbes + planned
+                if (reserved > Int.MAX_VALUE || plan.stopRules == null && reserved > plan.maxProbes)
+                    throw Finished(ResearchOutcome.BUDGET)
+                val reservation = planned * ResearchExpert.MAX_HTTP_BYTES_PER_PROBE
                 val responseBudget = expert.responseBudgetKiB?.takeIf { plan.stopRules == null }?.times(1024L)
-                if (responseBudget != null && report.reservedHttpBytes + reservation > responseBudget) {
+                if (report.reservedHttpBytes > Long.MAX_VALUE - reservation ||
+                    responseBudget != null && report.reservedHttpBytes + reservation > responseBudget) {
                     throw Finished(ResearchOutcome.RESPONSE_BUDGET)
                 }
-                report = report.copy(reservedProbes = report.reservedProbes + planned,
+                report = report.copy(reservedProbes = reserved.toInt(),
                     reservedHttpBytes = report.reservedHttpBytes + reservation,
                     elapsedMs = initialElapsed + now() - started)
                 current = report

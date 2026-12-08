@@ -1,8 +1,10 @@
 package io.github.romanvht.byedpi.lab
 
+import androidx.annotation.Keep
 import kotlin.math.ln
 import kotlin.math.sqrt
 
+@Keep
 internal enum class PairedVerdict { IMPROVED, DEGRADED, PRACTICALLY_EQUIVALENT, INSUFFICIENT_EVIDENCE }
 internal const val PAIRED_SCORING_METHOD = 1
 
@@ -34,6 +36,7 @@ internal data class ResearchPairMember(val design: ResearchPairDesign, val block
         return registered != null && registered.isValid() && block in 1..registered.plannedBlocks
     }
 }
+@Keep
 internal data class ScenarioEffect(val scenario: String, val resourceOrdinal: Int, val mean: Double, val lower: Double, val upper: Double)
 internal data class ResearchPairedDecision(
     val verdict: PairedVerdict,

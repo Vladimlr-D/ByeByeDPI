@@ -86,6 +86,14 @@ internal class AdaptiveMemoryStore private constructor(
         }
     }
 
+    suspend fun recentComparisons(): List<PairedKnowledge> = useDatabase { db ->
+        db.rawQuery("SELECT data FROM paired_knowledge ORDER BY captured_at DESC, id LIMIT 20", null).use { rows ->
+            buildList {
+                while (rows.moveToNext()) add(gson.fromJson(rows.getString(0), PairedKnowledge::class.java))
+            }
+        }
+    }
+
     suspend fun shadow(report: ResearchReport, control: ResearchMeasurement, profile: ResearchProfile, now: Long): MemoryShadow {
         val scope = report.knowledgeScope(control, profile)
             ?: return MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_CONFIRMED_ROUTE)

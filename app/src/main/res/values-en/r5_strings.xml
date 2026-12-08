@@ -17,7 +17,7 @@
     <string name="r5_memory_import_options">More options</string>
     <string name="r5_memory_selected">Choose catalogs</string>
     <string name="r5_memory_replace">Replace</string>
-    <string name="r5_memory_replace_confirm">Replace current memory with the file? A snapshot will be kept.</string>
+    <string name="r5_memory_replace_confirm">Replace the memory aggregates with the file? A snapshot will be kept.</string>
     <string name="r5_memory_imported">Added %1$d</string>
     <string name="r5_memory_share_confirm">Open the share sheet for this file of measurement aggregates?</string>
     <string name="r5_memory_rollback_confirm">Restore the snapshot from before the last import? New local observations are kept.</string>

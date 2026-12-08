@@ -649,11 +649,20 @@ class AndroidAuditFlowsTest {
     }
 
     @Test fun memoryMigrationPreservesLegacyRowsAndTheirRollbackWithoutGrantingRouteTrust() = runBlocking {
+        verifyMemoryMigration(1)
+    }
+
+    @Test fun memoryMigrationPreservesVersionTwoProvenanceAndAddsAnEmptyPairStore() = runBlocking {
+        verifyMemoryMigration(2)
+    }
+
+    private suspend fun verifyMemoryMigration(version: Int) {
         val context = RuntimeEnvironment.getApplication()
         val file = File(context.noBackupFilesDir, "adaptive-memory-v1.db")
         val legacy = io.github.romanvht.byedpi.lab.AdaptiveKnowledgeTest.observation()
         android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
-            val columns = "id TEXT NOT NULL, source TEXT NOT NULL, strategy TEXT NOT NULL, context TEXT NOT NULL, imported INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (id, source)"
+            val routeColumns = if (version == 2) ", build_code INTEGER, build_commit TEXT, route_context TEXT, route_evidence TEXT" else ""
+            val columns = "id TEXT NOT NULL, source TEXT NOT NULL, strategy TEXT NOT NULL, context TEXT NOT NULL, imported INTEGER NOT NULL, data TEXT NOT NULL$routeColumns, PRIMARY KEY (id, source)"
             db.execSQL("CREATE TABLE observations ($columns)")
             db.execSQL("CREATE TABLE snapshot_observations ($columns)")
             db.execSQL("CREATE TABLE memory_identity (source TEXT NOT NULL)")
@@ -661,20 +670,22 @@ class AndroidAuditFlowsTest {
             db.execSQL("CREATE TABLE import_log (package_id TEXT NOT NULL, time INTEGER NOT NULL, added INTEGER NOT NULL)")
             db.execSQL("INSERT INTO memory_identity VALUES (?)", arrayOf(legacy.source))
             db.execSQL("INSERT INTO memory_snapshot VALUES (1)")
-            db.execSQL("INSERT INTO observations VALUES (?, ?, ?, ?, 0, ?)",
+            db.execSQL("INSERT INTO observations (id, source, strategy, context, imported, data) VALUES (?, ?, ?, ?, 0, ?)",
                 arrayOf(legacy.id, legacy.source, legacy.strategy, "wifi/youtube", Gson().toJson(legacy)))
+            if (version == 2) db.execSQL("UPDATE observations SET build_code=1837, build_commit='0123456', route_context='test', route_evidence='old-attestation'")
             db.execSQL("INSERT INTO snapshot_observations SELECT * FROM observations")
-            db.version = 1
+            db.version = version
         }
         val memory = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore(context)
         val before = checkNotNull(memory.readExistingEvidenceSummary())
-        assertEquals(1, before.localWithoutProvenance)
-        assertEquals(0, before.routeVerified)
+        assertEquals(if (version == 2) 0 else 1, before.localWithoutProvenance)
+        assertEquals(if (version == 2) 1 else 0, before.routeVerified)
         assertEquals(before.totals.observations, memory.evidenceSummary().totals.observations)
         assertTrue(memory.rollback())
         val after = memory.evidenceSummary()
-        assertEquals(1, after.localWithoutProvenance)
-        assertEquals(0, after.routeVerified)
+        assertEquals(before.localWithoutProvenance, after.localWithoutProvenance)
+        assertEquals(before.routeVerified, after.routeVerified)
+        assertEquals(0, memory.pairedSummary().comparisons)
         val roundtrip = io.github.romanvht.byedpi.lab.KnowledgePackageCodec.decode(memory.export().inputStream())
         assertEquals(listOf(legacy), roundtrip.observations)
     }

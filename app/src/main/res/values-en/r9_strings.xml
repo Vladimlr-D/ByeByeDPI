@@ -55,4 +55,12 @@
     <string name="r10_shadow_revalidate">Revalidate earlier evidence</string>
     <string name="r10_shadow_no_matches">No comparable evidence</string>
     <string name="r10_shadow_trace">Shadow advice · %1$s · independent runs %2$d</string>
+    <string name="r10_paired_history">Paired comparison history</string>
+    <string name="r10_paired_improved">Confirmed improvement</string>
+    <string name="r10_paired_degraded">Confirmed regression</string>
+    <string name="r10_paired_equivalent">Practical equivalence</string>
+    <string name="r10_paired_unknown">Insufficient evidence</string>
+    <string name="r10_paired_interval">Bounds for the weakest resource %1$.1f…%2$.1f pp</string>
+    <string name="r10_paired_block_count">Blocks %1$d</string>
+    <string name="r10_paired_context_id">Context %1$s</string>
 </resources>

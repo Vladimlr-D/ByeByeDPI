@@ -17,7 +17,7 @@
     <string name="r5_memory_import_options">Другие варианты</string>
     <string name="r5_memory_selected">Выбрать каталоги</string>
     <string name="r5_memory_replace">Заменить</string>
-    <string name="r5_memory_replace_confirm">Заменить текущую память данными файла? Снимок прежней версии будет сохранён.</string>
+    <string name="r5_memory_replace_confirm">Заменить агрегаты памяти данными файла? Снимок прежней версии будет сохранён.</string>
     <string name="r5_memory_imported">Добавлено %1$d</string>
     <string name="r5_memory_share_confirm">Открыть меню отправки файла с агрегатами измерений?</string>
     <string name="r5_memory_rollback_confirm">Восстановить снимок до последнего импорта? Новые локальные наблюдения сохранятся.</string>

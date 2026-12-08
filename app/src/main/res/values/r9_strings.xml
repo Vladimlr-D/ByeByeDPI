@@ -55,4 +55,12 @@
     <string name="r10_shadow_revalidate">Подтвердить актуальность прежних данных</string>
     <string name="r10_shadow_no_matches">Нет сопоставимых данных</string>
     <string name="r10_shadow_trace">Теневая подсказка · %1$s · независимых запусков %2$d</string>
+    <string name="r10_paired_history">История парных сравнений</string>
+    <string name="r10_paired_improved">Подтверждённое улучшение</string>
+    <string name="r10_paired_degraded">Подтверждённое ухудшение</string>
+    <string name="r10_paired_equivalent">Практическая эквивалентность</string>
+    <string name="r10_paired_unknown">Недостаточно данных</string>
+    <string name="r10_paired_interval">Границы для наименее надёжного ресурса %1$.1f…%2$.1f п. п.</string>
+    <string name="r10_paired_block_count">Блоков %1$d</string>
+    <string name="r10_paired_context_id">Контекст %1$s</string>
 </resources>
