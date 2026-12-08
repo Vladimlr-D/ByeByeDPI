@@ -73,12 +73,14 @@ class AndroidAuditFlowsTest {
             for (count in 1..8) assertTrue(option(count.toString()).isShown)
             assertTrue(option("7").performClick())
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
             assertEquals("manual-7", preferences.getString(key, null))
             assertTrue(menu.performClick())
             dialog = ShadowDialog.getLatestDialog() as AlertDialog
             assertTrue(option(activity.getText(R.string.r10_workers_automatic)).performClick())
             assertTrue(option("5").performClick())
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
             assertEquals("auto-5", preferences.getString(key, null))
             assertFalse(TestService.isRunning)
         }
