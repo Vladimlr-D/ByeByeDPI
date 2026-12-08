@@ -808,9 +808,19 @@ class LabResearchActivity : BaseActivity() {
         val result = report.assessment(measurement)
         val number = java.text.NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
         fun percent(value: Double?) = value?.let { "${number.format(it)}%" } ?: getString(R.string.r2_metric_empty)
-        return getString(R.string.audit_assessment, percent(result.availability), percent(result.stability),
-            result.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: getString(R.string.r2_metric_empty),
-            percent(result.networkRating))
+        return buildString {
+            append(getString(R.string.audit_assessment, percent(result.availability), percent(result.stability),
+                result.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: getString(R.string.r2_metric_empty),
+                percent(result.networkRating)))
+            result.latencyP95Ms?.let {
+                append(" · ")
+                append(getString(R.string.r5_latency_p95, it))
+            }
+            if (result.latencyP95LowConfidence) {
+                appendLine()
+                append(getString(R.string.r5_p95_sample, result.successfulProbes))
+            }
+        }
     }
 
     private fun exportJson(report: ResearchReport): String {

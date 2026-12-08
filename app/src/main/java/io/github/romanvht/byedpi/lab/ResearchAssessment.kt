@@ -40,6 +40,7 @@ internal data class ResearchAssessment(
     val inspectedHttpBytes: Long,
     val networkRating: Double?,
     val weakestCategoryStability: Double?,
+    val latencyP95LowConfidence: Boolean = latencyP95Ms != null && successfulProbes < 20,
 ) {
     val availability: Double? get() =
         if (validity == MeasurementValidity.VALID) reachedResources * 100.0 / resourceCount else null

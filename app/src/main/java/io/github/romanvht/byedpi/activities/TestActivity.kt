@@ -303,6 +303,13 @@ class TestActivity : BaseActivity() {
                 val stability = assessment.stability?.let(::localizedResearchPercent).orEmpty()
                 val availability = assessment.availability?.let(::localizedResearchPercent).orEmpty()
                 ui.add(card, ui.label(getString(R.string.r5_manual_scoring, stability, availability), 12, R.color.lab_muted), 2)
+                val p50 = assessment.latencyP50Ms
+                val p95 = assessment.latencyP95Ms
+                if (p50 != null && p95 != null) {
+                    ui.add(card, ui.label(getString(R.string.lab_dns_percentiles, p50, p95), 12, R.color.lab_muted), 2)
+                    if (assessment.latencyP95LowConfidence) ui.add(card,
+                        ui.label(getString(R.string.r5_p95_sample, assessment.successfulProbes), 12, R.color.lab_muted), 2)
+                }
             }
             ui.add(card, LinearProgressIndicator(this).apply {
                 max = expected.coerceAtLeast(1)

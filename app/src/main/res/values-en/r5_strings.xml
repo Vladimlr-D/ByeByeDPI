@@ -58,4 +58,6 @@
     <string name="r5_dns_latency_legend">Log scale, ms · ● Query · │ P50 · ▼ P95</string>
     <string name="r5_dns_latency_row">%1$s, %2$s. P50: %3$s. P95: %4$s. Open details</string>
     <string name="r5_dns_latency_failed">Queries without an address answer: %1$d</string>
+    <string name="r5_p95_sample">P95 uses a small sample. Successful probes: %1$d</string>
+    <string name="r5_latency_p95">P95 %1$d ms</string>
 </resources>

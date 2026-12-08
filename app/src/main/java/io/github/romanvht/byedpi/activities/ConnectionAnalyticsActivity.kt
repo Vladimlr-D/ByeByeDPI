@@ -121,6 +121,8 @@ class ConnectionAnalyticsActivity : BaseActivity() {
                         ui.add(results, ui.label("${newest.network} · ${DateFormat.getDateTimeInstance().format(Date(newest.capturedAt))}"))
                         ui.add(results, ui.label(getString(R.string.r3_monitor_statistics, label(info.availability),
                             label(info.stability), info.latencyP50Ms?.toString() ?: "—", info.latencyP95Ms?.toString() ?: "—")), 5)
+                        if (info.latencyP95LowConfidence) ui.add(results,
+                            ui.label(getString(R.string.r5_p95_sample, info.successfulProbes), 12, R.color.lab_muted), 2)
                         ui.add(results, ui.label(getString(R.string.r3_manual_results, newest.measured.total,
                             newest.measured.total, newest.measured.successes), 13), 5)
                         val sameWorker = cycles.filter { it.workerPid == newest.workerPid && it.networkHandle == newest.networkHandle &&
