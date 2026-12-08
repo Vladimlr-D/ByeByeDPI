@@ -1,0 +1,63 @@
+Original_ID	Evidence_scope	Observation	Actual_Codex_status
+R6-IMPORT-01	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-IMPORT-02	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-IMPORT-03	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-IMPORT-04	PARTIAL	BT01 imported and completed; screenshot 050947; invalid/cancel and all preview states not checked	RECONCILE_FROM_REPO
+R6-REGISTRY-01	PARTIAL	Two registry exports; schema valid; no handler review	RECONCILE_FROM_REPO
+R6-REGISTRY-02	PARTIAL	BT01B BLOCKED prerequisite and dependent; independent PASS; unknown rejection not checked	RECONCILE_FROM_REPO
+R6-REGISTRY-03	PARTIAL	BT-D01 original IDs replaced; no CI mapping evidence	RECONCILE_FROM_REPO
+R6-SANDBOX-01	PARTIAL	BT01 scratch write/read/delete; no full protected invariants BT-D05	RECONCILE_FROM_REPO
+R6-SANDBOX-02	PARTIAL	BT01 memory rollback on test DB, no production pre/post proof	RECONCILE_FROM_REPO
+R6-SANDBOX-03	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-SANDBOX-04	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-SANDBOX-05	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-RUNNER-01	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-RUNNER-02	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-RUNNER-03	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-RUNNER-04	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-RUNNER-05	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-RUNNER-06	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-RUNNER-07	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-ORACLE-01	PARTIAL	BT01 golden 40/80/60 and nearest-rank 50/90; production call path needs review	RECONCILE_FROM_REPO
+R6-ORACLE-02	PARTIAL	BT01 invalid fixture null/no learning; real invalid and valid zero still open	RECONCILE_FROM_REPO
+R6-ORACLE-03	REPORTED_ONLY	Codex screenshot reports intentional wrong oracle FAIL; raw external evidence not supplied	RECONCILE_FROM_REPO
+R6-ORACLE-04	PARTIAL	FIXTURE and INTEGRATION separated; LIVE/MANUAL/DEVELOPER incomplete	RECONCILE_FROM_REPO
+R6-ENGINE-01	PARTIAL	BT01 loopback 200/27ms, worker PID 23848, external route/actual research not proven	RECONCILE_FROM_REPO
+R6-ENGINE-02	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-ENGINE-03	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-ENGINE-04	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-ENGINE-05	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-ENGINE-06	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-SCORE-01	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-SCORE-02	BLOCKED_CURRENT_CAPABILITY	Both registries monitor.verify_route=false, monitor.collect=false; paired experiment unavailable	RECONCILE_FROM_REPO
+R6-SCORE-03	BLOCKED_CURRENT_CAPABILITY	monitor.collect=false; actual active monitor unverified	RECONCILE_FROM_REPO
+R6-DNS-01	PARTIAL	BT01 DNS fixture only; DoQ unavailable; live transports open	RECONCILE_FROM_REPO
+R6-WHITE-01	PARTIAL	BT01 clear fixture 24/24/47; positive confirmation/faults not tested	RECONCILE_FROM_REPO
+R6-WHITE-02	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-MEM-01	PARTIAL	BT01 isolated rollback fixture; complete .nek suite open	RECONCILE_FROM_REPO
+R6-MEM-02	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-LIB-01	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-DATA-01	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-UI-01	PARTIAL	Physical screens entry/import/results/export; remaining states and visual parity open	RECONCILE_FROM_REPO
+R6-UI-02	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-UI-03	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-PERF-01	PARTIAL	BT01 CPU/PSS/heap/thermal reported; BT-D04 traffic null incorrect reason, one sample	RECONCILE_FROM_REPO
+R6-PERF-02	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-JOURNAL-01	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-JOURNAL-02	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-REPORT-01	PARTIAL	Both ZIP schema/count/projection/hash verified; ID remap, completeness and evidence remain	RECONCILE_FROM_REPO
+R6-REPORT-02	PARTIAL	BT01B blocked reasons, PASS; other statuses and gate not checked	RECONCILE_FROM_REPO
+R6-REPORT-03	PARTIAL	BT01/BT01B hashes and ZIP CRC valid; corrupt/unsafe paths and all failure cases remain	RECONCILE_FROM_REPO
+R6-REPORT-04	PARTIAL	Redacted scenario exported; cleaned stacks omitted, privacy negative controls not supplied	RECONCILE_FROM_REPO
+R6-REPORT-05	PARTIAL	Full ZIP export tested twice; compact/share/partial not independently checked	RECONCILE_FROM_REPO
+R6-REGRESS-01	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-REGRESS-02	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-REGRESS-03	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-REGRESS-04	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-REGRESS-05	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-REGRESS-06	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-REGRESS-07	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-DEVELOPER-01	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-DEVICE-01	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-DELIVERY-01	NOT_REVIEWED	No independent evidence assigned for this criterion in the supplied baseline	RECONCILE_FROM_REPO
+R6-DELIVERY-02	PARTIAL	Registry and two scenarios/reports validated; full library and remaining report requirements open	RECONCILE_FROM_REPO

@@ -1,0 +1,4 @@
+BT01_1829_Foundation.netest: ZIP CRC, SHA256 11/11, manifest size/hash, original/effective hashes, schema scenario/capabilities/report, counts and projections OK. Archive 12844 bytes.
+BT01B_1829_Capability_Guard.netest: ZIP CRC, SHA256 10/10, manifest size/hash, original/effective hashes, schema scenario/capabilities/report, counts and projections OK. Archive 7945 bytes.
+Registry originals identical byte-for-byte; actions supported 9/12 (8 automatic, 1 manual).
+No Android runtime or repository tested in this packaging step.

@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT01B-1829-capability-guard",
+  "revision": 1,
+  "name": "BT01B — контроль недоступных операций",
+  "profile": "custom",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 180,
+    "maxProbes": 0,
+    "maxTrafficBytes": 0,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "BT01B-T01",
+      "action": "monitor.verify_route",
+      "actionVersion": 1,
+      "params": {
+        "profileId": "selected-strategy"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": []
+    },
+    {
+      "id": "BT01B-T02",
+      "action": "scoring.verify_fixture",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "scoring-mixed-01"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "BT01B-T01"
+      ]
+    },
+    {
+      "id": "BT01B-T03",
+      "action": "benchmark.verify_report",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 60,
+      "dependsOn": []
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

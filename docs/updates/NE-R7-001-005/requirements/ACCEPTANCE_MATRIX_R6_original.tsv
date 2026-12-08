@@ -1,0 +1,63 @@
+ID	Requirement	Priority	Criterion	Evidence_required	Status	Actual_evidence
+R6-IMPORT-01	NE-R6-001	P0	Строгий .netest v1 + второй семантический валидатор; unknown actions/versions rejected	Positive examples + malformed/duplicate keys/extra fields/NaN/oversize/unknown actions tests	TODO	
+R6-IMPORT-02	NE-R6-001	P0	Запрет выполнения кода, путей, системных intents и команд из файла	Malicious input tests, code review, no execution	TODO	
+R6-IMPORT-03	NE-R6-001	P0	DAG уникальные ID, dependencies только ранее объявленных, bounded limits	Cycle/duplicate/missing dependency, negative budgets; preview effective limits	TODO	
+R6-IMPORT-04	NE-R6-001	P1	SAF, импорт без запуска, preview совместимости и эффектов	UI test valid/invalid/cancel/import, actual file	TODO	
+R6-REGISTRY-01	NE-R6-001	P0	Экспорт actual capability, action versions/params/fixtureIds/constraints/evidence	Export from actual APK, handler mapping tests	TODO	
+R6-REGISTRY-02	NE-R6-001	P0	Known unavailable => BLOCKED, unknown => reject; нет заглушек PASS	Unsupported DoQ/handler negative tests, dependent blocked	TODO	
+R6-REGISTRY-03	NE-R6-001	P1	Версионирование и совместимость, стабильные IDs, CI detects orphan	Registry/schema validation and version fixture	TODO	
+R6-SANDBOX-01	NE-R6-001	P0	Отдельные repos/files/memory и запрет записи в production	Real write-path evidence, pre/post invariants, negative test	TODO	
+R6-SANDBOX-02	NE-R6-001	P0	Очистка/сброс/импорт тестовой Memory не затрагивает рабочую	Production guards and isolated real handlers, hashes/counters locally	TODO	
+R6-SANDBOX-03	NE-R6-001	P0	Тестовые/fault/replay результаты не обучают рабочую Memory	Write target telemetry + invalid and valid fixture tests	TODO	
+R6-SANDBOX-04	NE-R6-001	P0	VPN/routing consent отдельно, conflicts; не отключать чужой VPN	Off/on/foreign VPN and conflicts, denied consent, actual route	TODO	
+R6-SANDBOX-05	NE-R6-001	P0	Restore safe after stop/failure/death; не затирать concurrent changes	Actual pre/post state, journal recovery, user intervention if needed	TODO	
+R6-RUNNER-01	NE-R6-001	P0	Preflight выявляет неготовую инфраструктуру, зависимые blocked	Network/storage/fixture/permission fault tests	TODO	
+R6-RUNNER-02	NE-R6-001	P0	Старт один раз; scheduler/DAG и независимые шаги	Concurrency race, failed prerequisite, actual timeline	TODO	
+R6-RUNNER-03	NE-R6-001	P0	Пауза/продолжить/стоп освобождают ресурсы и сохраняют результат	State transitions, sockets/workers after cancel, no late writes	TODO	
+R6-RUNNER-04	NE-R6-001	P0	Watchdog, time/traffic/probes/report limits, bounded recovery	Hung worker, time and quota exhaustion tests	TODO	
+R6-RUNNER-05	NE-R6-001	P0	Лимиты App Benchmark не переносятся в обычный Engine	Config/scheduler assertions for four stop combinations	TODO	
+R6-RUNNER-06	NE-R6-001	P1	Быстрый/стандартный/полный/нагрузочный/регресс/выборочный	6 actual profiles and effective plan, prerequisites preserved	TODO	
+R6-RUNNER-07	NE-R6-001	P1	Background/rotation/navigation, no duplicate execution	Device tests and lifecycle trace	TODO	
+R6-ORACLE-01	NE-R6-001	P0	Golden fixture scoring-mixed-01: 40/80/60%, P50 50ms	Independent raw recomputation and actual prod outputs	TODO	
+R6-ORACLE-02	NE-R6-001	P0	Invalid fixture null metrics, no learning; valid 0 separate	Fixture and integration negative controls	TODO	
+R6-ORACLE-03	NE-R6-001	P0	Намеренно неправильный ответ реально FAIL; oracle independent	Mutation/negative control evidence, expected vs actual	TODO	
+R6-ORACLE-04	NE-R6-001	P0	FIXTURE/INTEGRATION/LIVE/MANUAL/DEVELOPER различены	Report labels and proof actual adapter, no fake live pass	TODO	
+R6-ENGINE-01	NE-R6-001	P0	Реальный one-worker listener, exact args/route; invalid excluded	Probe-correlated native/route logs, known control	TODO	
+R6-ENGINE-02	NE-R6-001	P0	Parser, generation, dedup, selection, learning, checkpoint, independent confirm	Production pipeline tests mapped to R4-007; no fabricated candidate	TODO	
+R6-ENGINE-03	NE-R6-001	P0	Improvement original unchanged, no auto apply; guard critical categories	Isolated before/after and confirmed comparison	TODO	
+R6-ENGINE-04	NE-R6-001	P0	Параллельность 1→2/4/8 только after evidence, no VPN conflict	Worker isolation/concurrency/cleanup on actual core	TODO	
+R6-ENGINE-05	NE-R6-001	P0	Stop conditions time/goal/OR/off, reset protection, resume	Deterministic clock + integration + recovery	TODO	
+R6-ENGINE-06	NE-R6-001	P1	Comparative random/old/Adaptive, empty/frozen memory	Equal budgets, valid seeds/context, actual metrics or BLOCKED	TODO	
+R6-SCORE-01	NE-R6-001	P0	Один Scoring во всех потребителях, versioned contexts	Same inputs same output; route/scoring version logs	TODO	
+R6-SCORE-02	NE-R6-001	P0	S14.39 manual/monitor/isolated + Morphe observation, T2 separately	Paired current results, manual provenance; no target 99.2%	TODO	
+R6-SCORE-03	NE-R6-001	P1	Live monitor freshness, history/graph and passive attribution	Actual cycles/timestamps, 3 rings, no invented zero/4K	TODO	
+R6-DNS-01	NE-R6-001	P1	DNS actual transport, presets/counts/warmup/KPI/stop/export	Actual transport evidence and raw/recomputed metrics, DoQ BLOCKED if absent	TODO	
+R6-WHITE-01	NE-R6-001	P1	V2 fixture 24/24/47 => clear if valid; positives confirm	Fixture + controlled failures, no third verdict	TODO	
+R6-WHITE-02	NE-R6-001	P1	Live Wi-Fi/mobile, direct/VPN, parity with 1.1 and raw stages	Actual matched URLs/routes, independent confirmation or BLOCKED	TODO	
+R6-MEM-01	NE-R6-001	P0	9 knowledge types, .nek validation/merge/dedup/rollback/provenance	Real isolated production handlers, unsafe input/low storage	TODO	
+R6-MEM-02	NE-R6-001	P0	Memory protection across cleanup/TTL/reset/settings/update	Data invariants in sandbox and developer migration tests	TODO	
+R6-LIB-01	NE-R6-001	P1	Library parity, actual v1 import/export, six lists and migration	Stable IDs, roundtrip, UI/production adapter evidence	TODO	
+R6-DATA-01	NE-R6-001	P1	Data Manager/aggregation/backup/retention and diagnostic reports	Actual tests, privacy, protected data invariants	TODO	
+R6-UI-01	NE-R6-001	P1	App Benchmark entry, scenario, progress, report/history/comparison/settings	Real buttons and states screenshots/instrumentation	TODO	
+R6-UI-02	NE-R6-001	P1	Both themes/8 combinations/system theme/RU EN/TalkBack/no overflow	Physical/emulator screenshot matrix, visual review	TODO	
+R6-UI-03	NE-R6-001	P1	All R1–R5 UI and guide/context help preserved	Mapping and UI developer tests, no screenshot-only functionality	TODO	
+R6-PERF-01	NE-R6-001	P1	Actual CPU/RAM/traffic/thermal etc with units and source; unavailable null	Raw performance.csv, declared source/scope/normalization	TODO	
+R6-PERF-02	NE-R6-001	P1	Load tests baseline/warmup/repeated samples/recovery	Long-run trend with resource limits, cancellation and no fake metrics	TODO	
+R6-JOURNAL-01	NE-R6-001	P0	Incremental durable writes and partial report after interruption	Process kill developer test, run/attempt IDs, preserved committed events	TODO	
+R6-JOURNAL-02	NE-R6-001	P0	Resume/new run after preflight, context switch isolation	Restart/changed network/build tests, no stale replay	TODO	
+R6-REPORT-01	NE-R6-001	P0	Report schema, consistent planned/actual counts, leaf assertions and evidence	ZIP cross-file validation, raw recomputation and mutation tests	TODO	
+R6-REPORT-02	NE-R6-001	P0	Five test statuses, reasons, P0 gate and coverage separate from pass rate	Fixtures with blocked/skipped/aborted and P0 fail despite high pass rate	TODO	
+R6-REPORT-03	NE-R6-001	P0	Manifest checksums, safe paths and no cyclic hashes	Corrupt ZIP/hash test, export roundtrip	TODO	
+R6-REPORT-04	NE-R6-001	P0	Privacy scrub logs/stack/URL/args/screenshots, no automatic sending	Synthetic secrets and screenshot preview, ZIP inspection	TODO	
+R6-REPORT-05	NE-R6-001	P1	Complete/compact reports with explicit omissions, share SAF/Android	Actual export and user-driven share, partial report	TODO	
+R6-REGRESS-01	NE-R6-001	P0	R4/R5 TD regression suite, no old crashes asserted as new	Test IDs linked to original TD + current build evidence	TODO	
+R6-REGRESS-02	NE-R6-001	P1	Automatic Differential Testing comparable pairs only	PASS→FAIL and changed context/version tests, baseline IDs	TODO	
+R6-REGRESS-03	NE-R6-001	P0	Fault Injection only in isolated adapters, finally cleanup	Timeout/DNS/TLS/storage/cancel fixtures and production unaffected	TODO	
+R6-REGRESS-04	NE-R6-001	P1	Deterministic Replay versioned, not live proof	Same input/seed/clock and raw outputs, isolated state	TODO	
+R6-REGRESS-05	NE-R6-001	P1	Adaptive Testing bounded diagnostic additions, original FAIL preserved	Effective plan trace and negative controls	TODO	
+R6-REGRESS-06	NE-R6-001	P0	Coverage Tracker all 77+85 original IDs, supersession, actual mapping	COVERAGE_BACKLOG completed mapping + criteria evidence gate	TODO	
+R6-REGRESS-07	NE-R6-001	P1	Benchmark History, partial retention, delete/compare/export, pinned reports	History persistence, TTL and low space tests	TODO	
+R6-DEVELOPER-01	NE-R6-001	P0	Separate developer harness for cold start/force-stop/upgrade/UI	Actual instrumentation/unit/migration test evidence	TODO	
+R6-DEVICE-01	NE-R6-001	P0	Physical HUAWEI ASARTA and T2 distinct; unavailable BLOCKED	Physical report ZIPs and contexts, manual step for 4K	TODO	
+R6-DELIVERY-01	NE-R6-001	P0	Existing appId/signature, baseline HEAD, version/hash, preserved user data	Actual APK SHA/version/signature and upgrade proof	TODO	
+R6-DELIVERY-02	NE-R6-001	P0	Owner receives real capability export, validated scenarios and reports	Actual artifact paths, roundtrip on APK, progress/resume logs	TODO	
