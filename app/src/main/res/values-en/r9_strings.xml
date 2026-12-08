@@ -20,4 +20,10 @@
     <string name="r9_verify_worker_isolation">Check worker isolation</string>
     <string name="r9_worker_limits">Supported %1$d · verified locally %2$d · resource limit %3$d · route limit %4$d</string>
     <string name="r9_session_started">A new diagnostic session is open.</string>
+    <string name="r9_reliability_center">Reliability center</string>
+    <string name="r9_reliability_center_hint">Errors, safe startup, and worker checks</string>
+    <string name="r9_reliability_network">Network, permissions, and strategy</string>
+    <string name="r9_delete_archive">Delete archive copy</string>
+    <string name="r9_delete_archive_preview">One archived diagnostic session (%1$d bytes) will be deleted.</string>
+    <string name="r9_archive_deleted">Archived session deleted.</string>
 </resources>

@@ -2,6 +2,7 @@ package io.github.romanvht.byedpi.diagnostics
 
 import androidx.annotation.Keep
 import io.github.romanvht.byedpi.benchmark.benchmarkJson
+import io.github.romanvht.byedpi.benchmark.benchmarkHash
 import io.github.romanvht.byedpi.benchmark.benchmarkUtc
 import io.github.romanvht.byedpi.benchmark.writeAtomic
 import java.io.File
@@ -80,6 +81,12 @@ internal data class DiagnosticSession(
 
 internal data class DiagnosticSelection(val categories: Set<DiagnosticCategory>, val events: Int, val bytes: Int,
     val fromUtc: String?, val toUtc: String?, val protected: Boolean)
+
+internal data class DiagnosticArchiveDeletion(val sessionId: String, val size: Int, val sha256: String)
+
+internal val DiagnosticSession.canDeleteArchive: Boolean
+    get() = origin == DiagnosticOrigin.APP && closedAt != null && !stagedAppSession && !protected &&
+        events.none { it.category == DiagnosticCategory.EXCEPTION || it.kind == DiagnosticKind.DEPENDENCY_UNAVAILABLE }
 
 @Keep internal data class OmittedDiagnosticSession(val sessionId: String?, val reason: String)
 
@@ -291,6 +298,17 @@ internal class DiagnosticSessions(
         val subset = session.events.filter { it.category in categories }
         return DiagnosticSelection(categories, subset.size, benchmarkJson.toJson(subset).toByteArray().size,
             subset.firstOrNull()?.timestampUtc, subset.lastOrNull()?.timestampUtc, session.protected)
+    }
+
+    @Synchronized fun previewArchiveDeletion(id: String): DiagnosticArchiveDeletion? {
+        val session = read(id)?.takeIf(DiagnosticSession::canDeleteArchive) ?: return null
+        val bytes = File(directory, "${session.sessionId}.json").readBytes()
+        return DiagnosticArchiveDeletion(id, bytes.size, bytes.benchmarkHash())
+    }
+
+    @Synchronized fun deleteArchive(previous: DiagnosticArchiveDeletion): Boolean {
+        if (previewArchiveDeletion(previous.sessionId) != previous) return false
+        return File(directory, "${previous.sessionId}.json").delete()
     }
 
     @Synchronized fun clear(id: String, categories: Set<DiagnosticCategory>, expectedNextSeq: Int): Boolean {

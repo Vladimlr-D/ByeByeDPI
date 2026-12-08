@@ -560,13 +560,10 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(actions, ui.actionRow(R.drawable.r2_database, getText(R.string.r5_memory), getText(R.string.r5_memory_protected)) {
             startActivity(Intent(this, AdaptiveMemoryActivity::class.java))
         }, 8)
-        ui.add(actions, ui.actionRow(R.drawable.r2_latency, getText(R.string.diagnostics), getText(R.string.r2_diagnostics_subtitle)) {
-            startActivity(Intent(this, ToolsDetailsActivity::class.java))
-        }, 8)
         ui.add(actions, ui.actionRow(R.drawable.ic_speed, getText(R.string.ne_latency), getText(R.string.r2_latency_subtitle)) {
             startActivity(Intent(this, NetworkDiagnosticsActivity::class.java))
         }, 6)
-        ui.add(actions, ui.panel(padding = 10).apply {
+        val reports = ui.panel(padding = 10).apply {
             ui.add(this, ui.label(getText(R.string.r4_diagnostic_reports), 15, bold = true))
             ui.add(this, ui.label(getText(R.string.r4_diagnostic_subtitle), 12, R.color.lab_muted), 2)
             ui.add(this, MaterialButton(this@LabDashboardActivity).apply {
@@ -588,7 +585,7 @@ class LabDashboardActivity : BaseActivity() {
                     logsExport.launch("netevolve-logs.txt")
                 }, 6)
             }, 8)
-        }, 6)
+        }
         ui.add(reference, ui.actionRow(R.drawable.ic_computer, getText(R.string.lab_vpn), getText(R.string.r2_connection_subtitle)) {
             startActivity(Intent(this, ConnectionControlsActivity::class.java))
         })
@@ -597,9 +594,9 @@ class LabDashboardActivity : BaseActivity() {
         }, 6)
         ui.add(reference, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r4_guide),
             getText(R.string.r4_guide_hint)) { startActivity(GuideActivity.intent(this)) }, 6)
-        ui.add(reference, ui.actionRow(
+        val stop = ui.actionRow(
             R.drawable.ic_close, getText(R.string.close_app), trailing = "", danger = true,
-        ) { confirmStop() }, 14)
+        ) { confirmStop() }
 
         if (resources.configuration.screenWidthDp >= 720) {
             ui.add(content, ui.row().apply {
@@ -611,6 +608,13 @@ class LabDashboardActivity : BaseActivity() {
             ui.add(content, actions)
             ui.add(content, reference, 6)
         }
+        ui.add(content, ui.actionRow(R.drawable.r2_latency, getText(R.string.r9_reliability_center),
+            getText(R.string.r9_reliability_center_hint)) {
+            startActivity(Intent(this, DiagnosticSessionsActivity::class.java)
+                .putExtra(DiagnosticSessionsActivity.EXTRA_RELIABILITY_CENTER, true))
+        }, 8)
+        ui.add(content, reports, 8)
+        ui.add(content, stop, 14)
     }
 
     private fun renderMetrics(snapshot: TestState, research: ResearchStatus = TestService.research.value) {

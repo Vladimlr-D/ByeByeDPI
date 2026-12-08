@@ -20,4 +20,10 @@
     <string name="r9_verify_worker_isolation">Проверить изоляцию исполнителей</string>
     <string name="r9_worker_limits">Поддерживается %1$d · проверено локально %2$d · по ресурсам %3$d · по маршруту %4$d</string>
     <string name="r9_session_started">Открыта новая диагностическая сессия.</string>
+    <string name="r9_reliability_center">Центр надёжности</string>
+    <string name="r9_reliability_center_hint">Ошибки, безопасный запуск и проверка исполнителей</string>
+    <string name="r9_reliability_network">Сеть, разрешения и стратегия</string>
+    <string name="r9_delete_archive">Удалить архивную копию</string>
+    <string name="r9_delete_archive_preview">Будет удалена одна архивная диагностическая сессия (%1$d байт).</string>
+    <string name="r9_archive_deleted">Архивная сессия удалена.</string>
 </resources>

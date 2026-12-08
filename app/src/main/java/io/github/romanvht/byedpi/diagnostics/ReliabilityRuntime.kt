@@ -9,6 +9,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import io.github.romanvht.byedpi.BuildConfig
+import io.github.romanvht.byedpi.services.NativeWorkerSlot
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -86,7 +87,7 @@ internal object ReliabilityRuntime {
         "$packageName:native" -> "ACTIVE_ENGINE"
         "$packageName:test_native" -> "RESEARCH_WORKER"
         "$packageName:benchmark_native" -> "BENCHMARK_WORKER"
-        else -> if (io.github.romanvht.byedpi.services.NativeWorkerSlot.entries.any { packageName + it.processSuffix == process })
+        else -> if (NativeWorkerSlot.entries.any { packageName + it.processSuffix == process })
             "POOL_WORKER" else "UNKNOWN"
     }
 

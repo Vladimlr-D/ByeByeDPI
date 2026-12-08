@@ -33,6 +33,27 @@ class DiagnosticSessionsTest {
         assertEquals(1, journal.history().size)
     }
 
+    @Test fun deletingAnArchiveRequiresAnUnchangedPreviewAndCannotTouchCurrentOrProtectedEvidence() {
+        val journal = store()
+        val original = journal.current()
+        val research = journal.begin(DiagnosticOrigin.RESEARCH, "research")
+        val next = journal.openNew()
+        assertNull(journal.previewArchiveDeletion(next.sessionId))
+        assertNull(journal.previewArchiveDeletion(research.sessionId))
+        val stale = checkNotNull(journal.previewArchiveDeletion(original.sessionId))
+        val archive = checkNotNull(journal.read(original.sessionId))
+        assertTrue(journal.clear(original.sessionId, setOf(DiagnosticCategory.GENERAL), archive.nextSeq))
+        assertFalse(journal.deleteArchive(stale))
+        assertTrue(journal.deleteArchive(checkNotNull(journal.previewArchiveDeletion(original.sessionId))))
+        assertNull(journal.read(original.sessionId))
+        assertEquals(next.sessionId, journal.current().sessionId)
+        assertNotNull(journal.read(research.sessionId))
+        assertTrue(journal.append(next.sessionId, DiagnosticCategory.EXCEPTION, DiagnosticKind.DEPENDENCY_UNAVAILABLE,
+            DiagnosticDetails(reason = "CONTROLLED_FAILURE")))
+        journal.openNew()
+        assertNull(journal.previewArchiveDeletion(next.sessionId))
+    }
+
     @Test fun committedRolloverRetiresTheOldWriterWhenArchiveWriteFails() {
         val first = store()
         val old = first.current()

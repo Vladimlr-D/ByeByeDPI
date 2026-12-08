@@ -26,6 +26,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class DiagnosticSessionsActivity : BaseActivity() {
+    companion object {
+        const val EXTRA_RELIABILITY_CENTER = "reliability_center"
+    }
+
     private val ui by lazy { R2Ui(this) }
     private val journal by lazy { DiagnosticRuntime.get(this) }
     private lateinit var board: LinearLayout
@@ -63,7 +67,8 @@ class DiagnosticSessionsActivity : BaseActivity() {
         exportState = ViewModelProvider(this)[DiagnosticExportState::class.java]
         val root = ui.column().apply { setBackgroundColor(ui.color(R.color.lab_background)) }
         root.addView(MaterialToolbar(this).apply {
-            title = getText(R.string.diagnostics)
+            title = getText(if (intent.getBooleanExtra(EXTRA_RELIABILITY_CENTER, false)) R.string.r9_reliability_center
+                else R.string.diagnostics)
             logo = getDrawable(R.drawable.netevolve_dns_mark)
             setTitleTextColor(ui.color(R.color.lab_text))
             setNavigationIconTint(ui.color(R.color.lab_accent))
@@ -162,6 +167,11 @@ class DiagnosticSessionsActivity : BaseActivity() {
             startActivity(android.content.Intent(this@DiagnosticSessionsActivity, AppBenchmarkActivity::class.java)
                 .putExtra(AppBenchmarkActivity.EXTRA_BT14, true))
         }, 4)
+        if (intent.getBooleanExtra(EXTRA_RELIABILITY_CENTER, false)) {
+            ui.add(this, button(R.string.r9_reliability_network) {
+                startActivity(android.content.Intent(this@DiagnosticSessionsActivity, ToolsDetailsActivity::class.java))
+            }, 4)
+        }
     }
 
     private fun saveDiagnostics(destination: Uri, baseline: DiagnosticArchiveBaseline?) = work {
@@ -190,6 +200,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
     private fun inspect(session: DiagnosticSession) {
         val menu = mutableListOf(R.string.r7_diagnostic_view_events, R.string.r7_diagnostic_full, R.string.r7_diagnostic_select_export)
         if (!session.protected) menu.add(R.string.r7_diagnostic_clear)
+        if (session.canDeleteArchive) menu.add(R.string.r9_delete_archive)
         val title = if (session.protected) getString(R.string.r7_diagnostic_protected) else describe(session)
         AlertDialog.Builder(this).setTitle(title).setItems(menu.map(::getText).toTypedArray()) { _, index ->
             when (menu[index]) {
@@ -197,6 +208,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
                 R.string.r7_diagnostic_full -> prepare(session, DiagnosticCategory.entries.toSet())
                 R.string.r7_diagnostic_select_export -> chooseCategories(false, session)
                 R.string.r7_diagnostic_clear -> chooseCategories(true, session)
+                R.string.r9_delete_archive -> confirmArchiveDeletion(session)
             }
         }.setNegativeButton(android.R.string.cancel, null).show()
     }
@@ -227,8 +239,8 @@ class DiagnosticSessionsActivity : BaseActivity() {
             }.show()
     }
 
-    private fun confirmClear(session: DiagnosticSession, selected: Set<DiagnosticCategory>) {
-        val preview = journal.preview(session, selected)
+    private fun confirmClear(session: DiagnosticSession, selected: Set<DiagnosticCategory>) = work {
+        val preview = withContext(Dispatchers.IO) { journal.preview(session, selected) }
         val details = getString(R.string.r7_diagnostic_clear_preview, preview.events, preview.bytes,
             preview.fromUtc ?: "—", preview.toUtc ?: "—")
         AlertDialog.Builder(this).setTitle(R.string.r7_diagnostic_clear).setMessage(details)
@@ -237,6 +249,24 @@ class DiagnosticSessionsActivity : BaseActivity() {
                 work {
                     val changed = withContext(Dispatchers.IO) { journal.clear(session.sessionId, selected, session.nextSeq) }
                     if (!changed) toast(R.string.r7_diagnostic_changed)
+                    refresh()
+                }
+            }.show()
+    }
+
+    private fun confirmArchiveDeletion(session: DiagnosticSession) = work {
+        val preview = withContext(Dispatchers.IO) { journal.previewArchiveDeletion(session.sessionId) }
+        if (preview == null) {
+            toast(R.string.r7_diagnostic_changed)
+            return@work
+        }
+        AlertDialog.Builder(this).setTitle(R.string.r9_delete_archive)
+            .setMessage(getString(R.string.r9_delete_archive_preview, preview.size))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.r9_delete_archive) { _, _ ->
+                work {
+                    val removed = withContext(Dispatchers.IO) { journal.deleteArchive(preview) }
+                    toast(if (removed) R.string.r9_archive_deleted else R.string.r7_diagnostic_changed)
                     refresh()
                 }
             }.show()

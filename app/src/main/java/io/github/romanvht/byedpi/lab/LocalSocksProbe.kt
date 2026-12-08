@@ -26,12 +26,14 @@ internal suspend fun localSocksProbe(port: Int, numericLoopback: Boolean = false
     val endpoint = withContext(Dispatchers.IO + NonCancellable) {
         ServerSocket().apply { bind(InetSocketAddress(LOOPBACK, 0), 1); soTimeout = 5_000 }
     }
+    val accepted = ProbeSocket()
     try {
         return supervisorScope {
             val path = "/control-${UUID.randomUUID()}"
             val response = async(Dispatchers.IO) {
                 try {
                     endpoint.accept().use { socket ->
+                        if (!accepted.acquire(socket)) return@async Triple(false, null, null)
                         socket.soTimeout = 2_500
                         val request = StringBuilder()
                         val input = socket.getInputStream()
@@ -58,6 +60,7 @@ internal suspend fun localSocksProbe(port: Int, numericLoopback: Boolean = false
                     ResearchControlResponse(4, "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5"), 3000,
                     numericLoopback)
             } finally {
+                accepted.cancel()
                 withContext(Dispatchers.IO + NonCancellable) { endpoint.close() }
             }
             val (matched, received, sent) = withTimeoutOrNull(3_000) { response.await() } ?: run {
@@ -67,6 +70,7 @@ internal suspend fun localSocksProbe(port: Int, numericLoopback: Boolean = false
             LocalSocksResult(sampled, matched, received, sent)
         }
     } finally {
+        accepted.cancel()
         withContext(Dispatchers.IO + NonCancellable) { endpoint.close() }
     }
 }
