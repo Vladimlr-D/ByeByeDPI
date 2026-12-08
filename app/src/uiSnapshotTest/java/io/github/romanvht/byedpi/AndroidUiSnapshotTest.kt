@@ -92,6 +92,11 @@ class AndroidUiSnapshotTest {
         assertTrue(predicate())
     }
 
+    private fun hasText(view: android.view.View, expected: String): Boolean {
+        if (view is android.widget.TextView && view.text.toString() == expected) return true
+        return view is android.view.ViewGroup && (0 until view.childCount).any { hasText(view.getChildAt(it), expected) }
+    }
+
     private fun capture(device: String, width: Int, height: Int) {
         val application = RuntimeEnvironment.getApplication()
         for (theme in listOf("light", "dark")) {
@@ -126,6 +131,7 @@ class AndroidUiSnapshotTest {
                 "domains" to Intent(application, TestSettingsActivity::class.java).putExtra("open_fragment", "domain_lists"),
                 "analytics" to Intent(application, ConnectionAnalyticsActivity::class.java),
                 "app-benchmark" to Intent(application, io.github.romanvht.byedpi.activities.AppBenchmarkActivity::class.java),
+                "diagnostic-sessions" to Intent(application, io.github.romanvht.byedpi.activities.DiagnosticSessionsActivity::class.java),
                 "data" to Intent(application, DataManagerActivity::class.java),
                 "vpn" to Intent(application, ConnectionControlsActivity::class.java),
                 "diagnostics" to Intent(application, ToolsDetailsActivity::class.java),
@@ -146,6 +152,9 @@ class AndroidUiSnapshotTest {
                             Thread.sleep(10)
                         }
                         assertTrue("Offline guide content didn't render", content.childCount > 0)
+                    }
+                    if (key == "diagnostic-sessions") awaitBenchmark {
+                        hasText(activity.window.decorView, activity.getString(R.string.r7_diagnostic_current))
                     }
                     captureView(activity, "$device-$theme-$key", width, height)
                 }

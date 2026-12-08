@@ -1,0 +1,192 @@
+package io.github.romanvht.byedpi.diagnostics
+
+import androidx.annotation.Keep
+import io.github.romanvht.byedpi.benchmark.benchmarkJson
+import io.github.romanvht.byedpi.benchmark.benchmarkUtc
+import io.github.romanvht.byedpi.benchmark.writeAtomic
+import java.io.File
+import java.util.UUID
+
+internal enum class DiagnosticOrigin { APP, RESEARCH, BENCHMARK }
+internal enum class DiagnosticCategory { GENERAL, EXCEPTION, NETWORK, ENGINE, SCORING, MEMORY, PERFORMANCE, VPN }
+internal enum class DiagnosticLevel { NORMAL, DETAILED, RESEARCH }
+internal enum class DiagnosticKind {
+    OPENED, CLOSED, USER_MARKER, CLEARED, RUN_STATE, ATTEMPT, WORKER_READY, PREFLIGHT, BATCH, RECOVERY,
+    TERMINAL, CLEANUP, CHECKPOINT,
+}
+
+@Keep
+internal data class DiagnosticBuild(val versionName: String, val versionCode: Int, val commit: String?,
+    val core: String, val scoring: Int, val memory: Int)
+
+@Keep
+internal data class DiagnosticSnapshot(val network: String, val mode: String?, val connected: Boolean?,
+    val researchRunning: Boolean, val model: String? = null, val api: Int? = null, val abi: String? = null,
+    val routeVerified: Boolean = false, val routeUnknownReason: String? = "NO_ROUTE_ATTESTATION")
+
+@Keep
+internal data class DiagnosticProbe(val probeId: String, val stage: String?, val socksCode: Int?,
+    val elapsedMs: Long?, val responseCode: Int?, val outcome: String)
+
+@Keep
+internal data class DiagnosticDetails(
+    val runId: String? = null, val contextId: String? = null, val stepId: String? = null,
+    val candidateId: String? = null, val attemptId: String? = null, val workerId: String? = null,
+    val pid: Int? = null, val phase: String? = null, val stage: String? = null, val decision: String? = null,
+    val reason: String? = null, val planned: Int? = null, val completed: Int? = null,
+    val valid: Int? = null, val successful: Int? = null, val invalid: Int? = null, val retry: Int? = null,
+    val stageCounts: Map<String, Int>? = null, val replyCodes: Map<Int, Int>? = null,
+    val checkpointSaved: Boolean? = null, val workerStopped: Boolean? = null,
+    val exceptionType: String? = null, val exceptionData: String? = null,
+    val probes: List<DiagnosticProbe>? = null, val omittedProbeRecords: Int? = null,
+)
+
+@Keep
+internal data class DiagnosticEvent(
+    val eventId: String, val seq: Int, val timestampUtc: String, val elapsedMs: Long,
+    val category: DiagnosticCategory, val kind: DiagnosticKind, val details: DiagnosticDetails,
+)
+
+@Keep
+internal data class DiagnosticSession(
+    val schemaVersion: Int, val sessionId: String, val origin: DiagnosticOrigin, val ownerSegment: String,
+    val build: DiagnosticBuild, val relatedRunId: String?, val openedAt: String, val elapsedStart: Long,
+    val startSnapshot: DiagnosticSnapshot, val level: DiagnosticLevel,
+    val closedAt: String? = null, val endSnapshot: DiagnosticSnapshot? = null,
+    val events: List<DiagnosticEvent> = emptyList(), val nextSeq: Int = 1, val omittedEvents: Int = 0,
+    val protected: Boolean = origin != DiagnosticOrigin.APP,
+)
+
+internal data class DiagnosticSelection(val categories: Set<DiagnosticCategory>, val events: Int, val bytes: Int,
+    val fromUtc: String?, val toUtc: String?, val protected: Boolean)
+
+/** One writer process, immutable operation IDs and an atomic checkpoint per session. */
+internal class DiagnosticSessions(
+    private val directory: File,
+    private val build: DiagnosticBuild,
+    private val wall: () -> Long,
+    private val monotonic: () -> Long,
+    private val operationState: () -> DiagnosticSnapshot,
+    private val owner: String = UUID.randomUUID().toString(),
+) {
+    @Synchronized fun current(): DiagnosticSession {
+        val existing = history().firstOrNull { it.origin == DiagnosticOrigin.APP && it.closedAt == null }
+        if (existing != null && existing.build == build && existing.ownerSegment == owner) return existing
+        if (existing != null) {
+            val reason = if (existing.build != build) "BUILD_CHANGED" else "PROCESS_RESTARTED"
+            save(existing.copy(closedAt = benchmarkUtc(wall()), endSnapshot = null).add(
+                DiagnosticCategory.GENERAL, DiagnosticKind.CLOSED, DiagnosticDetails(reason = reason),
+                monotonicSegmentValid = false))
+        }
+        return begin(DiagnosticOrigin.APP)
+    }
+
+    @Synchronized fun openNew(level: DiagnosticLevel = DiagnosticLevel.NORMAL): DiagnosticSession {
+        val previous = current()
+        close(previous.sessionId, "ROLLOVER")
+        return begin(DiagnosticOrigin.APP, level = level)
+    }
+
+    @Synchronized fun begin(origin: DiagnosticOrigin, relatedRunId: String? = null,
+                            level: DiagnosticLevel = DiagnosticLevel.NORMAL,
+                            sessionId: String = UUID.randomUUID().toString()): DiagnosticSession {
+        check(directory.isDirectory || directory.mkdirs())
+        require(isId(sessionId) && !File(directory, "$sessionId.json").exists())
+        val initial = DiagnosticSession(1, sessionId, origin, owner, build, safe(relatedRunId),
+            benchmarkUtc(wall()), monotonic(), operationState(), level)
+            .add(DiagnosticCategory.GENERAL, DiagnosticKind.OPENED, DiagnosticDetails(runId = safe(relatedRunId)))
+        save(initial)
+        return initial
+    }
+
+    @Synchronized fun close(id: String, reason: String = "FINISHED"): DiagnosticSession? {
+        val session = read(id) ?: return null
+        if (session.closedAt != null || session.ownerSegment != owner) return session
+        val updated = session.copy(closedAt = benchmarkUtc(wall()), endSnapshot = operationState())
+            .add(DiagnosticCategory.GENERAL, DiagnosticKind.CLOSED, DiagnosticDetails(reason = safe(reason)))
+        save(updated)
+        return updated
+    }
+
+    @Synchronized fun append(id: String, category: DiagnosticCategory, kind: DiagnosticKind, details: DiagnosticDetails): Boolean {
+        val session = read(id) ?: return false
+        if (session.closedAt != null || session.ownerSegment != owner) return false
+        val sanitized = details.copy(
+            runId = safe(details.runId), contextId = safe(details.contextId), stepId = safe(details.stepId),
+            candidateId = safe(details.candidateId), attemptId = safe(details.attemptId), workerId = safe(details.workerId),
+            phase = safe(details.phase), stage = safe(details.stage), decision = safe(details.decision), reason = safe(details.reason),
+            stageCounts = details.stageCounts?.filterKeys { safe(it) != null }?.entries?.take(24)?.associate { it.toPair() },
+            replyCodes = details.replyCodes?.filterKeys { it in 0..255 }?.entries?.take(32)?.associate { it.toPair() },
+            exceptionType = safe(details.exceptionType), exceptionData = safe(details.exceptionData),
+            probes = details.probes?.take(24)?.mapNotNull { probe ->
+                val probeId = safe(probe.probeId) ?: return@mapNotNull null
+                probe.copy(probeId = probeId, stage = safe(probe.stage),
+                    outcome = safe(probe.outcome) ?: "UNKNOWN")
+            },
+        )
+        save(session.add(category, kind, sanitized))
+        return true
+    }
+
+    @Synchronized fun history(): List<DiagnosticSession> =
+        directory.listFiles().orEmpty().filter { it.extension == "json" }.mapNotNull { read(it.nameWithoutExtension) }
+            .sortedByDescending(DiagnosticSession::openedAt)
+
+    @Synchronized fun read(id: String): DiagnosticSession? {
+        if (!isId(id)) return null
+        val file = File(directory, "$id.json")
+        if (file.length() !in 1..FILE_LIMIT.toLong()) return null
+        return runCatching { file.reader(Charsets.UTF_8).use {
+            benchmarkJson.fromJson(it, DiagnosticSession::class.java)
+        } }.getOrNull()?.takeIf { it.sessionId == id && it.schemaVersion == 1 }
+    }
+
+    fun preview(session: DiagnosticSession, categories: Set<DiagnosticCategory>): DiagnosticSelection {
+        val subset = session.events.filter { it.category in categories }
+        return DiagnosticSelection(categories, subset.size, benchmarkJson.toJson(subset).toByteArray().size,
+            subset.firstOrNull()?.timestampUtc, subset.lastOrNull()?.timestampUtc, session.protected)
+    }
+
+    @Synchronized fun clear(id: String, categories: Set<DiagnosticCategory>, expectedNextSeq: Int): Boolean {
+        val session = read(id) ?: return false
+        if (session.protected || session.nextSeq != expectedNextSeq || categories.isEmpty()) return false
+        val kept = session.events.filterNot { it.category in categories && it.kind !in boundaryEvents }
+        val count = session.events.size - kept.size
+        val updated = session.copy(events = kept).add(DiagnosticCategory.GENERAL, DiagnosticKind.CLEARED,
+            DiagnosticDetails(reason = "USER_CLEARED", completed = count,
+                stageCounts = categories.associate { it.name to session.events.count { row -> row.category == it &&
+                    row.kind !in boundaryEvents } }), monotonicSegmentValid = session.ownerSegment == owner)
+        save(updated)
+        return true
+    }
+
+    private fun DiagnosticSession.add(category: DiagnosticCategory, kind: DiagnosticKind, details: DiagnosticDetails,
+                                      monotonicSegmentValid: Boolean = true): DiagnosticSession {
+        val elapsed = if (monotonicSegmentValid) (monotonic() - elapsedStart).coerceAtLeast(0) else
+            events.lastOrNull()?.elapsedMs ?: 0L
+        val next = DiagnosticEvent("$sessionId-$nextSeq", nextSeq, benchmarkUtc(wall()), elapsed, category, kind, details)
+        val rows = events + next
+        // Keep the opening and durable terminal records when trimming routine samples.
+        if (rows.size <= EVENT_LIMIT) return copy(events = rows, nextSeq = nextSeq + 1)
+        val routine = rows.indexOfFirst { it.kind !in boundaryEvents }
+        val drop = if (routine in 0 until rows.lastIndex) routine else 1
+        return copy(events = rows.filterIndexed { index, _ -> index != drop },
+            nextSeq = nextSeq + 1, omittedEvents = omittedEvents + 1)
+    }
+
+    private fun save(session: DiagnosticSession) {
+        val bytes = benchmarkJson.toJson(session).toByteArray()
+        check(bytes.size <= FILE_LIMIT)
+        writeAtomic(File(directory, "${session.sessionId}.json"), bytes)
+    }
+
+    private fun isId(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
+    private fun safe(value: String?) = value?.takeIf { it.length in 1..128 && code.matches(it) }
+
+    companion object {
+        private const val EVENT_LIMIT = 400
+        private const val FILE_LIMIT = 2 * 1024 * 1024
+        private val boundaryEvents = setOf(DiagnosticKind.OPENED, DiagnosticKind.CLOSED, DiagnosticKind.TERMINAL, DiagnosticKind.CLEARED)
+        private val code = Regex("[A-Za-z0-9][A-Za-z0-9_-]*")
+    }
+}

@@ -4,11 +4,39 @@ internal const val RESEARCH_CORE_VERSION = "ba53229"
 
 internal enum class ResearchPhase { CONTROL, SCREENING, VALIDATION, COMPARISON, MANUAL }
 internal enum class ResearchOutcome { TARGET, MANUAL_COMPLETE, TIME, BUDGET, RESPONSE_BUDGET, EXHAUSTED, STOPPED, PAUSED, NETWORK_CHANGED, INFRASTRUCTURE, INTERRUPTED }
+internal enum class ResearchPathStage { UNKNOWN, WORKER_START, LISTENER_TCP, SOCKS_GREETING, SOCKS_CONNECT, DESTINATION_TLS, DESTINATION_HTTP, CLEANUP, CONTEXT }
+
+internal data class ResearchTransportIssue(
+    val stage: ResearchPathStage,
+    val reason: String,
+    val completed: Int,
+    val invalid: Int,
+    val planned: Int,
+    val retryable: Boolean,
+    val stageCounts: Map<String, Int> = emptyMap(),
+    val replyCodes: Map<Int, Int> = emptyMap(),
+) {
+    val technicalMessage get() =
+        if (reason == "SOCKS_BATCH") "Isolated worker SOCKS protocol failures: $invalid/$completed probes" else reason
+}
+internal class ResearchBatchFault(val issue: ResearchTransportIssue) : IllegalStateException(issue.technicalMessage)
+
+internal fun transportIssue(probes: List<ResearchProbe>, planned: Int): ResearchTransportIssue? {
+    val failed = probes.filter { it.failure == ProbeFailure.SOCKS }
+    if (failed.isEmpty() && probes.size == planned && planned > 0) return null
+    if (failed.isEmpty()) return ResearchTransportIssue(ResearchPathStage.UNKNOWN, "INCOMPLETE_BATCH",
+        probes.size, 0, planned, false)
+    val stages = failed.groupingBy { it.pathStage ?: ResearchPathStage.UNKNOWN }.eachCount()
+    val replies = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount()
+    return ResearchTransportIssue(stages.maxByOrNull { it.value }?.key ?: ResearchPathStage.UNKNOWN, "SOCKS_BATCH",
+        probes.size, failed.size, planned, probes.size == planned && failed.size < planned,
+        stages.mapKeys { it.key.name }, replies)
+}
+
 internal fun requireIsolatedProbeBatch(probes: List<ResearchProbe>, manual: Boolean) {
-    val socksFailures = probes.count { it.failure == ProbeFailure.SOCKS }
-    check(probes.isNotEmpty() && if (manual) socksFailures < probes.size else socksFailures == 0) {
-        "Isolated worker SOCKS protocol failures: $socksFailures/${probes.size} probes"
-    }
+    val fault = transportIssue(probes, probes.size) ?: return
+    if (manual && fault.retryable) return
+    throw ResearchBatchFault(fault)
 }
 
 internal enum class ProbeFailure { SOCKS, CONNECT, DNS, TLS, CERTIFICATE, TIMEOUT, HTTP_STATUS, RESPONSE, IO }
@@ -81,6 +109,8 @@ internal data class ResearchProbe(
     val statusCode: Int? = null,
     val failure: ProbeFailure? = null,
     val bytes: Int = 0,
+    val pathStage: ResearchPathStage? = null,
+    val socksReplyCode: Int? = null,
 )
 
 internal data class ResearchMeasurement(
@@ -129,6 +159,8 @@ internal data class ResearchReport(
     val reservedHttpBytes: Long = 0,
     val updatedAt: Long? = null,
     val manualPending: ResearchMeasurement? = null,
+    val lastTransportIssue: ResearchTransportIssue? = null,
+    val lastWorkerStopConfirmed: Boolean? = null,
 ) {
     fun assessment(measurement: ResearchMeasurement): ResearchAssessment {
         val expected = measurement.expectedResources ?: if (
@@ -209,9 +241,12 @@ internal data class ResearchStatus(
     val resetting: Boolean = false,
     val lastResetId: String? = null,
     val stopConfirmed: Boolean = true,
+    val recovering: Boolean = false,
+    val preflighting: Boolean = false,
 )
 
 internal val ResearchReport.canResume: Boolean get() = when (outcome) {
+    ResearchOutcome.INFRASTRUCTURE -> lastTransportIssue != null && lastWorkerStopConfirmed == true
     null, ResearchOutcome.STOPPED, ResearchOutcome.PAUSED, ResearchOutcome.INTERRUPTED, ResearchOutcome.NETWORK_CHANGED -> true
     else -> false
 }

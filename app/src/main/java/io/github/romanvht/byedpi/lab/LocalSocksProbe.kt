@@ -1,0 +1,64 @@
+package io.github.romanvht.byedpi.lab
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.util.UUID
+
+private const val LOOPBACK = "127.0.0.1"
+private val localReply = ("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n" +
+    "Content-Length: 4\r\nConnection: close\r\n\r\nbody").toByteArray(Charsets.US_ASCII)
+
+internal data class LocalSocksResult(
+    val probe: ResearchProbe,
+    val matched: Boolean,
+    val endpointRxBytes: Int?,
+    val endpointTxBytes: Int?,
+)
+
+internal suspend fun localSocksProbe(port: Int): LocalSocksResult {
+    val endpoint = withContext(Dispatchers.IO + NonCancellable) {
+        ServerSocket().apply { bind(InetSocketAddress(LOOPBACK, 0), 1); soTimeout = 5_000 }
+    }
+    try {
+        return supervisorScope {
+            val path = "/control-${UUID.randomUUID()}"
+            val response = async(Dispatchers.IO) {
+                try {
+                    endpoint.accept().use { socket ->
+                        socket.soTimeout = 2_500
+                        val request = StringBuilder()
+                        val input = socket.getInputStream()
+                        while (request.length < 2048 && !request.endsWith("\r\n\r\n")) {
+                            val byte = input.read()
+                            if (byte == -1) break
+                            request.append(byte.toChar())
+                        }
+                        val matched = request.toString().substringBefore("\r\n") == "GET $path HTTP/1.1" &&
+                            request.endsWith("\r\n\r\n")
+                        if (matched) socket.getOutputStream().write(localReply)
+                        Triple(matched, request.length, if (matched) localReply.size else 0)
+                    }
+                } catch (_: java.io.IOException) {
+                    Triple(false, null, null)
+                }
+            }
+            val resource = ResearchResource("http://$LOOPBACK:${endpoint.localPort}$path", "core")
+            val sampled = try {
+                ResearchProbeClient(port).measure(listOf(resource),
+                    ResearchProfile.quick.copy(parallelism = 1, timeoutSeconds = 3)).single()
+            } finally {
+                withContext(Dispatchers.IO + NonCancellable) { endpoint.close() }
+            }
+            val (matched, received, sent) = withTimeoutOrNull(3_000) { response.await() } ?: Triple(false, null, null)
+            LocalSocksResult(sampled, matched, received, sent)
+        }
+    } finally {
+        withContext(Dispatchers.IO + NonCancellable) { endpoint.close() }
+    }
+}

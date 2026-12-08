@@ -1,5 +1,8 @@
 package io.github.romanvht.byedpi.utility
 
+import io.github.romanvht.byedpi.benchmark.benchmarkHash
+import io.github.romanvht.byedpi.benchmark.benchmarkJson
+import io.github.romanvht.byedpi.diagnostics.DiagnosticSession
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -53,9 +56,23 @@ internal object DiagnosticExport {
         }
     }.getOrElse { "NetEvolve diagnostic events\nstatus=unavailable\n" }
 
-    fun writeZip(target: OutputStream, summary: String, journal: String) {
+    fun writeZip(target: OutputStream, summary: String, journal: String, sessions: List<DiagnosticSession> = emptyList()) {
+        val files = linkedMapOf("summary.txt" to summary, "journal.txt" to journal)
+        if (sessions.isNotEmpty()) {
+            files["sessions.json"] = benchmarkJson.toJson(sessions)
+            files["manifest.json"] = benchmarkJson.toJson(mapOf("schemaVersion" to 1,
+                "sessions" to sessions.map { it.sessionId }, "legacyJournalBuild" to null,
+                "legacyJournalStatus" to "UNATTRIBUTED_HISTORICAL_BUFFER",
+                "files" to files.map { (name, value) ->
+                    val bytes = value.toByteArray(Charsets.UTF_8)
+                    mapOf("path" to name, "sizeBytes" to bytes.size, "sha256" to bytes.benchmarkHash())
+                }))
+            files["SHA256SUMS.txt"] = files.map { (name, value) ->
+                "${value.toByteArray(Charsets.UTF_8).benchmarkHash()}  $name"
+            }.joinToString("\n", postfix = "\n")
+        }
         ZipOutputStream(target).use { zip ->
-            for ((name, value) in listOf("summary.txt" to summary, "journal.txt" to journal)) {
+            for ((name, value) in files) {
                 zip.putNextEntry(ZipEntry(name))
                 zip.write(value.toByteArray(Charsets.UTF_8))
                 zip.closeEntry()

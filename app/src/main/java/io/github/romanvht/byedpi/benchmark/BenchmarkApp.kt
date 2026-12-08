@@ -13,6 +13,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import io.github.romanvht.byedpi.BuildConfig
+import io.github.romanvht.byedpi.diagnostics.*
 import io.github.romanvht.byedpi.lab.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -41,6 +42,7 @@ internal data class BenchmarkUiState(
     val history: List<BenchmarkSnapshot> = emptyList(),
     val selected: Set<String>? = null,
     val manual: BenchmarkManualPrompt? = null,
+    val includeOriginal: Boolean = false,
 )
 
 internal data class BenchmarkManualPrompt(val attemptId: String, val windowSeconds: Int)
@@ -79,10 +81,10 @@ internal class BenchmarkApp(private val app: Application) {
                 val imported = disk.original(report.runId)
                 check(imported.hash == report.scenarioHash)
                 val selected = report.selectedStepIds?.let { saved ->
-                    imported.scenario.steps.zip(imported.sanitized().steps)
+                    imported.scenario.steps.zip(imported.effectiveInput(report.originalScenarioUtf8 != null).steps)
                         .filter { (_, alias) -> alias.id in saved }.map { (original, _) -> original.id }.toSet()
                 }
-                model.update { if (it.running) it else it.copy(imported = imported, notice = null, selected = selected) }
+                model.update { if (it.running) it else it.copy(imported = imported, notice = null, selected = selected, includeOriginal = false) }
             } catch (_: Exception) {
                 notice("FILE_UNAVAILABLE")
             }
@@ -106,7 +108,7 @@ internal class BenchmarkApp(private val app: Application) {
         importing = scope.launch {
             try {
                 val scenario = withContext(Dispatchers.IO) { load() }
-                model.update { if (it.running) it else it.copy(imported = scenario, notice = null, selected = null) }
+                model.update { if (it.running) it else it.copy(imported = scenario, notice = null, selected = null, includeOriginal = false) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: ScenarioRejected) {
@@ -119,6 +121,33 @@ internal class BenchmarkApp(private val app: Application) {
 
     fun selection(ids: Set<String>?) {
         model.update { if (it.running) it else it.copy(selected = ids?.toSet()) }
+    }
+
+    fun approveOriginal() {
+        model.update { if (it.running) it else it.copy(includeOriginal = true) }
+    }
+
+    private suspend fun diagnostic(point: BenchmarkSnapshot, knownPublic: Boolean) = withContext(Dispatchers.IO) {
+        val sessionId = point.diagnosticSessionId ?: return@withContext
+        runCatching {
+            val journal = DiagnosticRuntime.get(app)
+            val event = point.events.lastOrNull() ?: return@withContext
+            if (event.eventType == "start") journal.begin(DiagnosticOrigin.BENCHMARK, point.runId, sessionId = sessionId)
+            val step = if (knownPublic) event.stepId else event.stepId?.toByteArray()?.benchmarkHash()?.take(16)
+            val result = point.results.lastOrNull { it.stepId == event.stepId }
+            val category = when (result?.action?.substringBefore('.')) {
+                "scoring" -> DiagnosticCategory.SCORING
+                "memory" -> DiagnosticCategory.MEMORY
+                "engine" -> DiagnosticCategory.ENGINE
+                "dns", "monitor", "whitelist" -> DiagnosticCategory.NETWORK
+                else -> DiagnosticCategory.GENERAL
+            }
+            journal.append(sessionId, category, if (point.terminal) DiagnosticKind.TERMINAL else DiagnosticKind.RUN_STATE,
+                DiagnosticDetails(runId = point.runId, stepId = step, attemptId = event.attemptId,
+                    phase = event.eventType, decision = result?.status?.name ?: point.state.name,
+                    reason = event.payload["reason"], planned = point.plan.steps.size, completed = point.results.size))
+            if (point.terminal) journal.close(sessionId, point.state.name)
+        }.onFailure { android.util.Log.w("NetEvolve", "Benchmark diagnostic checkpoint unavailable", it) }
     }
 
     fun start(foreground: Boolean = true) {
@@ -144,7 +173,9 @@ internal class BenchmarkApp(private val app: Application) {
                     checkRuntime = { if (scenario.scenario.profile == "load") unsafeForLoad() else null },
                     measureResources = { resources(startCpu) },
                 )
-                val report = runner.run(scenario, build(), disk, decision, displayed.selected) { point ->
+                val snapshot = withContext(Dispatchers.IO) { DiagnosticRuntime.snapshot(app) }
+                val report = runner.run(scenario, build(), disk, decision, displayed.selected, displayed.includeOriginal,
+                    snapshot, diagnostic = { point -> diagnostic(point, scenario.verifiedPublicContract) }) { point ->
                     model.update {
                         val transition = when {
                             it.transition == "STOPPING" && !point.terminal -> it.transition
@@ -315,7 +346,6 @@ internal class BenchmarkApp(private val app: Application) {
             BenchmarkMetric("pss", pss, "KiB", "android_debug_pss", "app_process_pss", if (pss == null) "UNAVAILABLE" else null),
             BenchmarkMetric("thermal", therm, "android_status", "android_power_manager", "system",
                 if (therm == null) "API_UNAVAILABLE" else null),
-            BenchmarkMetric("traffic", null, "bytes", "no_worker_counter", "benchmark_network_only", "NO_NETWORK_ACTIONS"),
         )
     }
 

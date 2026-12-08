@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "method": "exact original hash, CRC, all ZIP hashes, same ordered actions, versions, params, timeout and translated dependencies",
+  "runs": [
+    {
+      "case": "BT01",
+      "runId": "c7f737d7-b67a-430b-abfc-6da7e8a47419",
+      "originalScenarioId": "BT01-1829-foundation",
+      "legacyScenarioId": "scenario-2efac40cbc4f3a08",
+      "originalHash": "2efac40cbc4f3a08374e82d751aad432877c86b44111ae37d35bcead601f9528",
+      "legacyZipSha256": "1b4a1ce61d88b8f6496c123e28d851271ed5365354646fc93eae5d7ca8fe3b07",
+      "links": {
+        "BT01-T01": "step-1",
+        "BT01-T02": "step-2",
+        "BT01-T03": "step-3",
+        "BT01-T04": "step-4",
+        "BT01-T05": "step-5",
+        "BT01-T06": "step-6",
+        "BT01-T07": "step-7",
+        "BT01-T08": "step-8",
+        "BT01-T09": "step-9"
+      },
+      "counts": {
+        "planned": 9,
+        "PASS": 9,
+        "FAIL": 0,
+        "BLOCKED": 0,
+        "SKIPPED": 0,
+        "ABORTED": 0
+      }
+    },
+    {
+      "case": "BT01B",
+      "runId": "a68aea65-3164-4942-920b-01516a8dcd34",
+      "originalScenarioId": "BT01B-1829-capability-guard",
+      "legacyScenarioId": "scenario-b3a44cf6083de93f",
+      "originalHash": "b3a44cf6083de93f2283842910dc9e46122df7b19c21220abd4e3bbb5cfb4c1b",
+      "legacyZipSha256": "1c7f7c3201579290b9b3d691598fb658afaa7555d6cf5cf11696ac792fc61c76",
+      "links": {
+        "BT01B-T01": "step-1",
+        "BT01B-T02": "step-2",
+        "BT01B-T03": "step-3"
+      },
+      "counts": {
+        "planned": 3,
+        "PASS": 1,
+        "FAIL": 0,
+        "BLOCKED": 2,
+        "SKIPPED": 0,
+        "ABORTED": 0
+      }
+    }
+  ]
+}

@@ -68,6 +68,7 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var listButton: MaterialButton
     private lateinit var profileButton: MaterialButton
     private lateinit var commandField: EditText
+    private var workerSetup: MaterialButton? = null
     private lateinit var seedField: EditText
     private lateinit var goalField: EditText
     private lateinit var durationField: EditText
@@ -185,6 +186,9 @@ class LabResearchActivity : BaseActivity() {
         durationSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
         ui.add(form, goals, 8)
         form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
+        workerSetup = form.button(R.string.r4_workers) { showWorkerPolicy() }.apply {
+            text = workerPolicyLabel(false)
+        }
         ui.add(form, ui.actionRow(R.drawable.baseline_settings_24, getText(R.string.r3_professional)) {
             advanced.isVisible = !advanced.isVisible
         }, 9)
@@ -426,6 +430,31 @@ class LabResearchActivity : BaseActivity() {
         }
     }
 
+    private fun workerPolicyLabel(active: Boolean): String {
+        val key = if (improve) "r7_workers_improve" else "r7_workers_create"
+        val choice = getPreferences().getString(key, "auto-1").orEmpty().split('-')
+        val requested = choice.lastOrNull()?.toIntOrNull() ?: 1
+        val mode = getString(if (choice.firstOrNull() == "manual") R.string.r7_workers_manual else R.string.r7_workers_adaptive)
+        return getString(R.string.r7_worker_policy, mode, requested, 1, if (active) 1 else 0)
+    }
+
+    private fun showWorkerPolicy() {
+        val types = listOf("auto" to R.string.r7_workers_adaptive, "manual" to R.string.r7_workers_manual)
+        val key = if (improve) "r7_workers_improve" else "r7_workers_create"
+        AlertDialog.Builder(this).setTitle(R.string.r4_workers)
+            .setItems(types.map { getText(it.second) }.toTypedArray()) { _, index ->
+                val (mode, label) = types[index]
+                val sizes = listOf(1, 2, 4, 8)
+                AlertDialog.Builder(this).setTitle(label)
+                    .setItems(sizes.map(Int::toString).toTypedArray()) { _, selection ->
+                        getPreferences().edit().putString(key, "$mode-${sizes[selection]}").apply()
+                        workerSetup?.text = workerPolicyLabel(false)
+                        Toast.makeText(this, R.string.r7_workers_gate, Toast.LENGTH_LONG).show()
+                        renderStatus(TestService.research.value.takeIf { it.report?.plan?.improve == improve } ?: ResearchStatus(latest))
+                    }.setNegativeButton(android.R.string.cancel, null).show()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
     private fun renderStatus(value: ResearchStatus) {
         status.removeAllViews()
         form.isVisible = !value.running
@@ -442,10 +471,16 @@ class LabResearchActivity : BaseActivity() {
         val phase = value.phase?.let(::phaseLabel)
         val generation = value.generation.takeIf { it > 0 }
             ?: report.measurements.maxOfOrNull(ResearchMeasurement::generation)
-        val best = leaders.mapNotNull(ResearchMeasurement::completeResourceStability).maxOrNull()
+        val best = leaders.mapNotNull { report.assessment(it).stability }.maxOrNull()
+        val baseline = report.measurements.lastOrNull { it.phase == ResearchPhase.CONTROL && it.command == report.plan.baseline }
+        val preliminary = report.measurements.asReversed().firstOrNull {
+            it.phase != ResearchPhase.CONTROL && report.assessment(it).validity == MeasurementValidity.VALID
+        }
         val state = when {
             value.stopping -> R.string.r2_stopping
             value.pausing -> R.string.r4_pausing
+            value.recovering -> R.string.r7_research_recovery
+            value.preflighting -> R.string.r7_research_preflight
             value.running -> R.string.r2_running
             else -> outcomeString(report.outcome)
         }
@@ -473,6 +508,9 @@ class LabResearchActivity : BaseActivity() {
                 val limitLabel = limit?.let { android.text.format.DateUtils.formatElapsedTime(it.toLong()) } ?: "∞"
                 ui.add(this, ui.label(getString(R.string.r2_elapsed_budget, time, limitLabel), 12), 4)
                 if (phase != null) ui.add(this, ui.label(phase, 12, R.color.lab_accent, bold = true), 4)
+                val original = baseline?.let { report.assessment(it).stability }?.let(::localizedResearchPercent) ?: "—"
+                val pending = preliminary?.let { report.assessment(it).stability }?.let(::localizedResearchPercent) ?: "—"
+                ui.add(this, ui.label(getString(R.string.r7_research_scores, original, pending), 12, R.color.lab_muted), 4)
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
         }, 4)
         if (limit != null) ui.add(header, LinearProgressIndicator(this).apply {
@@ -491,13 +529,12 @@ class LabResearchActivity : BaseActivity() {
             ui.equal(this, progressMetric(R.string.r4_duplicates, "—"), 6)
             ui.equal(this, progressMetric(R.string.r4_reserve, "—"), 6)
         }, 6)
-        val trend = report.measurements.filter { it.phase == ResearchPhase.VALIDATION && it.profile == report.comparisonProfile }
-            .groupBy { it.generation }.toSortedMap().values.mapNotNull { trials ->
-                trials.groupBy { it.command }.values.filter { it.size >= 2 }.mapNotNull { attempts ->
-                    val scores = attempts.takeLast(2).mapNotNull(ResearchMeasurement::completeResourceStability)
-                    scores.minOrNull()?.takeIf { scores.size == 2 }
-                }.maxOrNull()
-            }
+        ui.add(status, ui.actionRow(R.drawable.baseline_settings_24, getText(R.string.r4_workers),
+            workerPolicyLabel(value.workerPid != null)) { showWorkerPolicy() }, 6)
+        ui.add(status, io.github.romanvht.byedpi.ui.guideHelp(this, "research_workers"), 2)
+        val trend = leaders.groupBy(ResearchMeasurement::generation).toSortedMap().values.mapNotNull { confirmed ->
+            confirmed.mapNotNull { report.assessment(it).stability }.maxOrNull()
+        }
         if (trend.size >= 2) {
             var highest = 0.0
             val points = trend.map { highest = maxOf(highest, it); (highest / 100.0).toFloat() }
@@ -522,7 +559,17 @@ class LabResearchActivity : BaseActivity() {
                 right.button(R.string.test_stop) { TestService.stop() }.isEnabled = !value.stopping
             }
         } else {
-            if (!report.issue.isNullOrBlank()) status.label(report.issue)
+            val fault = report.lastTransportIssue?.takeIf { report.outcome == ResearchOutcome.INFRASTRUCTURE }
+            if (fault != null) {
+                val stage = resources.getStringArray(R.array.r7_research_stages)[fault.stage.ordinal]
+                ui.add(status, ui.panel(padding = 10, danger = true).apply {
+                    ui.add(this, ui.label(getString(R.string.r7_research_fault, stage, fault.invalid, fault.completed, fault.planned), 14, bold = true))
+                    ui.add(this, ui.label(fault.technicalMessage, 12), 4)
+                    ui.add(this, button(R.string.r7_diagnostic_details) {
+                        startActivity(Intent(this@LabResearchActivity, DiagnosticSessionsActivity::class.java))
+                    }, 4)
+                }, 6)
+            } else if (!report.issue.isNullOrBlank()) status.label(report.issue)
             if (report.canResume) {
                 status.button(R.string.r2_resume) {
                     if (!TestService.startResearch(this, report)) Toast.makeText(this, R.string.r2_resume_network, Toast.LENGTH_LONG).show()

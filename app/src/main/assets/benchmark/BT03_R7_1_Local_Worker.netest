@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT03_R7_1_Local_Worker",
+  "revision": 1,
+  "name": "BT03 · три последовательных локальных контроля",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 240,
+    "maxProbes": 3,
+    "maxTrafficBytes": 24576,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "BT03-isolation",
+      "action": "benchmark.verify_isolation",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 30,
+      "dependsOn": []
+    },
+    {
+      "id": "BT03-local-1",
+      "action": "engine.verify_listener",
+      "actionVersion": 1,
+      "params": {
+        "profileId": "local-control"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "BT03-isolation"
+      ]
+    },
+    {
+      "id": "BT03-local-2",
+      "action": "engine.verify_listener",
+      "actionVersion": 1,
+      "params": {
+        "profileId": "local-control"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "BT03-isolation"
+      ]
+    },
+    {
+      "id": "BT03-local-3",
+      "action": "engine.verify_listener",
+      "actionVersion": 1,
+      "params": {
+        "profileId": "local-control"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "BT03-isolation"
+      ]
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

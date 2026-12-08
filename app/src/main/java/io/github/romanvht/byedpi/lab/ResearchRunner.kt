@@ -9,6 +9,8 @@ internal class ResearchRunner(
     private val measure: suspend (Candidate, ResearchProfile, ResearchPhase, Int, List<ResearchResource>) -> ResearchMeasurement,
     private val save: suspend (ResearchReport) -> Unit,
     private val pauseRequested: () -> Boolean = { false },
+    private val runRouteControl: Boolean = false,
+    private val recoverTransport: (suspend (ResearchTransportIssue) -> Unit)? = null,
 ) {
     var current: ResearchReport? = null
         private set
@@ -37,25 +39,47 @@ internal class ResearchRunner(
             generation: Int,
             resources: List<ResearchResource>,
         ): ResearchMeasurement {
-            currentCoroutineContext().ensureActive()
-            if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
-            if (deadline != null && initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
-            val planned = resources.size * profile.repeats
-            if (plan.stopRules == null && report.reservedProbes + planned > plan.maxProbes) throw Finished(ResearchOutcome.BUDGET)
-            val reservation = planned.toLong() * ResearchExpert.MAX_HTTP_BYTES_PER_PROBE
-            val responseBudget = expert.responseBudgetKiB?.takeIf { plan.stopRules == null }?.times(1024L)
-            if (responseBudget != null && report.reservedHttpBytes + reservation > responseBudget) {
-                throw Finished(ResearchOutcome.RESPONSE_BUDGET)
+            suspend fun reserveBatch() {
+                currentCoroutineContext().ensureActive()
+                if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
+                if (deadline != null && initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
+                val planned = resources.size * profile.repeats
+                if (plan.stopRules == null && report.reservedProbes + planned > plan.maxProbes) throw Finished(ResearchOutcome.BUDGET)
+                val reservation = planned.toLong() * ResearchExpert.MAX_HTTP_BYTES_PER_PROBE
+                val responseBudget = expert.responseBudgetKiB?.takeIf { plan.stopRules == null }?.times(1024L)
+                if (responseBudget != null && report.reservedHttpBytes + reservation > responseBudget) {
+                    throw Finished(ResearchOutcome.RESPONSE_BUDGET)
+                }
+                report = report.copy(reservedProbes = report.reservedProbes + planned,
+                    reservedHttpBytes = report.reservedHttpBytes + reservation,
+                    elapsedMs = initialElapsed + now() - started)
+                current = report
+                save(report)
             }
-            report = report.copy(reservedProbes = report.reservedProbes + planned,
-                reservedHttpBytes = report.reservedHttpBytes + reservation,
-                elapsedMs = initialElapsed + now() - started)
-            current = report
-            // Reserve the entire batch before starting it so cancellation cannot create a fresh budget.
-            save(report)
-            val result = measure(candidate, profile, phase, generation, resources).copy(
-                expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION,
-            )
+
+            suspend fun checkpointFault(fault: ResearchBatchFault) {
+                report = report.copy(lastTransportIssue = fault.issue, manualPending = null, elapsedMs = initialElapsed + now() - started)
+                current = report
+                save(report)
+            }
+
+            reserveBatch()
+            val measured = try {
+                measure(candidate, profile, phase, generation, resources)
+            } catch (fault: ResearchBatchFault) {
+                checkpointFault(fault)
+                val recovery = recoverTransport
+                if (!fault.issue.retryable || recovery == null) throw fault
+                recovery(fault.issue)
+                reserveBatch()
+                try {
+                    measure(candidate, profile, phase, generation, resources)
+                } catch (repeated: ResearchBatchFault) {
+                    checkpointFault(repeated)
+                    throw repeated
+                }
+            }
+            val result = measured.copy(expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION)
             report = report.copy(measurements = report.measurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
             current = report
             save(report)
@@ -98,8 +122,21 @@ internal class ResearchRunner(
             val search = AdaptiveSearch(plan, checkpoint.algorithmVersion)
             val direct = Candidate(StrategyArguments.parse(""))
             val baseline = Candidate(StrategyArguments.parse(plan.baseline))
-            cached(direct, screen, ResearchPhase.CONTROL, 0)
-            if (plan.improve) cached(baseline, screen, ResearchPhase.CONTROL, 0)
+            if (runRouteControl) record(direct, screen, ResearchPhase.CONTROL, 0, plan.resources)
+            else cached(direct, screen, ResearchPhase.CONTROL, 0)
+            if (plan.improve) {
+                val original = if (runRouteControl) record(baseline, screen, ResearchPhase.CONTROL, 0, plan.resources)
+                    else cached(baseline, screen, ResearchPhase.CONTROL, 0)
+                if (runRouteControl && report.assessment(original).validity != MeasurementValidity.VALID) {
+                    val issue = ResearchTransportIssue(ResearchPathStage.UNKNOWN, "ORIGINAL_STRATEGY_NOT_MEASURABLE",
+                        original.total, 0, plan.resources.size * screen.repeats, false)
+                    val fault = ResearchBatchFault(issue)
+                    report = report.copy(lastTransportIssue = issue)
+                    current = report
+                    save(report)
+                    throw fault
+                }
+            }
             var generation = report.measurements.maxOfOrNull { it.generation }?.coerceAtLeast(1) ?: 1
             var dryGenerations = 0
             while (true) {

@@ -65,6 +65,11 @@ internal enum class BenchmarkCapability(
         listOf("dns.statistics.v1"), listOf("R5-DNS-KPI", "R5-DNS-DETAIL")),
     PARSER("engine.verify_parser", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
         listOf("engine.parser.v1"), listOf("R5-ENGINE-PARSER")),
+    RECOVERY("engine.verify_recovery", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
+        listOf("engine.recovery.clear-12.v1", "engine.recovery.single-12.v1",
+            "engine.recovery.persistent-12.v1", "engine.recovery.route-loss-12.v1"),
+        listOf("R7-001-14", "R7-001-15", "R6-REGRESS-01"),
+        mapOf("fixtureId" to BenchmarkParam.Choice(listOf("clear-12", "single-12", "persistent-12", "route-loss-12")))),
     LISTENER("engine.verify_listener", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
         listOf("engine.listener.loopback.v1"), listOf("R6-ENGINE-01", "R5-ENGINE-LISTENER"),
         mapOf("profileId" to BenchmarkParam.Choice(listOf("local-control"))),
@@ -111,7 +116,7 @@ internal enum class BenchmarkCapability(
 }
 
 internal object BenchmarkRegistry {
-    const val VERSION = "1.0.0"
+    const val VERSION = "1.1.0"
 
     fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
 
@@ -152,6 +157,6 @@ internal object BenchmarkRegistry {
                 16 * 1024 * 1024),
             steps = steps,
         )
-        return BenchmarkScenarioCodec.decode(benchmarkJson.toJson(original).byteInputStream())
+        return BenchmarkScenarioCodec.decode(benchmarkJson.toJson(original).byteInputStream()).copy(locallyBuilt = true)
     }
 }

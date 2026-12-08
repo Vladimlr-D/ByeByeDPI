@@ -50,6 +50,7 @@
             android:exported="false"
             android:theme="@style/Theme.Lab" />
 
+        <activity android:name=".activities.DiagnosticSessionsActivity" android:exported="false" android:theme="@style/Theme.Lab" />
         <activity android:name=".activities.AppBenchmarkActivity" android:exported="false" android:theme="@style/Theme.Lab" />
         <activity android:name=".activities.AdaptiveMemoryActivity" android:exported="false" android:theme="@style/Theme.Lab" />
         <provider

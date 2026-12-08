@@ -37,13 +37,13 @@
     <string name="r4_target_value">Цель %1$s</string>
     <string name="r4_generation">Поколение</string>
     <string name="r4_probes">Пробы</string>
-    <string name="r4_workers">Воркеры</string>
+    <string name="r4_workers">Исполнители</string>
     <string name="r4_duplicates">Дубликаты</string>
     <string name="r4_reserve">Резерв</string>
     <string name="r4_stability_trend">Эволюция стабильности</string>
     <string name="r4_worker_tasks">Распределение задач</string>
-    <string name="r4_worker_starting">Ожидание запуска воркера</string>
-    <string name="r4_worker_active">Воркер 1 · %1$s</string>
+    <string name="r4_worker_starting">Ожидание запуска исполнителя</string>
+    <string name="r4_worker_active">Исполнитель 1 · %1$s</string>
     <string name="r4_pause">Пауза</string>
     <string name="r4_pausing">Пауза после текущей серии</string>
     <string name="r4_research_conditions">Условия исследования</string>

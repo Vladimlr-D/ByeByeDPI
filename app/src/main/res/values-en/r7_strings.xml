@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r7_diagnostic_sessions">Diagnostic sessions</string>
+    <string name="r7_diagnostic_sessions_hint">Current session, archive, and protected reports</string>
+    <string name="r7_diagnostic_current">Current app session</string>
+    <string name="r7_diagnostic_new">Start a clean session</string>
+    <string name="r7_diagnostic_marker">Add an observation marker</string>
+    <string name="r7_diagnostic_full">Export full session</string>
+    <string name="r7_diagnostic_details">Session actions</string>
+    <string name="r7_diagnostic_archive">Sessions and archive</string>
+    <string name="r7_diagnostic_archive_empty">No records yet</string>
+    <string name="r7_diagnostic_view_events">Show events</string>
+    <string name="r7_diagnostic_select_export">Export selected categories</string>
+    <string name="r7_diagnostic_clear">Clear selected categories</string>
+    <string name="r7_diagnostic_protected">Protected diagnostic data</string>
+    <string name="r7_diagnostic_category_count">%1$s · %2$d records</string>
+    <string name="r7_diagnostic_clear_preview">The selected categories have %1$d records and %2$d bytes. From %3$s to %4$s. Session boundaries, research reports, and user data are protected.</string>
+    <string name="r7_diagnostic_changed">The session changed. Open an updated preview.</string>
+    <string name="r7_diagnostic_row">Build %1$d · %2$s\nEvents %3$d · errors %4$d · gaps %5$d</string>
+    <string name="r7_diagnostic_app">App</string>
+    <string name="r7_diagnostic_engine">Research</string>
+    <string name="r7_diagnostic_level_normal">Normal</string>
+    <string name="r7_diagnostic_level_detail">Detailed</string>
+    <string name="r7_diagnostic_level_research">Research</string>
+    <string-array name="r7_diagnostic_categories">
+        <item>General</item>
+        <item>Exceptions</item>
+        <item>Network</item>
+        <item>Engine</item>
+        <item>Scoring</item>
+        <item>Memory</item>
+        <item>Performance</item>
+        <item>VPN and SOCKS</item>
+    </string-array>
+    <string name="r7_original_offer">Keep original names in the ZIP</string>
+    <string name="r7_original_approval">The ZIP will contain the original bytes, including the name %1$s, ID %2$s, and steps %3$s. Review these fields before approving their inclusion.</string>
+    <string name="r7_original_preserved">The ZIP preserves the original scenario bytes.</string>
+    <string name="r7_original_aliased">The ZIP replaces external names and IDs with aliases.</string>
+    <string name="r7_research_preflight">Checking the route</string>
+    <string name="r7_research_recovery">Recovering the route</string>
+    <string name="r7_research_scores">Original %1$s · latest preliminary result %2$s</string>
+    <string name="r7_research_fault">Stage — %1$s. %2$d invalid probes out of %3$d completed, %4$d planned.</string>
+    <string name="r7_workers_adaptive">Adaptive limit</string>
+    <string name="r7_workers_manual">Manually requested</string>
+    <string name="r7_worker_policy">%1$s %2$d · allowed %3$d · active %4$d</string>
+    <string name="r7_workers_gate">One executor is allowed pending device isolation checks.</string>
+    <string-array name="r7_research_stages">
+        <item>unknown</item>
+        <item>executor startup</item>
+        <item>listener TCP</item>
+        <item>SOCKS greeting</item>
+        <item>SOCKS CONNECT</item>
+        <item>destination TLS</item>
+        <item>destination HTTP</item>
+        <item>cleanup</item>
+        <item>network context</item>
+    </string-array>
+</resources>

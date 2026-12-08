@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT12_R7_1_Recovery",
+  "revision": 1,
+  "name": "BT12 · проверка восстановления изолированного тракта",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 120,
+    "maxProbes": 0,
+    "maxTrafficBytes": 0,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "BT12-1",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "clear-12"
+      },
+      "timeoutSeconds": 30,
+      "dependsOn": []
+    },
+    {
+      "id": "BT12-2",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "single-12"
+      },
+      "timeoutSeconds": 30,
+      "dependsOn": []
+    },
+    {
+      "id": "BT12-3",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "persistent-12"
+      },
+      "timeoutSeconds": 30,
+      "dependsOn": []
+    },
+    {
+      "id": "BT12-4",
+      "action": "engine.verify_recovery",
+      "actionVersion": 1,
+      "params": {
+        "fixtureId": "route-loss-12"
+      },
+      "timeoutSeconds": 30,
+      "dependsOn": []
+    },
+    {
+      "id": "BT12-report",
+      "action": "benchmark.verify_report",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 30,
+      "dependsOn": []
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

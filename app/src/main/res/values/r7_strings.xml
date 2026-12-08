@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r7_diagnostic_sessions">Диагностические сессии</string>
+    <string name="r7_diagnostic_sessions_hint">Текущая сессия, архив и защищённые отчёты</string>
+    <string name="r7_diagnostic_current">Текущая сессия приложения</string>
+    <string name="r7_diagnostic_new">Начать чистую сессию</string>
+    <string name="r7_diagnostic_marker">Добавить маркер наблюдения</string>
+    <string name="r7_diagnostic_full">Экспорт сессии целиком</string>
+    <string name="r7_diagnostic_details">Действия с сессией</string>
+    <string name="r7_diagnostic_archive">Сессии и архив</string>
+    <string name="r7_diagnostic_archive_empty">Записей пока нет</string>
+    <string name="r7_diagnostic_view_events">Показать события</string>
+    <string name="r7_diagnostic_select_export">Экспорт выбранных категорий</string>
+    <string name="r7_diagnostic_clear">Очистить выбранные категории</string>
+    <string name="r7_diagnostic_protected">Защищённые диагностические данные</string>
+    <string name="r7_diagnostic_category_count">%1$s · %2$d записей</string>
+    <string name="r7_diagnostic_clear_preview">В выбранных категориях %1$d записей, %2$d байт. Период с %3$s по %4$s. Границы сессии, исследовательские отчёты и пользовательские данные защищены.</string>
+    <string name="r7_diagnostic_changed">Сессия изменилась. Откройте свежий предпросмотр.</string>
+    <string name="r7_diagnostic_row">Сборка %1$d · %2$s\nСобытия %3$d · ошибки %4$d · пропуски %5$d</string>
+    <string name="r7_diagnostic_app">Приложение</string>
+    <string name="r7_diagnostic_engine">Исследование</string>
+    <string name="r7_diagnostic_level_normal">Обычный</string>
+    <string name="r7_diagnostic_level_detail">Подробный</string>
+    <string name="r7_diagnostic_level_research">Исследовательский</string>
+    <string-array name="r7_diagnostic_categories">
+        <item>Общий журнал</item>
+        <item>Исключения</item>
+        <item>Сеть</item>
+        <item>Движок</item>
+        <item>Оценка</item>
+        <item>Память</item>
+        <item>Производительность</item>
+        <item>VPN и SOCKS</item>
+    </string-array>
+    <string name="r7_original_offer">Сохранить оригинальные имена в ZIP</string>
+    <string name="r7_original_approval">В ZIP попадут исходные байты, включая имя %1$s, ID %2$s и шаги %3$s. Подтвердите после проверки, что их можно передавать вместе с отчётом.</string>
+    <string name="r7_original_preserved">ZIP сохраняет исходные байты сценария.</string>
+    <string name="r7_original_aliased">В ZIP внешние имена и ID заменяются псевдонимами.</string>
+    <string name="r7_research_preflight">Проверка тракта</string>
+    <string name="r7_research_recovery">Восстановление тракта</string>
+    <string name="r7_research_scores">Исходная %1$s · последний предварительный замер %2$s</string>
+    <string name="r7_research_fault">Стадия — %1$s. Невалидных проб %2$d из %3$d завершённых, запланировано %4$d.</string>
+    <string name="r7_workers_adaptive">Адаптивный предел</string>
+    <string name="r7_workers_manual">Запрошено вручную</string>
+    <string name="r7_worker_policy">%1$s %2$d · разрешено %3$d · активно %4$d</string>
+    <string name="r7_workers_gate">Разрешён один исполнитель до проверки изоляции на устройстве.</string>
+    <string-array name="r7_research_stages">
+        <item>не установлена</item>
+        <item>запуск исполнителя</item>
+        <item>TCP до слушателя</item>
+        <item>согласование SOCKS</item>
+        <item>SOCKS CONNECT</item>
+        <item>TLS ресурса</item>
+        <item>HTTP ресурса</item>
+        <item>освобождение ресурсов</item>
+        <item>сетевой контекст</item>
+    </string-array>
+</resources>

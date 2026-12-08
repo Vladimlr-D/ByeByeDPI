@@ -295,5 +295,33 @@
       "summary": "Import a .netest scenario, run checks, and save a local ZIP report.",
       "details": "Export this build’s capabilities first. Choose a built-in profile or open a scenario. Review the budget and dependencies before starting. A fixture compares known inputs with an independent oracle. PASS means a match, FAIL a mismatch, BLOCKED a missing prerequisite, SKIPPED an omitted step, and ABORTED an interrupted step. Pass rate and requirement coverage measure different things. Duration uses a monotonic clock. CPU and memory describe the entire process. Interrupted sessions can leave a partial report. Imported names are replaced in the ZIP and original bytes stay local."
     }
+  },
+  {
+    "id": "research_workers",
+    "category": "engine",
+    "terms": [
+      "исполнитель",
+      "исполнители",
+      "воркер",
+      "воркеры",
+      "worker",
+      "workers",
+      "parallelism",
+      "параллельность"
+    ],
+    "related": [
+      "stability",
+      "targets"
+    ],
+    "ru": {
+      "title": "Исполнители исследования",
+      "summary": "Исполнитель применяет одну стратегию в отдельном процессе.",
+      "details": "Запрошенное число описывает настройку. Разрешённое число определяется проверкой изоляции. Активное число показывает исполнителей, которые сейчас выполняют задачу. Параллельные пробы одного исполнителя и число ядер CPU учитываются отдельно. До подтверждения одного исполнителя в реальной сети доступен уровень 1. Во время восстановления предыдущий процесс завершается перед повтором."
+    },
+    "en": {
+      "title": "Research workers",
+      "summary": "A worker applies one strategy in an isolated process.",
+      "details": "Requested is the chosen preference. Allowed is the limit backed by isolation checks. Active is the number currently serving a task. Concurrent probes within a worker and CPU cores are separate measurements. The device remains on level one until one-worker isolation is verified in the target network. Recovery stops the old process before retrying."
+    }
   }
 ]

@@ -241,6 +241,28 @@ class BenchmarkProtocolTest {
         assertFalse(redacted.scenario.steps.any { it.id == "diagnostic-1" })
     }
 
+    @Test fun originalPublicScenarioBytesAndIdsSurviveEffectiveBudgetClamp() = runBlocking {
+        val source = File("../docs/updates/NE-R7-001-005/evidence/BT01B_1829_Capability_Guard.netest")
+        val supplied = BenchmarkScenarioCodec.decode(source.inputStream())
+        val result = runner().run(supplied, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+        val archive = BenchmarkReport.archive(result)
+        val files = readArchive(archive)
+        assertEquals(supplied.original.decodeToString(), files.getValue("scenario.netest"))
+        assertEquals(listOf("BT01B-T01", "BT01B-T02", "BT01B-T03"), result.results.map(BenchmarkResult::stepId))
+        assertEquals(listOf(Verdict.BLOCKED, Verdict.BLOCKED, Verdict.PASS), result.results.map(BenchmarkResult::status))
+        assertTrue(BenchmarkReport.verify(archive))
+    }
+
+    @Test fun recoveryFixturesExerciseTheProductionRunnerWithoutScoringInvalidData() = runBlocking {
+        val plan = fixture("BT12_R7_1_Recovery.netest")
+        val result = runner().run(plan, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+        assertEquals(5, result.results.size)
+        assertTrue(result.results.all { it.status == Verdict.PASS })
+        assertEquals(2, result.results[1].assertions.single().actual.asJsonObject.get("attempts").asInt)
+        assertEquals(0, result.results[2].assertions.single().actual.asJsonObject.get("scored").asInt)
+        assertEquals(0, result.results[3].assertions.single().actual.asJsonObject.get("recoveries").asInt)
+    }
+
     private fun readArchive(bytes: ByteArray): Map<String, String> = ZipInputStream(bytes.inputStream()).use { input ->
         buildMap {
             while (true) {

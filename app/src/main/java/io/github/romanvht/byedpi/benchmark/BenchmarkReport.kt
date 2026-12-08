@@ -12,11 +12,12 @@ internal object BenchmarkReport {
     private const val MANIFEST = "manifest.json"
     private const val CHECKSUMS = "SHA256SUMS.txt"
     private val payloadNames = setOf("scenario.netest", "effective_plan.json", "capabilities.json", "summary.json",
-        "test_results.json", "evidence.json", "timeline.jsonl", "performance.csv", "report.html", "comparison.json", "measurements.csv")
+        "test_results.json", "evidence.json", "timeline.jsonl", "performance.csv", "report.html", "comparison.json", "measurements.csv", "device.json")
 
     fun archive(snapshot: BenchmarkSnapshot, compact: Boolean = false, baseline: BenchmarkSnapshot? = null): ByteArray {
         check(snapshot.terminal)
-        val scenario = json(redactedScenario(snapshot))
+        val scenario = snapshot.originalScenarioUtf8?.toByteArray() ?: json(redactedScenario(snapshot))
+        if (snapshot.originalScenarioUtf8 != null) check(scenario.benchmarkHash() == snapshot.scenarioHash)
         val plan = effectivePlan(snapshot)
         val capabilities = snapshot.capabilitiesJson?.toByteArray() ?: BenchmarkRegistry.export(snapshot.build)
         val summary = mapOf(
@@ -40,6 +41,7 @@ internal object BenchmarkReport {
             "summary.json" to json(summary), "test_results.json" to json(snapshot.results),
             "evidence.json" to json(snapshot.raw), "report.html" to html(snapshot),
         )
+        snapshot.device?.let { files["device.json"] = json(mapOf("schemaVersion" to 1, "snapshot" to it)) }
         if (!omitTimeline) files["timeline.jsonl"] = snapshot.events.joinToString("\n", postfix = "\n") {
             benchmarkJson.toJson(it)
         }.toByteArray()
@@ -53,7 +55,10 @@ internal object BenchmarkReport {
             "startedAtUtc" to snapshot.startedAtUtc, "endedAtUtc" to snapshot.endedAtUtc,
             "runStatus" to summary["runStatus"], "partial" to summary["partial"], "compact" to compact,
             "scenarioHash" to snapshot.scenarioHash, "effectivePlanHash" to plan.benchmarkHash(),
-            "scenarioRedacted" to true, "scenarioRepresentationHash" to scenario.benchmarkHash(),
+            "scenarioRedacted" to (snapshot.originalScenarioUtf8 == null), "scenarioRepresentationHash" to scenario.benchmarkHash(),
+            "scenarioIdentity" to if (snapshot.originalScenarioUtf8 == null) "R6_POSITIONAL_ALIAS_V1" else "ORIGINAL_UTF8_V1",
+            "deviceSnapshot" to if (snapshot.device != null) "device.json" else "DEVICE_METADATA_UNAVAILABLE",
+            "diagnosticSessionId" to snapshot.diagnosticSessionId,
             "files" to files.map { (name, bytes) -> mapOf("path" to name, "sizeBytes" to bytes.size, "sha256" to bytes.benchmarkHash()) },
             "unavailable" to mapOf("measurements.csv" to when {
                 files.containsKey("measurements.csv") -> "INCLUDED"
@@ -185,11 +190,12 @@ internal object BenchmarkReport {
         require(summary.string("capabilitiesHash") == files.getValue("capabilities.json").benchmarkHash())
         require(manifest.string("scenarioRepresentationHash") == files.getValue("scenario.netest").benchmarkHash())
         require(summary.string("scenarioHash") == manifest.string("scenarioHash"))
+        if (!manifest.flag("scenarioRedacted")) require(summary.string("scenarioHash") == files.getValue("scenario.netest").benchmarkHash())
         val effective = JsonParser.parseString(read("effective_plan.json")).asJsonObject
         val plan = effective.getAsJsonObject("scenario")
         val steps = plan.getAsJsonArray("steps").map { it.asJsonObject.string("id") }
         val origin = BenchmarkScenarioCodec.decode(files.getValue("scenario.netest").inputStream()).scenario
-        val adaptive = effective.getAsJsonArray("adaptiveDiagnostics").map { it.asJsonObject }
+        val adaptive = effective.getAsJsonArray("adaptiveDiagnostics")?.map { it.asJsonObject }.orEmpty()
         require(adaptive.size <= 1 && adaptive.all { it.string("parentStepId") in origin.steps.map(BenchmarkStep::id) })
         require(steps == origin.steps.map(BenchmarkStep::id) + adaptive.map { it.string("stepId") })
         require(results.map { it.asJsonObject.string("stepId") }.sorted() == steps.sorted())

@@ -59,10 +59,22 @@ internal data class BenchmarkScenario(
     val report: BenchmarkOptions,
 )
 
-internal data class ImportedBenchmark(val scenario: BenchmarkScenario, val original: ByteArray) {
+internal data class ImportedBenchmark(val scenario: BenchmarkScenario, val original: ByteArray, val locallyBuilt: Boolean = false) {
     val hash = original.benchmarkHash()
 
-    // External scenario strings are local-only. Export stable aliases and retain the original digest.
+    val verifiedPublicContract get() = locallyBuilt || hash in publicContracts
+
+    fun effectiveInput(includeOriginal: Boolean): BenchmarkScenario =
+        if (includeOriginal || verifiedPublicContract) scenario else sanitized()
+
+    private companion object {
+        val publicContracts = setOf(
+            "2efac40cbc4f3a08374e82d751aad432877c86b44111ae37d35bcead601f9528",
+            "b3a44cf6083de93f2283842910dc9e46122df7b19c21220abd4e3bbb5cfb4c1b",
+        )
+    }
+
+    // Unknown external names remain local unless the operator explicitly reviews and approves them.
     fun sanitized(): BenchmarkScenario {
         val aliases = scenario.steps.mapIndexed { index, step -> step.id to "step-${index + 1}" }.toMap()
         return scenario.copy(

@@ -23,6 +23,7 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.MEMORY -> verifyMemory(sandbox)
             BenchmarkCapability.DNS -> dns()
             BenchmarkCapability.PARSER -> parser()
+            BenchmarkCapability.RECOVERY -> researchRecoveryFixture(step.params.string("fixtureId"))
             BenchmarkCapability.MORPHE -> observeMorphe(step)
             else -> throw BenchmarkBlocked(capability.reason ?: "HANDLER_UNAVAILABLE")
         }

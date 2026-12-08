@@ -111,6 +111,17 @@ class AppBenchmarkActivity : BaseActivity() {
             val ready = scenario.steps.count { BenchmarkRegistry.find(it.action)?.unavailable(it.params) == null }
             ui.add(source, ui.label(getString(R.string.r6_availability, ready, scenario.steps.size - ready), 12, R.color.lab_muted), 4)
             ui.add(source, button(R.string.r6_steps) { planDetails(scenario, state.selected) })
+            if (!imported.verifiedPublicContract && !state.includeOriginal && !state.running) {
+                ui.add(source, button(R.string.r7_original_offer) {
+                    AlertDialog.Builder(this).setTitle(R.string.r7_original_offer)
+                        .setMessage(getString(R.string.r7_original_approval, scenario.name, scenario.scenarioId,
+                            scenario.steps.joinToString { it.id }))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(android.R.string.ok) { _, _ -> benchmark.approveOriginal() }.show()
+                })
+            }
+            ui.add(source, ui.label(getText(if (imported.verifiedPublicContract || state.includeOriginal)
+                R.string.r7_original_preserved else R.string.r7_original_aliased), 12, R.color.lab_muted), 3)
             ui.add(source, button(R.string.r6_selection, enabled = !state.running) { selectSteps(scenario, state.selected) })
             val plan = panel(left, R.string.r6_sandbox, gap = 8)
             ui.add(plan, ui.label(getText(R.string.r6_sandbox_body), 13, R.color.lab_muted), 3)

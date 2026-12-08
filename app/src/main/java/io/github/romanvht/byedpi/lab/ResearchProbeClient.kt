@@ -67,10 +67,12 @@ internal class ResearchProbeClient(
         val started = now()
         var bytes = 0
         var stage = ProbeFailure.SOCKS
+        var pathStage = ResearchPathStage.LISTENER_TCP
+        var socksReply: Int? = null
         var tls: SSLSocket? = null
         fun elapsed() = now() - started
         fun fail(reason: ProbeFailure, code: Int? = null) =
-            ResearchProbe(resource.url, resource.category, elapsed(), false, code, reason, bytes)
+            ResearchProbe(resource.url, resource.category, elapsed(), false, code, reason, bytes, pathStage, socksReply)
         fun timeout(target: Socket) {
             val remaining = timeoutMs - elapsed()
             if (remaining <= 0) throw SocketTimeoutException()
@@ -82,11 +84,13 @@ internal class ResearchProbeClient(
             val https = url.scheme.equals("https", true)
             val targetPort = if (url.port >= 0) url.port else if (https) 443 else 80
             socket.connect(InetSocketAddress(listenerHost, port), timeoutMs)
+            pathStage = ResearchPathStage.SOCKS_GREETING
             timeout(socket)
             val output = socket.getOutputStream()
             val input = DataInputStream(socket.getInputStream())
             output.write(byteArrayOf(5, 1, 0))
             if (input.readUnsignedByte() != 5 || input.readUnsignedByte() != 0) return fail(ProbeFailure.SOCKS)
+            pathStage = ResearchPathStage.SOCKS_CONNECT
             val hostBytes = host.removeSurrounding("[", "]").toByteArray(Charsets.US_ASCII)
             require(hostBytes.size in 1..255)
             // The pinned core expects the full CONNECT frame in its first read.
@@ -95,6 +99,7 @@ internal class ResearchProbeClient(
             timeout(socket)
             if (input.readUnsignedByte() != 5) return fail(ProbeFailure.SOCKS)
             val reply = input.readUnsignedByte()
+            socksReply = reply
             if (reply != 0) return fail(if (reply == 4) ProbeFailure.DNS else ProbeFailure.CONNECT)
             if (input.readUnsignedByte() != 0) return fail(ProbeFailure.SOCKS)
             val size = when (input.readUnsignedByte()) {
@@ -106,6 +111,7 @@ internal class ResearchProbeClient(
             input.readFully(ByteArray(size + 2))
             val tunnel = if (https) {
                 stage = ProbeFailure.TLS
+                pathStage = ResearchPathStage.DESTINATION_TLS
                 val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
                 (factory.createSocket(socket, host, targetPort, false) as SSLSocket).apply {
                     tls = this
@@ -117,6 +123,7 @@ internal class ResearchProbeClient(
                 }
             } else socket
             stage = ProbeFailure.RESPONSE
+            pathStage = ResearchPathStage.DESTINATION_HTTP
             timeout(tunnel)
             val path = url.rawPath?.ifEmpty { "/" } ?: "/"
             val query = url.rawQuery?.let { "?$it" }.orEmpty()
@@ -154,7 +161,7 @@ internal class ResearchProbeClient(
                 return fail(ProbeFailure.RESPONSE, status)
             }
             bytes++
-            return ResearchProbe(resource.url, resource.category, elapsed(), true, status, bytes = bytes)
+            return ResearchProbe(resource.url, resource.category, elapsed(), true, status, bytes = bytes, pathStage = pathStage, socksReplyCode = socksReply)
         } catch (_: SSLPeerUnverifiedException) {
             return fail(ProbeFailure.CERTIFICATE)
         } catch (_: SSLException) {

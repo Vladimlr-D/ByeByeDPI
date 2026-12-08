@@ -1,6 +1,7 @@
 package io.github.romanvht.byedpi.benchmark
 
 import androidx.annotation.Keep
+import io.github.romanvht.byedpi.diagnostics.DiagnosticSnapshot
 import com.google.gson.JsonElement
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -79,6 +80,9 @@ internal data class BenchmarkSnapshot(
     val selectedStepIds: Set<String>? = null,
     val adaptiveDiagnostics: List<BenchmarkDiagnostic> = emptyList(),
     val capabilitiesJson: String? = null,
+    val originalScenarioUtf8: String? = null,
+    val device: DiagnosticSnapshot? = null,
+    val diagnosticSessionId: String? = null,
 ) {
     val terminal get() = state !in setOf(BenchmarkState.RUNNING, BenchmarkState.PAUSED)
     fun counts(): Map<String, Int> = mapOf("planned" to plan.steps.size) +
@@ -132,12 +136,16 @@ internal class BenchmarkRunner(
         store: BenchmarkDisk,
         control: BenchmarkControl,
         selected: Set<String>? = null,
+        includeOriginal: Boolean = false,
+        device: DiagnosticSnapshot? = null,
+        diagnostic: suspend (BenchmarkSnapshot) -> Unit = {},
         publish: (BenchmarkSnapshot) -> Unit = {},
     ): BenchmarkSnapshot {
         val start = milliseconds()
         fun elapsed() = (milliseconds() - start).coerceIn(0, 28_800_000)
         fun isoTime() = benchmarkUtc(wallTime())
-        val scenario = imported.sanitized()
+        val preserve = includeOriginal || imported.verifiedPublicContract
+        val scenario = imported.effectiveInput(includeOriginal)
         val effectiveBudgets = scenario.budgets.copy(maxReportBytes = minOf(scenario.budgets.maxReportBytes, REPORT_HARD_LIMIT))
         val effective = scenario.copy(budgets = effectiveBudgets)
         val uuid = UUID.randomUUID().toString()
@@ -161,12 +169,15 @@ internal class BenchmarkRunner(
         var probeReservation = 0
         var trafficReservation = 0
         var snapshot = BenchmarkSnapshot(uuid, BenchmarkState.RUNNING, effective, imported.hash, build, isoTime(),
-            selectedStepIds = activeSelection, capabilitiesJson = BenchmarkRegistry.export(build).decodeToString())
+            selectedStepIds = activeSelection, capabilitiesJson = BenchmarkRegistry.export(build).decodeToString(),
+            originalScenarioUtf8 = imported.original.decodeToString().takeIf { preserve }, device = device,
+            diagnosticSessionId = UUID.randomUUID().toString().takeIf { device != null })
 
         suspend fun checkpoint(next: BenchmarkSnapshot) {
             withContext(NonCancellable) {
                 store.write(next)
                 snapshot = next
+                diagnostic(next)
                 publish(next)
             }
         }
@@ -198,7 +209,9 @@ internal class BenchmarkRunner(
                 snapshot.adaptiveDiagnostics.isNotEmpty() || snapshot.plan.steps.size >= 500 ||
                 template.dependsOn.any { id -> snapshot.results.none { it.stepId == id && it.status == Verdict.PASS } }
             ) return
-            val diagnostic = template.copy(id = "diagnostic-1")
+            val ids = snapshot.plan.steps.map(BenchmarkStep::id).toSet()
+            val id = (1..501).asSequence().map { "diagnostic-$it" }.first { it !in ids }
+            val diagnostic = template.copy(id = id)
             val metadata = BenchmarkDiagnostic(diagnostic.id, result.stepId, result.reasonCode ?: result.status.name)
             event("diagnostic_queued", diagnostic, reason = metadata.reasonCode, next = snapshot.copy(
                 plan = snapshot.plan.copy(steps = snapshot.plan.steps + diagnostic),
@@ -282,15 +295,15 @@ internal class BenchmarkRunner(
             } else {
                 val metrics = if (!effective.report.metrics) emptyList() else listOf(
                     BenchmarkMetric("duration", elapsed(), "ms", "monotonic_clock", "benchmark_session", null),
-                ) + measureResources()
+                ) + measureResources() + networkMetrics(snapshot.raw)
                 event("finalize", next = snapshot.copy(state = BenchmarkState.COMPLETED, endedAtUtc = isoTime(), metrics = metrics))
             }
         } catch (_: CancellationException) {
             withContext(NonCancellable) {
-                persistPartial(snapshot.finish(BenchmarkState.ABORTED, "USER_STOP", isoTime(), elapsed()), store, publish)
+                persistPartial(snapshot.finish(BenchmarkState.ABORTED, "USER_STOP", isoTime(), elapsed()), store, diagnostic, publish)
             }.let { snapshot = it }
         } catch (_: Exception) {
-            snapshot = persistPartial(snapshot.finish(BenchmarkState.ERROR, "STORAGE_OR_RUNNER_FAILURE", isoTime(), elapsed()), store, publish)
+            snapshot = persistPartial(snapshot.finish(BenchmarkState.ERROR, "STORAGE_OR_RUNNER_FAILURE", isoTime(), elapsed()), store, diagnostic, publish)
         } finally {
             sandbox.cleanup()
         }
@@ -298,7 +311,8 @@ internal class BenchmarkRunner(
     }
 
     private suspend fun persistPartial(
-        partial: BenchmarkSnapshot, store: BenchmarkDisk, publish: (BenchmarkSnapshot) -> Unit,
+        partial: BenchmarkSnapshot, store: BenchmarkDisk, diagnostic: suspend (BenchmarkSnapshot) -> Unit,
+        publish: (BenchmarkSnapshot) -> Unit,
     ): BenchmarkSnapshot {
         val report = try {
             store.write(partial)
@@ -306,8 +320,20 @@ internal class BenchmarkRunner(
         } catch (_: Exception) {
             partial.copy(warnings = partial.warnings + "PARTIAL_ONLY_IN_MEMORY")
         }
+        diagnostic(report)
         publish(report)
         return report
+    }
+
+    private fun networkMetrics(raw: List<BenchmarkEvidence>): List<BenchmarkMetric> {
+        val loopback = raw.filter { it.testId == "engine.listener.loopback.v1" }
+        return listOf("endpointRxBytes" to "loopback_endpoint_rx", "endpointTxBytes" to "loopback_endpoint_tx").map { (field, id) ->
+            val values = loopback.map { it.fixture.asJsonObject.get(field)?.takeUnless(JsonElement::isJsonNull)?.asLong }
+            val value = values.takeIf { it.isNotEmpty() && it.all { sample -> sample != null } }?.sumOf { it ?: 0L }
+            BenchmarkMetric(id, value, "bytes", "local_http_endpoint", "benchmark_loopback_application_payload",
+                if (value != null) null else if (loopback.isEmpty()) "NO_LOOPBACK_OBSERVATION" else "COUNTER_UNAVAILABLE")
+        } + BenchmarkMetric("wire_traffic", null, "bytes", "no_worker_wire_counter", "benchmark_network_only",
+            if (loopback.isEmpty()) "NO_NETWORK_OBSERVATION" else "LOOPBACK_WIRE_COUNTER_UNAVAILABLE")
     }
 
     companion object {
