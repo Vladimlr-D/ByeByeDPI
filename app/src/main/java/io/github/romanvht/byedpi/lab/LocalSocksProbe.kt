@@ -21,7 +21,8 @@ internal data class LocalSocksResult(
     val endpointTxBytes: Int?,
 )
 
-internal suspend fun localSocksProbe(port: Int): LocalSocksResult {
+internal suspend fun localSocksProbe(port: Int, numericLoopback: Boolean = false,
+                                     beforeResponse: suspend () -> Unit = {}): LocalSocksResult {
     val endpoint = withContext(Dispatchers.IO + NonCancellable) {
         ServerSocket().apply { bind(InetSocketAddress(LOOPBACK, 0), 1); soTimeout = 5_000 }
     }
@@ -41,7 +42,10 @@ internal suspend fun localSocksProbe(port: Int): LocalSocksResult {
                         }
                         val matched = request.toString().substringBefore("\r\n") == "GET $path HTTP/1.1" &&
                             request.endsWith("\r\n\r\n")
-                        if (matched) socket.getOutputStream().write(localReply)
+                        if (matched) {
+                            beforeResponse()
+                            socket.getOutputStream().write(localReply)
+                        }
                         Triple(matched, request.length, if (matched) localReply.size else 0)
                     }
                 } catch (_: java.io.IOException) {
@@ -51,11 +55,15 @@ internal suspend fun localSocksProbe(port: Int): LocalSocksResult {
             val sampled = try {
                 ResearchProbeClient(port).measureControl("http://$LOOPBACK:${endpoint.localPort}$path",
                     // SHA-256 of the fixed four-byte body in the endpoint contract.
-                    ResearchControlResponse(4, "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5"), 3000)
+                    ResearchControlResponse(4, "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5"), 3000,
+                    numericLoopback)
             } finally {
                 withContext(Dispatchers.IO + NonCancellable) { endpoint.close() }
             }
-            val (matched, received, sent) = withTimeoutOrNull(3_000) { response.await() } ?: Triple(false, null, null)
+            val (matched, received, sent) = withTimeoutOrNull(3_000) { response.await() } ?: run {
+                response.cancel()
+                Triple(false, null, null)
+            }
             LocalSocksResult(sampled, matched, received, sent)
         }
     } finally {

@@ -23,6 +23,31 @@ class DiagnosticSessionsTest {
     private fun store(build: DiagnosticBuild = currentBuild, owner: String = "operator") =
         DiagnosticSessions(folder.root, build, { now }, { ++now }, { DiagnosticSnapshot("wifi", "VPN", false, false) }, owner)
 
+    @Test fun failedRolloverCommitLeavesTheCurrentSessionWritable() {
+        val journal = store()
+        val previous = journal.current()
+        assertTrue(folder.root.resolve("active-app.pending").mkdir())
+        assertThrows(java.io.IOException::class.java) { journal.openNew() }
+        assertEquals(previous.sessionId, journal.current().sessionId)
+        assertTrue(journal.append(previous.sessionId, DiagnosticCategory.GENERAL, DiagnosticKind.USER_MARKER, DiagnosticDetails()))
+        assertEquals(1, journal.history().size)
+    }
+
+    @Test fun committedRolloverRetiresTheOldWriterWhenArchiveWriteFails() {
+        val first = store()
+        val old = first.current()
+        assertTrue(folder.root.resolve("${old.sessionId}.json.pending").mkdir())
+        val next = first.openNew()
+        assertEquals(next.sessionId, first.current().sessionId)
+        assertFalse(first.append(old.sessionId, DiagnosticCategory.GENERAL, DiagnosticKind.USER_MARKER, DiagnosticDetails()))
+        assertEquals(next.openedAt, first.read(old.sessionId)?.closedAt)
+        val restarted = store(owner = "after-restart")
+        val fresh = restarted.current()
+        assertNotEquals(next.sessionId, fresh.sessionId)
+        assertEquals(listOf(fresh.sessionId), restarted.history().filter { it.closedAt == null }.map { it.sessionId })
+        assertEquals("ROLLOVER", restarted.read(old.sessionId)?.events?.last()?.details?.reason)
+    }
+
     @Test fun sessionAtByteLimitRetainsTerminalCheckpointAndCloses() {
         val journal = store()
         val session = journal.begin(DiagnosticOrigin.RESEARCH, "research-run")

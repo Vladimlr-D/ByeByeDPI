@@ -75,6 +75,7 @@ internal data class DiagnosticSession(
     val events: List<DiagnosticEvent> = emptyList(), val nextSeq: Int = 1, val omittedEvents: Int = 0,
     val protected: Boolean = origin != DiagnosticOrigin.APP,
     val byteLimitOmissions: Int = 0,
+    val stagedAppSession: Boolean = false,
 )
 
 internal data class DiagnosticSelection(val categories: Set<DiagnosticCategory>, val events: Int, val bytes: Int,
@@ -102,23 +103,63 @@ internal class DiagnosticSessions(
 ) {
     private val writeFailures = mutableMapOf<String, Long>()
     private var lastWriteFailureUtc: String? = null
+    private val appPointer get() = File(directory, "active-app")
+
+    @Keep
+    private data class AppPointer(val currentId: String, val previousId: String, val reason: String)
 
     @Synchronized fun current(): DiagnosticSession {
-        val existing = history().firstOrNull { it.origin == DiagnosticOrigin.APP && it.closedAt == null }
+        val pointer = readPointer()
+        val existing = if (pointer == null) history().firstOrNull { it.origin == DiagnosticOrigin.APP && it.closedAt == null }
+            else readRaw(pointer.currentId)?.takeIf { it.origin == DiagnosticOrigin.APP && it.closedAt == null }
+                ?: throw IOException("Current diagnostic session unavailable")
         if (existing != null && existing.build == build && existing.ownerSegment == owner) return existing
         if (existing != null) {
             val reason = if (existing.build != build) "BUILD_CHANGED" else "PROCESS_RESTARTED"
-            save(existing.copy(closedAt = benchmarkUtc(wall()), endSnapshot = null).add(
-                DiagnosticCategory.GENERAL, DiagnosticKind.CLOSED, DiagnosticDetails(reason = reason),
-                monotonicSegmentValid = false))
+            return rotateApp(existing, existing.level, reason)
         }
         return begin(DiagnosticOrigin.APP)
     }
 
     @Synchronized fun openNew(level: DiagnosticLevel = DiagnosticLevel.NORMAL): DiagnosticSession {
-        val previous = current()
-        close(previous.sessionId, "ROLLOVER")
-        return begin(DiagnosticOrigin.APP, level = level)
+        return rotateApp(current(), level, "ROLLOVER")
+    }
+
+    private fun rotateApp(previous: DiagnosticSession, level: DiagnosticLevel, reason: String): DiagnosticSession {
+        // Finish a deferred archive before replacing the sole durable pointer that records it.
+        readPointer()?.let(::archivePreviousAppSession)
+        val next = save(initial(DiagnosticOrigin.APP, null, level, UUID.randomUUID().toString()).copy(stagedAppSession = true))
+        val pointer = AppPointer(next.sessionId, previous.sessionId, reason)
+        try {
+            writeAtomic(appPointer, benchmarkJson.toJson(pointer).toByteArray())
+        } catch (error: Exception) {
+            recordWriteFailure("APP_ROTATION_COMMIT_FAILED")
+            File(directory, "${next.sessionId}.json").delete()
+            throw error
+        }
+        // The pointer commits the switch even if materializing the archive fails.
+        runCatching { archivePreviousAppSession(pointer) }
+        return next
+    }
+
+    private fun archivePreviousAppSession(pointer: AppPointer) {
+        val previous = readRaw(pointer.previousId) ?: return
+        if (previous.closedAt != null && !previous.stagedAppSession) return
+        val successor = readRaw(pointer.currentId) ?: throw IOException("Diagnostic rollover successor unavailable")
+        val archived = previous.copy(closedAt = successor.openedAt,
+            endSnapshot = successor.startSnapshot.takeIf { previous.ownerSegment == successor.ownerSegment },
+            stagedAppSession = false)
+        save(archived.add(DiagnosticCategory.GENERAL, DiagnosticKind.CLOSED, DiagnosticDetails(reason = pointer.reason),
+            monotonicSegmentValid = previous.ownerSegment == owner))
+    }
+
+    private fun readPointer(): AppPointer? {
+        if (!appPointer.exists()) return null
+        if (appPointer.length() !in 1..512) throw IOException("Invalid diagnostic session pointer")
+        return runCatching { benchmarkJson.fromJson(appPointer.readText(), AppPointer::class.java) }.getOrNull()
+            ?.takeIf { isId(it.currentId) && isId(it.previousId) && it.previousId != it.currentId &&
+                it.reason in setOf("ROLLOVER", "BUILD_CHANGED", "PROCESS_RESTARTED") }
+            ?: throw IOException("Invalid diagnostic session pointer")
     }
 
     @Synchronized fun begin(origin: DiagnosticOrigin, relatedRunId: String? = null,
@@ -129,17 +170,19 @@ internal class DiagnosticSessions(
             throw IOException("Diagnostic journal directory unavailable")
         }
         require(isId(sessionId) && !File(directory, "$sessionId.json").exists())
-        val initial = DiagnosticSession(1, sessionId, origin, owner, build, safe(relatedRunId),
+        return save(initial(origin, relatedRunId, level, sessionId))
+    }
+
+    private fun initial(origin: DiagnosticOrigin, relatedRunId: String?, level: DiagnosticLevel, sessionId: String) =
+        DiagnosticSession(1, sessionId, origin, owner, build, safe(relatedRunId),
             benchmarkUtc(wall()), monotonic(), operationState(), level)
             .add(DiagnosticCategory.GENERAL, DiagnosticKind.OPENED, DiagnosticDetails(runId = safe(relatedRunId)))
-        return save(initial)
-    }
 
     @Synchronized fun close(id: String, reason: String = "FINISHED", endResearchRunning: Boolean? = null): DiagnosticSession? {
         val session = read(id) ?: return null
         if (session.closedAt != null || session.ownerSegment != owner) return session
         val end = operationState().let { if (endResearchRunning == null) it else it.copy(researchRunning = endResearchRunning) }
-        val updated = session.copy(closedAt = benchmarkUtc(wall()), endSnapshot = end)
+        val updated = session.copy(closedAt = benchmarkUtc(wall()), endSnapshot = end, stagedAppSession = false)
             .add(DiagnosticCategory.GENERAL, DiagnosticKind.CLOSED, DiagnosticDetails(reason = safe(reason)))
         return save(updated)
     }
@@ -208,6 +251,18 @@ internal class DiagnosticSessions(
     private fun writerStatus() = DiagnosticWriterStatus(owner, writeFailures.toMap(), lastWriteFailureUtc)
 
     @Synchronized fun read(id: String): DiagnosticSession? {
+        val raw = readRaw(id) ?: return null
+        if (raw.origin != DiagnosticOrigin.APP || raw.closedAt != null && !raw.stagedAppSession) return raw
+        val pointer = try { readPointer() } catch (_: IOException) { return null }
+        if (pointer?.previousId == id) {
+            val successor = readRaw(pointer.currentId) ?: return null
+            return raw.copy(closedAt = successor.openedAt,
+                endSnapshot = successor.startSnapshot.takeIf { raw.ownerSegment == successor.ownerSegment })
+        }
+        return raw.takeIf { !it.stagedAppSession || pointer?.currentId == id }
+    }
+
+    private fun readRaw(id: String): DiagnosticSession? {
         if (!isId(id)) return null
         val file = File(directory, "$id.json")
         if (file.length() !in 1..FILE_LIMIT.toLong()) return null
@@ -315,7 +370,7 @@ internal class DiagnosticSessions(
         lastWriteFailureUtc = benchmarkUtc(wall())
     }
 
-    private fun isId(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
+    private fun isId(id: String?) = runCatching { id != null && UUID.fromString(id).toString() == id }.getOrDefault(false)
     private fun safe(value: String?) = value?.takeIf { it.length in 1..128 && code.matches(it) }
     private fun safeSymbol(value: String) = value.length in 1..240 && symbol.matches(value)
 

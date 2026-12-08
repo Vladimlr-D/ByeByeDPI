@@ -3,6 +3,9 @@ package io.github.romanvht.byedpi
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.romanvht.byedpi.benchmark.verifyBenchmarkListener
+import io.github.romanvht.byedpi.benchmark.verifyWorkerPool
+import io.github.romanvht.byedpi.lab.WorkerIsolationStore
+import io.github.romanvht.byedpi.lab.workerRuntimeLimit
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -11,6 +14,21 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AppBenchmarkDeviceTest {
+    @Test
+    fun bt14ChecksEveryResourceAdmittedLevelWithRealAndroidProcesses() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val levels = listOf(1, 2, 4, 8).takeWhile { it <= workerRuntimeLimit(context) }
+        runBlocking {
+            for (level in levels) {
+                val evidence = verifyWorkerPool(context, level)
+                assertEquals(evidence.expected, evidence.actual)
+                assertEquals("ANDROID_LOOPBACK", evidence.metadata["scope"])
+                assertEquals(false, evidence.metadata["externalRouteVerified"])
+            }
+        }
+        assertEquals(levels, WorkerIsolationStore(context).availableLevels())
+    }
+
     @Test
     fun isolatedWorkerCarriesOneProductionProbeToTheControlledLoopbackEndpoint() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

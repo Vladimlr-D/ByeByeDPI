@@ -42,6 +42,7 @@ internal class ResearchProbeClient(
     suspend fun measure(
         resources: List<ResearchResource>,
         profile: ResearchProfile,
+        sharedPermits: Semaphore? = null,
         onProbe: suspend (ResearchProbe) -> Unit = {},
     ): List<ResearchProbe> =
         coroutineScope {
@@ -51,7 +52,10 @@ internal class ResearchProbeClient(
                     List(profile.repeats) { repeat ->
                         if (repeat > 0) delay(profile.delaySeconds * 1000L)
                         val deadlineMs = profile.timeoutSeconds * 1000
-                        permits.withPermit { probe(resource, deadlineMs) }.copy(
+                        permits.withPermit {
+                            if (sharedPermits == null) probe(resource, deadlineMs)
+                            else sharedPermits.withPermit { probe(resource, deadlineMs) }
+                        }.copy(
                             plannedOrdinal = index * profile.repeats + repeat + 1,
                             repeatOrdinal = repeat + 1,
                             deadlineMs = deadlineMs,
@@ -61,17 +65,19 @@ internal class ResearchProbeClient(
             }.awaitAll().flatten()
         }
 
-    suspend fun measureControl(url: String, expected: ResearchControlResponse, deadlineMs: Int): ResearchProbe {
+    suspend fun measureControl(url: String, expected: ResearchControlResponse, deadlineMs: Int, numericLoopback: Boolean = false): ResearchProbe {
         val target = URI(url)
         require(target.userInfo == null && target.fragment == null && target.host != null && deadlineMs in 1..60_000)
         require(target.scheme == "https" || (target.scheme == "http" && target.host == "127.0.0.1"))
-        return probe(ResearchResource(url, "core"), deadlineMs, expected).copy(deadlineMs = deadlineMs)
+        require(!numericLoopback || target.scheme == "http" && target.host == "127.0.0.1")
+        return probe(ResearchResource(url, "core"), deadlineMs, expected, numericLoopback).copy(deadlineMs = deadlineMs)
     }
 
-    private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse? = null): ResearchProbe {
+    private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse? = null,
+                              numericLoopback: Boolean = false): ResearchProbe {
         val started = now()
         val progress = ProbeProgress()
-        val sampled = withTimeoutOrNull(timeoutMs.toLong()) { probe(resource, timeoutMs, expected, started, progress) }
+        val sampled = withTimeoutOrNull(timeoutMs.toLong()) { probe(resource, timeoutMs, expected, started, progress, numericLoopback) }
         return sampled ?: ResearchProbe(resource.url, resource.category, now() - started, false,
             failure = when (progress.stage) {
                 ResearchPathStage.DESTINATION_TLS, ResearchPathStage.DESTINATION_HTTP -> ProbeFailure.TIMEOUT
@@ -86,14 +92,14 @@ internal class ResearchProbeClient(
     }
 
     private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse?, started: Long,
-                              progress: ProbeProgress): ResearchProbe = suspendCancellableCoroutine { continuation ->
+                              progress: ProbeProgress, numericLoopback: Boolean): ResearchProbe = suspendCancellableCoroutine { continuation ->
             val owner = ProbeSocket()
             continuation.invokeOnCancellation { owner.cancel() }
             CoroutineScope(continuation.context).launch(Dispatchers.IO) {
                 val socket = Socket()
                 if (!owner.acquire(socket)) return@launch
                 try {
-                    continuation.resume(probe(socket, resource, timeoutMs, expected, started, progress))
+                    continuation.resume(probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback))
                 } catch (exception: Exception) {
                     if (continuation.isActive) continuation.resumeWithException(exception)
                 } finally {
@@ -103,7 +109,7 @@ internal class ResearchProbeClient(
         }
 
     private fun probe(socket: Socket, resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse?,
-                      started: Long, progress: ProbeProgress): ResearchProbe {
+                      started: Long, progress: ProbeProgress, numericLoopback: Boolean): ResearchProbe {
         var stage = ProbeFailure.SOCKS
         var tls: SSLSocket? = null
         fun elapsed() = now() - started
@@ -135,8 +141,9 @@ internal class ResearchProbeClient(
             val hostBytes = host.removeSurrounding("[", "]").toByteArray(Charsets.US_ASCII)
             require(hostBytes.size in 1..255)
             // The pinned core expects the full CONNECT frame in its first read.
-            output.write(byteArrayOf(5, 1, 0, 3, hostBytes.size.toByte()) + hostBytes +
-                byteArrayOf((targetPort ushr 8).toByte(), targetPort.toByte()))
+            val address = if (numericLoopback) byteArrayOf(1, 127, 0, 0, 1)
+                else byteArrayOf(3, hostBytes.size.toByte()) + hostBytes
+            output.write(byteArrayOf(5, 1, 0) + address + byteArrayOf((targetPort ushr 8).toByte(), targetPort.toByte()))
             timeout(socket)
             if (input.readUnsignedByte() != 5) return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_REPLY")
             val reply = input.readUnsignedByte()

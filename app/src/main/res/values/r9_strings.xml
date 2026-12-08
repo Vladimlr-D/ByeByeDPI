@@ -17,4 +17,7 @@
     <string name="r9_delta_invalid">Выберите целый полный диагностический ZIP NetEvolve.</string>
     <string name="r9_memory_identity_conflict">Импорт остановлен. У записи с тем же идентификатором другие данные. Память сохранена.</string>
     <string name="r9_workers_invalid">Сохранённая настройка исполнителей недействительна. Выберите допустимый режим и уровень.</string>
+    <string name="r9_verify_worker_isolation">Проверить изоляцию исполнителей</string>
+    <string name="r9_worker_limits">Поддерживается %1$d · проверено локально %2$d · по ресурсам %3$d · по маршруту %4$d</string>
+    <string name="r9_session_started">Открыта новая диагностическая сессия.</string>
 </resources>

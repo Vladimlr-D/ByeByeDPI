@@ -177,7 +177,7 @@ internal class BenchmarkApp(private val app: Application) {
                 recovery.await()
                 val startCpu = Process.getElapsedCpuTime()
                 val runner = BenchmarkRunner(BenchmarkTestLibrary(::asset, { verifyBenchmarkListener(app) }, ::observeMorphe,
-                    verifyCheckpoint = ::checkpointRecovery, verifyMemory = ::memory),
+                    verifyCheckpoint = ::checkpointRecovery, verifyWorkers = { verifyWorkerPool(app, it) }, verifyMemory = ::memory),
                     SystemClock::elapsedRealtime, System::currentTimeMillis,
                     checkRuntime = { if (scenario.scenario.profile == "load") unsafeForLoad() else null },
                     measureResources = { resources(startCpu) },

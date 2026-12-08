@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 
@@ -85,7 +86,8 @@ class TestService : Service() {
         }
 
         internal fun startResearch(context: Context, report: ResearchReport): Boolean {
-            if (report.plan.workerPolicy?.blocked == true) return false
+            if (report.plan.workerPolicy?.admission(productionWorkerLimits(context))?.allowed == false) return false
+            if (NativeWorkerPool.occupied) return false
             if (isRunning || researchNetwork(context)?.matches(report.plan) != true) return false
             mutableResearch.value = ResearchStatus(report = report, running = true)
             return try {
@@ -127,7 +129,7 @@ class TestService : Service() {
         }
 
         private fun startService(context: Context, intent: Intent) {
-            if (isRunning) return
+            if (isRunning || NativeWorkerPool.occupied) return
             ServiceManager.refresh(context)
             val previous = state.value
             mutableState.value = previous.copy(
@@ -387,14 +389,18 @@ class TestService : Service() {
         val store = ResearchStore(this)
         val memory = AdaptiveMemoryStore(this)
         var recorded = initial.measurements.size
+        val policy = initial.plan.workerPolicy ?: ResearchWorkerPolicy(false, 1)
         testJob = scope.launch(start = CoroutineStart.LAZY) {
+            var admission = WorkerAdmission(0, "WORKER_ADMISSION_PENDING")
             val owner = coroutineContext.job
             val startedAt = SystemClock.elapsedRealtime()
             var stoppedCleanly = true
             var latestIssue = initial.lastTransportIssue
             var localControlAt: Long? = null
-            var lastCandidate: String? = null
-            var attemptNumber = 0
+            lateinit var lease: NativeWorkerPool.Lease
+            val activeWorkers = linkedMapOf<String, Int>()
+            val pendingRetries = mutableSetOf<String>()
+            val sharedProbeBudget = Semaphore(initial.plan.profile?.parallelism?.coerceIn(1, 16) ?: ResearchProfile.quick.parallelism)
             val diagnostics = DiagnosticRuntime.get(this@TestService)
             var diagnosticId: String? = null
             var memoryEpoch: String? = null
@@ -433,8 +439,10 @@ class TestService : Service() {
                     val epoch = memoryEpoch
                     while (epoch != null && recorded < checkpoint.measurements.size) {
                         val index = recorded++
+                        val measurement = checkpoint.measurements[index]
+                        if (measurement.workerTask?.runId != checkpoint.id) continue
                         try {
-                            memory.record(checkpoint.measurements[index], checkpoint, index, epoch)
+                            memory.record(measurement, checkpoint, index, epoch)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -447,15 +455,13 @@ class TestService : Service() {
                 },
                 measure = { candidate, profile, phase, generation, resources ->
                     val task = "$generation:${phase.name}:${candidate.args.original}"
-                    val retry = lastCandidate == task && research.value.recovering
-                    lastCandidate = task
-                    attemptNumber = if (retry) attemptNumber + 1 else 0
+                    val retry = pendingRetries.remove(task)
                     val candidateId = UUID.nameUUIDFromBytes((diagnosticContext + task).toByteArray()).toString()
                     val attemptId = UUID.randomUUID().toString()
-                    val workerId = UUID.randomUUID().toString()
+                    var workerId: String? = null
                     val planned = resources.size * profile.repeats
                     var pid: Int? = null
-                    var measurable = false
+                    var cleanupFailed = false
                     var observed = 0
                     val observedProbes = mutableListOf<ResearchProbe>()
                     fun probeEvidence(): Pair<List<DiagnosticProbe>, Int> {
@@ -473,91 +479,104 @@ class TestService : Service() {
                         } to (observedProbes.size - selected.size)
                     }
                     var terminalStage = ResearchPathStage.WORKER_START
-                    val preflight = localControlAt?.let { SystemClock.elapsedRealtime() - it >= 120_000L } ?: true
-                    val details = DiagnosticDetails(candidateId = candidateId, attemptId = attemptId, workerId = workerId,
-                        phase = phase.name, planned = planned, retry = attemptNumber)
+                    val preflight = admission.count > 1 ||
+                        (localControlAt?.let { SystemClock.elapsedRealtime() - it >= 120_000L } ?: true)
+                    var details = DiagnosticDetails(candidateId = candidateId, attemptId = attemptId,
+                        phase = phase.name, planned = planned, retry = if (retry) 1 else 0)
                     mutableResearch.value = research.value.copy(phase = phase, candidate = candidate.args.original,
                         generation = generation, manualProgress = null, preflighting = preflight)
                     val plan = initial.plan
                     try {
                         if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                         recordDiagnostic(DiagnosticKind.ATTEMPT, DiagnosticCategory.ENGINE, details)
-                        val port = withContext(Dispatchers.IO) { unusedLoopbackPort() }
-                        val argv = candidate.args.isolatedArgv(port, profile.sni) { name ->
-                            DomainListUtils.resolveHostList(plan.hostLists, name)
-                        }
-                        val applied = startEngine(Configuration(argv, "127.0.0.1", port))
-                        pid = applied.processId
-                        mutableResearch.value = research.value.copy(workerPid = pid)
-                        recordDiagnostic(DiagnosticKind.WORKER_READY, DiagnosticCategory.ENGINE, details.copy(pid = pid))
-                        if (preflight) {
-                            terminalStage = ResearchPathStage.LISTENER_TCP
-                            val local = localSocksProbe(port)
-                            if (!local.matched || !local.probe.success) {
-                                throw ResearchBatchFault(ResearchTransportIssue(local.probe.pathStage ?: terminalStage,
-                                    "LOCAL_CONTROL_FAILED", 1, 1, 1, retryable = false))
+                        lease.runAvailable(configuration = { port ->
+                            val argv = candidate.args.isolatedArgv(port, profile.sni) { name ->
+                                DomainListUtils.resolveHostList(plan.hostLists, name)
                             }
-                            localControlAt = SystemClock.elapsedRealtime()
-                            recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(pid = pid,
-                                planned = 1, completed = 1, valid = 1, successful = 1, decision = "LOCAL_SOCKS_CONFIRMED",
-                                reason = local.probe.transportDetail))
-                        }
-                        terminalStage = ResearchPathStage.DESTINATION_HTTP
-                        val probes = supervisorScope {
-                            val exit = async { applied.awaitExit() }
-                            val measured = async {
-                                val partial = mutableListOf<ResearchProbe>()
-                                val checkpointWrites = Mutex()
-                                ResearchProbeClient(port).measure(resources, profile) { probe ->
-                                    observed++
-                                    observedProbes.add(probe)
-                                    if (phase == ResearchPhase.MANUAL) {
-                                        if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
-                                        partial.add(probe)
-                                        val progress = ResearchMeasurement(candidate.args.original, null, generation, phase,
-                                            profile, partial.toList(), argv.joinToString(" "), applied.processId,
-                                            expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION)
-                                        mutableResearch.value = research.value.copy(manualProgress = progress)
-                                        if (partial.size % 8 == 0) {
-                                            val checkpoint = checkNotNull(research.value.report)
-                                            checkpointWrites.withLock {
-                                                if (!store.write(checkpoint.copy(manualPending = progress))) throw CheckpointDiscarded()
+                            Configuration(argv, "127.0.0.1", port)
+                        }) { worker ->
+                            val port = worker.port
+                            val argv = worker.configuration.args
+                            val applied = worker.native
+                            val id = worker.id
+                            workerId = id
+                            pid = worker.pid
+                            activeWorkers[id] = worker.pid
+                            details = details.copy(workerId = id)
+                            mutableResearch.value = research.value.copy(workerPid = worker.pid, activeWorkers = activeWorkers.size)
+                            recordDiagnostic(DiagnosticKind.WORKER_READY, DiagnosticCategory.ENGINE, details.copy(pid = pid))
+                            if (preflight) {
+                                terminalStage = ResearchPathStage.LISTENER_TCP
+                                val local = localSocksProbe(port)
+                                if (!local.matched || !local.probe.success) {
+                                    throw ResearchBatchFault(ResearchTransportIssue(local.probe.pathStage ?: terminalStage,
+                                        "LOCAL_CONTROL_FAILED", 1, 1, 1, retryable = false))
+                                }
+                                localControlAt = SystemClock.elapsedRealtime()
+                                recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(pid = pid,
+                                    planned = 1, completed = 1, valid = 1, successful = 1, decision = "LOCAL_SOCKS_CONFIRMED",
+                                    reason = local.probe.transportDetail))
+                            }
+                            terminalStage = ResearchPathStage.DESTINATION_HTTP
+                            val probes = supervisorScope {
+                                val exit = async { applied.awaitExit() }
+                                val measured = async {
+                                    val partial = mutableListOf<ResearchProbe>()
+                                    val checkpointWrites = Mutex()
+                                    ResearchProbeClient(port).measure(resources, profile,
+                                        sharedPermits = sharedProbeBudget.takeIf { admission.count > 1 }) { probe ->
+                                        observed++
+                                        observedProbes.add(probe)
+                                        if (phase == ResearchPhase.MANUAL) {
+                                            if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
+                                            partial.add(probe)
+                                            val progress = ResearchMeasurement(candidate.args.original, null, generation, phase,
+                                                profile, partial.toList(), argv.joinToString(" "), applied.processId,
+                                                expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION)
+                                            mutableResearch.value = research.value.copy(manualProgress = progress)
+                                            if (partial.size % 8 == 0) {
+                                                val checkpoint = checkNotNull(research.value.report)
+                                                checkpointWrites.withLock {
+                                                    if (!store.write(checkpoint.copy(manualPending = progress))) throw CheckpointDiscarded()
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            }
-                            try {
-                                select {
-                                    exit.onAwait { error("Isolated worker exited") }
-                                    measured.onAwait { it }
+                                try {
+                                    select {
+                                        exit.onAwait { error("Isolated worker exited") }
+                                        measured.onAwait { it }
+                                    }
+                                } finally {
+                                    exit.cancel()
+                                    measured.cancel()
                                 }
-                            } finally {
-                                exit.cancel()
-                                measured.cancel()
                             }
+                            if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
+                            val fault = transportIssue(probes, planned)
+                            if (fault != null) throw ResearchBatchFault(fault)
+                            if (preflight && phase == ResearchPhase.CONTROL && probes.none { it.success && it.socksReplyCode == 0 }) {
+                                val stages = probes.groupingBy { it.pathStage ?: ResearchPathStage.UNKNOWN }.eachCount()
+                                throw ResearchBatchFault(ResearchTransportIssue(stages.maxByOrNull { it.value }?.key ?: ResearchPathStage.UNKNOWN,
+                                    "RESOURCE_REACHABILITY_UNVERIFIED", probes.size, 0, planned, retryable = false,
+                                    stageCounts = stages.mapKeys { it.key.name },
+                                    replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount()))
+                            }
+                            val (records, omitted) = if (phase == ResearchPhase.CONTROL) probeEvidence() else emptyList<DiagnosticProbe>() to probes.size
+                            recordDiagnostic(DiagnosticKind.BATCH, DiagnosticCategory.ENGINE, details.copy(pid = pid,
+                                completed = probes.size, successful = probes.count(ResearchProbe::success), invalid = 0,
+                                valid = probes.size, decision = "BATCH_ACCEPTED",
+                                stageCounts = probes.groupingBy { it.pathStage?.name ?: "UNKNOWN" }.eachCount(),
+                                replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount(),
+                                probes = records, omittedProbeRecords = omitted))
+                            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                                probes, argv.joinToString(" "), applied.processId, workerTask = ResearchWorkerTask(initial.id, candidateId, attemptId, id))
                         }
-                        if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
-                        val fault = transportIssue(probes, planned)
-                        if (fault != null) throw ResearchBatchFault(fault)
-                        if (preflight && phase == ResearchPhase.CONTROL && probes.none { it.success && it.socksReplyCode == 0 }) {
-                            val stages = probes.groupingBy { it.pathStage ?: ResearchPathStage.UNKNOWN }.eachCount()
-                            throw ResearchBatchFault(ResearchTransportIssue(stages.maxByOrNull { it.value }?.key ?: ResearchPathStage.UNKNOWN,
-                                "RESOURCE_REACHABILITY_UNVERIFIED", probes.size, 0, planned, retryable = false,
-                                stageCounts = stages.mapKeys { it.key.name },
-                                replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount()))
-                        }
-                        val (records, omitted) = if (phase == ResearchPhase.CONTROL) probeEvidence() else emptyList<DiagnosticProbe>() to probes.size
-                        recordDiagnostic(DiagnosticKind.BATCH, DiagnosticCategory.ENGINE, details.copy(pid = pid,
-                            completed = probes.size, successful = probes.count(ResearchProbe::success), invalid = 0,
-                            valid = probes.size, decision = "BATCH_ACCEPTED",
-                            stageCounts = probes.groupingBy { it.pathStage?.name ?: "UNKNOWN" }.eachCount(),
-                            replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount(),
-                            probes = records, omittedProbeRecords = omitted))
-                        measurable = true
-                        ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
-                            probes, argv.joinToString(" "), applied.processId)
                     } catch (fault: ResearchBatchFault) {
+                        cleanupFailed = fault.suppressed.any { it is NativeWorkerUnavailable && it.code == "WORKER_CLEANUP_UNVERIFIED" }
+                        if (cleanupFailed) stoppedCleanly = false
+                        if (fault.issue.retryable && !retry && !cleanupFailed) pendingRetries.add(task)
                         latestIssue = fault.issue
                         val stats = fault.issue
                         val (records, omitted) = probeEvidence()
@@ -568,6 +587,9 @@ class TestService : Service() {
                             decision = if (stats.retryable && !retry) "STOP_WORKER_BEFORE_RETRY" else "STOP_RESEARCH"))
                         throw fault
                     } catch (error: Exception) {
+                        cleanupFailed = (error is NativeWorkerUnavailable && error.code == "WORKER_CLEANUP_UNVERIFIED") ||
+                            error.suppressed.any { it is NativeWorkerUnavailable && it.code == "WORKER_CLEANUP_UNVERIFIED" }
+                        if (cleanupFailed) stoppedCleanly = false
                         val reason = when (error) {
                             is NetworkChanged -> "NETWORK_CHANGED"
                             is CancellationException -> "CANCELLED"
@@ -584,18 +606,11 @@ class TestService : Service() {
                                 causes = error.diagnosticCauses().takeUnless { error is CancellationException || error is NetworkChanged }))
                         throw error
                     } finally {
-                        val stopped = stopEngine()
-                        if (!stopped) stoppedCleanly = false
+                        workerId?.let(activeWorkers::remove)
                         recordDiagnostic(DiagnosticKind.CLEANUP, DiagnosticCategory.ENGINE, details.copy(pid = pid,
-                            stage = ResearchPathStage.CLEANUP.name, workerStopped = stopped))
-                        mutableResearch.value = research.value.copy(workerPid = if (stopped) null else pid,
-                            recovering = false, preflighting = false)
-                        if (!stopped && measurable) {
-                            val issue = ResearchTransportIssue(ResearchPathStage.CLEANUP, "WORKER_STOP_UNVERIFIED",
-                                observed, 0, planned, false)
-                            latestIssue = issue
-                            throw ResearchBatchFault(issue)
-                        }
+                            stage = ResearchPathStage.CLEANUP.name, workerStopped = !cleanupFailed))
+                        mutableResearch.value = research.value.copy(workerPid = activeWorkers.values.firstOrNull(),
+                            activeWorkers = activeWorkers.size, recovering = false, preflighting = false)
                     }
                 },
             )
@@ -611,6 +626,11 @@ class TestService : Service() {
                     }
                 }
                 ensureActive()
+                val certified = withContext(Dispatchers.IO) {
+                    WorkerIsolationStore(this@TestService).availableLevels().lastOrNull()
+                }
+                admission = policy.admission(productionWorkerLimits(this@TestService,
+                    certified ?: ResearchWorkerPolicy.levels.first()))
                 memoryEpoch = try {
                     memory.epoch()
                 } catch (cancelled: CancellationException) {
@@ -620,7 +640,17 @@ class TestService : Service() {
                     null
                 }
                 if (!store.write(initial.copy(outcome = null, issue = null))) throw CheckpointDiscarded()
-                outcome = runner.run(initial).outcome ?: ResearchOutcome.INFRASTRUCTURE
+                if (!admission.allowed) throw NativeWorkerUnavailable(admission.blocker.orEmpty())
+                outcome = NativeWorkerPool.use(this@TestService, admission.count) {
+                    lease = it
+                    runner.run(initial, screeningWorkers = admission.count, currentScreeningLimit = {
+                        val runtime = workerRuntimeLimit(this@TestService)
+                        when {
+                            policy.fixed && runtime < admission.count -> 0
+                            else -> ResearchWorkerPolicy.levels.last { level -> level <= minOf(admission.count, runtime) }
+                        }
+                    }).outcome ?: ResearchOutcome.INFRASTRUCTURE
+                }
             } catch (_: CheckpointDiscarded) {
                 discarded = true
                 outcome = ResearchOutcome.INTERRUPTED
@@ -635,7 +665,6 @@ class TestService : Service() {
             } finally {
                 stopWatcher.cancel()
                 withContext(NonCancellable) {
-                    if (!stopEngine()) stoppedCleanly = false
                     val checkpoint = runner.current ?: initial
                     val report = checkpoint.copy(outcome = outcome,
                         manualPending = if (initial.isManual) research.value.manualProgress ?: checkpoint.manualPending else null,

@@ -8,6 +8,8 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import io.github.romanvht.byedpi.activities.AppBenchmarkActivity
 import io.github.romanvht.byedpi.activities.LabDashboardActivity
 import io.github.romanvht.byedpi.benchmark.*
+import io.github.romanvht.byedpi.lab.WorkerIsolationCertificate
+import io.github.romanvht.byedpi.lab.WorkerIsolationStore
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -19,11 +21,42 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import java.io.File
+import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidBenchmarkFlowTest {
+    @Test fun bt14WithoutAndroidHandlerRemainsBlockedAndCannotCreateACertificate() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val asset = { name: String -> context.assets.open("benchmark/$name") }
+        val input = BenchmarkScenarioCodec.decode(asset("BT14_R9_Worker_Isolation.netest"))
+        val result = BenchmarkRunner(BenchmarkTestLibrary(asset), { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
+            .run(input, BenchmarkApp(context).build().copy(apkSha256 = null),
+                BenchmarkDisk(File(context.noBackupFilesDir, "bt14-host")), BenchmarkControl())
+        assertEquals(4, result.results.size)
+        assertEquals(listOf("ANDROID_WORKER_REQUIRED") + List(3) { "PREREQUISITE_NOT_PASSED" },
+            result.results.map { it.reasonCode })
+        assertTrue(result.results.all { it.status == Verdict.BLOCKED })
+        assertTrue(WorkerIsolationStore(context).availableLevels().isEmpty())
+    }
+
+    @Test fun bt14CertificateStoreRequiresAnUnbrokenChainAndFailsClosedOnRevocationOrDamage() {
+        val context = RuntimeEnvironment.getApplication()
+        val store = WorkerIsolationStore(context)
+        val now = System.currentTimeMillis()
+        fun cert(level: Int, passed: Boolean = true) = WorkerIsolationCertificate(level, UUID.randomUUID().toString(),
+            now, passed, if (passed) null else "CONTROLLED_FAILURE")
+        assertThrows(IllegalArgumentException::class.java) { store.record(cert(2)) }
+        for (level in listOf(1, 2, 4, 8)) store.record(cert(level))
+        assertEquals(listOf(1, 2, 4, 8), WorkerIsolationStore(context).availableLevels(now))
+        assertTrue(store.availableLevels(now + 31L * 24 * 60 * 60 * 1000).isEmpty())
+        store.record(cert(2, false))
+        assertEquals(listOf(1), store.availableLevels(now))
+        File(context.noBackupFilesDir, "bt14-isolation-v1.json").writeText("{broken")
+        assertTrue(WorkerIsolationStore(context).availableLevels(now).isEmpty())
+    }
+
     @Test fun factoryCatalogKeepsOriginalContractsAndPersistsOnlyValidatedScenarios() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val connected = factoryBenchmarks.filter { it.asset != null }

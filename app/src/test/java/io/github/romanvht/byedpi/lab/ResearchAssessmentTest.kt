@@ -44,21 +44,28 @@ class ResearchAssessmentTest {
     }
 
     @Test fun fixedWorkerRequestCannotSilentlyRunWithOneWorker() {
-        assertFalse(ResearchWorkerPolicy.fromPreference("manual-1").blocked)
+        val baseline = WorkerLimits(8, 8, 8, 1)
+        assertTrue(ResearchWorkerPolicy.fromPreference("manual-1").admission(baseline).allowed)
         for (requested in listOf(2, 4, 8)) {
             val fixed = ResearchWorkerPolicy.fromPreference("manual-$requested")
             assertEquals(requested, fixed.requested)
-            assertEquals(1, fixed.admitted)
-            assertTrue(fixed.blocked)
+            assertEquals("WORKER_ROUTE_PROOF_REQUIRED", fixed.admission(baseline).blocker)
+            assertEquals(0, fixed.admission(baseline).count)
+            assertEquals(requested, fixed.admission(baseline.copy(route = 8)).count)
             val adaptive = ResearchWorkerPolicy.fromPreference("auto-$requested")
-            assertFalse(adaptive.blocked)
-            assertEquals(1, adaptive.admitted)
+            assertTrue(adaptive.admission(baseline).allowed)
+            assertEquals(1, adaptive.admission(baseline).count)
         }
-        assertTrue(ResearchWorkerPolicy(true, 3).blocked)
+        assertFalse(ResearchWorkerPolicy(true, 3).admission(baseline).allowed)
         for (invalid in listOf("manual-3", "auto-0", "custom-1", "auto", 4)) {
-            assertTrue("Unexpected admission of $invalid", ResearchWorkerPolicy.fromPreference(invalid).blocked)
+            assertFalse("Unexpected admission of $invalid", ResearchWorkerPolicy.fromPreference(invalid).admission(baseline).allowed)
         }
-        assertFalse(ResearchWorkerPolicy.fromPreference(null).blocked)
+        assertTrue(ResearchWorkerPolicy.fromPreference(null).admission(baseline).allowed)
+        val independent = WorkerLimits(8, 4, 3, 8)
+        assertEquals(2, ResearchWorkerPolicy(false, 8).admission(independent).count)
+        assertEquals("WORKER_RESOURCE_LIMIT", ResearchWorkerPolicy(true, 4).admission(independent).blocker)
+        assertEquals("WORKER_CERTIFICATION_REQUIRED", ResearchWorkerPolicy(true, 8)
+            .admission(WorkerLimits(8, 4, 8, 8)).blocker)
     }
     @Test fun distinguishesReachabilityFromRepeatabilityAndLatency() {
         val measurement = measure(

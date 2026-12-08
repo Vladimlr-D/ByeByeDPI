@@ -30,6 +30,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
     private val journal by lazy { DiagnosticRuntime.get(this) }
     private lateinit var board: LinearLayout
     private lateinit var exportState: DiagnosticExportState
+    private var refreshJob: Job? = null
     private val output = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip"), ::save)
     private val fullDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
         if (destination != null) saveDiagnostics(destination, baseline = null)
@@ -76,7 +77,12 @@ class DiagnosticSessionsActivity : BaseActivity() {
         refresh()
     }
 
-    private fun refresh(): Job = work {
+    private fun refresh() {
+        refreshJob?.cancel()
+        refreshJob = work { renderSessions() }
+    }
+
+    private suspend fun renderSessions() {
         val capsules = withContext(Dispatchers.IO) { ReliabilityRuntime.evidence(this@DiagnosticSessionsActivity).snapshot() }
         board.removeAllViews()
         ui.add(board, recoveryPanel(capsules))
@@ -92,6 +98,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
                     .setItems(levels.map { localLevel(it) }.toTypedArray()) { _, index ->
                         work {
                             withContext(Dispatchers.IO) { journal.openNew(levels[index]) }
+                            toast(R.string.r9_session_started)
                             refresh()
                         }
                     }.setNegativeButton(android.R.string.cancel, null).show()
@@ -151,6 +158,10 @@ class DiagnosticSessionsActivity : BaseActivity() {
         }, 4)
         ui.add(this, button(R.string.r8_full_diagnostics) { fullDocument.launch("NetEvolve_Full_Diagnostics.zip") }, 4)
         ui.add(this, button(R.string.r9_delta_export) { chooseBaseline.launch(arrayOf("application/zip", "application/octet-stream")) }, 4)
+        ui.add(this, button(R.string.r9_verify_worker_isolation) {
+            startActivity(android.content.Intent(this@DiagnosticSessionsActivity, AppBenchmarkActivity::class.java)
+                .putExtra(AppBenchmarkActivity.EXTRA_BT14, true))
+        }, 4)
     }
 
     private fun saveDiagnostics(destination: Uri, baseline: DiagnosticArchiveBaseline?) = work {

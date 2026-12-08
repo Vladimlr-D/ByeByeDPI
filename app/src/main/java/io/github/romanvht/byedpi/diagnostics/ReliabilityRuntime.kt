@@ -86,7 +86,8 @@ internal object ReliabilityRuntime {
         "$packageName:native" -> "ACTIVE_ENGINE"
         "$packageName:test_native" -> "RESEARCH_WORKER"
         "$packageName:benchmark_native" -> "BENCHMARK_WORKER"
-        else -> "UNKNOWN"
+        else -> if (io.github.romanvht.byedpi.services.NativeWorkerSlot.entries.any { packageName + it.processSuffix == process })
+            "POOL_WORKER" else "UNKNOWN"
     }
 
     fun decodeProcessSummary(value: ByteArray?): Map<String, Any>? {

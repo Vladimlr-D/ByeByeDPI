@@ -35,6 +35,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 class AppBenchmarkActivity : BaseActivity() {
+    companion object {
+        const val EXTRA_BT14 = "preview_bt14"
+    }
+
     private val ui by lazy { R2Ui(this) }
     private lateinit var model: BenchmarkViewModel
     private lateinit var board: LinearLayout
@@ -52,6 +56,9 @@ class AppBenchmarkActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         model = ViewModelProvider(this)[BenchmarkViewModel::class.java]
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_BT14, false)) {
+            benchmark.useFactory(factoryBenchmarks.single { it.id == "BT14" })
+        }
         val root = ui.column().apply { setBackgroundColor(ui.color(R.color.lab_background)) }
         root.addView(MaterialToolbar(this).apply {
             title = getText(R.string.r6_benchmark)

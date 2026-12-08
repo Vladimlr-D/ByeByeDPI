@@ -80,6 +80,10 @@ internal enum class BenchmarkCapability(
         listOf("engine.listener.loopback.v1"), listOf("R6-ENGINE-01", "R5-ENGINE-LISTENER"),
         mapOf("profileId" to BenchmarkParam.Choice(listOf("local-control"))),
         prerequisites = listOf("android-dedicated-worker", "vpn-and-research-idle", "local-loopback")),
+    WORKER_ISOLATION("engine.verify_worker_isolation", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
+        listOf("engine.worker-isolation.v1"), listOf("R8-007-01", "R8-007-03", "R8-007-04", "R9-005-01"),
+        mapOf("levelId" to BenchmarkParam.Choice(listOf("1", "2", "4", "8"))),
+        prerequisites = listOf("android-native-pool", "vpn-and-research-idle", "local-loopback", "previous-bt14-levels"), timeoutLimit = 90),
     ROUTE("monitor.verify_route", EvidenceLevel.LIVE, SafetyClass.LIVE_READ_ONLY,
         emptyList(), listOf("R5-SCORE-CONTROL"),
         mapOf("profileId" to BenchmarkParam.Choice(listOf("selected-strategy"))), reason = "VERIFIED_ACTIVE_ROUTE_REQUIRED",
@@ -100,8 +104,12 @@ internal enum class BenchmarkCapability(
     fun unavailable(value: JsonObject): String? =
         if (this == MORPHE && value.flag("collectMonitor")) "MANUAL_MONITOR_ADAPTER_UNAVAILABLE" else reason
 
-    val probeLimit get() = if (this == LISTENER) 1 else 0
-    val trafficLimit get() = if (this == LISTENER) 8192 else 0
+    val probeLimit get() = when (this) {
+        LISTENER -> 1
+        WORKER_ISOLATION -> 16
+        else -> 0
+    }
+    val trafficLimit get() = probeLimit * 8192
 
     fun validate(value: JsonObject, timeout: Int) {
         guard(timeout <= timeoutLimit, "ACTION_TIMEOUT_LIMIT")
@@ -122,7 +130,7 @@ internal enum class BenchmarkCapability(
 }
 
 internal object BenchmarkRegistry {
-    const val VERSION = "1.4.0"
+    const val VERSION = "1.5.0"
 
     fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
 

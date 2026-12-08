@@ -17,4 +17,7 @@
     <string name="r9_delta_invalid">Choose an intact full NetEvolve diagnostic ZIP.</string>
     <string name="r9_memory_identity_conflict">Import stopped. A record with the same ID contains different data. Your memory was preserved.</string>
     <string name="r9_workers_invalid">The saved worker setting is invalid. Choose an available mode and level.</string>
+    <string name="r9_verify_worker_isolation">Check worker isolation</string>
+    <string name="r9_worker_limits">Supported %1$d · verified locally %2$d · resource limit %3$d · route limit %4$d</string>
+    <string name="r9_session_started">A new diagnostic session is open.</string>
 </resources>

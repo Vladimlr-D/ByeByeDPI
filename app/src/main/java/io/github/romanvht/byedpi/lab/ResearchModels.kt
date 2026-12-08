@@ -68,9 +68,7 @@ internal fun localizedResearchPercent(percent: Double): String = java.text.Numbe
 internal data class ResearchStopRules(val stabilityTenths: Int?, val timeSeconds: Int?)
 
 internal data class ResearchWorkerPolicy(val fixed: Boolean, val requested: Int) {
-    val admitted: Int get() = 1
     val validRequest: Boolean get() = requested in levels
-    val blocked: Boolean get() = !validRequest || fixed && requested > admitted
 
     companion object {
         val levels = listOf(1, 2, 4, 8)
@@ -137,6 +135,8 @@ internal data class ResearchProbe(
     val transportDetail: String? = null,
 )
 
+internal data class ResearchWorkerTask(val runId: String, val taskId: String, val attemptId: String, val workerInstanceId: String)
+
 internal data class ResearchMeasurement(
     val command: String,
     val parent: String?,
@@ -148,6 +148,7 @@ internal data class ResearchMeasurement(
     val activePid: Int,
     val expectedResources: List<ResearchResource>? = null,
     val scoringVersion: Int? = null,
+    val workerTask: ResearchWorkerTask? = null,
 ) {
     val successes: Int get() = probes.count { it.success }
     val total: Int get() = probes.size
@@ -222,6 +223,9 @@ internal data class ResearchReport(
 
     private fun passingPair(attempts: List<ResearchMeasurement>): Boolean {
         if (attempts.size < 2) return false
+        val pair = attempts.takeLast(2)
+        val identities = pair.mapNotNull(ResearchMeasurement::workerTask)
+        if (identities.any { it.runId != id } || identities.map { it.attemptId }.distinct().size != identities.size) return false
         if (!plan.improve || algorithmVersion < CONFIRMED_IMPROVEMENT_ALGORITHM) return true
         val entry = attempts.last()
         val baseline = measurements.lastOrNull {
@@ -272,6 +276,7 @@ internal data class ResearchStatus(
     val recovering: Boolean = false,
     val preflighting: Boolean = false,
     val restoredFromDisk: Boolean = false,
+    val activeWorkers: Int = 0,
 )
 
 internal val ResearchReport.canResume: Boolean get() = when (outcome) {

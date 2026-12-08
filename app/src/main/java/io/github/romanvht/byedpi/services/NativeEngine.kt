@@ -40,6 +40,7 @@ internal class NativeEngine(
     initialPid: Int = 0,
     private val foreground: Boolean = true,
     private val appBenchmark: Boolean = false,
+    private val workerSlot: NativeWorkerSlot? = null,
 ) {
     companion object {
         private const val TAG = "NativeEngine"
@@ -85,11 +86,13 @@ internal class NativeEngine(
     private val application = context.applicationContext as Application
     private val engineService = when {
         foreground -> serviceClass(mode)
+        workerSlot != null -> workerSlot.service
         appBenchmark -> ByeDpiBenchmarkProxyService::class.java
         else -> ByeDpiTestProxyService::class.java
     }
     private val engineProcessName = application.packageName + when {
         foreground -> ":native"
+        workerSlot != null -> workerSlot.processSuffix
         appBenchmark -> ":benchmark_native"
         else -> ":test_native"
     }
@@ -118,6 +121,7 @@ internal class NativeEngine(
     init {
         require(foreground || mode == Mode.Proxy)
         require(!appBenchmark || !foreground && initialPid == 0)
+        require(workerSlot == null || !foreground && !appBenchmark && initialPid == 0)
     }
 
     private val deathRecipient = IBinder.DeathRecipient {

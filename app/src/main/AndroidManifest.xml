@@ -145,6 +145,46 @@
             android:exported="false" />
 
         <service
+            android:name=".services.ResearchWorkerService1"
+            android:process=":research_worker_1"
+            android:exported="false" />
+
+        <service
+            android:name=".services.ResearchWorkerService2"
+            android:process=":research_worker_2"
+            android:exported="false" />
+
+        <service
+            android:name=".services.ResearchWorkerService3"
+            android:process=":research_worker_3"
+            android:exported="false" />
+
+        <service
+            android:name=".services.ResearchWorkerService4"
+            android:process=":research_worker_4"
+            android:exported="false" />
+
+        <service
+            android:name=".services.ResearchWorkerService5"
+            android:process=":research_worker_5"
+            android:exported="false" />
+
+        <service
+            android:name=".services.ResearchWorkerService6"
+            android:process=":research_worker_6"
+            android:exported="false" />
+
+        <service
+            android:name=".services.ResearchWorkerService7"
+            android:process=":research_worker_7"
+            android:exported="false" />
+
+        <service
+            android:name=".services.ResearchWorkerService8"
+            android:process=":research_worker_8"
+            android:exported="false" />
+
+        <service
             android:name=".benchmark.BenchmarkForegroundService"
             android:foregroundServiceType="dataSync"
             android:exported="false" />

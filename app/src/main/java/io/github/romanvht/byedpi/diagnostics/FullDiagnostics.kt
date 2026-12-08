@@ -95,7 +95,8 @@ internal object FullDiagnostics {
         val inProcess = mapOf("running" to state.running, "stopping" to state.stopping,
             "resetting" to state.resetting, "pausing" to state.pausing, "preflighting" to state.preflighting,
             "recovering" to state.recovering, "runId" to report?.id?.takeIf(::isUuid), "phase" to state.phase,
-            "outcome" to report?.outcome, "workerPid" to state.workerPid, "generation" to state.generation,
+            "outcome" to report?.outcome, "workerPid" to state.workerPid, "activeWorkers" to state.activeWorkers,
+            "generation" to state.generation,
             "candidatesChecked" to report?.candidatesChecked, "completedMeasuredProbes" to report?.probesUsed,
             "reservedProbes" to report?.reservedProbes, "stopConfirmed" to state.stopConfirmed)
         val terminal = timeline.lastOrNull { (_, event) -> event.kind == DiagnosticKind.CHECKPOINT &&

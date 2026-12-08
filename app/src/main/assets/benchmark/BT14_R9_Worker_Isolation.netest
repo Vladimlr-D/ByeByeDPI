@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT14-R9-worker-isolation",
+  "revision": 1,
+  "name": "BT14 · изоляция нативных исполнителей",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 400,
+    "maxProbes": 64,
+    "maxTrafficBytes": 524288,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "workers-1",
+      "action": "engine.verify_worker_isolation",
+      "actionVersion": 1,
+      "params": {
+        "levelId": "1"
+      },
+      "timeoutSeconds": 90,
+      "dependsOn": []
+    },
+    {
+      "id": "workers-2",
+      "action": "engine.verify_worker_isolation",
+      "actionVersion": 1,
+      "params": {
+        "levelId": "2"
+      },
+      "timeoutSeconds": 90,
+      "dependsOn": [
+        "workers-1"
+      ]
+    },
+    {
+      "id": "workers-4",
+      "action": "engine.verify_worker_isolation",
+      "actionVersion": 1,
+      "params": {
+        "levelId": "4"
+      },
+      "timeoutSeconds": 90,
+      "dependsOn": [
+        "workers-2"
+      ]
+    },
+    {
+      "id": "workers-8",
+      "action": "engine.verify_worker_isolation",
+      "actionVersion": 1,
+      "params": {
+        "levelId": "8"
+      },
+      "timeoutSeconds": 90,
+      "dependsOn": [
+        "workers-4"
+      ]
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

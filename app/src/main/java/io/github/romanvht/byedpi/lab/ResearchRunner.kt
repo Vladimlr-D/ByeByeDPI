@@ -1,5 +1,9 @@
 package io.github.romanvht.byedpi.lab
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
@@ -17,7 +21,9 @@ internal class ResearchRunner(
 
     private class Finished(val reason: ResearchOutcome) : RuntimeException()
 
-    suspend fun run(checkpoint: ResearchReport): ResearchReport {
+    suspend fun run(checkpoint: ResearchReport, screeningWorkers: Int = 1,
+                    currentScreeningLimit: () -> Int = { screeningWorkers }): ResearchReport {
+        require(screeningWorkers in ResearchWorkerPolicy.levels)
         val plan = checkpoint.plan
         val modern = checkpoint.algorithmVersion >= ResearchReport.MULTIFACTOR_ALGORITHM
         val verifyImprovement = checkpoint.algorithmVersion >= ResearchReport.CONFIRMED_IMPROVEMENT_ALGORITHM
@@ -32,14 +38,7 @@ internal class ResearchRunner(
         val screen = plan.profile ?: if (staged) ResearchProfile.quick.copy(repeats = 2) else ResearchProfile.quick
         val advanced = plan.profile ?: ResearchProfile.precise
 
-        suspend fun record(
-            candidate: Candidate,
-            profile: ResearchProfile,
-            phase: ResearchPhase,
-            generation: Int,
-            resources: List<ResearchResource>,
-        ): ResearchMeasurement {
-            suspend fun reserveBatch() {
+        suspend fun reserveBatch(profile: ResearchProfile, resources: List<ResearchResource>) {
                 currentCoroutineContext().ensureActive()
                 if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
                 if (deadline != null && initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
@@ -55,23 +54,41 @@ internal class ResearchRunner(
                     elapsedMs = initialElapsed + now() - started)
                 current = report
                 save(report)
-            }
+        }
 
-            suspend fun checkpointFault(fault: ResearchBatchFault) {
+        suspend fun checkpointFault(fault: ResearchBatchFault) {
                 report = report.copy(lastTransportIssue = fault.issue, manualPending = null, elapsedMs = initialElapsed + now() - started)
                 current = report
                 save(report)
-            }
+        }
 
-            reserveBatch()
+        suspend fun commit(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
+                           resources: List<ResearchResource>, measured: ResearchMeasurement): ResearchMeasurement {
+            check(measured.command == candidate.args.original && measured.profile == profile &&
+                measured.phase == phase && measured.generation == generation) { "Measurement does not belong to its task" }
+            measured.workerTask?.let { task ->
+                check(task.runId == report.id && report.measurements.none { it.workerTask?.attemptId == task.attemptId }) {
+                    "Worker attempt is stale or already committed"
+                }
+            }
+            val result = measured.copy(expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION)
+            report = report.copy(measurements = report.measurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
+            current = report
+            save(report)
+            return result
+        }
+
+        suspend fun record(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
+                           resources: List<ResearchResource>, allowRetry: Boolean = true): ResearchMeasurement {
+            reserveBatch(profile, resources)
             val measured = try {
                 measure(candidate, profile, phase, generation, resources)
             } catch (fault: ResearchBatchFault) {
                 checkpointFault(fault)
                 val recovery = recoverTransport
-                if (!fault.issue.retryable || recovery == null) throw fault
+                if (!allowRetry || !fault.issue.retryable || recovery == null) throw fault
                 recovery(fault.issue)
-                reserveBatch()
+                reserveBatch(profile, resources)
                 try {
                     measure(candidate, profile, phase, generation, resources)
                 } catch (repeated: ResearchBatchFault) {
@@ -79,21 +96,80 @@ internal class ResearchRunner(
                     throw repeated
                 }
             }
-            val result = measured.copy(expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION)
-            report = report.copy(measurements = report.measurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
-            current = report
-            save(report)
+            val result = commit(candidate, profile, phase, generation, resources, measured)
             if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
             return result
         }
 
-        suspend fun cached(
+        fun cachedResult(
             candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
             resources: List<ResearchResource> = plan.resources,
-        ): ResearchMeasurement = report.measurements.lastOrNull {
+        ): ResearchMeasurement? = report.measurements.lastOrNull {
             it.command == candidate.args.original && it.profile == profile && it.phase == phase && it.generation == generation &&
                 (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID)
-        } ?: record(candidate, profile, phase, generation, resources)
+        }?.takeIf { it.expectedResources == null || it.expectedResources == resources }
+
+        suspend fun cached(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
+                           resources: List<ResearchResource> = plan.resources): ResearchMeasurement =
+            cachedResult(candidate, profile, phase, generation, resources) ?: record(candidate, profile, phase, generation, resources)
+
+        suspend fun screenGeneration(candidates: List<Candidate>, generation: Int, resources: List<ResearchResource>):
+            List<Pair<Candidate, ResearchMeasurement>> {
+            val phase = ResearchPhase.SCREENING
+            if (screeningWorkers <= 1) return candidates.map { it to cached(it, screen, phase, generation, resources) }
+            val results = linkedMapOf<Candidate, ResearchMeasurement>()
+            val pending = candidates.filter { candidate ->
+                val exists = cachedResult(candidate, screen, phase, generation, resources)
+                if (exists != null) results[candidate] = exists
+                exists == null
+            }
+            var offset = 0
+            while (offset < pending.size) {
+                val permitted = currentScreeningLimit().coerceAtMost(screeningWorkers)
+                if (permitted < 1) throw Finished(ResearchOutcome.PAUSED)
+                val window = pending.subList(offset, (offset + permitted).coerceAtMost(pending.size))
+                offset += window.size
+                val reserved = mutableListOf<Candidate>()
+                var limit: Finished? = null
+                for (candidate in window) {
+                    try {
+                        reserveBatch(screen, resources)
+                        reserved.add(candidate)
+                    } catch (stop: Finished) {
+                        limit = stop
+                        break
+                    }
+                }
+                val measured = coroutineScope {
+                    reserved.map { candidate -> async {
+                        try {
+                            Result.success(measure(candidate, screen, phase, generation, resources))
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            Result.failure(error)
+                        }
+                    } }.awaitAll()
+                }
+                // This coroutine is the only checkpoint writer. Workers never publish results.
+                for ((candidate, outcome) in reserved.zip(measured)) {
+                    val sample = outcome.getOrNull() ?: continue
+                    results[candidate] = commit(candidate, screen, phase, generation, resources, sample)
+                }
+                for ((candidate, outcome) in reserved.zip(measured)) {
+                    val error = outcome.exceptionOrNull() ?: continue
+                    if (error !is ResearchBatchFault) throw error
+                    checkpointFault(error)
+                    val recover = recoverTransport
+                    if (!error.issue.retryable || recover == null) throw error
+                    recover(error.issue)
+                    results[candidate] = record(candidate, screen, phase, generation, resources, allowRetry = false)
+                }
+                limit?.let { throw it }
+                if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
+            }
+            return candidates.map { it to results.getValue(it) }
+        }
 
         suspend fun validate(candidate: Candidate, profile: ResearchProfile, generation: Int): List<ResearchMeasurement> {
             val validations = report.measurements.filter { it.phase == ResearchPhase.VALIDATION &&
@@ -152,9 +228,8 @@ internal class ResearchRunner(
                 }
                 dryGenerations = 0
                 val screenResources = if (staged) screeningResources(plan.resources, plan.seed, generation) else plan.resources
-                val ranked = candidates.map { candidate ->
-                    candidate to cached(candidate, screen, ResearchPhase.SCREENING, generation, screenResources)
-                }.sortedWith(compareByDescending<Pair<Candidate, ResearchMeasurement>> { report.ranking(it.second) }
+                val ranked = screenGeneration(candidates, generation, screenResources)
+                    .sortedWith(compareByDescending<Pair<Candidate, ResearchMeasurement>> { report.ranking(it.second) }
                     .thenBy { it.second.medianMs ?: Long.MAX_VALUE })
                 // A zero score is a legitimate resource result; keep exploring once infrastructure is established.
                 for ((rank, entry) in ranked.take(expert.finalistCount).withIndex()) {

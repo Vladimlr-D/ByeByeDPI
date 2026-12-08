@@ -1,0 +1,118 @@
+package io.github.romanvht.byedpi.services
+
+import android.content.Context
+import io.github.romanvht.byedpi.data.Configuration
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.util.UUID
+
+class ResearchWorkerService1 : ByeDpiTestProxyService()
+class ResearchWorkerService2 : ByeDpiTestProxyService()
+class ResearchWorkerService3 : ByeDpiTestProxyService()
+class ResearchWorkerService4 : ByeDpiTestProxyService()
+class ResearchWorkerService5 : ByeDpiTestProxyService()
+class ResearchWorkerService6 : ByeDpiTestProxyService()
+class ResearchWorkerService7 : ByeDpiTestProxyService()
+class ResearchWorkerService8 : ByeDpiTestProxyService()
+
+internal enum class NativeWorkerSlot(val service: Class<out ByeDpiTestProxyService>) {
+    ONE(ResearchWorkerService1::class.java), TWO(ResearchWorkerService2::class.java),
+    THREE(ResearchWorkerService3::class.java), FOUR(ResearchWorkerService4::class.java),
+    FIVE(ResearchWorkerService5::class.java), SIX(ResearchWorkerService6::class.java),
+    SEVEN(ResearchWorkerService7::class.java), EIGHT(ResearchWorkerService8::class.java);
+
+    val processSuffix get() = ":research_worker_${ordinal + 1}"
+}
+
+internal class NativeWorkerUnavailable(val code: String) : IllegalStateException(code)
+
+/** Uses the same process engine for research and controlled isolation trials. A slot never reuses a live native instance. */
+internal object NativeWorkerPool {
+    private const val HOST = "127.0.0.1"
+    private val ownership = Mutex()
+    private var cleanupUnverified = false
+    val occupied get() = ownership.isLocked
+    val capacity get() = NativeWorkerSlot.entries.size
+
+    suspend fun <T> use(context: Context, count: Int, block: suspend (Lease) -> T): T = withContext(Dispatchers.Main.immediate) {
+        require(count in 1..capacity)
+        if (cleanupUnverified) throw NativeWorkerUnavailable("WORKER_CLEANUP_UNVERIFIED")
+        if (!ownership.tryLock()) throw NativeWorkerUnavailable("WORKER_POOL_BUSY")
+        val lease = Lease(context, count)
+        try {
+            block(lease)
+        } finally {
+            lease.active = false
+            ownership.unlock()
+        }
+    }
+
+    internal data class Running(val id: String, val port: Int, val configuration: Configuration, val native: NativeEngine) {
+        val pid get() = native.processId
+    }
+
+    internal class Lease(private val context: Context, count: Int) {
+        private val slots = NativeWorkerSlot.entries.take(count)
+        private val locks = List(count) { Mutex() }
+        private val portsInUse = mutableSetOf<Int>()
+        private val available = Channel<Int>(count).apply { repeat(count) { trySend(it) } }
+        internal var active = true
+
+        suspend fun <T> runAvailable(configuration: (Int) -> Configuration, action: suspend (Running) -> T): T {
+            val index = available.receive()
+            return try {
+                run(index, configuration, action)
+            } finally {
+                available.trySend(index)
+            }
+        }
+
+        suspend fun <T> run(index: Int, configuration: (Int) -> Configuration, action: suspend (Running) -> T): T =
+            withContext(Dispatchers.Main.immediate) {
+                check(active)
+                val slot = slots[index]
+                val lock = locks[index]
+                check(lock.tryLock()) { "Native slot already owned" }
+                var port: Int? = null
+                val native = NativeEngine(context, foreground = false, workerSlot = slot)
+                var attempted = false
+                var primary: Throwable? = null
+                try {
+                    val available = withContext(Dispatchers.IO) {
+                        ServerSocket().use { socket ->
+                            socket.bind(InetSocketAddress(HOST, 0))
+                            socket.localPort
+                        }
+                    }
+                    if (!portsInUse.add(available)) throw NativeWorkerUnavailable("WORKER_PORT_REUSED")
+                    port = available
+                    val config = configuration(available)
+                    require(config.host == HOST && config.port == available)
+                    attempted = true
+                    native.start(config)
+                    action(Running(UUID.randomUUID().toString(), available, config, native))
+                } catch (failure: Throwable) {
+                    primary = failure
+                    throw failure
+                } finally {
+                    val stopped = withContext(NonCancellable) {
+                        val result = if (attempted) runCatching { native.stop() } else Result.success(Unit)
+                        if (result.isFailure) cleanupUnverified = true
+                        port?.let(portsInUse::remove)
+                        lock.unlock()
+                        result.exceptionOrNull()
+                    }
+                    if (stopped != null) {
+                        val failure = NativeWorkerUnavailable("WORKER_CLEANUP_UNVERIFIED").also { it.addSuppressed(stopped) }
+                        if (primary == null) throw failure
+                        primary.addSuppressed(failure)
+                    }
+                }
+            }
+    }
+}

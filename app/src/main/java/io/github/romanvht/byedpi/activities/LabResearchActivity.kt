@@ -215,7 +215,7 @@ class LabResearchActivity : BaseActivity() {
         ui.add(form, goals, 8)
         startButton = form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
         workerSetup = form.button(R.string.r4_workers) { showWorkerPolicy() }.apply {
-            text = workerPolicyLabel(false)
+            text = workerPolicyLabel(0)
         }
         ui.add(form, ui.actionRow(R.drawable.baseline_settings_24, getText(R.string.r3_professional)) {
             advanced.isVisible = !advanced.isVisible
@@ -267,6 +267,12 @@ class LabResearchActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         refreshDependencies()
+        lifecycleScope.launch {
+            certifiedWorkerLevel = withContext(Dispatchers.IO) {
+                WorkerIsolationStore(this@LabResearchActivity).availableLevels().lastOrNull() ?: 0
+            }
+            workerSetup?.text = workerPolicyLabel(TestService.research.value.activeWorkers)
+        }
     }
 
     private fun refreshDependencies() {
@@ -444,7 +450,7 @@ class LabResearchActivity : BaseActivity() {
     private fun start() {
         if (preparing) return
         val workers = workerPolicy()
-        if (workers.blocked) {
+        if (!workers.admission(productionWorkerLimits(this, certifiedWorkerLevel.coerceAtLeast(1))).allowed) {
             Toast.makeText(this, if (workers.validRequest) R.string.r8_workers_fixed_blocked else R.string.r9_workers_invalid,
                 Toast.LENGTH_LONG).show()
             return
@@ -528,11 +534,17 @@ class LabResearchActivity : BaseActivity() {
 
     private fun workerPolicy() = ResearchWorkerPolicy.fromPreference(getPreferences().all[workerPreferenceKey])
 
-    private fun workerPolicyLabel(active: Boolean, policy: ResearchWorkerPolicy = workerPolicy()): String {
+    private var certifiedWorkerLevel = 0
+
+    private fun workerPolicyLabel(active: Int, policy: ResearchWorkerPolicy = workerPolicy()): String {
         if (!policy.validRequest) return getString(R.string.r9_workers_invalid)
         val mode = getString(if (policy.fixed) R.string.r8_workers_fixed else R.string.r7_workers_adaptive)
-        val label = getString(R.string.r7_worker_policy, mode, policy.requested, policy.admitted, if (active) 1 else 0)
-        return if (policy.blocked) "$label\n${getString(R.string.r8_workers_fixed_blocked)}" else label
+        val limits = productionWorkerLimits(this, certifiedWorkerLevel.coerceAtLeast(1))
+        val admission = policy.admission(limits)
+        val label = getString(R.string.r7_worker_policy, mode, policy.requested, admission.count, active)
+        val context = getString(R.string.r9_worker_limits, limits.capability, certifiedWorkerLevel, limits.runtime, limits.route)
+        val reason = if (admission.allowed) "" else "\n${getString(R.string.r8_workers_fixed_blocked)}"
+        return "$label\n$context$reason"
     }
 
     private fun showWorkerPolicy() {
@@ -544,10 +556,12 @@ class LabResearchActivity : BaseActivity() {
                 AlertDialog.Builder(this).setTitle(label)
                     .setItems(sizes.map(Int::toString).toTypedArray()) { _, selection ->
                         getPreferences().edit().putString(workerPreferenceKey, "$mode-${sizes[selection]}").apply()
-                        workerSetup?.text = workerPolicyLabel(false)
+                        workerSetup?.text = workerPolicyLabel(0)
                         Toast.makeText(this, R.string.r7_workers_gate, Toast.LENGTH_LONG).show()
                         renderStatus(TestService.research.value.takeIf { it.report?.plan?.improve == improve } ?: ResearchStatus(latest))
                     }.setNegativeButton(android.R.string.cancel, null).show()
+            }.setNeutralButton(R.string.r9_verify_worker_isolation) { _, _ ->
+                startActivity(Intent(this, AppBenchmarkActivity::class.java).putExtra(AppBenchmarkActivity.EXTRA_BT14, true))
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
@@ -630,7 +644,7 @@ class LabResearchActivity : BaseActivity() {
             ui.equal(this, progressMetric(R.string.r4_reserve, "—"), 6)
         }, 6)
         ui.add(status, ui.actionRow(R.drawable.baseline_settings_24, getText(R.string.r4_workers),
-            workerPolicyLabel(value.workerPid != null, report.plan.workerPolicy ?: ResearchWorkerPolicy(false, 1))) { showWorkerPolicy() }, 6)
+            workerPolicyLabel(value.activeWorkers, report.plan.workerPolicy ?: ResearchWorkerPolicy(false, 1))) { showWorkerPolicy() }, 6)
         ui.add(status, io.github.romanvht.byedpi.ui.guideHelp(this, "research_workers"), 2)
         val trend = leaders.groupBy(ResearchMeasurement::generation).toSortedMap().values.mapNotNull { confirmed ->
             confirmed.mapNotNull { report.assessment(it).stability }.maxOrNull()
