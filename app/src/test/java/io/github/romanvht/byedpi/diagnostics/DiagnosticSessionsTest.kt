@@ -218,6 +218,25 @@ class DiagnosticSessionsTest {
         assertTrue(DiagnosticArchiveBaseline.read(bytes.toByteArray().inputStream()).reportId.isNotBlank())
     }
 
+    @Test fun unavailableJournalDoesNotPreventAFullDiagnosticReport() {
+        val blockedPath = folder.newFile()
+        val snapshot = DiagnosticSnapshot("wifi", "VPN", false, false)
+        val records = DiagnosticSessions(blockedPath, currentBuild, { now }, { ++now }, { snapshot })
+        assertTrue(runCatching { records.begin(DiagnosticOrigin.RESEARCH, "failed-write") }.isFailure)
+        val window = records.recentForExport(12, 100000)
+        assertEquals("UNREADABLE", window.storeStatus)
+        assertTrue(window.rows.isEmpty())
+        val bytes = ByteArrayOutputStream()
+        FullDiagnostics.write(bytes, currentBuild, snapshot, ResearchStatus(), window.rows,
+            window.omitted.size, 1000, 100, 2048, 4096, journalStatus = window.storeStatus)
+        val files = unzip(bytes.toByteArray())
+        assertTrue(files.getValue("timeline.jsonl").isEmpty())
+        assertTrue("device.json" in files && "nae/snapshot.json" in files)
+        val coverage = JsonParser.parseString(files.getValue("reliability/journal-coverage.json").decodeToString()).asJsonObject
+        assertEquals("UNREADABLE", coverage.get("storeStatus").asString)
+        assertEquals(0, coverage.get("readableSessions").asInt)
+    }
+
     private fun testCrash(): CrashCapsule {
         val id = UUID.randomUUID().toString()
         return CrashCapsule(1, id, currentBuild, id, 42, "APP", 100, 10, true,
