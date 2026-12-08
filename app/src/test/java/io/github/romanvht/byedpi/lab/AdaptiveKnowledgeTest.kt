@@ -36,6 +36,22 @@ class AdaptiveKnowledgeTest {
         assertEquals(1, record.successes)
     }
 
+    @Test fun duplicateTrialCannotFillMissingRepeatOrEnterAdaptiveMemory() {
+        val report = report()
+        val sample = report.plan.resources.single()
+        val first = ResearchProbe(sample.url, sample.category, 9L, true,
+            plannedOrdinal = 1, repeatOrdinal = 1, deadlineMs = 3000)
+        val restored = ResearchMeasurement("-s6", null, 1, ResearchPhase.COMPARISON,
+            ResearchProfile.quick.copy(repeats = 2), listOf(first, first), "listener", 123,
+            report.plan.resources, ADAPTIVE_SCORING_VERSION)
+        assertEquals(MeasurementValidity.INCOMPLETE, report.assessment(restored).validity)
+        assertNull(strategyKnowledge(restored, report, SOURCE, 0, 100L))
+        val complete = restored.copy(probes = listOf(first, first.copy(plannedOrdinal = 2, repeatOrdinal = 2)))
+        assertNotNull(strategyKnowledge(complete, report, SOURCE, 0, 100L))
+        val wrongDeadline = complete.copy(probes = listOf(first, complete.probes.last().copy(deadlineMs = 15000)))
+        assertEquals(MeasurementValidity.INCOMPLETE, report.assessment(wrongDeadline).validity)
+    }
+
     companion object {
         const val SOURCE = "d17be202-65cb-4672-91ad-55971fc136fd"
         internal fun observation() = StrategyKnowledge("a".repeat(64), SOURCE, "b".repeat(64), "ba53229", 2,

@@ -72,7 +72,8 @@ internal fun ResearchMeasurement.assessment(
             it.elapsedMs < 0 || it.success && it.failure != null } -> MeasurementValidity.INFRASTRUCTURE
         probes.isEmpty() -> MeasurementValidity.EMPTY
         profile.repeats < 1 || allResources.values.any { it.size != profile.repeats } ||
-            expectedSet != null && (allResources.keys != expectedSet || expectedSet.size != expected.size) ->
+            expectedSet != null && (allResources.keys != expectedSet || expectedSet.size != expected.size) ||
+            !hasCompleteTrialIdentity(allResources.values) ->
             MeasurementValidity.INCOMPLETE
         core.isEmpty() -> MeasurementValidity.EMPTY
         else -> MeasurementValidity.VALID
@@ -103,6 +104,21 @@ internal fun ResearchMeasurement.assessment(
     return ResearchAssessment(validity, resources.size, reached, stable, durations.size, core.size,
         p50, p95, receivedBytes, minOf(weakest, weighted), weakest, optionalServiceProbes = optionalCount,
         successfulOptionalServiceProbes = optionalSuccess)
+}
+
+private fun ResearchMeasurement.hasCompleteTrialIdentity(series: Collection<List<ResearchProbe>>): Boolean {
+    // Historical measurements and fixture contracts predate per-probe identity.
+    if (probes.none { it.plannedOrdinal != null || it.repeatOrdinal != null || it.deadlineMs != null }) return true
+    val deadline = profile.timeoutSeconds * 1000L
+    val slots = HashSet<Int>(probes.size)
+    if (probes.any { probe ->
+        val slot = probe.plannedOrdinal
+        slot == null || slot !in 1..probes.size || !slots.add(slot) || probe.deadlineMs?.toLong() != deadline
+    }) return false
+    return series.all { attempts ->
+        val repeats = attempts.map { it.repeatOrdinal }.toSet()
+        repeats.size == profile.repeats && repeats.all { it != null && it in 1..profile.repeats }
+    }
 }
 
 internal fun ResearchMeasurement.weakestCategoryReachability(): Double? =

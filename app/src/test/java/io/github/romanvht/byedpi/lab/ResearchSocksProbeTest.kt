@@ -29,7 +29,7 @@ class ResearchSocksProbeTest {
     }
 
     @Test fun distinguishesBrokenLocalGreetingFromAValidDestinationRefusal() = runBlocking {
-        suspend fun sample(replyGreeting: ByteArray, reply: Int?): ResearchProbe {
+        suspend fun sample(replyGreeting: ByteArray, reply: Int?, suffix: ByteArray = byteArrayOf(0, 1, 127, 0, 0, 1, 0, 0)): ResearchProbe {
             return ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
                 server.soTimeout = 4000
                 val handled = java.util.concurrent.CompletableFuture<Unit>()
@@ -45,7 +45,7 @@ class ResearchSocksProbeTest {
                                 check(ByteArray(4).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0, 3)))
                                 val length = input.readUnsignedByte()
                                 input.readFully(ByteArray(length + 2))
-                                output.write(byteArrayOf(5, reply.toByte(), 0, 1, 127, 0, 0, 1, 0, 0))
+                                output.write(byteArrayOf(5, reply.toByte()) + suffix)
                             }
                         }
                         handled.complete(Unit)
@@ -65,11 +65,20 @@ class ResearchSocksProbeTest {
         assertEquals(ResearchPathStage.SOCKS_GREETING, invalid.pathStage)
         assertNull(invalid.socksReplyCode)
         val refused = sample(byteArrayOf(5, 0), 4)
-        assertEquals(ProbeFailure.DNS, refused.failure)
+        assertEquals(ProbeFailure.CONNECT, refused.failure)
         assertEquals(ResearchPathStage.SOCKS_CONNECT, refused.pathStage)
         assertEquals(4, refused.socksReplyCode)
         assertEquals("DESTINATION_HOST_UNREACHABLE", refused.transportDetail)
         assertNull(transportIssue(listOf(refused), 1))
+        val truncated = sample(byteArrayOf(5, 0), 4, byteArrayOf(0, 1))
+        assertEquals(ProbeFailure.SOCKS, truncated.failure)
+        assertEquals("UNEXPECTED_EOF", truncated.transportDetail)
+        val unknown = sample(byteArrayOf(5, 0), 255)
+        assertEquals(ProbeFailure.SOCKS, unknown.failure)
+        assertEquals("INVALID_CONNECT_REPLY", unknown.transportDetail)
+        val network = sample(byteArrayOf(5, 0), 3)
+        assertEquals(ProbeFailure.CONNECT, network.failure)
+        assertEquals("DESTINATION_NETWORK_UNREACHABLE", network.transportDetail)
         val mixed = transportIssue(List(11) { refused } + invalid, 12)!!
         assertEquals("Isolated worker SOCKS protocol failures: 1/12 probes", mixed.technicalMessage)
         assertTrue(mixed.retryable)

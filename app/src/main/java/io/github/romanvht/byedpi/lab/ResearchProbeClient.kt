@@ -109,16 +109,25 @@ internal class ResearchProbeClient(
             if (input.readUnsignedByte() != 5) return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_REPLY")
             val reply = input.readUnsignedByte()
             socksReply = reply
-            if (reply != 0) return fail(if (reply == 4) ProbeFailure.DNS else ProbeFailure.CONNECT,
-                detail = if (reply == 4) "DESTINATION_HOST_UNREACHABLE" else "DESTINATION_REFUSED")
-            if (input.readUnsignedByte() != 0) return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_REPLY")
+            if (reply !in 0..8 || input.readUnsignedByte() != 0) return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_REPLY")
             val size = when (input.readUnsignedByte()) {
                 1 -> 4
-                3 -> input.readUnsignedByte()
+                3 -> input.readUnsignedByte().takeIf { it > 0 }
                 4 -> 16
-                else -> return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_ADDRESS_TYPE")
-            }
+                else -> null
+            } ?: return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_ADDRESS_TYPE")
             input.readFully(ByteArray(size + 2))
+            if (reply != 0) return fail(ProbeFailure.CONNECT, detail = when (reply) {
+                1 -> "PROXY_GENERAL_FAILURE"
+                2 -> "PROXY_RULE_DENIED"
+                3 -> "DESTINATION_NETWORK_UNREACHABLE"
+                // The pinned core uses REP=4 for resolution failures, timeouts and EHOSTUNREACH.
+                4 -> "DESTINATION_HOST_UNREACHABLE"
+                5 -> "DESTINATION_REFUSED"
+                6 -> "DESTINATION_TTL_EXPIRED"
+                7 -> "PROXY_COMMAND_UNSUPPORTED"
+                else -> "PROXY_ADDRESS_TYPE_UNSUPPORTED"
+            })
             val tunnel = if (https) {
                 stage = ProbeFailure.TLS
                 pathStage = ResearchPathStage.DESTINATION_TLS
