@@ -4,6 +4,7 @@ import android.content.Context
 import android.text.InputType
 import android.view.Gravity
 import androidx.appcompat.widget.AppCompatEditText
+import io.github.romanvht.byedpi.data.DomainList
 import java.net.URI
 import java.util.Locale
 
@@ -54,7 +55,7 @@ internal object ResourceList {
 internal fun List<ResearchResource>.uniqueGetTargets(): List<ResearchResource> {
     data class Target(val scheme: String, val host: String, val port: Int, val path: String, val query: String?)
     val targets = linkedMapOf<Target, ResearchResource>()
-    val typedCategories = setOf("core", "images", "video")
+    val typedCategories = setOf("core", "images", "video", "morphe-extra", "morphe-support")
     for (resource in this) {
         val uri = URI(resource.url)
         val port = if (uri.port >= 0) uri.port else if (uri.scheme == "https") 443 else 80
@@ -65,6 +66,32 @@ internal fun List<ResearchResource>.uniqueGetTargets(): List<ResearchResource> {
         }
     }
     return targets.values.toList()
+}
+
+internal const val YOUTUBE_CATALOG_VERSION = 2
+private val youtubeImages = setOf("i.ytimg.com", "i9.ytimg.com", "yt3.ggpht.com", "yt3.googleusercontent.com", "yt4.ggpht.com")
+private val morpheExtras = setOf("oauth2.googleapis.com", "returnyoutubedislikeapi.com", "sponsor.ajay.app", "dearrow-thumb.ajay.app")
+private val morpheSupport = setOf("raw.githubusercontent.com", "api.aisloplist.com")
+
+internal fun String.isOptionalResearchCategory(): Boolean = this == "morphe-extra" || this == "morphe-support"
+
+internal fun DomainList.researchResources(): List<ResearchResource> {
+    val unsupported = unsupportedHttpControls(this)
+    val factoryYoutube = id == "youtube_universal" && isBuiltIn && !isModified
+    return domains.filterNot(unsupported::contains).mapNotNull { value ->
+        val entry = ResourceList.parse(value, ResourceKind.HTTP).entries.singleOrNull() ?: return@mapNotNull null
+        val url = if (entry.startsWith("http://") || entry.startsWith("https://")) entry else "https://$entry"
+        val host = URI(url).host
+        val category = when {
+            !factoryYoutube -> id
+            host in youtubeImages -> "images"
+            host in morpheExtras -> "morphe-extra"
+            host in morpheSupport -> "morphe-support"
+            host.endsWith(".googlevideo.com") -> "video"
+            else -> "core"
+        }
+        ResearchResource(url, category)
+    }
 }
 
 /** These factory endpoints need DNS or QUIC measurements of their own. */

@@ -24,7 +24,11 @@ internal data class ResearchExpert(
     }
 }
 
-internal const val ADAPTIVE_SCORING_VERSION = 2
+internal const val ADAPTIVE_SCORING_VERSION = 3
+
+internal fun ResearchMeasurement.scoredProbes(): List<ResearchProbe> = if ((scoringVersion ?: 0) >= 3) {
+    probes.filterNot { it.category.isOptionalResearchCategory() }
+} else probes
 
 internal enum class MeasurementValidity { VALID, EMPTY, INCOMPLETE, INFRASTRUCTURE }
 
@@ -41,6 +45,8 @@ internal data class ResearchAssessment(
     val networkRating: Double?,
     val weakestCategoryStability: Double?,
     val latencyP95LowConfidence: Boolean = latencyP95Ms != null && successfulProbes < 20,
+    val optionalServiceProbes: Int = 0,
+    val successfulOptionalServiceProbes: Int = 0,
 ) {
     val availability: Double? get() =
         if (validity == MeasurementValidity.VALID) reachedResources * 100.0 / resourceCount else null
@@ -57,22 +63,28 @@ internal fun ResearchMeasurement.assessment(
     policy: ResearchExpert = ResearchExpert(),
     expected: List<ResearchResource>? = expectedResources,
 ): ResearchAssessment {
-    val resources = probes.groupBy { ResearchResource(it.url, it.category) }
+    val allResources = probes.groupBy { ResearchResource(it.url, it.category) }
+    val core = scoredProbes()
+    val resources = core.groupBy { ResearchResource(it.url, it.category) }
     val expectedSet = expected?.toSet()
     val validity = when {
-        probes.isEmpty() -> MeasurementValidity.EMPTY
         probes.any { it.failure == ProbeFailure.SOCKS || it.failure == ProbeFailure.IO ||
             it.elapsedMs < 0 || it.success && it.failure != null } -> MeasurementValidity.INFRASTRUCTURE
-        profile.repeats < 1 || resources.values.any { it.size != profile.repeats } ||
-            expectedSet != null && (resources.keys != expectedSet || expectedSet.size != expected.size) ->
+        probes.isEmpty() -> MeasurementValidity.EMPTY
+        profile.repeats < 1 || allResources.values.any { it.size != profile.repeats } ||
+            expectedSet != null && (allResources.keys != expectedSet || expectedSet.size != expected.size) ->
             MeasurementValidity.INCOMPLETE
+        core.isEmpty() -> MeasurementValidity.EMPTY
         else -> MeasurementValidity.VALID
     }
-    val durations = probes.filter(ResearchProbe::success).map(ResearchProbe::elapsedMs).sorted()
+    val durations = core.filter(ResearchProbe::success).map(ResearchProbe::elapsedMs).sorted()
     val receivedBytes = probes.sumOf { it.bytes.toLong() }
+    val optionalCount = probes.size - core.size
+    val optionalSuccess = probes.count(ResearchProbe::success) - durations.size
     if (validity != MeasurementValidity.VALID) {
-        return ResearchAssessment(validity, resources.size, 0, 0, durations.size, probes.size,
-            null, null, receivedBytes, null, null)
+        return ResearchAssessment(validity, resources.size, 0, 0, durations.size, core.size,
+            null, null, receivedBytes, null, null, optionalServiceProbes = optionalCount,
+            successfulOptionalServiceProbes = optionalSuccess)
     }
 
     val reached = resources.values.count { attempts -> attempts.any(ResearchProbe::success) }
@@ -88,11 +100,12 @@ internal fun ResearchMeasurement.assessment(
     val stability = stable * 100.0 / resources.size
     val weighted = (availability * policy.availabilityWeight + stability * policy.repeatabilityWeight +
         latency * policy.latencyWeight) / 100.0
-    return ResearchAssessment(validity, resources.size, reached, stable, durations.size, probes.size,
-        p50, p95, receivedBytes, minOf(weakest, weighted), weakest)
+    return ResearchAssessment(validity, resources.size, reached, stable, durations.size, core.size,
+        p50, p95, receivedBytes, minOf(weakest, weighted), weakest, optionalServiceProbes = optionalCount,
+        successfulOptionalServiceProbes = optionalSuccess)
 }
 
 internal fun ResearchMeasurement.weakestCategoryReachability(): Double? =
-    probes.groupBy(ResearchProbe::category).values.minOfOrNull { attempts ->
+    scoredProbes().groupBy(ResearchProbe::category).values.minOfOrNull { attempts ->
         attempts.count(ResearchProbe::success) * 100.0 / attempts.size
     }

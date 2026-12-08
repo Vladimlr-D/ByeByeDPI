@@ -34,7 +34,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.R
-import io.github.romanvht.byedpi.diagnostics.DiagnosticRuntime
+import io.github.romanvht.byedpi.diagnostics.FullDiagnostics
 import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.data.Command
 import io.github.romanvht.byedpi.data.Mode
@@ -111,13 +111,7 @@ class LabDashboardActivity : BaseActivity() {
     }
 
     private val fullExport = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { file ->
-        if (file != null) saveReport(file) { output ->
-            val diagnostic = DiagnosticRuntime.get(this)
-            val current = diagnostic.current()
-            val researchId = TestService.research.value.report?.id
-            val linked = diagnostic.history().filter { it.relatedRunId != null && it.relatedRunId == researchId }.take(3)
-            DiagnosticExport.writeZip(output, diagnosticSummary(), DiagnosticExport.journal(), listOf(current) + linked)
-        }
+        if (file != null) saveReport(file) { output -> FullDiagnostics.write(this, output) }
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -568,6 +562,11 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(actions, ui.panel(padding = 10).apply {
             ui.add(this, ui.label(getText(R.string.r4_diagnostic_reports), 15, bold = true))
             ui.add(this, ui.label(getText(R.string.r4_diagnostic_subtitle), 12, R.color.lab_muted), 2)
+            ui.add(this, MaterialButton(this@LabDashboardActivity).apply {
+                setText(R.string.r8_full_diagnostics)
+                ui.styleR3Button(this, primary = true)
+                setOnClickListener { fullExport.launch("NetEvolve_Full_Diagnostics.zip") }
+            }, 8)
             ui.add(this, ui.actionRow(R.drawable.r2_database, getText(R.string.r7_diagnostic_sessions),
                 getText(R.string.r7_diagnostic_sessions_hint)) {
                 startActivity(Intent(this@LabDashboardActivity, DiagnosticSessionsActivity::class.java))
@@ -581,11 +580,6 @@ class LabDashboardActivity : BaseActivity() {
                     "${getString(R.string.r4_diagnostic_journal)}\n${getString(R.string.r4_diagnostic_journal_hint)}") {
                     logsExport.launch("netevolve-logs.txt")
                 }, 6)
-            }, 8)
-            ui.add(this, MaterialButton(this@LabDashboardActivity).apply {
-                setText(R.string.r4_diagnostic_full)
-                ui.styleR3Button(this, primary = true)
-                setOnClickListener { fullExport.launch("netevolve-diagnostic-report.zip") }
             }, 8)
         }, 6)
         ui.add(reference, ui.actionRow(R.drawable.ic_computer, getText(R.string.lab_vpn), getText(R.string.r2_connection_subtitle)) {

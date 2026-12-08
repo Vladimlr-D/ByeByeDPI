@@ -71,6 +71,7 @@ class AdaptiveMemoryActivity : BaseActivity() {
         action(panel, R.drawable.r2_export, R.string.r5_memory_share, ::share)
         action(panel, R.drawable.r2_import, R.string.r5_memory_import) { openDocument.launch(arrayOf(MIME, "application/json")) }
         action(panel, R.drawable.ic_documentation, R.string.r5_memory_history, ::history)
+        action(panel, R.drawable.r2_database, R.string.r8_memory_contexts, ::contexts)
         action(panel, R.drawable.ic_autorenew, R.string.r5_memory_rollback, ::confirmRollback)
         action(panel, R.drawable.ic_close, R.string.r5_memory_reset, ::confirmReset)
         operation { Unit }
@@ -115,6 +116,15 @@ class AdaptiveMemoryActivity : BaseActivity() {
             "${date.format(Date(time))} · ${id.take(12)} · ${getString(R.string.r5_memory_imported, count)}"
         }
         AlertDialog.Builder(this).setTitle(R.string.r5_memory_history)
+            .setMessage(rows.joinToString("\n").ifEmpty { getString(R.string.r2_dns_empty) })
+            .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    private fun contexts() = operation {
+        val rows = store.contextSummary().map { row ->
+            getString(R.string.r8_memory_context_row, row.context, row.observations, row.imported)
+        }
+        AlertDialog.Builder(this).setTitle(R.string.r8_memory_contexts)
             .setMessage(rows.joinToString("\n").ifEmpty { getString(R.string.r2_dns_empty) })
             .setPositiveButton(android.R.string.ok, null).show()
     }

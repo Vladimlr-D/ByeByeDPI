@@ -1,0 +1,171 @@
+package io.github.romanvht.byedpi.diagnostics
+
+import android.content.Context
+import android.app.ActivityManager
+import android.os.Build
+import android.os.Process
+import androidx.annotation.RequiresApi
+import io.github.romanvht.byedpi.benchmark.BenchmarkCapability
+import io.github.romanvht.byedpi.benchmark.BenchmarkRegistry
+import io.github.romanvht.byedpi.benchmark.benchmarkHash
+import io.github.romanvht.byedpi.benchmark.benchmarkJson
+import io.github.romanvht.byedpi.benchmark.benchmarkUtc
+import io.github.romanvht.byedpi.lab.ResearchStatus
+import io.github.romanvht.byedpi.lab.AdaptiveMemoryStore
+import io.github.romanvht.byedpi.lab.DNS_BENCHMARK_HISTORY_FILE
+import io.github.romanvht.byedpi.lab.DiagnosticRun
+import io.github.romanvht.byedpi.lab.DnsBenchmarkRun
+import io.github.romanvht.byedpi.lab.DnsSummary
+import io.github.romanvht.byedpi.lab.LAST_ALLOWLIST_FILE
+import io.github.romanvht.byedpi.lab.classifyAllowlist
+import io.github.romanvht.byedpi.services.TestService
+import io.github.romanvht.byedpi.utility.DiagnosticExport
+import java.io.OutputStream
+import java.io.File
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+internal object FullDiagnostics {
+    private const val SESSION_LIMIT = 12
+    private const val SOURCE_FILE_LIMIT = 4L * 1024 * 1024
+    internal data class Source(val status: String, val reason: String, val path: String, val data: Any? = null)
+
+    fun write(context: Context, target: OutputStream) {
+        val (sessions, omittedSessions) = DiagnosticRuntime.get(context).recentForExport(SESSION_LIMIT, 4L * 1024 * 1024)
+        val runtime = Runtime.getRuntime()
+        write(target, DiagnosticRuntime.build(), DiagnosticRuntime.snapshot(context), TestService.research.value,
+            sessions, omittedSessions, System.currentTimeMillis(), Process.myPid(), runtime.totalMemory() - runtime.freeMemory(),
+            context.filesDir.usableSpace, DiagnosticExport.journal(), systemExits(context), readSources(context))
+    }
+
+    fun write(target: OutputStream, build: DiagnosticBuild, device: DiagnosticSnapshot, state: ResearchStatus,
+              sessions: List<DiagnosticSession>, omittedSessions: Int, capturedAt: Long, pid: Int,
+              javaHeapBytes: Long, usableSpace: Long, safeLegacyJournal: String = "", osExits: Map<String, Any>? = null,
+              capturedSources: Map<String, Source> = emptyMap()) {
+        val reportId = UUID.randomUUID().toString()
+        val captured = benchmarkUtc(capturedAt)
+        val entries = linkedMapOf<String, ByteArray>()
+        fun json(path: String, data: Any) { entries[path] = benchmarkJson.toJson(data).toByteArray(Charsets.UTF_8) }
+        json("build.json", build)
+        json("device.json", device)
+        val sessionEvents = sessions.flatMap { session -> session.events.map { session.sessionId to it } }
+        val timeline = sessionEvents.sortedWith(compareBy({ it.second.timestampUtc }, { it.first }, { it.second.seq }))
+        entries["timeline.jsonl"] = timeline.joinToString("\n", postfix = if (timeline.isEmpty()) "" else "\n") { (id, event) ->
+            benchmarkJson.toJson(mapOf("sessionId" to id, "event" to event))
+        }.toByteArray(Charsets.UTF_8)
+        json("reliability/sessions.json", sessions.map { it.copy(events = emptyList()) })
+        if (osExits != null) json("reliability/process-exits.json", osExits)
+        if (safeLegacyJournal.isNotEmpty()) entries["reliability/legacy-journal.txt"] =
+            ("status=UNATTRIBUTED_HISTORICAL_BUFFER\n" + safeLegacyJournal).toByteArray(Charsets.UTF_8)
+        val report = state.report
+        json("nae/snapshot.json", mapOf("running" to state.running, "stopping" to state.stopping,
+            "resetting" to state.resetting, "pausing" to state.pausing, "preflighting" to state.preflighting,
+            "recovering" to state.recovering, "runId" to report?.id?.takeIf(::isUuid), "phase" to state.phase,
+            "outcome" to report?.outcome, "workerPid" to state.workerPid, "generation" to state.generation,
+            "candidatesChecked" to report?.candidatesChecked, "completedMeasuredProbes" to report?.probesUsed,
+            "reservedProbes" to report?.reservedProbes, "stopConfirmed" to state.stopConfirmed))
+        json("benchmark/registry.json", mapOf("version" to BenchmarkRegistry.VERSION,
+            "actions" to BenchmarkCapability.entries.map(BenchmarkCapability::exported)))
+        json("device/resources.json", mapOf("capturePid" to pid, "javaHeapUsedBytes" to javaHeapBytes,
+            "appStorageUsableBytes" to usableSpace, "scope" to "CAPTURE_PROCESS"))
+        fun source(status: String, reason: String, path: String? = null) = mapOf(
+            "status" to status, "reason" to reason, "path" to path, "capturedAtUtc" to captured)
+        fun events(category: DiagnosticCategory) = if (timeline.any { it.second.category == category }) {
+            source("PARTIAL", "BOUNDED_SESSION_WINDOW", "timeline.jsonl")
+        } else source("UNAVAILABLE", "NO_EVENTS_IN_CAPTURE_WINDOW")
+        val sources = linkedMapOf(
+            "nae" to source("PARTIAL", "LIVE_STATE_AND_SESSION_WINDOW", "nae/snapshot.json"),
+            "memory" to source("UNAVAILABLE", "READ_ONLY_MEMORY_COLLECTOR_UNAVAILABLE"),
+            "scoring" to events(DiagnosticCategory.SCORING),
+            "workers" to events(DiagnosticCategory.ENGINE),
+            "vpnSocks" to source("PARTIAL", "CURRENT_STATE_WITHOUT_VERIFIED_ROUTE", "device.json"),
+            "network" to events(DiagnosticCategory.NETWORK),
+            "dns" to source("UNAVAILABLE", "DNS_COLLECTOR_UNAVAILABLE"),
+            "allowlist" to source("UNAVAILABLE", "ALLOWLIST_COLLECTOR_UNAVAILABLE"),
+            "benchmark" to source("PARTIAL", "REGISTRY_AND_SESSION_WINDOW", "benchmark/registry.json"),
+            "reliability" to source("PARTIAL", "SESSIONS_AND_AVAILABLE_OS_EXIT_METADATA", "reliability/sessions.json"),
+            "performance" to source("PARTIAL", "JAVA_HEAP_SNAPSHOT_ONLY", "device/resources.json"),
+            "storagePermissions" to source("PARTIAL", "AVAILABLE_STORAGE_ONLY", "device/resources.json"),
+        )
+        for ((key, capture) in capturedSources) {
+            capture.data?.let { json(capture.path, it) }
+            sources[key] = source(capture.status, capture.reason, capture.path.takeIf { capture.data != null })
+        }
+        entries["ANALYSIS.md"] = buildString {
+            appendLine("# NetEvolve diagnostics")
+            appendLine()
+            appendLine("Report $reportId · $captured · Build ${build.versionCode}")
+            appendLine("Exported ${timeline.size} events from ${sessions.size} sessions. Sessions omitted or unreadable: $omittedSessions.")
+            appendLine("Event loss reported by selected sessions: ${sessions.sumOf { it.omittedEvents }}.")
+            appendLine("Route attestation: ${device.routeUnknownReason ?: "SEE_DEVICE_SNAPSHOT"}.")
+            appendLine("Root cause: unknown. See session and event identifiers in timeline.jsonl and source coverage in manifest.json.")
+        }.toByteArray(Charsets.UTF_8)
+        val files = entries.map { (path, data) -> mapOf("path" to path, "sizeBytes" to data.size, "sha256" to data.benchmarkHash()) }
+        json("manifest.json", mapOf("schemaVersion" to 1, "reportId" to reportId, "capturedAtUtc" to captured,
+            "build" to build, "capture" to "READ_ONLY_BOUNDED_WINDOW", "omittedSessions" to omittedSessions,
+            "sources" to sources, "files" to files))
+        entries["SHA256SUMS.txt"] = entries.entries.joinToString("\n", postfix = "\n") { (name, data) ->
+            "${data.benchmarkHash()}  $name"
+        }.toByteArray(Charsets.UTF_8)
+        ZipOutputStream(target).use { zip ->
+            for ((path, bytes) in entries) {
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+    }
+
+    private fun isUuid(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
+
+    private fun readSources(context: Context): Map<String, Source> {
+        val memory = capture("memory/summary.json") { AdaptiveMemoryStore(context).readExistingSummary() }
+        val dns = capture("dns/summary.json") {
+            readJson(context, DNS_BENCHMARK_HISTORY_FILE, Array<DnsBenchmarkRun>::class.java)?.take(3)?.map { run ->
+                val summary = DnsSummary.measured(run.observations)
+                mapOf("timestampUtc" to benchmarkUtc(run.timestamp), "execution" to run.status,
+                    "measured" to summary.measurements.size, "responses" to summary.protocolResponses,
+                    "addressResponses" to summary.addresses.size, "latency" to summary.latency)
+            }
+        }
+        val allowlist = capture("allowlist/summary.json") {
+            readJson(context, LAST_ALLOWLIST_FILE, DiagnosticRun::class.java)?.let { run ->
+                mapOf("startedAtUtc" to benchmarkUtc(run.startedAt), "execution" to run.exit,
+                    "verdict" to classifyAllowlist(run), "classifierVersion" to run.classifierVersion,
+                    "presetVersion" to run.presetVersion, "expected" to run.expectedCount,
+                    "observed" to run.samples.size, "transport" to run.route.transport)
+            }
+        }
+        return mapOf("memory" to memory, "dns" to dns, "allowlist" to allowlist)
+    }
+
+    private fun capture(path: String, read: () -> Any?): Source = try {
+        read()?.let { Source("PARTIAL", "BOUNDED_AGGREGATE_WITHOUT_PRIVATE_INPUT", path, it) }
+            ?: Source("UNAVAILABLE", "NO_STORED_DATA", path)
+    } catch (_: Exception) {
+        Source("UNAVAILABLE", "SOURCE_UNREADABLE_OR_OVER_BUDGET", path)
+    }
+
+    private fun <T> readJson(context: Context, name: String, type: Class<T>): T? {
+        val file = File(context.filesDir, name)
+        if (!file.isFile) return null
+        check(file.length() in 1..SOURCE_FILE_LIMIT)
+        return file.bufferedReader(Charsets.UTF_8).use { benchmarkJson.fromJson(it, type) }
+    }
+
+    private fun systemExits(context: Context): Map<String, Any> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return mapOf("status" to "ANDROID_API_BELOW_30")
+        return try {
+            mapOf("status" to "ANDROID_HISTORY", "buildAttribution" to "UNKNOWN", "records" to readSystemExits(context))
+        } catch (_: RuntimeException) {
+            mapOf("status" to "ANDROID_HISTORY_UNAVAILABLE")
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun readSystemExits(context: Context): List<Map<String, Any?>> =
+        context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(context.packageName, 0, 20)
+            .map { exit -> mapOf("pid" to exit.pid, "reasonCode" to exit.reason, "statusCode" to exit.status,
+                "timestampUtc" to benchmarkUtc(exit.timestamp), "pssKiB" to exit.pss.takeIf { it > 0L }) }
+}

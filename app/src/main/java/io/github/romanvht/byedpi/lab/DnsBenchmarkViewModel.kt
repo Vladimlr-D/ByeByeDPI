@@ -30,11 +30,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+internal const val DNS_BENCHMARK_HISTORY_FILE = "dns_benchmark_v2.json"
+
 internal class DnsBenchmarkViewModel(private val app: Application) : AndroidViewModel(app) {
     private val networkManager = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val prefs = app.getSharedPreferences("netevolve.dns.benchmark", Context.MODE_PRIVATE)
     private val gson = Gson()
-    private val store = AtomicFile(File(app.filesDir, "dns_benchmark_v2.json"))
+    private val store = AtomicFile(File(app.filesDir, DNS_BENCHMARK_HISTORY_FILE))
     private val mutableRun = MutableStateFlow<DnsBenchmarkRun?>(null)
     val run = mutableRun.asStateFlow()
     private val mutableHistory = MutableStateFlow<List<DnsBenchmarkRun>>(emptyList())

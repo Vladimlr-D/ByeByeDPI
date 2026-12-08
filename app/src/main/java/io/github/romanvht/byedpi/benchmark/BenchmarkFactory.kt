@@ -1,0 +1,25 @@
+package io.github.romanvht.byedpi.benchmark
+
+import io.github.romanvht.byedpi.R
+
+internal data class FactoryBenchmark(val id: String, val title: Int, val asset: String? = null, val gap: Int? = null)
+
+internal val factoryBenchmarks = listOf(
+    FactoryBenchmark("BT01", R.string.r8_bt01, "BT01_1829_Foundation.netest"),
+    FactoryBenchmark("BT01B", R.string.r8_bt01b, "BT01B_1829_Capability_Guard.netest"),
+    FactoryBenchmark("BT02", R.string.r8_bt02, "03_Monitor_Live.netest", R.string.r8_gap_route),
+    FactoryBenchmark("BT03", R.string.r8_bt03, "BT03_R7_1_Local_Worker.netest", R.string.r8_gap_external),
+    FactoryBenchmark("BT04", R.string.r8_bt04, gap = R.string.r8_gap_research),
+    FactoryBenchmark("BT05", R.string.r8_bt05, gap = R.string.r8_gap_research),
+    FactoryBenchmark("BT06", R.string.r8_bt06, gap = R.string.r8_gap_research),
+    FactoryBenchmark("BT07", R.string.r8_bt07, gap = R.string.r8_gap_memory),
+    FactoryBenchmark("BT08", R.string.r8_bt08, gap = R.string.r8_gap_route),
+    FactoryBenchmark("BT09", R.string.r8_bt09, gap = R.string.r8_gap_dns),
+    FactoryBenchmark("BT10", R.string.r8_bt10, gap = R.string.r8_gap_paired),
+    FactoryBenchmark("BT11", R.string.r8_bt11, gap = R.string.r8_gap_migration),
+    FactoryBenchmark("BT12", R.string.r8_bt12, "BT12_R7_1_Recovery.netest", R.string.r8_gap_faults),
+    FactoryBenchmark("BT13", R.string.r8_bt13, gap = R.string.r8_gap_endurance),
+    FactoryBenchmark("BT14", R.string.r8_bt14, gap = R.string.r8_gap_scaling),
+    FactoryBenchmark("BT15", R.string.r8_bt15, gap = R.string.r8_gap_cognitive),
+    FactoryBenchmark("BT16", R.string.r8_bt16, "02_Core_Regression.netest", R.string.r8_gap_regression),
+)

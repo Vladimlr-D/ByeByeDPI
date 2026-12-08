@@ -4,6 +4,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ResearchAssessmentTest {
+    @Test fun morpheServicesHaveSeparateCountsAndPreserveOlderScoreSemantics() {
+        val playback = probe("a", "core", true, 10)
+        val extra = probe("b", "morphe-extra", false, 20)
+        val legacy = measure(playback, playback, extra, extra).copy(scoringVersion = 2)
+        val scored = legacy.copy(scoringVersion = ADAPTIVE_SCORING_VERSION)
+        assertEquals(50.0, legacy.assessment().stability!!, 0.0001)
+        val assessment = scored.assessment()
+        assertEquals(100.0, assessment.stability!!, 0.0001)
+        assertEquals(2, assessment.totalProbes)
+        assertEquals(2, assessment.optionalServiceProbes)
+        assertEquals(0, assessment.successfulOptionalServiceProbes)
+        assertTrue(scored.meets(90))
+        assertFalse(legacy.meets(90))
+        assertEquals(MeasurementValidity.INFRASTRUCTURE, scored.copy(probes = listOf(playback, playback, extra,
+            extra.copy(failure = ProbeFailure.SOCKS))).assessment().validity)
+    }
+
+    @Test fun fixedWorkerRequestCannotSilentlyRunWithOneWorker() {
+        assertFalse(ResearchWorkerPolicy.fromPreference("manual-1").blocked)
+        for (requested in listOf(2, 4, 8)) {
+            val fixed = ResearchWorkerPolicy.fromPreference("manual-$requested")
+            assertEquals(requested, fixed.requested)
+            assertEquals(1, fixed.admitted)
+            assertTrue(fixed.blocked)
+            val adaptive = ResearchWorkerPolicy.fromPreference("auto-$requested")
+            assertFalse(adaptive.blocked)
+            assertEquals(1, adaptive.admitted)
+        }
+        assertTrue(ResearchWorkerPolicy(true, 3).blocked)
+    }
     @Test fun distinguishesReachabilityFromRepeatabilityAndLatency() {
         val measurement = measure(
             probe("a", "core", true, 10), probe("a", "core", true, 30),

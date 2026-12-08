@@ -21,6 +21,7 @@ import io.github.romanvht.byedpi.ui.R2MetricRing
 import io.github.romanvht.byedpi.ui.R2TrendView
 import io.github.romanvht.byedpi.ui.ApplicationPicker
 import io.github.romanvht.byedpi.ui.TestProfileManager
+import io.github.romanvht.byedpi.ui.showStrategyPicker
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -144,7 +145,7 @@ class LabResearchActivity : BaseActivity() {
             commandField = baselineCard.field(R.string.r2_baseline, savedInstanceState?.getString("command")
                 ?: intent.getStringExtra("command") ?: getPreferences().getCmdArgs(), numeric = false)
             baselineCard.pair { left, right ->
-                left.button(R.string.r2_saved_strategies) { chooseCommand() }
+                left.button(R.string.r8_picker_title) { chooseCommand() }
                 right.button(R.string.r3_paste) {
                     val text = getSystemService(ClipboardManager::class.java)?.primaryClip?.getItemAt(0)?.coerceToText(this)
                     if (text != null) commandField.setText(text)
@@ -319,11 +320,7 @@ class LabResearchActivity : BaseActivity() {
     }
 
     private fun chooseCommand() {
-        val commands = HistoryUtils(this).getHistory()
-        AlertDialog.Builder(this).setTitle(R.string.r2_saved_strategies)
-            .setItems(commands.map { it.name ?: it.text }.toTypedArray()) { _, index ->
-                commandField.setText(commands[index].text)
-            }.setNegativeButton(android.R.string.cancel, null).show()
+        showStrategyPicker(this, multiple = false) { selected, _ -> commandField.setText(selected.single()) }
     }
 
     private fun chooseLists() {
@@ -353,24 +350,7 @@ class LabResearchActivity : BaseActivity() {
     }
 
     private fun selectedResources(): List<ResearchResource> = availableLists.filter { it.id in selectedLists }
-        .flatMap { list ->
-            val unsupported = unsupportedHttpControls(list)
-            list.domains.mapIndexedNotNull { index, value ->
-                if (value in unsupported) return@mapIndexedNotNull null
-                // Keep original category boundaries only for the unmodified supplied preset.
-                val category = if (list.id == "youtube_universal" && list.isBuiltIn && !list.isModified) {
-                    when (index) {
-                        in 7..10 -> "images"
-                        in 11..21 -> "video"
-                        else -> "core"
-                    }
-                } else list.id
-                ResourceList.parse(value, ResourceKind.HTTP).entries.firstOrNull()?.let { entry ->
-                    val url = if (entry.startsWith("http://") || entry.startsWith("https://")) entry else "https://$entry"
-                    ResearchResource(url, category)
-                }
-            }
-        }.uniqueGetTargets()
+        .flatMap(DomainList::researchResources).uniqueGetTargets()
 
     private fun profileLabel(profile: ResearchProfile) = profileManager.label(profile)
 
@@ -412,6 +392,11 @@ class LabResearchActivity : BaseActivity() {
 
     private fun start() {
         if (preparing) return
+        val workers = workerPolicy()
+        if (workers.blocked) {
+            Toast.makeText(this, R.string.r8_workers_fixed_blocked, Toast.LENGTH_LONG).show()
+            return
+        }
         val network = TestService.researchNetwork(this)
         if (network == null || TestService.isRunning) {
             Toast.makeText(this, R.string.ne_trial_busy, Toast.LENGTH_LONG).show()
@@ -459,7 +444,9 @@ class LabResearchActivity : BaseActivity() {
             DomainListUtils.hostListReferences(availableLists), profile?.sni ?: "google.com",
             expert?.copy(responseBudgetKiB = null),
             ResearchContext(targetPackage, selectedNetworkProfile?.id, selectedNetworkProfile?.name,
-                network.carrierCode, options.map(DomainList::id)), stopRules = stopRules)
+                network.carrierCode, options.map(DomainList::id), YOUTUBE_CATALOG_VERSION.takeIf {
+                    options.any { list -> list.id == "youtube_universal" && list.isBuiltIn && !list.isModified }
+                }), stopRules = stopRules, workerPolicy = workers)
         preparing = true
         lifecycleScope.launch {
             try {
@@ -485,24 +472,25 @@ class LabResearchActivity : BaseActivity() {
         }
     }
 
-    private fun workerPolicyLabel(active: Boolean): String {
-        val key = if (improve) "r7_workers_improve" else "r7_workers_create"
-        val choice = getPreferences().getString(key, "auto-1").orEmpty().split('-')
-        val requested = choice.lastOrNull()?.toIntOrNull() ?: 1
-        val mode = getString(if (choice.firstOrNull() == "manual") R.string.r7_workers_manual else R.string.r7_workers_adaptive)
-        return getString(R.string.r7_worker_policy, mode, requested, 1, if (active) 1 else 0)
+    private val workerPreferenceKey: String get() = if (improve) "r7_workers_improve" else "r7_workers_create"
+
+    private fun workerPolicy() = ResearchWorkerPolicy.fromPreference(getPreferences().all[workerPreferenceKey] as? String)
+
+    private fun workerPolicyLabel(active: Boolean, policy: ResearchWorkerPolicy = workerPolicy()): String {
+        val mode = getString(if (policy.fixed) R.string.r8_workers_fixed else R.string.r7_workers_adaptive)
+        val label = getString(R.string.r7_worker_policy, mode, policy.requested, policy.admitted, if (active) 1 else 0)
+        return if (policy.blocked) "$label\n${getString(R.string.r8_workers_fixed_blocked)}" else label
     }
 
     private fun showWorkerPolicy() {
-        val types = listOf("auto" to R.string.r7_workers_adaptive, "manual" to R.string.r7_workers_manual)
-        val key = if (improve) "r7_workers_improve" else "r7_workers_create"
+        val types = listOf("auto" to R.string.r7_workers_adaptive, "manual" to R.string.r8_workers_fixed)
         AlertDialog.Builder(this).setTitle(R.string.r4_workers)
             .setItems(types.map { getText(it.second) }.toTypedArray()) { _, index ->
                 val (mode, label) = types[index]
-                val sizes = listOf(1, 2, 4, 8)
+                val sizes = ResearchWorkerPolicy.levels
                 AlertDialog.Builder(this).setTitle(label)
                     .setItems(sizes.map(Int::toString).toTypedArray()) { _, selection ->
-                        getPreferences().edit().putString(key, "$mode-${sizes[selection]}").apply()
+                        getPreferences().edit().putString(workerPreferenceKey, "$mode-${sizes[selection]}").apply()
                         workerSetup?.text = workerPolicyLabel(false)
                         Toast.makeText(this, R.string.r7_workers_gate, Toast.LENGTH_LONG).show()
                         renderStatus(TestService.research.value.takeIf { it.report?.plan?.improve == improve } ?: ResearchStatus(latest))
@@ -585,7 +573,7 @@ class LabResearchActivity : BaseActivity() {
             ui.equal(this, progressMetric(R.string.r4_reserve, "—"), 6)
         }, 6)
         ui.add(status, ui.actionRow(R.drawable.baseline_settings_24, getText(R.string.r4_workers),
-            workerPolicyLabel(value.workerPid != null)) { showWorkerPolicy() }, 6)
+            workerPolicyLabel(value.workerPid != null, report.plan.workerPolicy ?: ResearchWorkerPolicy(false, 1))) { showWorkerPolicy() }, 6)
         ui.add(status, io.github.romanvht.byedpi.ui.guideHelp(this, "research_workers"), 2)
         val trend = leaders.groupBy(ResearchMeasurement::generation).toSortedMap().values.mapNotNull { confirmed ->
             confirmed.mapNotNull { report.assessment(it).stability }.maxOrNull()

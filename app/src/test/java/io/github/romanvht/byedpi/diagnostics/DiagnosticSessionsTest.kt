@@ -1,9 +1,14 @@
 package io.github.romanvht.byedpi.diagnostics
 
+import com.google.gson.JsonParser
+import io.github.romanvht.byedpi.benchmark.benchmarkHash
+import io.github.romanvht.byedpi.lab.ResearchStatus
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipInputStream
 
 class DiagnosticSessionsTest {
     @get:Rule val folder = TemporaryFolder()
@@ -47,5 +52,41 @@ class DiagnosticSessionsTest {
         val evidence = records.read(protected.sessionId)!!
         assertFalse(records.clear(protected.sessionId, setOf(DiagnosticCategory.ENGINE), evidence.nextSeq))
         assertEquals(evidence, records.read(protected.sessionId))
+    }
+
+    @Test fun fullArchivePreservesEvidenceIdentityAndOmitsPrivateExceptionMessages() {
+        val records = store()
+        val session = records.current()
+        val secret = "https://private.example/token=secret"
+        val failure = IllegalStateException(secret, IllegalArgumentException(secret))
+        assertTrue(records.append(session.sessionId, DiagnosticCategory.EXCEPTION, DiagnosticKind.DEPENDENCY_UNAVAILABLE,
+            DiagnosticDetails(reason = secret, causes = failure.diagnosticCauses())))
+        val (snapshot, omitted) = records.recentForExport(12, 4L * 1024 * 1024)
+        assertEquals(0, omitted)
+        val bytes = ByteArrayOutputStream()
+        FullDiagnostics.write(bytes, currentBuild, session.startSnapshot, ResearchStatus(), snapshot, omitted,
+            1000, 100, 2048, 4096)
+        val exported = linkedMapOf<String, ByteArray>()
+        ZipInputStream(bytes.toByteArray().inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                assertNull(exported.put(entry.name, zip.readBytes()))
+                assertFalse(entry.name.startsWith('/') || ".." in entry.name.split('/'))
+            }
+        }
+        val manifest = JsonParser.parseString(exported.getValue("manifest.json").decodeToString()).asJsonObject
+        assertEquals(12, manifest.getAsJsonObject("sources").size())
+        assertEquals("UNAVAILABLE", manifest.getAsJsonObject("sources").getAsJsonObject("memory").get("status").asString)
+        for (fingerprint in manifest.getAsJsonArray("files").map { it.asJsonObject }) {
+            val data = exported.getValue(fingerprint.get("path").asString)
+            assertEquals(data.size, fingerprint.get("sizeBytes").asInt)
+            assertEquals(data.benchmarkHash(), fingerprint.get("sha256").asString)
+        }
+        val timeline = exported.getValue("timeline.jsonl").decodeToString()
+        assertTrue(timeline.contains("${session.sessionId}-2"))
+        assertTrue(timeline.contains("java.lang.IllegalArgumentException"))
+        assertFalse(exported.values.any { it.decodeToString().contains(secret) })
+        assertEquals(snapshot, records.history())
+        assertEquals(emptyList<DiagnosticSession>() to 1, records.recentForExport(12, 1))
     }
 }

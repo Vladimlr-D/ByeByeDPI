@@ -11,6 +11,7 @@ import java.io.File
 import java.util.UUID
 
 internal data class MemorySummary(val observations: Int, val strategies: Int, val contexts: Int, val imported: Int, val bytes: Long)
+internal data class MemoryContextSummary(val context: String, val observations: Int, val imported: Int)
 internal enum class KnowledgeImportMode { MERGE, REPLACE }
 
 internal class AdaptiveMemoryStore private constructor(context: Context, private val file: File) {
@@ -42,7 +43,23 @@ internal class AdaptiveMemoryStore private constructor(context: Context, private
             if (it.moveToFirst()) it.getString(0) else error("Missing memory source")
         }
 
-    suspend fun summary(): MemorySummary = useDatabase { db ->
+    suspend fun summary(): MemorySummary = useDatabase(::summarize)
+
+    fun readExistingSummary(): MemorySummary? = synchronized(lock) {
+        if (!file.isFile) return@synchronized null
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use(::summarize)
+    }
+
+    suspend fun contextSummary(): List<MemoryContextSummary> = useDatabase { db ->
+        db.rawQuery("SELECT context, count(*), coalesce(sum(imported), 0) FROM observations GROUP BY context ORDER BY count(*) DESC LIMIT 50",
+            null).use { rows ->
+            buildList {
+                while (rows.moveToNext()) add(MemoryContextSummary(rows.getString(0), rows.getInt(1), rows.getInt(2)))
+            }
+        }
+    }
+
+    private fun summarize(db: SQLiteDatabase): MemorySummary =
         db.rawQuery(
             "SELECT count(*), count(DISTINCT strategy), count(DISTINCT context), coalesce(sum(imported), 0) FROM observations",
             null,
@@ -51,7 +68,6 @@ internal class AdaptiveMemoryStore private constructor(context: Context, private
             val bytes = listOf(file, File(file.path + "-wal"), File(file.path + "-shm")).sumOf(File::length)
             MemorySummary(it.getInt(0), it.getInt(1), it.getInt(2), it.getInt(3), bytes)
         }
-    }
 
     suspend fun export(): ByteArray = useDatabase { db ->
         val rows = db.rawQuery(

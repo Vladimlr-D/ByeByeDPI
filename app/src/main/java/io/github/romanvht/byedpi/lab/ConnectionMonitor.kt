@@ -150,15 +150,7 @@ internal fun monitorResources(ids: Set<String>?, available: List<DomainList>): L
     if (ids.isNullOrEmpty()) return listOf(
         ResearchResource("https://example.org/", "web"), ResearchResource("https://www.iana.org/", "web"),
     )
-    return available.filter { it.id in ids }.flatMap { list ->
-        val unsupported = unsupportedHttpControls(list)
-        list.domains.filterNot(unsupported::contains).mapNotNull { value ->
-            ResourceList.parse(value, ResourceKind.HTTP).entries.singleOrNull()?.let { entry ->
-                val url = if (entry.startsWith("http://") || entry.startsWith("https://")) entry else "https://$entry"
-                ResearchResource(url, list.id)
-            }
-        }
-    }.uniqueGetTargets()
+    return available.filter { it.id in ids }.flatMap(DomainList::researchResources).uniqueGetTargets()
 }
 
 internal fun usableMonitorBatch(probes: List<ResearchProbe>, expected: Int, validated: Boolean): Boolean =

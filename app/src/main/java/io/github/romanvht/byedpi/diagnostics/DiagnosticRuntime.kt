@@ -23,11 +23,13 @@ internal object DiagnosticRuntime {
     fun get(context: Context): DiagnosticSessions = sessions ?: synchronized(this) {
         val app = context.applicationContext
         sessions ?: DiagnosticSessions(File(app.noBackupFilesDir, "diagnostic-sessions-v1"),
-            DiagnosticBuild(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
-                BuildConfig.BENCHMARK_SOURCE_COMMIT.ifBlank { null }, RESEARCH_CORE_VERSION,
-                ADAPTIVE_SCORING_VERSION, KnowledgePackageCodec.SCHEMA),
+            build(),
             System::currentTimeMillis, SystemClock::elapsedRealtime, { snapshot(app) }).also { sessions = it }
     }
+
+    fun build() = DiagnosticBuild(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
+        BuildConfig.BENCHMARK_SOURCE_COMMIT.ifBlank { null }, RESEARCH_CORE_VERSION,
+        ADAPTIVE_SCORING_VERSION, KnowledgePackageCodec.SCHEMA)
 
     suspend fun researchDependencyUnavailable(context: Context, operation: String, reason: String, failure: Exception) =
         withContext(Dispatchers.IO) {
@@ -35,7 +37,7 @@ internal object DiagnosticRuntime {
                 val journal = get(context)
                 journal.append(journal.current().sessionId, DiagnosticCategory.EXCEPTION, DiagnosticKind.DEPENDENCY_UNAVAILABLE,
                     DiagnosticDetails(stage = operation, reason = reason, exceptionType = failure.javaClass.simpleName,
-                        exceptionData = failure.cause?.javaClass?.simpleName))
+                        exceptionData = "MESSAGE_WITHHELD_PRIVACY", causes = failure.diagnosticCauses()))
             } catch (journalFailure: RuntimeException) {
                 Log.w("DiagnosticRuntime", "Research entry diagnostic unavailable: ${journalFailure.javaClass.simpleName}")
             } catch (journalFailure: java.io.IOException) {

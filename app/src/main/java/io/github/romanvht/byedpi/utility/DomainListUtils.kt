@@ -50,6 +50,7 @@ object DomainListUtils {
                 .useLines { it.toList() }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
+                .distinct()
 
             when {
                 existing == null -> {

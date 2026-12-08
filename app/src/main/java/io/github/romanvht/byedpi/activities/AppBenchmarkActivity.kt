@@ -8,11 +8,14 @@ import android.os.Build
 import android.os.Bundle
 import android.text.format.Formatter
 import android.view.Gravity
+import android.widget.ArrayAdapter
+import android.widget.ListView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.SearchView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
@@ -90,6 +93,7 @@ class AppBenchmarkActivity : BaseActivity() {
         val left = ui.column()
         val right = ui.column()
         val source = panel(left, R.string.r6_scenario)
+        ui.add(source, button(R.string.r8_benchmark_library, enabled = !state.running) { openLibrary() }, 4)
         ui.add(source, button(R.string.r6_import, enabled = !state.running) { importFile.launch(arrayOf("*/*")) }, 4)
         ui.add(source, button(R.string.r6_capabilities) {
             action {
@@ -255,6 +259,75 @@ class AppBenchmarkActivity : BaseActivity() {
             .setNeutralButton(R.string.r6_no) { _, _ -> benchmark.submitManual(attemptId, playback, false) }.show()
     }
 
+    private fun openLibrary() = action {
+        val myScenarios = benchmark.savedScenarios()
+        val prefs = getSharedPreferences("benchmark_library", MODE_PRIVATE)
+        val favorites = prefs.getStringSet("favorites", emptySet()).orEmpty().toMutableSet()
+        data class Row(val key: String, val title: String, val gap: String?, val load: (() -> Unit)?)
+        val factory = factoryBenchmarks.map { entry ->
+            Row(entry.id, "${entry.id} · ${getString(entry.title)}", entry.gap?.let(::getString),
+                if (entry.asset != null) ({ benchmark.useFactory(entry) }) else null)
+        }
+        val mine = myScenarios.map { scenario ->
+            Row(scenario.hash, "${scenario.scenario.name} · ${scenario.hash.take(8)}", null, { benchmark.useSaved(scenario) })
+        }
+        val search = SearchView(this).apply {
+            isIconified = false
+            queryHint = getString(R.string.r8_benchmark_search)
+        }
+        val rows = ListView(this)
+        var tab = 0
+        var visible = factory
+        fun render() {
+            visible = when (tab) {
+                1 -> mine
+                2 -> (factory + mine).filter { it.key in favorites }
+                else -> factory
+            }.filter { it.title.contains(search.query.toString().trim(), ignoreCase = true) }
+            rows.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, visible.map { entry ->
+                val mark = if (entry.key in favorites) "★ " else ""
+                val status = when {
+                    entry.load == null -> getString(R.string.r8_benchmark_blocked)
+                    entry.gap != null -> getString(R.string.r8_benchmark_partial)
+                    else -> ""
+                }
+                listOf(mark + entry.title, status).filter(String::isNotBlank).joinToString(" · ")
+            })
+        }
+        val content = ui.column().apply {
+            ui.add(this, ui.row().apply {
+                listOf(R.string.r8_benchmark_factory, R.string.r8_benchmark_mine, R.string.r8_benchmark_favorites)
+                    .forEachIndexed { index, title -> ui.equal(this, button(title) { tab = index; render() }, if (index == 0) 0 else 4) }
+            })
+            ui.add(this, search)
+            addView(rows, LinearLayout.LayoutParams(-1, ui.dp((resources.configuration.screenHeightDp - 260).coerceIn(120, 470))))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.r8_benchmark_library).setView(content)
+            .setNegativeButton(android.R.string.cancel, null).create()
+        rows.setOnItemClickListener { _, _, position, _ ->
+            val entry = visible[position]
+            AlertDialog.Builder(this).setTitle(entry.title).apply {
+                entry.gap?.let(::setMessage)
+                entry.load?.let { load -> setPositiveButton(R.string.r8_benchmark_preview) { _, _ -> dialog.dismiss(); load() } }
+                setNeutralButton(if (entry.key in favorites) R.string.cmd_history_unpin else R.string.cmd_history_pin) { _, _ ->
+                    if (!favorites.add(entry.key)) favorites.remove(entry.key)
+                    prefs.edit().putStringSet("favorites", favorites.toSet()).apply()
+                    render()
+                }
+                setNegativeButton(android.R.string.cancel, null)
+            }.show()
+        }
+        search.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
+            override fun onQueryTextSubmit(query: String): Boolean = true
+            override fun onQueryTextChange(newText: String): Boolean {
+                render()
+                return true
+            }
+        })
+        render()
+        dialog.show()
+    }
+
     private fun chooseProfile() = AlertDialog.Builder(this).setTitle(R.string.r6_profile)
         .setItems(profileLabels.map(::getText).toTypedArray()) { _, index -> benchmark.useBuiltIn(profiles[index]) }
         .setNegativeButton(android.R.string.cancel, null).show()
@@ -367,6 +440,7 @@ class AppBenchmarkActivity : BaseActivity() {
         "LOW_STORAGE" -> getString(R.string.r6_low_storage)
         "REPORT_BUDGET_TOO_SMALL" -> getString(R.string.r6_low_report)
         "HISTORY_QUOTA" -> getString(R.string.r6_history_full)
+        "SCENARIO_LIBRARY_FULL" -> getString(R.string.r8_benchmark_full)
         "ANDROID_BACKGROUND_UNAVAILABLE" -> getString(R.string.r6_background_unavailable)
         else -> code
     }

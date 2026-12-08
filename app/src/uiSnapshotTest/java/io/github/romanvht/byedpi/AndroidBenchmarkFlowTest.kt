@@ -24,6 +24,23 @@ import java.io.File
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidBenchmarkFlowTest {
+    @Test fun factoryCatalogKeepsOriginalContractsAndPersistsOnlyValidatedScenarios() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val connected = factoryBenchmarks.filter { it.asset != null }
+        assertEquals(17, factoryBenchmarks.map { it.id }.toSet().size)
+        assertTrue(factoryBenchmarks.filter { it.asset == null }.all { it.gap != null })
+        val originals = connected.associate { entry -> entry.id to BenchmarkScenarioCodec.decode(
+            context.assets.open("benchmark/${entry.asset}")) }
+        assertEquals("2efac40cbc4f3a08374e82d751aad432877c86b44111ae37d35bcead601f9528", originals.getValue("BT01").hash)
+        assertEquals("b3a44cf6083de93f2283842910dc9e46122df7b19c21220abd4e3bbb5cfb4c1b", originals.getValue("BT01B").hash)
+        val root = File(context.noBackupFilesDir, "benchmark-v1")
+        val imported = originals.getValue("BT01")
+        repeat(2) { BenchmarkDisk(root).saveScenario(imported) }
+        val persisted = BenchmarkDisk(root).savedScenarios().single()
+        assertArrayEquals(imported.original, persisted.original)
+        assertTrue(BenchmarkDisk(root).history().isEmpty())
+    }
+
     @Test fun benchmarkIsAccessibleFromToolsAndKeepsFiveTabs() {
         Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
             val activity = controller.get()

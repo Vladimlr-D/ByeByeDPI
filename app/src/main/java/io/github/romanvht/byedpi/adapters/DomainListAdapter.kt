@@ -81,7 +81,7 @@ class DomainListAdapter(
             preview.isVisible = expanded
             if (expanded) {
                 val categories = if (list.id == "youtube_universal" && list.isBuiltIn && !list.isModified)
-                    context.getString(R.string.r4_domain_youtube_categories) + "\n" else ""
+                    context.getString(R.string.r8_youtube_categories) + "\n" else ""
                 preview.text = categories + list.domains.joinToString("\n")
             } else {
                 preview.text = ""

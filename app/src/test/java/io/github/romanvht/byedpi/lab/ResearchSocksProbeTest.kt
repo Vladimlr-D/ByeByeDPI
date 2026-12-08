@@ -14,6 +14,9 @@ class ResearchSocksProbeTest {
         val response = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 3\r\n\r\nPNG"
         val accepted = exchange("images", response)
         assertTrue(accepted.success)
+        assertEquals(1, accepted.plannedOrdinal)
+        assertEquals(1, accepted.repeatOrdinal)
+        assertEquals(3000, accepted.deadlineMs)
         assertEquals(response.substringBefore("\r\n\r\n").length + 5, accepted.bytes)
         val notAnImage = exchange("images", response.replace("image/png", "text/html"))
         assertEquals(ProbeFailure.RESPONSE, notAnImage.failure)
@@ -58,12 +61,14 @@ class ResearchSocksProbeTest {
         }
         val invalid = sample(byteArrayOf(4, 0), null)
         assertEquals(ProbeFailure.SOCKS, invalid.failure)
+        assertEquals("INVALID_GREETING", invalid.transportDetail)
         assertEquals(ResearchPathStage.SOCKS_GREETING, invalid.pathStage)
         assertNull(invalid.socksReplyCode)
         val refused = sample(byteArrayOf(5, 0), 4)
         assertEquals(ProbeFailure.DNS, refused.failure)
         assertEquals(ResearchPathStage.SOCKS_CONNECT, refused.pathStage)
         assertEquals(4, refused.socksReplyCode)
+        assertEquals("DESTINATION_HOST_UNREACHABLE", refused.transportDetail)
         assertNull(transportIssue(listOf(refused), 1))
         val mixed = transportIssue(List(11) { refused } + invalid, 12)!!
         assertEquals("Isolated worker SOCKS protocol failures: 1/12 probes", mixed.technicalMessage)

@@ -56,6 +56,7 @@ internal enum class AllowlistFinding { INSUFFICIENT, OFFLINE, SELECTIVE, REACHAB
 
 internal const val ALLOWLIST_PRESET_VERSION = "2026-12-07-r3"
 internal const val ALLOWLIST_CLASSIFIER_VERSION = "r4-1"
+internal const val LAST_ALLOWLIST_FILE = "r2-allowlist.json"
 
 /** Requires two observations per built-in resource on the same eligible route. */
 internal fun classifyAllowlist(run: DiagnosticRun): AllowlistFinding {

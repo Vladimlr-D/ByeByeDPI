@@ -45,7 +45,7 @@ internal class DiagnosticsModel(private val app: Application) : AndroidViewModel
     private val gson = Gson()
     private val manager = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val allowlistHistoryFile = AtomicFile(File(app.filesDir, "r3-allowlist-history.json"))
-    private val allowlistFile = AtomicFile(File(app.filesDir, "r2-allowlist.json"))
+    private val allowlistFile = AtomicFile(File(app.filesDir, io.github.romanvht.byedpi.lab.LAST_ALLOWLIST_FILE))
     private val latencyFile = AtomicFile(File(app.filesDir, "r2-latency-history.json"))
     private val live = MutableStateFlow<DiagnosticRun?>(null)
     val state = live.asStateFlow()

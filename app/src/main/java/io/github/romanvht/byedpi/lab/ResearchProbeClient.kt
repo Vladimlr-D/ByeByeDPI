@@ -11,6 +11,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.DataInputStream
+import java.io.EOFException
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -36,11 +37,16 @@ internal class ResearchProbeClient(
     ): List<ResearchProbe> =
         coroutineScope {
             val permits = Semaphore(profile.parallelism)
-            resources.map { resource ->
+            resources.mapIndexed { index, resource ->
                 async {
                     List(profile.repeats) { repeat ->
                         if (repeat > 0) delay(profile.delaySeconds * 1000L)
-                        permits.withPermit { probe(resource, profile.timeoutSeconds * 1000) }.also { onProbe(it) }
+                        val deadlineMs = profile.timeoutSeconds * 1000
+                        permits.withPermit { probe(resource, deadlineMs) }.copy(
+                            plannedOrdinal = index * profile.repeats + repeat + 1,
+                            repeatOrdinal = repeat + 1,
+                            deadlineMs = deadlineMs,
+                        ).also { onProbe(it) }
                     }
                 }
             }.awaitAll().flatten()
@@ -71,8 +77,9 @@ internal class ResearchProbeClient(
         var socksReply: Int? = null
         var tls: SSLSocket? = null
         fun elapsed() = now() - started
-        fun fail(reason: ProbeFailure, code: Int? = null) =
-            ResearchProbe(resource.url, resource.category, elapsed(), false, code, reason, bytes, pathStage, socksReply)
+        fun fail(reason: ProbeFailure, code: Int? = null, detail: String? = null) =
+            ResearchProbe(resource.url, resource.category, elapsed(), false, code, reason, bytes, pathStage, socksReply,
+                transportDetail = detail)
         fun timeout(target: Socket) {
             val remaining = timeoutMs - elapsed()
             if (remaining <= 0) throw SocketTimeoutException()
@@ -89,7 +96,9 @@ internal class ResearchProbeClient(
             val output = socket.getOutputStream()
             val input = DataInputStream(socket.getInputStream())
             output.write(byteArrayOf(5, 1, 0))
-            if (input.readUnsignedByte() != 5 || input.readUnsignedByte() != 0) return fail(ProbeFailure.SOCKS)
+            if (input.readUnsignedByte() != 5 || input.readUnsignedByte() != 0) {
+                return fail(ProbeFailure.SOCKS, detail = "INVALID_GREETING")
+            }
             pathStage = ResearchPathStage.SOCKS_CONNECT
             val hostBytes = host.removeSurrounding("[", "]").toByteArray(Charsets.US_ASCII)
             require(hostBytes.size in 1..255)
@@ -97,16 +106,17 @@ internal class ResearchProbeClient(
             output.write(byteArrayOf(5, 1, 0, 3, hostBytes.size.toByte()) + hostBytes +
                 byteArrayOf((targetPort ushr 8).toByte(), targetPort.toByte()))
             timeout(socket)
-            if (input.readUnsignedByte() != 5) return fail(ProbeFailure.SOCKS)
+            if (input.readUnsignedByte() != 5) return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_REPLY")
             val reply = input.readUnsignedByte()
             socksReply = reply
-            if (reply != 0) return fail(if (reply == 4) ProbeFailure.DNS else ProbeFailure.CONNECT)
-            if (input.readUnsignedByte() != 0) return fail(ProbeFailure.SOCKS)
+            if (reply != 0) return fail(if (reply == 4) ProbeFailure.DNS else ProbeFailure.CONNECT,
+                detail = if (reply == 4) "DESTINATION_HOST_UNREACHABLE" else "DESTINATION_REFUSED")
+            if (input.readUnsignedByte() != 0) return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_REPLY")
             val size = when (input.readUnsignedByte()) {
                 1 -> 4
                 3 -> input.readUnsignedByte()
                 4 -> 16
-                else -> return fail(ProbeFailure.SOCKS)
+                else -> return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_ADDRESS_TYPE")
             }
             input.readFully(ByteArray(size + 2))
             val tunnel = if (https) {
@@ -167,9 +177,12 @@ internal class ResearchProbeClient(
         } catch (_: SSLException) {
             return fail(ProbeFailure.TLS)
         } catch (_: SocketTimeoutException) {
-            return fail(if (stage == ProbeFailure.SOCKS) ProbeFailure.SOCKS else ProbeFailure.TIMEOUT)
+            return fail(if (stage == ProbeFailure.SOCKS) ProbeFailure.SOCKS else ProbeFailure.TIMEOUT,
+                detail = "SOCKET_TIMEOUT")
+        } catch (_: EOFException) {
+            return fail(stage, detail = "UNEXPECTED_EOF")
         } catch (_: IOException) {
-            return fail(stage)
+            return fail(stage, detail = "IO_ERROR")
         } finally {
             try { tls?.close() } catch (_: IOException) { } catch (_: RuntimeException) { }
         }

@@ -26,7 +26,23 @@ internal data class DiagnosticSnapshot(val network: String, val mode: String?, v
 
 @Keep
 internal data class DiagnosticProbe(val probeId: String, val stage: String?, val socksCode: Int?,
-    val elapsedMs: Long?, val responseCode: Int?, val outcome: String)
+    val elapsedMs: Long?, val responseCode: Int?, val outcome: String, val resourceId: String? = null,
+    val plannedOrdinal: Int? = null, val completionOrdinal: Int? = null, val repeatOrdinal: Int? = null,
+    val deadlineMs: Int? = null, val transportDetail: String? = null)
+
+@Keep
+internal data class DiagnosticFrame(val symbol: String, val line: Int?)
+
+@Keep
+internal data class DiagnosticCause(val type: String, val frames: List<DiagnosticFrame>, val omittedFrames: Int)
+
+internal fun Throwable.diagnosticCauses(): List<DiagnosticCause> = generateSequence(this) { it.cause }
+    .take(4).map { cause ->
+        val frames = cause.stackTrace
+        DiagnosticCause(cause.javaClass.name, frames.take(24).map {
+            DiagnosticFrame("${it.className}.${it.methodName}", it.lineNumber.takeIf { number -> number > 0 })
+        }, (frames.size - 24).coerceAtLeast(0))
+    }.toList()
 
 @Keep
 internal data class DiagnosticDetails(
@@ -39,6 +55,7 @@ internal data class DiagnosticDetails(
     val checkpointSaved: Boolean? = null, val workerStopped: Boolean? = null,
     val exceptionType: String? = null, val exceptionData: String? = null,
     val probes: List<DiagnosticProbe>? = null, val omittedProbeRecords: Int? = null,
+    val causes: List<DiagnosticCause>? = null,
 )
 
 @Keep
@@ -100,10 +117,11 @@ internal class DiagnosticSessions(
         return initial
     }
 
-    @Synchronized fun close(id: String, reason: String = "FINISHED"): DiagnosticSession? {
+    @Synchronized fun close(id: String, reason: String = "FINISHED", endResearchRunning: Boolean? = null): DiagnosticSession? {
         val session = read(id) ?: return null
         if (session.closedAt != null || session.ownerSegment != owner) return session
-        val updated = session.copy(closedAt = benchmarkUtc(wall()), endSnapshot = operationState())
+        val end = operationState().let { if (endResearchRunning == null) it else it.copy(researchRunning = endResearchRunning) }
+        val updated = session.copy(closedAt = benchmarkUtc(wall()), endSnapshot = end)
             .add(DiagnosticCategory.GENERAL, DiagnosticKind.CLOSED, DiagnosticDetails(reason = safe(reason)))
         save(updated)
         return updated
@@ -119,10 +137,16 @@ internal class DiagnosticSessions(
             stageCounts = details.stageCounts?.filterKeys { safe(it) != null }?.entries?.take(24)?.associate { it.toPair() },
             replyCodes = details.replyCodes?.filterKeys { it in 0..255 }?.entries?.take(32)?.associate { it.toPair() },
             exceptionType = safe(details.exceptionType), exceptionData = safe(details.exceptionData),
+            causes = details.causes?.take(4)?.mapNotNull { cause ->
+                val type = cause.type.takeIf(::safeSymbol) ?: return@mapNotNull null
+                val frames = cause.frames.take(24).filter { safeSymbol(it.symbol) }
+                cause.copy(type = type, frames = frames, omittedFrames = cause.omittedFrames + cause.frames.size - frames.size)
+            },
             probes = details.probes?.take(24)?.mapNotNull { probe ->
                 val probeId = safe(probe.probeId) ?: return@mapNotNull null
                 probe.copy(probeId = probeId, stage = safe(probe.stage),
-                    outcome = safe(probe.outcome) ?: "UNKNOWN")
+                    outcome = safe(probe.outcome) ?: "UNKNOWN", resourceId = safe(probe.resourceId),
+                    transportDetail = safe(probe.transportDetail))
             },
         )
         save(session.add(category, kind, sanitized))
@@ -132,6 +156,18 @@ internal class DiagnosticSessions(
     @Synchronized fun history(): List<DiagnosticSession> =
         directory.listFiles().orEmpty().filter { it.extension == "json" }.mapNotNull { read(it.nameWithoutExtension) }
             .sortedByDescending(DiagnosticSession::openedAt)
+
+    @Synchronized fun recentForExport(limit: Int, byteLimit: Long): Pair<List<DiagnosticSession>, Int> {
+        val files = directory.listFiles().orEmpty().filter { it.extension == "json" }
+        var remaining = byteLimit
+        val rows = files.sortedByDescending(File::lastModified).take(limit).mapNotNull {
+            val bytes = it.length()
+            if (bytes !in 1..remaining) return@mapNotNull null
+            remaining -= bytes
+            read(it.nameWithoutExtension)
+        }
+        return rows to files.size - rows.size
+    }
 
     @Synchronized fun read(id: String): DiagnosticSession? {
         if (!isId(id)) return null
@@ -186,6 +222,7 @@ internal class DiagnosticSessions(
 
     private fun isId(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
     private fun safe(value: String?) = value?.takeIf { it.length in 1..128 && code.matches(it) }
+    private fun safeSymbol(value: String) = value.length in 1..240 && symbol.matches(value)
 
     companion object {
         private const val EVENT_LIMIT = 400
@@ -193,5 +230,6 @@ internal class DiagnosticSessions(
         private val boundaryEvents = setOf(DiagnosticKind.OPENED, DiagnosticKind.CLOSED, DiagnosticKind.TERMINAL,
             DiagnosticKind.CLEARED, DiagnosticKind.DEPENDENCY_UNAVAILABLE)
         private val code = Regex("[A-Za-z0-9][A-Za-z0-9_-]*")
+        private val symbol = Regex("[A-Za-z0-9_.$<>-]+")
     }
 }

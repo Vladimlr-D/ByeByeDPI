@@ -27,6 +27,8 @@ import io.github.romanvht.byedpi.lab.*
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.ui.R2Ui
 import io.github.romanvht.byedpi.ui.TestProfileManager
+import io.github.romanvht.byedpi.ui.mergeStrategyDraft
+import io.github.romanvht.byedpi.ui.showStrategyPicker
 import io.github.romanvht.byedpi.utility.DomainListUtils
 import io.github.romanvht.byedpi.utility.getCmdArgs
 import io.github.romanvht.byedpi.utility.getPreferences
@@ -89,7 +91,15 @@ class TestActivity : BaseActivity() {
         start = button(R.string.test_start, ::startOrStop).apply { id = R.id.startStopButton }
         ui.add(panel, start)
         val inputCard = ui.panel()
-        ui.add(inputCard, ui.label(getText(R.string.r3_manual_commands), bold = true))
+        ui.add(inputCard, ui.row().apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(ui.label(getText(R.string.r3_manual_commands), bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(button(R.string.r8_picker_title) {
+                showStrategyPicker(this@TestActivity, multiple = true) { selected, replace ->
+                    commands.setText(mergeStrategyDraft(commands.text.toString(), selected, replace))
+                }
+            })
+        })
         commands = AppCompatEditText(this).apply {
             minLines = 3
             maxLines = 8
@@ -202,20 +212,7 @@ class TestActivity : BaseActivity() {
 
     private fun requestedCommands() = commands.text?.toString().orEmpty().lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
 
-    private fun selectedResources() = lists.filter { it.id in picked }.flatMap { list ->
-        val unsupported = unsupportedHttpControls(list)
-        list.domains.mapIndexedNotNull { index, value ->
-            if (value in unsupported) return@mapIndexedNotNull null
-            val resource = ResourceList.parse(value, ResourceKind.HTTP).entries.singleOrNull() ?: return@mapIndexedNotNull null
-            val url = if (resource.startsWith("http://") || resource.startsWith("https://")) resource else "https://$resource"
-            val category = if (list.id == "youtube_universal" && !list.isModified) when (index) {
-                in 7..10 -> "images"
-                in 11..21 -> "video"
-                else -> "core"
-            } else list.id
-            ResearchResource(url, category)
-        }
-    }.uniqueGetTargets()
+    private fun selectedResources() = lists.filter { it.id in picked }.flatMap(DomainList::researchResources).uniqueGetTargets()
 
     private fun updatePlan() {
         val count = selectedResources().size
@@ -257,7 +254,8 @@ class TestActivity : BaseActivity() {
         val plan = ResearchPlan(false, "", 0, resources, selected.map(DomainList::name), profile, 100,
             1_800, (count * 2).coerceAtMost(12_000).toInt(), network.label, network.handle,
             emptyList(), DomainListUtils.hostListReferences(lists), profile.sni,
-            context = ResearchContext(null, null, null, network.carrierCode, selected.map(DomainList::id)),
+            context = ResearchContext(null, null, null, network.carrierCode, selected.map(DomainList::id),
+                YOUTUBE_CATALOG_VERSION.takeIf { selected.any { list -> list.id == "youtube_universal" && list.isBuiltIn && !list.isModified } }),
             manualCommands = input)
         val report = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(), plan)
         if (!TestService.startResearch(this, report)) toast(R.string.ne_trial_busy)
@@ -299,6 +297,8 @@ class TestActivity : BaseActivity() {
             ui.add(card, ui.label(row.command, 13, bold = true).apply { typeface = Typeface.MONOSPACE })
             ui.add(card, ui.label(getString(R.string.r3_manual_results, row.total, expected, row.successes), 13), 5)
             val assessment = report.assessment(row)
+            if (assessment.optionalServiceProbes > 0) ui.add(card, ui.label(getString(R.string.r8_morphe_optional_probes,
+                assessment.successfulOptionalServiceProbes, assessment.optionalServiceProbes), 12, R.color.lab_muted), 2)
             if (assessment.validity == MeasurementValidity.VALID) {
                 val stability = assessment.stability?.let(::localizedResearchPercent).orEmpty()
                 val availability = assessment.availability?.let(::localizedResearchPercent).orEmpty()

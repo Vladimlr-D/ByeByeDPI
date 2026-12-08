@@ -67,6 +67,20 @@ internal fun localizedResearchPercent(percent: Double): String = java.text.Numbe
 /** An absent object identifies pre-R4 plans and preserves their saved limits. */
 internal data class ResearchStopRules(val stabilityTenths: Int?, val timeSeconds: Int?)
 
+internal data class ResearchWorkerPolicy(val fixed: Boolean, val requested: Int) {
+    val admitted: Int get() = 1
+    val blocked: Boolean get() = requested !in levels || fixed && requested > admitted
+
+    companion object {
+        val levels = listOf(1, 2, 4, 8)
+
+        fun fromPreference(value: String?): ResearchWorkerPolicy {
+            val requested = value?.substringAfter('-')?.toIntOrNull()?.takeIf { it in levels } ?: 1
+            return ResearchWorkerPolicy(value?.startsWith("manual-") == true, requested)
+        }
+    }
+}
+
 internal data class ResearchPlan(
     val improve: Boolean,
     val baseline: String,
@@ -87,6 +101,7 @@ internal data class ResearchPlan(
     val manualCommands: List<String>? = null,
     val priorCommands: List<String>? = null,
     val stopRules: ResearchStopRules? = null,
+    val workerPolicy: ResearchWorkerPolicy? = null,
 ) {
     val targetStability: Double? get() =
         if (stopRules == null) targetPercent.toDouble() else stopRules.stabilityTenths?.div(10.0)
@@ -99,6 +114,7 @@ internal data class ResearchContext(
     val networkProfileName: String?,
     val carrierCode: String?,
     val selectedListIds: List<String>,
+    val youtubeCatalogVersion: Int? = null,
 )
 
 internal data class ResearchProbe(
@@ -111,6 +127,10 @@ internal data class ResearchProbe(
     val bytes: Int = 0,
     val pathStage: ResearchPathStage? = null,
     val socksReplyCode: Int? = null,
+    val plannedOrdinal: Int? = null,
+    val repeatOrdinal: Int? = null,
+    val deadlineMs: Int? = null,
+    val transportDetail: String? = null,
 )
 
 internal data class ResearchMeasurement(
@@ -129,8 +149,10 @@ internal data class ResearchMeasurement(
     val total: Int get() = probes.size
     val score: Double get() = if (total == 0) 0.0 else successes * 100.0 / total
     // Each category must meet the selected contractual target in both independent validations.
-    fun meets(goal: Int): Boolean = total > 0 && probes.groupBy { it.category }.values.all { group ->
-        group.count { it.success } * 100L >= goal.toLong() * group.size
+    fun meets(goal: Int): Boolean = scoredProbes().groupBy { it.category }.values.let { groups ->
+        groups.isNotEmpty() && groups.all { group ->
+            group.count { it.success } * 100L >= goal.toLong() * group.size
+        }
     }
     val completeResourceStability: Double? get() = assessment().stability
 
@@ -184,8 +206,8 @@ internal data class ResearchReport(
         if (result.profile != baseline.profile || result.generation != baseline.generation ||
             resultScore - baselineScore < 0.5
         ) return false
-        val originals = baseline.probes.groupBy(ResearchProbe::category)
-        val candidates = result.probes.groupBy(ResearchProbe::category)
+        val originals = baseline.scoredProbes().groupBy(ResearchProbe::category)
+        val candidates = result.scoredProbes().groupBy(ResearchProbe::category)
         return originals.keys == candidates.keys && originals.all { (category, before) ->
             val after = candidates.getValue(category)
             after.size == before.size && after.count(ResearchProbe::success) >= before.count(ResearchProbe::success)

@@ -22,6 +22,8 @@ import io.github.romanvht.byedpi.lab.ResearchPlan
 import io.github.romanvht.byedpi.lab.ResearchPreferences
 import io.github.romanvht.byedpi.lab.ResearchReport
 import io.github.romanvht.byedpi.lab.ResearchStore
+import io.github.romanvht.byedpi.lab.researchResources
+import io.github.romanvht.byedpi.ui.mergeStrategyDraft
 import io.github.romanvht.byedpi.services.TestService
 import com.google.gson.Gson
 import kotlinx.coroutines.runBlocking
@@ -168,9 +170,9 @@ class AndroidAuditFlowsTest {
         assertEquals("dark", settings.migrateTheme(app))
         util.syncLists(app)
         val factory = util.catalog(util.getLists(app))
-        assertEquals(setOf(22, 19, 10, 8), factory.map { it.domains.size }.toSet())
+        assertEquals(setOf(29, 19, 10, 8), factory.map { it.domains.size }.toSet())
         assertEquals(6, factory.size)
-        assertEquals(79, factory.sumOf { it.domains.size })
+        assertEquals(86, factory.sumOf { it.domains.size })
         assertEquals(listOf("system", "light", "dark"), app.resources.getStringArray(R.array.themes_entries).toList())
         assertEquals(3, app.resources.getStringArray(R.array.themes).size)
         assertTrue(app.getString(R.string.r2_diag_jitter, 1.25).contains(Regex("1[,.]3")))
@@ -234,9 +236,17 @@ class AndroidAuditFlowsTest {
         val factory = before.filter { it.id in catalog.factoryNames }
         assertEquals(catalog.factoryNames.values.toSet(), factory.map { it.name }.toSet())
         val youtube = factory.single { it.id == "youtube_universal" }
+        val publishedAdditions = listOf("yt4.ggpht.com", "oauth2.googleapis.com", "returnyoutubedislikeapi.com",
+            "sponsor.ajay.app", "dearrow-thumb.ajay.app", "raw.githubusercontent.com", "api.aisloplist.com")
+        assertEquals(publishedAdditions, youtube.domains.takeLast(7))
+        assertEquals(29, youtube.domains.toSet().size)
+        val targets = youtube.researchResources()
+        assertEquals(87, targets.size * ResearchProfile.balanced.repeats)
+        assertEquals(mapOf("core" to 7, "images" to 5, "video" to 11, "morphe-extra" to 4, "morphe-support" to 2),
+            targets.groupingBy { it.category }.eachCount())
         val export = before.map {
             when (it.id) {
-                youtube.id -> it.copy(name = "YouTube Universal")
+                youtube.id -> it.copy(name = "YouTube Universal", domains = it.domains.dropLast(7))
                 "telegram_universal" -> it.copy(name = "My Telegram", isModified = true)
                 else -> it
             }
@@ -341,6 +351,35 @@ class AndroidAuditFlowsTest {
             assertEquals(AppStatus.Halted, appStatus.first)
             assertNotNull(text(activity.getString(R.string.r5_library_selected)))
             assertNull(shadowOf(activity).nextStartedActivity)
+        }
+    }
+
+    @Test fun quickPickerAddsFromLibraryAndLeavesWorkingStrategyUntouched() {
+        val context = RuntimeEnvironment.getApplication()
+        val library = HistoryUtils(context)
+        assertTrue(library.saveFolder(null, "Video", null))
+        val folder = library.readFolders().single { it.name == "Video" }
+        val chosen = "-s1 -A h,t"
+        library.storeStrategy(folder.id, "Test preset", null, chosen, null)
+        assertEquals("  -s3\n$chosen", mergeStrategyDraft("  -s3\n", listOf(chosen, chosen), false))
+        assertEquals(chosen, mergeStrategyDraft("-s3", listOf(chosen, chosen), true))
+        val selected = library.selectedCommand()
+        Robolectric.buildActivity(TestActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val button = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                .first { it.text.toString() == activity.getString(R.string.r8_picker_title) }
+            assertTrue(button.performClick())
+            val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+            val list = descendants(checkNotNull(dialog.window).decorView).filterIsInstance<android.widget.ListView>()
+                .first { it.adapter != null }
+            val index = (0 until list.count).single { list.adapter.getItem(it).toString().contains("Test preset") }
+            assertTrue(list.performItemClick(View(activity), index, list.adapter.getItemId(index)))
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            val commands = descendants(activity.window.decorView).filterIsInstance<EditText>().first()
+            assertEquals(chosen, commands.text.toString().lineSequence().last())
+            assertFalse(TestService.isRunning)
+            assertEquals(selected, library.selectedCommand())
         }
     }
 

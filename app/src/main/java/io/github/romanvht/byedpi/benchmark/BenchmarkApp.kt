@@ -69,9 +69,17 @@ internal class BenchmarkApp(private val app: Application) {
 
     fun useBuiltIn(profile: String) = load { BenchmarkRegistry.builtIn(profile, ::asset) }
 
+    fun useFactory(entry: FactoryBenchmark) {
+        val name = entry.asset ?: return
+        load { BenchmarkScenarioCodec.decode(asset(name)).copy(locallyBuilt = true) }
+    }
+
+    suspend fun savedScenarios() = disk.savedScenarios()
+    fun useSaved(scenario: ImportedBenchmark) = load { scenario }
+
     fun import(uri: Uri) = load {
         val input = app.contentResolver.openInputStream(uri) ?: throw ScenarioRejected("FILE_UNAVAILABLE")
-        BenchmarkScenarioCodec.decode(input)
+        BenchmarkScenarioCodec.decode(input).also { disk.saveScenario(it) }
     }
 
     fun restoreScenario(report: BenchmarkSnapshot) {
@@ -102,7 +110,7 @@ internal class BenchmarkApp(private val app: Application) {
         BenchmarkCoverage(inherited.size, linked.size, witnessed.size)
     }
 
-    private fun load(load: () -> ImportedBenchmark) {
+    private fun load(load: suspend () -> ImportedBenchmark) {
         if (state.value.running) return
         importing?.cancel()
         importing = scope.launch {

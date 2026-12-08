@@ -85,6 +85,7 @@ class TestService : Service() {
         }
 
         internal fun startResearch(context: Context, report: ResearchReport): Boolean {
+            if (report.plan.workerPolicy?.blocked == true) return false
             if (isRunning || researchNetwork(context)?.matches(report.plan) != true) return false
             mutableResearch.value = ResearchStatus(report = report, running = true)
             return try {
@@ -399,6 +400,7 @@ class TestService : Service() {
                     .onFailure { Log.w(TAG, "Research session journal unavailable", it) }.getOrNull()
             }
             val diagnosticContext = UUID.randomUUID().toString()
+            val resourceIds = initial.plan.resources.associate { it.url to UUID.randomUUID().toString() }
             suspend fun recordDiagnostic(kind: DiagnosticKind, category: DiagnosticCategory, details: DiagnosticDetails) {
                 val id = diagnosticId ?: return
                 withContext(Dispatchers.IO + NonCancellable) {
@@ -459,10 +461,15 @@ class TestService : Service() {
                     fun probeEvidence(): Pair<List<DiagnosticProbe>, Int> {
                         val indexed = observedProbes.withIndex()
                         val selected = if (observedProbes.size <= 24) indexed.toList()
-                            else indexed.filter { it.value.failure == ProbeFailure.SOCKS }.take(24)
+                            else indexed.sortedByDescending { it.value.failure == ProbeFailure.SOCKS }
+                                .take(24).sortedBy { it.index }
                         return selected.map { (index, probe) ->
-                            DiagnosticProbe("$attemptId-${index + 1}", probe.pathStage?.name, probe.socksReplyCode,
-                                probe.elapsedMs, probe.statusCode, probe.failure?.name ?: if (probe.success) "SUCCESS" else "UNKNOWN")
+                            DiagnosticProbe("$attemptId-${probe.plannedOrdinal ?: index + 1}", probe.pathStage?.name,
+                                probe.socksReplyCode, probe.elapsedMs, probe.statusCode,
+                                probe.failure?.name ?: if (probe.success) "SUCCESS" else "UNKNOWN",
+                                resourceId = resourceIds[probe.url], plannedOrdinal = probe.plannedOrdinal,
+                                completionOrdinal = index + 1, repeatOrdinal = probe.repeatOrdinal,
+                                deadlineMs = probe.deadlineMs, transportDetail = probe.transportDetail)
                         } to (observedProbes.size - selected.size)
                     }
                     var terminalStage = ResearchPathStage.WORKER_START
@@ -530,18 +537,18 @@ class TestService : Service() {
                         if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                         val fault = transportIssue(probes, planned)
                         if (fault != null) throw ResearchBatchFault(fault)
-                        if (preflight && probes.none { row ->
-                                row.socksReplyCode == 0 && row.pathStage in setOf(ResearchPathStage.DESTINATION_TLS, ResearchPathStage.DESTINATION_HTTP)
-                            }) {
+                        if (preflight && phase == ResearchPhase.CONTROL && probes.none { it.success && it.socksReplyCode == 0 }) {
                             throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.SOCKS_CONNECT,
                                 "EXTERNAL_CONTROL_UNAVAILABLE", probes.size, 0, planned, retryable = false,
                                 replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount()))
                         }
+                        val (records, omitted) = if (phase == ResearchPhase.CONTROL) probeEvidence() else emptyList<DiagnosticProbe>() to probes.size
                         recordDiagnostic(DiagnosticKind.BATCH, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                             completed = probes.size, successful = probes.count(ResearchProbe::success), invalid = 0,
                             valid = probes.size, decision = "BATCH_ACCEPTED",
                             stageCounts = probes.groupingBy { it.pathStage?.name ?: "UNKNOWN" }.eachCount(),
-                            replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount()))
+                            replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount(),
+                            probes = records, omittedProbeRecords = omitted))
                         measurable = true
                         ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
                             probes, argv.joinToString(" "), applied.processId)
@@ -567,7 +574,9 @@ class TestService : Service() {
                         recordDiagnostic(DiagnosticKind.TERMINAL,
                             if (error is CancellationException || error is NetworkChanged) DiagnosticCategory.ENGINE else DiagnosticCategory.EXCEPTION,
                             details.copy(pid = pid, stage = terminalStage.name, reason = reason, completed = observed,
-                                probes = records, omittedProbeRecords = omitted, exceptionType = error.javaClass.simpleName, exceptionData = "MESSAGE_WITHHELD_PRIVACY", decision = "STOP_RESEARCH"))
+                                probes = records, omittedProbeRecords = omitted, exceptionType = error.javaClass.simpleName,
+                                exceptionData = "MESSAGE_WITHHELD_PRIVACY", decision = "STOP_RESEARCH",
+                                causes = error.diagnosticCauses().takeUnless { error is CancellationException || error is NetworkChanged }))
                         throw error
                     } finally {
                         val stopped = stopEngine()
@@ -616,7 +625,7 @@ class TestService : Service() {
                         DiagnosticDetails(decision = outcome.name, checkpointSaved = persisted, workerStopped = stoppedCleanly,
                             completed = report.probesUsed))
                     diagnosticId?.let { id ->
-                        withContext(Dispatchers.IO) { runCatching { diagnostics.close(id, outcome.name) } }
+                        withContext(Dispatchers.IO) { runCatching { diagnostics.close(id, outcome.name, endResearchRunning = false) } }
                     }
                     mutableResearch.value = ResearchStatus(report = report,
                         resetting = research.value.resetting, stopConfirmed = stoppedCleanly)
