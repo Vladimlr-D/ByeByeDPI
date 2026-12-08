@@ -9,6 +9,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.file.Files
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -26,14 +28,7 @@ class DiagnosticSessionsTest {
         val session = journal.begin(DiagnosticOrigin.RESEARCH, "research-run")
         val file = folder.root.resolve("${session.sessionId}.json")
         val limit = 2 * 1024 * 1024
-        val priorCheckpoint = session.events.single().copy(eventId = "${session.sessionId}-2",
-            seq = 2, kind = DiagnosticKind.CHECKPOINT, details = DiagnosticDetails(decision = "PAUSED"))
-        val routine = priorCheckpoint.copy(eventId = "${session.sessionId}-3", seq = 3, kind = DiagnosticKind.BATCH)
-        val padded = session.copy(events = session.events + listOf(priorCheckpoint, routine), nextSeq = 4)
-        val base = benchmarkJson.toJson(padded)
-        val payload = "x".repeat(limit - base.length - 32)
-        file.writeText(benchmarkJson.toJson(padded.copy(
-            events = padded.events.dropLast(1) + routine.copy(details = routine.details.copy(exceptionData = payload)))))
+        file.writeText(saturatedSession(session, limit))
         assertTrue(file.length() in (limit - 64)..limit)
         assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
             DiagnosticDetails(decision = "STOPPED", checkpointSaved = true, workerStopped = true)))
@@ -46,6 +41,51 @@ class DiagnosticSessionsTest {
             .map { it.details.decision })
         assertNotNull(journal.read(session.sessionId)?.closedAt)
         assertTrue(file.length() < limit)
+    }
+
+    @Test fun recordsHostJournalAndExportTimingsAtOrdinaryAndSaturatedSizes() {
+        val output = File("build/r9-diagnostic-evidence").apply { mkdirs() }
+        val directory = Files.createTempDirectory(output.toPath(), "journal-").toFile()
+        try {
+            val capture = DiagnosticSnapshot("none", null, false, false)
+            val journal = DiagnosticSessions(directory, currentBuild, { now }, { ++now }, { capture })
+            val session = journal.begin(DiagnosticOrigin.RESEARCH)
+            val journalFile = directory.resolve("${session.sessionId}.json")
+            val ordinary = journalFile.readText()
+            val saturated = saturatedSession(session, 2 * 1024 * 1024)
+            val samples = listOf("ordinary" to ordinary, "byte-limit" to saturated).associate { (condition, seed) ->
+                condition to (0..7).mapNotNull { trial ->
+                    journalFile.writeText(seed)
+                    val startExport = System.nanoTime()
+                    val packed = archive(journal.recentForExport(1, 3 * 1024 * 1024L).rows, emptyList())
+                    val exportNs = System.nanoTime() - startExport
+                    val startWrite = System.nanoTime()
+                    assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+                        DiagnosticDetails(decision = "STOPPED", checkpointSaved = true)))
+                    val writeNs = System.nanoTime() - startWrite
+                    val saved = checkNotNull(journal.read(session.sessionId))
+                    assertEquals(condition == "byte-limit", saved.byteLimitOmissions > 0)
+                    if (trial == 0) null else mapOf("writeNs" to writeNs, "exportNs" to exportNs,
+                        "remainingEvents" to saved.events.size, "archiveBytes" to packed.size)
+                }
+            }
+            output.resolve("journal-overhead-host.json").writeText(benchmarkJson.toJson(mapOf(
+                "scope" to "HOST_JVM_SYNTHETIC_JOURNAL", "warmupPerCondition" to 1,
+                "fileSystem" to Files.getFileStore(directory.toPath()).type(), "samples" to samples)))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun saturatedSession(session: DiagnosticSession, limit: Int): String {
+        val priorCheckpoint = session.events.single().copy(eventId = "${session.sessionId}-2",
+            seq = 2, kind = DiagnosticKind.CHECKPOINT, details = DiagnosticDetails(decision = "PAUSED"))
+        val routine = priorCheckpoint.copy(eventId = "${session.sessionId}-3", seq = 3, kind = DiagnosticKind.BATCH)
+        val padded = session.copy(events = session.events + listOf(priorCheckpoint, routine), nextSeq = 4)
+        val base = benchmarkJson.toJson(padded)
+        val payload = "x".repeat(limit - base.length - 32)
+        return benchmarkJson.toJson(padded.copy(
+            events = padded.events.dropLast(1) + routine.copy(details = routine.details.copy(exceptionData = payload))))
     }
 
     @Test fun rollingAppSessionKeepsConcurrentOperationsWithTheirOwnBuildAndId() {
@@ -65,6 +105,28 @@ class DiagnosticSessionsTest {
         assertEquals(1831, later.current().build.versionCode)
         assertEquals(1830, later.read(fresh.sessionId)!!.build.versionCode)
         assertEquals("BUILD_CHANGED", later.read(fresh.sessionId)!!.events.last().details.reason)
+    }
+
+    @Test fun archiveKeepsOlderBuildsSeparateFromUnattributedLegacyEvidence() {
+        val original = store().current()
+        val latestBuild = currentBuild.copy(versionCode = 1831)
+        val replacement = store(latestBuild, "restarted")
+        val latest = replacement.current()
+        val bytes = ByteArrayOutputStream()
+        val legacyMarker = "LEGACY_TEST_MARKER"
+        FullDiagnostics.write(bytes, latestBuild, latest.startSnapshot, ResearchStatus(), replacement.history(),
+            0, 1000, 100, 2048, 4096, safeLegacyJournal = legacyMarker)
+        val files = unzip(bytes.toByteArray())
+        val timeline = files.getValue("timeline.jsonl").decodeToString()
+        val events = timeline.lineSequence().filter(String::isNotBlank).map { JsonParser.parseString(it).asJsonObject }
+            .associate { it.getAsJsonObject("event").let { event ->
+                event.get("eventId").asString to event.getAsJsonObject("build").get("versionCode").asInt
+            } }
+        assertEquals(1830, events.getValue("${original.sessionId}-1"))
+        assertEquals(1831, events.getValue("${latest.sessionId}-1"))
+        assertFalse(timeline.contains(legacyMarker))
+        assertEquals("status=UNATTRIBUTED_HISTORICAL_BUFFER\n$legacyMarker",
+            files.getValue("reliability/legacy-journal.txt").decodeToString())
     }
 
     @Test fun stalePreviewCannotClearNewEventsAndOperationalEvidenceIsProtected() {
@@ -229,6 +291,9 @@ class DiagnosticSessionsTest {
         val records = store()
         val session = records.current()
         assertTrue(records.append(session.sessionId, DiagnosticCategory.GENERAL, DiagnosticKind.USER_MARKER, DiagnosticDetails()))
+        val oldArchive = archive(listOf(checkNotNull(records.read(session.sessionId))), emptyList())
+        val oldRecord = "${session.sessionId}-2"
+        assertTrue(unzip(oldArchive).getValue("timeline.jsonl").decodeToString().contains(oldRecord))
         assertTrue(records.clear(session.sessionId, setOf(DiagnosticCategory.GENERAL), 3))
         folder.root.resolve("${UUID.randomUUID()}.json").writeText("broken")
         val selected = records.recentForExport(12, 100000)
@@ -243,6 +308,9 @@ class DiagnosticSessionsTest {
         assertEquals(1, item.get("missingSequenceSlots").asInt)
         assertEquals(1, item.get("userClearsInRetainedEvents").asInt)
         assertEquals(0, item.get("unattributedSequenceSlots").asInt)
+        assertFalse(entries.getValue("timeline.jsonl").decodeToString().contains(oldRecord))
+        assertTrue(unzip(oldArchive).getValue("timeline.jsonl").decodeToString().contains(oldRecord))
+        assertTrue(DiagnosticArchiveBaseline.read(oldArchive.inputStream()).reportId.isNotBlank())
         assertTrue(DiagnosticArchiveBaseline.read(bytes.toByteArray().inputStream()).reportId.isNotBlank())
     }
 

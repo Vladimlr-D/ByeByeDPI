@@ -19,6 +19,22 @@ class AdaptiveKnowledgeTest {
         }
     }
 
+    @Test fun rejectsOversizeUnsupportedAndExecutableFieldsBeforeImport() {
+        val source = KnowledgePackageCodec.encode(listOf(observation())).decodeToString()
+        val unknownVersion = source.replaceFirst("\"schema\":1", "\"schema\":2")
+        assertThrows(IllegalArgumentException::class.java) { KnowledgePackageCodec.decode(unknownVersion.byteInputStream()) }
+        val blockedField = source.replaceFirst("{", "{\"path\":\"../../adaptive-memory-v1.db\",")
+        assertThrows(IllegalArgumentException::class.java) { KnowledgePackageCodec.decode(blockedField.byteInputStream()) }
+        val envelope = JsonParser.parseString(source).asJsonObject
+        val executable = envelope.get("payload").asString.replaceFirst("{", "{\"command\":\"ignored\",")
+        envelope.addProperty("sha256", knowledgeDigest(executable))
+        envelope.addProperty("payload", executable)
+        assertThrows(IllegalArgumentException::class.java) { KnowledgePackageCodec.decode(envelope.toString().byteInputStream()) }
+        assertThrows(IllegalArgumentException::class.java) {
+            KnowledgePackageCodec.decode(ByteArray(KnowledgePackageCodec.MAX_BYTES + 1).inputStream())
+        }
+    }
+
     @Test fun packageRoundTripsOnlyStructuredEvidence() {
         val observation = observation()
         val exported = KnowledgePackageCodec.encode(listOf(observation))
