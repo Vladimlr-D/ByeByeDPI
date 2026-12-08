@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "r6-morphe-owner-observation-v1",
+  "revision": 1,
+  "name": "Morphe · 4K и превью",
+  "profile": "custom",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 300,
+    "maxProbes": 0,
+    "maxTrafficBytes": 0,
+    "maxReportBytes": 1048576
+  },
+  "steps": [
+    {
+      "id": "morphe",
+      "action": "manual.morphe_observe",
+      "actionVersion": 1,
+      "params": {"durationSeconds": 180, "collectMonitor": false},
+      "timeoutSeconds": 240,
+      "dependsOn": []
+    }
+  ],
+  "report": {"rawMeasurements": true, "metrics": true, "logs": true, "exceptions": false, "screenshots": false}
+}

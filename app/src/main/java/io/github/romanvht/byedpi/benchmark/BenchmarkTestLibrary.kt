@@ -10,6 +10,7 @@ import java.io.InputStream
 internal class BenchmarkTestLibrary(
     private val asset: (String) -> InputStream,
     private val verifyListener: suspend () -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
+    private val observeMorphe: suspend (BenchmarkStep) -> Observation = { throw BenchmarkBlocked("USER_OBSERVATION_REQUIRED") },
     private val verifyMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
 ) {
     suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox): Observation =
@@ -22,6 +23,7 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.MEMORY -> verifyMemory(sandbox)
             BenchmarkCapability.DNS -> dns()
             BenchmarkCapability.PARSER -> parser()
+            BenchmarkCapability.MORPHE -> observeMorphe(step)
             else -> throw BenchmarkBlocked(capability.reason ?: "HANDLER_UNAVAILABLE")
         }
 

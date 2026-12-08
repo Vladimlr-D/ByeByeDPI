@@ -78,14 +78,17 @@ internal enum class BenchmarkCapability(
         mapOf("profileId" to BenchmarkParam.Choice(listOf("selected-strategy")), "durationSeconds" to BenchmarkParam.Number(1..900)),
         reason = "ISOLATED_MONITOR_ADAPTER_UNAVAILABLE", prerequisites = listOf("verified-active-vpn"), timeoutLimit = 3600),
     MORPHE("manual.morphe_observe", EvidenceLevel.MANUAL, SafetyClass.MANUAL,
-        emptyList(), listOf("R5-SCORE-CONTROL"),
+        listOf("manual.morphe.user-observation.v1"), listOf("R6-SCORE-02", "R5-SCORE-CONTROL"),
         mapOf("durationSeconds" to BenchmarkParam.Number(1..900), "collectMonitor" to BenchmarkParam.Flag),
-        reason = "PHYSICAL_OPERATOR_OBSERVATION_REQUIRED", prerequisites = listOf("physical-device"), timeoutLimit = 3600),
+        prerequisites = listOf("physical-device", "user-reported-observation", "collectMonitor-true-requires-live-monitor"), timeoutLimit = 3600),
     DOQ("dns.verify_doq", EvidenceLevel.LIVE, SafetyClass.LIVE_READ_ONLY,
         emptyList(), listOf("R5-DNS-TRANSPORT"), reason = "DOQ_TRANSPORT_UNAVAILABLE", prerequisites = listOf("doq-transport"));
 
     val actionVersion = 1
     val supported get() = reason == null
+    fun unavailable(value: JsonObject): String? =
+        if (this == MORPHE && value.flag("collectMonitor")) "MANUAL_MONITOR_ADAPTER_UNAVAILABLE" else reason
+
     val probeLimit get() = if (this == LISTENER) 1 else 0
     val trafficLimit get() = if (this == LISTENER) 8192 else 0
 

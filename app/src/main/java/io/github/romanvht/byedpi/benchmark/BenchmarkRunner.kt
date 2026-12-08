@@ -193,11 +193,12 @@ internal class BenchmarkRunner(
                     return snapshot
                 }
                 val capability = checkNotNull(BenchmarkRegistry.find(step.action))
+                val unavailable = capability.unavailable(step.params)
                 val preliminary = when {
                     activeSelection != null && step.id !in activeSelection -> step.result(Verdict.SKIPPED, "NOT_SELECTED")
                     step.dependsOn.any { id -> snapshot.results.none { it.stepId == id && it.status == Verdict.PASS } } ->
                         step.result(Verdict.BLOCKED, "PREREQUISITE_NOT_PASSED")
-                    !capability.supported -> step.result(Verdict.BLOCKED, capability.reason)
+                    unavailable != null -> step.result(Verdict.BLOCKED, unavailable)
                     probeReservation + capability.probeLimit > effective.budgets.maxProbes ||
                         trafficReservation + capability.trafficLimit > effective.budgets.maxTrafficBytes ->
                         step.result(Verdict.BLOCKED, "NETWORK_BUDGET_TOO_SMALL")

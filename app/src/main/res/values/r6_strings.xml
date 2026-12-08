@@ -68,4 +68,13 @@
     <string name="r6_background_unavailable">Android не разрешил фоновый запуск. При закрытии процесса доступен частичный отчёт.</string>
     <string name="r6_coverage">Покрытие требований</string>
     <string name="r6_coverage_summary">Поддерживаемые проверки связаны с %1$d из %2$d критериев R4 и R5. В открытом результате есть доказательства по %3$d связанным критериям. Полнота каждого критерия подтверждается отдельно.</string>
+    <string name="r6_device">Устройство и сборка</string>
+    <string name="r6_manual_title">Ручная проверка Morphe</string>
+    <string name="r6_manual_instruction">Откройте Morphe вручную и проверьте воспроизведение 4K и загрузку превью. Вернитесь за %1$d с и запишите наблюдение. Сетевой монитор для этого шага не запускается.</string>
+    <string name="r6_manual_record">Записать наблюдение</string>
+    <string name="r6_manual_skip">Не удалось проверить</string>
+    <string name="r6_manual_playback">Видео воспроизводилось с выбранным качеством 4K?</string>
+    <string name="r6_manual_previews">Превью роликов загрузились?</string>
+    <string name="r6_yes">Да</string>
+    <string name="r6_no">Нет</string>
 </resources>

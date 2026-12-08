@@ -52,6 +52,9 @@ class AppBenchmarkActivity : BaseActivity() {
         val root = ui.column().apply { setBackgroundColor(ui.color(R.color.lab_background)) }
         root.addView(MaterialToolbar(this).apply {
             title = getText(R.string.r6_benchmark)
+            setTitleTextColor(ui.color(R.color.lab_text))
+            logo = getDrawable(R.drawable.netevolve_dns_mark)
+            setNavigationIconTint(ui.color(R.color.lab_accent))
             setNavigationIcon(R.drawable.ic_r2_library_back)
             navigationContentDescription = getText(R.string.r5_dns_back)
             setNavigationOnClickListener { finish() }
@@ -76,7 +79,7 @@ class AppBenchmarkActivity : BaseActivity() {
         ui.add(top, ui.row().apply {
             addView(ui.icon(R.drawable.r2_latency), LinearLayout.LayoutParams(ui.dp(32), ui.dp(32)))
             addView(ui.column().apply {
-                ui.add(this, ui.label(getText(R.string.r6_benchmark), 17, bold = true))
+                ui.add(this, ui.label(getText(R.string.r6_device), 16, bold = true))
                 ui.add(this, ui.label(getString(R.string.r6_build, BuildConfig.VERSION_CODE,
                     Build.MODEL.orEmpty(), Build.VERSION.SDK_INT), 12, R.color.lab_muted), 2)
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(8) })
@@ -105,7 +108,7 @@ class AppBenchmarkActivity : BaseActivity() {
             ui.add(source, ui.label(getString(R.string.r6_preview, profileLabels[index].let(::getString),
                 scenario.schemaVersion, scenario.steps.size), 13), 3)
             ui.add(source, ui.label(imported.hash, 11, R.color.lab_muted), 3)
-            val ready = scenario.steps.count { BenchmarkRegistry.find(it.action)?.supported == true }
+            val ready = scenario.steps.count { BenchmarkRegistry.find(it.action)?.unavailable(it.params) == null }
             ui.add(source, ui.label(getString(R.string.r6_availability, ready, scenario.steps.size - ready), 12, R.color.lab_muted), 4)
             ui.add(source, button(R.string.r6_steps) { planDetails(scenario, state.selected) })
             ui.add(source, button(R.string.r6_selection, enabled = !state.running) { selectSteps(scenario, state.selected) })
@@ -137,6 +140,12 @@ class AppBenchmarkActivity : BaseActivity() {
                 R.string.r6_resume else R.string.r6_pause, enabled = state.transition != "STOPPING") { benchmark.pauseOrResume() })
             ui.equal(this, button(R.string.r6_stop, enabled = state.transition != "STOPPING") { benchmark.stop() }, 6)
         }, 4)
+        state.manual?.let { prompt ->
+            val manual = panel(right, R.string.r6_manual_title, gap = 8)
+            ui.add(manual, ui.label(getString(R.string.r6_manual_instruction, prompt.windowSeconds), 13), 4)
+            ui.add(manual, button(R.string.r6_manual_record) { manualDialog(prompt.attemptId) })
+            ui.add(manual, button(R.string.r6_manual_skip) { benchmark.submitManual(prompt.attemptId, null, null) })
+        }
         if (report != null) {
             val done = report.results.size
             val planned = report.plan.steps.size
@@ -218,6 +227,20 @@ class AppBenchmarkActivity : BaseActivity() {
         })
     }
 
+    private fun manualDialog(attemptId: String) {
+        AlertDialog.Builder(this).setTitle(R.string.r6_manual_title).setMessage(R.string.r6_manual_playback)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.r6_yes) { _, _ -> recordPreviews(attemptId, true) }
+            .setNeutralButton(R.string.r6_no) { _, _ -> recordPreviews(attemptId, false) }.show()
+    }
+
+    private fun recordPreviews(attemptId: String, playback: Boolean) {
+        AlertDialog.Builder(this).setTitle(R.string.r6_manual_title).setMessage(R.string.r6_manual_previews)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.r6_yes) { _, _ -> benchmark.submitManual(attemptId, playback, true) }
+            .setNeutralButton(R.string.r6_no) { _, _ -> benchmark.submitManual(attemptId, playback, false) }.show()
+    }
+
     private fun chooseProfile() = AlertDialog.Builder(this).setTitle(R.string.r6_profile)
         .setItems(profileLabels.map(::getText).toTypedArray()) { _, index -> benchmark.useBuiltIn(profiles[index]) }
         .setNegativeButton(android.R.string.cancel, null).show()
@@ -253,7 +276,7 @@ class AppBenchmarkActivity : BaseActivity() {
             val dependency = step.dependsOn.joinToString().takeIf(String::isNotBlank)?.let {
                 "\n${getString(R.string.r6_depends, it)}"
             }.orEmpty()
-            val availability = known?.reason?.let { "\n${noticeText(it)}" }.orEmpty()
+            val availability = known?.unavailable(step.params)?.let { "\n${noticeText(it)}" }.orEmpty()
             val excluded = if (selected != null && step.id !in selected) "\n${getString(R.string.r6_not_selected)}" else ""
             "${step.id} · ${step.action} · ${step.timeoutSeconds}s$dependency$availability$excluded"
         }

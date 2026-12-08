@@ -63,6 +63,35 @@ class AndroidUiSnapshotTest {
     @Config(qualifiers = "ru-w1280dp-h840dp-land-mdpi")
     fun tabletLandscape() = capture("tablet-landscape", 1280, 840)
 
+    @Test
+    @Config(qualifiers = "ru-w800dp-h920dp-port-night-mdpi")
+    fun benchmarkInSystemThemeWithAnActualFixtureResult() {
+        val application = RuntimeEnvironment.getApplication()
+        application.getPreferences().edit().putString("app_theme", "system").putString("language", "ru").commit()
+        val type = io.github.romanvht.byedpi.activities.AppBenchmarkActivity::class.java
+        Robolectric.buildActivity(type).setup().use { controller ->
+            val activity = controller.get()
+            val benchmark = io.github.romanvht.byedpi.benchmark.BenchmarkApp.get(application)
+            benchmark.useBuiltIn("quick")
+            awaitBenchmark { benchmark.state.value.imported != null }
+            captureView(activity, "tablet-system-app-benchmark-preview", 800, 920)
+            benchmark.start(foreground = false)
+            awaitBenchmark { benchmark.state.value.current?.terminal == true && !benchmark.state.value.running }
+            assertEquals(3, benchmark.state.value.current?.counts()?.get("PASS"))
+            captureView(activity, "tablet-system-app-benchmark-fixture-report", 800, 920)
+        }
+    }
+
+    private fun awaitBenchmark(predicate: () -> Boolean) {
+        val deadline = System.nanoTime() + 8_000_000_000L
+        while (!predicate() && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(8)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(predicate())
+    }
+
     private fun capture(device: String, width: Int, height: Int) {
         val application = RuntimeEnvironment.getApplication()
         for (theme in listOf("light", "dark")) {

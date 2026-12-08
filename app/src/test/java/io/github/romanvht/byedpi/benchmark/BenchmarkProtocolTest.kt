@@ -195,6 +195,30 @@ class BenchmarkProtocolTest {
         assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(result)))
     }
 
+    @Test fun manualObservationIsDistinctFromUnsupportedCombinedMonitoring() = runBlocking {
+        val manual = fixture("04_Morphe_Manual.netest")
+        val facts = benchmarkJson.toJsonTree(mapOf("playback" to true, "previews" to false))
+        val expected = benchmarkJson.toJsonTree(mapOf("playback" to true, "previews" to true))
+        var prompts = 0
+        val library = BenchmarkTestLibrary(::asset, observeMorphe = {
+            prompts++
+            Observation("manual.morphe.user-observation.v1", expected, facts, facts)
+        })
+        val disk = BenchmarkDisk(folder.newFolder())
+        val result = runner(library).run(manual, build, disk, BenchmarkControl())
+        val assertion = result.results.single().assertions.single()
+        assertEquals(EvidenceLevel.MANUAL, assertion.level)
+        assertEquals(Verdict.FAIL, assertion.status)
+        val combined = manual.scenario.copy(steps = manual.scenario.steps.map { step ->
+            step.copy(params = step.params.deepCopy().apply { addProperty("collectMonitor", true) })
+        })
+        val prereq = runner(library).run(BenchmarkScenarioCodec.decode(benchmarkJson.toJson(combined).byteInputStream()),
+            build, disk, BenchmarkControl())
+        assertEquals(1, prompts)
+        assertEquals(Verdict.BLOCKED, prereq.results.single().status)
+        assertEquals("MANUAL_MONITOR_ADAPTER_UNAVAILABLE", prereq.results.single().reasonCode)
+    }
+
     private fun readArchive(bytes: ByteArray): Map<String, String> = ZipInputStream(bytes.inputStream()).use { input ->
         buildMap {
             while (true) {

@@ -15,6 +15,8 @@ import androidx.lifecycle.AndroidViewModel
 import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.lab.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +40,10 @@ internal data class BenchmarkUiState(
     val baseline: BenchmarkSnapshot? = null,
     val history: List<BenchmarkSnapshot> = emptyList(),
     val selected: Set<String>? = null,
+    val manual: BenchmarkManualPrompt? = null,
 )
+
+internal data class BenchmarkManualPrompt(val attemptId: String, val windowSeconds: Int)
 
 internal data class BenchmarkCoverage(val inherited: Int, val linked: Int, val witnessed: Int)
 
@@ -51,6 +56,7 @@ internal class BenchmarkApp(private val app: Application) {
     private var importing: Job? = null
     private var control: BenchmarkControl? = null
     private var buildCache: BenchmarkBuild? = null
+    private var manualResult: CompletableDeferred<Pair<Boolean, Boolean>?>? = null
 
     private val recovery = scope.async {
         val recovered = disk.history(reconcile = true)
@@ -133,7 +139,7 @@ internal class BenchmarkApp(private val app: Application) {
             try {
                 recovery.await()
                 val startCpu = Process.getElapsedCpuTime()
-                val runner = BenchmarkRunner(BenchmarkTestLibrary(::asset, { verifyBenchmarkListener(app) }) { sandbox -> memory(sandbox) },
+                val runner = BenchmarkRunner(BenchmarkTestLibrary(::asset, { verifyBenchmarkListener(app) }, ::observeMorphe) { sandbox -> memory(sandbox) },
                     SystemClock::elapsedRealtime, System::currentTimeMillis,
                     checkRuntime = { if (scenario.scenario.profile == "load") unsafeForLoad() else null },
                     measureResources = { resources(startCpu) },
@@ -161,6 +167,34 @@ internal class BenchmarkApp(private val app: Application) {
                 model.update { it.copy(running = false, transition = null) }
                 refresh()
             }
+        }
+    }
+
+    fun submitManual(attemptId: String, playback: Boolean?, previews: Boolean?) {
+        if (state.value.manual?.attemptId != attemptId) return
+        manualResult?.complete(if (playback != null && previews != null) playback to previews else null)
+    }
+
+    private suspend fun observeMorphe(step: BenchmarkStep): Observation {
+        val duration = step.params.int("durationSeconds", 1..900)
+        val pending = CompletableDeferred<Pair<Boolean, Boolean>?>()
+        manualResult = pending
+        val began = SystemClock.elapsedRealtime()
+        val attempt = checkNotNull(state.value.current?.activeAttempt)
+        model.update { it.copy(manual = BenchmarkManualPrompt(attempt, duration)) }
+        try {
+            val result = withTimeoutOrNull(duration * 1000L) { pending.await() }
+                ?: throw BenchmarkBlocked("USER_OBSERVATION_UNAVAILABLE")
+            val expected = mapOf("observed4KPlayback" to true, "observedPreviews" to true)
+            val actual = mapOf("observed4KPlayback" to result.first, "observedPreviews" to result.second)
+            return Observation("manual.morphe.user-observation.v1", benchmarkJson.toJsonTree(expected),
+                benchmarkJson.toJsonTree(actual), benchmarkJson.toJsonTree(mapOf("source" to "user_observation",
+                    "observationWindowSeconds" to duration, "elapsedMs" to (SystemClock.elapsedRealtime() - began),
+                    "networkTelemetryRecorded" to false, "observed4KPlayback" to result.first,
+                    "observedPreviews" to result.second)))
+        } finally {
+            manualResult = null
+            model.update { it.copy(manual = null) }
         }
     }
 
