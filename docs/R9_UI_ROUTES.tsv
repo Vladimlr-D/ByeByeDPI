@@ -12,14 +12,17 @@ ConnectionControlsActivity	LabDashboardActivity.kt:592	app/src/main/java/io/gith
 ToolsDetailsActivity	LabDashboardActivity.kt:563 · LabDashboardActivity.kt:595	app/src/main/java/io/github/romanvht/byedpi/activities/ToolsDetailsActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
 StrategyLibraryActivity	LabDashboardActivity.kt:352 · LabDashboardActivity.kt:416	app/src/main/java/io/github/romanvht/byedpi/activities/StrategyLibraryActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
 NetworkDiagnosticsActivity	LabDashboardActivity.kt:566	app/src/main/java/io/github/romanvht/byedpi/activities/NetworkDiagnosticsActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
-MainActivity	Android manifest or own intent factory	app/src/main/java/io/github/romanvht/byedpi/activities/MainActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+MainActivity	Explicit component retained by Android after update	app/src/main/java/io/github/romanvht/byedpi/activities/MainActivity.kt	Robolectric legacy redirects to existing Dashboard without auto-connect	NOT_RUN
 ToggleActivity	Android manifest or own intent factory	app/src/main/java/io/github/romanvht/byedpi/activities/ToggleActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
-SettingsActivity	LabDashboardActivity.kt:525 · LabDashboardActivity.kt:845 · LabResearchActivity.kt:232 · MainActivity.kt:202 · MainActivity.kt:214 · MainActivity.kt:224 · TestActivity.kt:194	app/src/main/java/io/github/romanvht/byedpi/activities/SettingsActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
-FileActivity	MainActivity.kt:284 · SettingsActivity.kt:203	app/src/main/java/io/github/romanvht/byedpi/activities/FileActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
-TestActivity	LabDashboardActivity.kt:516 · MainActivity.kt:220	app/src/main/java/io/github/romanvht/byedpi/activities/TestActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
-TestSettingsActivity	LabDashboardActivity.kt:525 · LabResearchActivity.kt:232 · MainActivity.kt:224 · TestActivity.kt:194	app/src/main/java/io/github/romanvht/byedpi/activities/TestSettingsActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+SettingsActivity	LabDashboardActivity.kt:525 · LabDashboardActivity.kt:845 · LabResearchActivity.kt:232 · TestActivity.kt:194	app/src/main/java/io/github/romanvht/byedpi/activities/SettingsActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+FileActivity	SettingsActivity.kt:203	app/src/main/java/io/github/romanvht/byedpi/activities/FileActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+TestActivity	LabDashboardActivity.kt:516	app/src/main/java/io/github/romanvht/byedpi/activities/TestActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
+TestSettingsActivity	LabDashboardActivity.kt:525 · LabResearchActivity.kt:232 · TestActivity.kt:194	app/src/main/java/io/github/romanvht/byedpi/activities/TestSettingsActivity.kt	Basic route render only where included in AndroidUiSnapshotTest	NOT_RUN
 Главная	Нижняя навигация	LabDashboardActivity.selectSection	Robolectric	NOT_RUN
 Лаборатория	Нижняя навигация	LabDashboardActivity.selectSection	Robolectric	NOT_RUN
 DNS	Нижняя навигация	LabDashboardActivity.selectSection	Robolectric	NOT_RUN
 Белые списки	Нижняя навигация	LabDashboardActivity.selectSection	Robolectric	NOT_RUN
 Инструменты	Нижняя навигация	LabDashboardActivity.selectSection	Robolectric	NOT_RUN
+Системная плитка · настройки	QS_TILE_PREFERENCES	app/src/main/AndroidManifest.xml	Robolectric actual intent resolver and automatic-connection preference	NOT_RUN
+Системное управление VPN	VpnService.Builder.setConfigureIntent	app/src/main/java/io/github/romanvht/byedpi/services/ByeDpiVpnService.kt	Shared dashboardPendingIntent plus manifest	NOT_RUN
+Уведомления активного и приостановленного соединения	Body PendingIntent	app/src/main/java/io/github/romanvht/byedpi/utility/NotificationUtils.kt	Robolectric checks notifications and preserves explicit actions	NOT_RUN
