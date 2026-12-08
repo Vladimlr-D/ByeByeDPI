@@ -80,7 +80,9 @@ internal data class DiagnosticSelection(val categories: Set<DiagnosticCategory>,
 
 @Keep internal data class OmittedDiagnosticSession(val sessionId: String?, val reason: String)
 
-internal data class DiagnosticSessionWindow(val rows: List<DiagnosticSession>, val omitted: List<OmittedDiagnosticSession>)
+internal data class DiagnosticSessionWindow(
+    val rows: List<DiagnosticSession>, val omitted: List<OmittedDiagnosticSession>, val storeStatus: String,
+)
 
 /** One writer process, immutable operation IDs and an atomic checkpoint per session. */
 internal class DiagnosticSessions(
@@ -162,27 +164,35 @@ internal class DiagnosticSessions(
             .sortedByDescending(DiagnosticSession::openedAt)
 
     @Synchronized fun recentForExport(limit: Int, byteLimit: Long): DiagnosticSessionWindow {
-        val files = directory.listFiles().orEmpty().filter { it.extension == "json" }.sortedByDescending(File::lastModified)
+        val listed = try { directory.listFiles() } catch (_: SecurityException) { return unavailableWindow("UNREADABLE") }
+        if (listed == null) return unavailableWindow(if (directory.exists()) "UNREADABLE" else "NOT_PRESENT")
+        val files = listed.filter { it.extension == "json" }.sortedByDescending(File::lastModified)
         var remaining = byteLimit
         val omitted = mutableListOf<OmittedDiagnosticSession>()
-        val rows = files.mapIndexedNotNull { index, file ->
+        val rows = mutableListOf<DiagnosticSession>()
+        for (file in files) {
             val id = file.nameWithoutExtension.takeIf(::isId)
             val bytes = file.length()
             val reason = when {
                 id == null || bytes !in 1..FILE_LIMIT.toLong() -> "UNREADABLE_OR_INVALID"
-                index >= limit -> "SESSION_COUNT_LIMIT"
+                rows.size >= limit -> "SESSION_COUNT_LIMIT"
                 bytes > remaining -> "SESSION_BYTE_LIMIT"
                 else -> {
-                    remaining -= bytes
-                    read(id)?.let { return@mapIndexedNotNull it }
+                    val session = read(id)
+                    if (session != null) {
+                        remaining -= bytes
+                        rows.add(session)
+                        continue
+                    }
                     "UNREADABLE_OR_INVALID"
                 }
             }
             omitted.add(OmittedDiagnosticSession(id, reason))
-            null
         }
-        return DiagnosticSessionWindow(rows, omitted)
+        return DiagnosticSessionWindow(rows, omitted, "READABLE")
     }
+
+    private fun unavailableWindow(status: String) = DiagnosticSessionWindow(emptyList(), emptyList(), status)
 
     @Synchronized fun read(id: String): DiagnosticSession? {
         if (!isId(id)) return null
@@ -190,7 +200,20 @@ internal class DiagnosticSessions(
         if (file.length() !in 1..FILE_LIMIT.toLong()) return null
         return runCatching { file.reader(Charsets.UTF_8).use {
             benchmarkJson.fromJson(it, DiagnosticSession::class.java)
-        } }.getOrNull()?.takeIf { it.sessionId == id && it.schemaVersion == 1 }
+        } }.getOrNull()?.takeIf { it.sessionId == id && it.schemaVersion == 1 && it.isReadable() }
+    }
+
+    private fun DiagnosticSession.isReadable(): Boolean {
+        val records: List<DiagnosticEvent?>? = events
+        if (listOf(origin, ownerSegment, build, openedAt, startSnapshot, level).any { it == null } ||
+            records.isNullOrEmpty() || nextSeq <= 1 || omittedEvents !in 0..(nextSeq - 1 - records.size)) return false
+        var previous = 0
+        return records.all { event ->
+            if (event == null || event.seq !in previous + 1 until nextSeq || event.eventId != "$sessionId-${event.seq}" ||
+                listOf(event.timestampUtc, event.category, event.kind, event.details).any { it == null }) return@all false
+            previous = event.seq
+            true
+        }
     }
 
     fun interrupted(session: DiagnosticSession): Boolean = session.closedAt == null && session.ownerSegment != owner

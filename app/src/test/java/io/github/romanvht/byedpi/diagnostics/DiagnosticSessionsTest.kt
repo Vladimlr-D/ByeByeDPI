@@ -168,6 +168,56 @@ class DiagnosticSessionsTest {
         assertFalse(RecoveryMode.hasRecentLoop(listOf(first, otherRoute), currentBuild.versionCode, 1000))
     }
 
+    @Test fun readableSessionSurvivesCorruptNewerJournalWithoutConsumingTheExportLimit() {
+        val records = store()
+        val actual = records.current()
+        val corruptId = UUID.randomUUID().toString()
+        val corrupt = folder.root.resolve("$corruptId.json")
+        val contents = """{"schemaVersion":1,"sessionId":"$corruptId","events":null}"""
+        corrupt.writeText(contents)
+        assertTrue(corrupt.setLastModified(System.currentTimeMillis() + 10_000))
+        assertNull(records.read(corruptId))
+        assertEquals(listOf(actual), records.history())
+        val window = records.recentForExport(1, folder.root.resolve("${actual.sessionId}.json").length())
+        assertEquals(listOf(actual), window.rows)
+        assertEquals(listOf(OmittedDiagnosticSession(corruptId, "UNREADABLE_OR_INVALID")), window.omitted)
+        assertEquals(contents, corrupt.readText())
+    }
+
+    @Test fun journalRejectsADamagedSequenceWithoutOverwritingIt() {
+        val records = store()
+        val stored = records.current()
+        val json = JsonParser.parseString(folder.root.resolve("${stored.sessionId}.json").readText()).asJsonObject
+        json.getAsJsonArray("events").first().asJsonObject.addProperty("seq", 20)
+        val file = folder.root.resolve("${stored.sessionId}.json")
+        file.writeText(json.toString())
+        assertNull(records.read(stored.sessionId))
+        assertEquals(listOf(OmittedDiagnosticSession(stored.sessionId, "UNREADABLE_OR_INVALID")),
+            records.recentForExport(1, 99999).omitted)
+        assertEquals(json.toString(), file.readText())
+    }
+
+    @Test fun fullReportExplainsRetainedSequenceGapsAndUnreadableFiles() {
+        val records = store()
+        val session = records.current()
+        assertTrue(records.append(session.sessionId, DiagnosticCategory.GENERAL, DiagnosticKind.USER_MARKER, DiagnosticDetails()))
+        assertTrue(records.clear(session.sessionId, setOf(DiagnosticCategory.GENERAL), 3))
+        folder.root.resolve("${UUID.randomUUID()}.json").writeText("broken")
+        val selected = records.recentForExport(12, 100000)
+        val bytes = ByteArrayOutputStream()
+        FullDiagnostics.write(bytes, currentBuild, session.startSnapshot, ResearchStatus(), selected.rows,
+            selected.omitted.size, 1000, 100, 2048, 4096, omittedDetails = selected.omitted, journalStatus = selected.storeStatus)
+        val entries = unzip(bytes.toByteArray())
+        val coverage = JsonParser.parseString(entries.getValue("reliability/journal-coverage.json").decodeToString()).asJsonObject
+        assertEquals("READABLE", coverage.get("storeStatus").asString)
+        assertEquals(1, coverage.getAsJsonObject("omittedByReason").get("UNREADABLE_OR_INVALID").asInt)
+        val item = coverage.getAsJsonArray("sessions").single().asJsonObject
+        assertEquals(1, item.get("missingSequenceSlots").asInt)
+        assertEquals(1, item.get("userClearsInRetainedEvents").asInt)
+        assertEquals(0, item.get("unattributedSequenceSlots").asInt)
+        assertTrue(DiagnosticArchiveBaseline.read(bytes.toByteArray().inputStream()).reportId.isNotBlank())
+    }
+
     private fun testCrash(): CrashCapsule {
         val id = UUID.randomUUID().toString()
         return CrashCapsule(1, id, currentBuild, id, 42, "APP", 100, 10, true,
