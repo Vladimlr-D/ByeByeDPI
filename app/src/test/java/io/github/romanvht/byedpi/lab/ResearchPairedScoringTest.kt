@@ -1,5 +1,6 @@
 package io.github.romanvht.byedpi.lab
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.UUID
@@ -70,5 +71,40 @@ class ResearchPairedScoringTest {
         assertTrue(report.evaluatePairs(design, rows.dropLast(2)).effects.isEmpty())
         val precise = design.copy(plannedBlocks = 1024)
         assertEquals(PairedVerdict.PRACTICALLY_EQUIVALENT, report.evaluatePairs(precise, samples(precise) { _, _ -> true }).verdict)
+    }
+
+    @Test fun registeredInterimLookMayRejectButNeverPromote() {
+        val design = ResearchPairDesign("-s2", 1, 64)
+        val improved = samples(design) { baseline, _ -> !baseline }.take(64)
+        val degraded = samples(design) { baseline, _ -> baseline }.take(64)
+        assertEquals(PairedVerdict.INSUFFICIENT_EVIDENCE, report.evaluatePairs(design, improved).verdict)
+        assertEquals(PairedVerdict.INSUFFICIENT_EVIDENCE, report.evaluatePairs(design, degraded.dropLast(2)).verdict)
+        assertEquals(PairedVerdict.DEGRADED, report.evaluatePairs(design, degraded).verdict)
+    }
+
+    @Test fun productionRunnerUsesReservedFreshAlternatingConfirmationsInsteadOfReusingTheScreeningWinner() = runBlocking {
+        val initial = report.copy(plan = report.plan.copy(expert = ResearchExpert(confirmationBlocks = 32)))
+        val accepted = mutableListOf<ResearchReport>()
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            val task = ResearchWorkerTask(initial.id, id(), id(), id())
+            val works = candidate.args.original.isNotBlank() && candidate.args.original != initial.plan.baseline
+            val row = ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.mapIndexed { index, resource ->
+                    ResearchProbe(resource.url, resource.category, 9L, works, failure = ProbeFailure.TIMEOUT.takeUnless { works },
+                        socksReplyCode = 0, plannedOrdinal = index + 1, repeatOrdinal = 1, deadlineMs = 3000)
+                }, "controlled", 100, resources, ADAPTIVE_SCORING_VERSION, task, origin)
+            row.copy(routeReceipt = ResearchRouteReceipt(task, origin, initial.plan.networkHandle, id(), row.appliedStrategyHash()))
+        }, { accepted.add(it) }, runRouteControl = true, currentMeasurementOrigin = origin)
+
+        val completed = runner.run(initial, screeningWorkers = 3)
+        assertEquals(ResearchOutcome.TARGET, completed.outcome)
+        val comparison = completed.pairedDecisions().single()
+        assertEquals(PairedVerdict.IMPROVED, comparison.second.verdict)
+        val pairs = completed.measurements.filter { it.pair != null }
+        assertEquals(64, pairs.size)
+        assertEquals(listOf(true, false, false, true), pairs.take(4).map { it.pair?.baseline })
+        assertEquals(64, pairs.mapNotNull { it.workerTask?.attemptId }.distinct().size)
+        assertTrue(accepted.any { it.pairedDecisions().lastOrNull()?.second?.verdict == PairedVerdict.INSUFFICIENT_EVIDENCE })
+        assertEquals(listOf(comparison.first.candidate), completed.confirmed.map { it.command })
     }
 }

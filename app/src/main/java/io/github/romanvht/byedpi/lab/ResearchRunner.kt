@@ -208,6 +208,7 @@ internal class ResearchRunner(
                     rows += record(if (original) baseline else candidate, profile, ResearchPhase.VALIDATION,
                         generation, plan.resources, allowRetry = false, pair = ResearchPairMember(design, block, original))
                 }
+                if (block == design.rejectionLook && report.evaluatePairs(design, rows).verdict == PairedVerdict.DEGRADED) return null
             }
             if (report.evaluatePairs(design, rows).verdict != PairedVerdict.IMPROVED) return null
             return rows.filter { it.pair?.baseline == false }

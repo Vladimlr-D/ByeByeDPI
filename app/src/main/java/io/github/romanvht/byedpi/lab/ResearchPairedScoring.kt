@@ -18,6 +18,8 @@ internal data class ResearchPairDesign(
     }
 
     fun baselineFirst(block: Int): Boolean = (block + comparisonOrdinal) % 2 == 0
+
+    val rejectionLook: Int? get() = (plannedBlocks / 2).takeIf { it >= 2 }
 }
 
 internal data class ResearchPairMember(val design: ResearchPairDesign, val block: Int, val baseline: Boolean)
@@ -81,10 +83,13 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
     fun result(verdict: PairedVerdict, effects: List<ScenarioEffect> = emptyList()) =
         ResearchPairedDecision(verdict, design.plannedBlocks, eligible.size, excluded, effects)
 
-    // One look at the registered block count. Budget alpha across candidate comparisons and mandatory resources.
-    if (eligible.size != design.plannedBlocks || excluded != 0) return result(PairedVerdict.INSUFFICIENT_EVIDENCE)
+    val finalLook = eligible.size == design.plannedBlocks
+    val rejectionLook = eligible.size == design.rejectionLook
+    if ((!finalLook && !rejectionLook) || excluded != 0) return result(PairedVerdict.INSUFFICIENT_EVIDENCE)
     val index = design.comparisonOrdinal.toDouble()
-    val alpha = 0.05 / (index * (index + 1) * mandatory.size)
+    // Spend alpha across comparisons, mandatory resources and both predeclared looks.
+    val looks = if (design.rejectionLook == null) 1 else 2
+    val alpha = 0.05 / (index * (index + 1) * mandatory.size * looks)
     val log = ln(4.0 / alpha)
     val effects = mandatory.mapIndexed { scenarioIndex, (resourceIndex, resource) ->
         val sample = eligible.map { it[scenarioIndex] }
@@ -98,6 +103,7 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
     }
     val verdict = when {
         effects.any { it.upper < -design.margin } -> PairedVerdict.DEGRADED
+        !finalLook -> PairedVerdict.INSUFFICIENT_EVIDENCE
         effects.all { it.lower >= -design.margin } && effects.any { it.lower > design.margin } -> PairedVerdict.IMPROVED
         effects.all { it.lower >= -design.margin && it.upper <= design.margin } -> PairedVerdict.PRACTICALLY_EQUIVALENT
         else -> PairedVerdict.INSUFFICIENT_EVIDENCE
