@@ -25,6 +25,53 @@ class ResearchSocksProbeTest {
         assertEquals(ResearchExpert.MAX_HTTP_BYTES_PER_PROBE, oversized.bytes)
     }
 
+    @Test fun distinguishesBrokenLocalGreetingFromAValidDestinationRefusal() = runBlocking {
+        suspend fun sample(replyGreeting: ByteArray, reply: Int?): ResearchProbe {
+            return ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+                server.soTimeout = 4000
+                val handled = java.util.concurrent.CompletableFuture<Unit>()
+                thread(isDaemon = true) {
+                    try {
+                        server.accept().use { socket ->
+                            socket.soTimeout = 4000
+                            val input = DataInputStream(socket.getInputStream())
+                            val output = socket.getOutputStream()
+                            check(ByteArray(3).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0)))
+                            output.write(replyGreeting)
+                            if (reply != null) {
+                                check(ByteArray(4).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0, 3)))
+                                val length = input.readUnsignedByte()
+                                input.readFully(ByteArray(length + 2))
+                                output.write(byteArrayOf(5, reply.toByte(), 0, 1, 127, 0, 0, 1, 0, 0))
+                            }
+                        }
+                        handled.complete(Unit)
+                    } catch (issue: Throwable) {
+                        handled.completeExceptionally(issue)
+                    }
+                }
+                val result = ResearchProbeClient(server.localPort) { System.nanoTime() / 1_000_000L }
+                    .measure(listOf(ResearchResource("http://fixture.example/", "core")), ResearchProfile.quick).single()
+                handled.get(5, TimeUnit.SECONDS)
+                result
+            }
+        }
+        val invalid = sample(byteArrayOf(4, 0), null)
+        assertEquals(ProbeFailure.SOCKS, invalid.failure)
+        assertEquals(ResearchPathStage.SOCKS_GREETING, invalid.pathStage)
+        assertNull(invalid.socksReplyCode)
+        val refused = sample(byteArrayOf(5, 0), 4)
+        assertEquals(ProbeFailure.DNS, refused.failure)
+        assertEquals(ResearchPathStage.SOCKS_CONNECT, refused.pathStage)
+        assertEquals(4, refused.socksReplyCode)
+        assertNull(transportIssue(listOf(refused), 1))
+        val mixed = transportIssue(List(11) { refused } + invalid, 12)!!
+        assertEquals("Isolated worker SOCKS protocol failures: 1/12 probes", mixed.technicalMessage)
+        assertTrue(mixed.retryable)
+        assertEquals(mapOf("SOCKS_GREETING" to 1), mixed.stageCounts)
+        assertEquals(mapOf(4 to 11), mixed.replyCodes)
+    }
+
     private suspend fun exchange(kind: String, response: String): ResearchProbe {
         val transcript = java.util.concurrent.CompletableFuture<Pair<String, String>>()
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->

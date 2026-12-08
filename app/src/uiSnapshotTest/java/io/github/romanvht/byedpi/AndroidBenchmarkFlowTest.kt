@@ -81,7 +81,13 @@ class AndroidBenchmarkFlowTest {
         assertEquals(4, regression.counts().getValue("PASS"))
         File(out, "targeted-storage-and-invalid.netest").writeBytes(targeted.original)
         File(out, "host-targeted-report.zip").writeBytes(BenchmarkReport.archive(regression))
-        assertEquals(setOf(report.runId, regression.runId), disk.history().map { it.runId }.toSet())
+        val recovery = runner.run(BenchmarkScenarioCodec.decode(asset("BT12_R7_1_Recovery.netest")), hostBuild,
+            disk, BenchmarkControl())
+        assertEquals(5, recovery.counts().getValue("PASS"))
+        val recoveryArchive = BenchmarkReport.archive(recovery)
+        assertTrue(BenchmarkReport.verify(recoveryArchive))
+        File(out, "host-bt12-recovery-report.zip").writeBytes(recoveryArchive)
+        assertEquals(setOf(report.runId, regression.runId, recovery.runId), disk.history().map { it.runId }.toSet())
     }
 
     @Test fun activityRetainsSelectedPlanThroughRecreation() {
