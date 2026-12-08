@@ -42,11 +42,11 @@ internal class ResearchRunner(
             currentMeasurementOrigin == null || measurement.origin == currentMeasurementOrigin &&
                 measurement.routeEvidence(report) != null && measurement.scoringVersion == ADAPTIVE_SCORING_VERSION
 
-        suspend fun reserveBatch(profile: ResearchProfile, resources: List<ResearchResource>) {
+        suspend fun reserveBatch(profile: ResearchProfile, resources: List<ResearchResource>, batches: Int = 1) {
                 currentCoroutineContext().ensureActive()
                 if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
                 if (deadline != null && initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
-                val planned = resources.size * profile.repeats
+                val planned = resources.size * profile.repeats * batches
                 if (plan.stopRules == null && report.reservedProbes + planned > plan.maxProbes) throw Finished(ResearchOutcome.BUDGET)
                 val reservation = planned.toLong() * ResearchExpert.MAX_HTTP_BYTES_PER_PROBE
                 val responseBudget = expert.responseBudgetKiB?.takeIf { plan.stopRules == null }?.times(1024L)
@@ -92,7 +92,7 @@ internal class ResearchRunner(
 
         suspend fun record(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
                            resources: List<ResearchResource>, allowRetry: Boolean = true, pair: ResearchPairMember? = null): ResearchMeasurement {
-            reserveBatch(profile, resources)
+            if (pair == null) reserveBatch(profile, resources)
             val measured = try {
                 measure(candidate, profile, phase, generation, resources)
             } catch (fault: ResearchBatchFault) {
@@ -203,6 +203,7 @@ internal class ResearchRunner(
                 plannedBlocks = expert.confirmationBlocks ?: 32, margin = (expert.pairedMarginBasisPoints ?: 500) / 10_000.0)
             val rows = mutableListOf<ResearchMeasurement>()
             for (block in 1..design.plannedBlocks) {
+                reserveBatch(profile, plan.resources, batches = 2)
                 val order = if (design.baselineFirst(block)) listOf(true, false) else listOf(false, true)
                 for (original in order) {
                     rows += record(if (original) baseline else candidate, profile, ResearchPhase.VALIDATION,

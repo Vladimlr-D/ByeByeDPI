@@ -97,9 +97,7 @@ class ResearchPairedScoringTest {
         assertTrue(report.copy(measurements = listOf(restored)).confirmed.isEmpty())
     }
 
-    @Test fun productionRunnerUsesReservedFreshAlternatingConfirmationsInsteadOfReusingTheScreeningWinner() = runBlocking {
-        val initial = report.copy(plan = report.plan.copy(expert = ResearchExpert(confirmationBlocks = 32)))
-        val accepted = mutableListOf<ResearchReport>()
+    private suspend fun runControlledSearch(initial: ResearchReport, accepted: MutableList<ResearchReport>): ResearchReport {
         val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
             val task = ResearchWorkerTask(initial.id, id(), id(), id())
             val works = candidate.args.original.isNotBlank() && candidate.args.original != initial.plan.baseline
@@ -110,8 +108,13 @@ class ResearchPairedScoringTest {
                 }, "controlled", 100, resources, ADAPTIVE_SCORING_VERSION, task, origin)
             row.copy(routeReceipt = ResearchRouteReceipt(task, origin, initial.plan.networkHandle, id(), row.appliedStrategyHash()))
         }, { accepted.add(it) }, runRouteControl = true, currentMeasurementOrigin = origin)
+        return runner.run(initial, screeningWorkers = 3)
+    }
 
-        val completed = runner.run(initial, screeningWorkers = 3)
+    @Test fun productionRunnerUsesReservedFreshAlternatingConfirmationsInsteadOfReusingTheScreeningWinner() = runBlocking {
+        val initial = report.copy(plan = report.plan.copy(expert = ResearchExpert(confirmationBlocks = 32)))
+        val accepted = mutableListOf<ResearchReport>()
+        val completed = runControlledSearch(initial, accepted)
         assertEquals(ResearchOutcome.TARGET, completed.outcome)
         val comparison = completed.pairedDecisions().single()
         assertEquals(PairedVerdict.IMPROVED, comparison.second.verdict)
@@ -121,5 +124,16 @@ class ResearchPairedScoringTest {
         assertEquals(64, pairs.mapNotNull { it.workerTask?.attemptId }.distinct().size)
         assertTrue(accepted.any { it.pairedDecisions().lastOrNull()?.second?.verdict == PairedVerdict.INSUFFICIENT_EVIDENCE })
         assertEquals(listOf(comparison.first.candidate), completed.confirmed.map { it.command })
+    }
+
+    @Test fun budgetExhaustionDoesNotStartHalfAPair() = runBlocking {
+        val initial = report.copy(plan = report.plan.copy(maxProbes = 38, expert = ResearchExpert(confirmationBlocks = 32)))
+        val stopped = runControlledSearch(initial, mutableListOf())
+        val paired = stopped.measurements.filter { it.pair != null }
+        assertEquals(ResearchOutcome.BUDGET, stopped.outcome)
+        assertTrue(paired.isNotEmpty())
+        assertTrue(paired.groupBy { it.pair?.block }.values.all { it.size == 2 })
+        assertTrue(stopped.reservedProbes <= initial.plan.maxProbes)
+        assertTrue(stopped.confirmed.isEmpty())
     }
 }
