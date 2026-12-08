@@ -55,4 +55,5 @@
         <item>cleanup</item>
         <item>network context</item>
     </string-array>
+    <string name="r7_diagnostic_interrupted">Process interrupted. Saved events are available.</string>
 </resources>

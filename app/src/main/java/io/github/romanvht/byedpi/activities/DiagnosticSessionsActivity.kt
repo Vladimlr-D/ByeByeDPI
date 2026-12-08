@@ -179,7 +179,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
     private fun describe(session: DiagnosticSession) =
         getString(R.string.r7_diagnostic_row, session.build.versionCode, session.openedAt, session.events.size,
             session.events.count { it.kind == DiagnosticKind.TERMINAL || it.category == DiagnosticCategory.EXCEPTION },
-            session.omittedEvents)
+            session.omittedEvents) + if (journal.interrupted(session)) "\n${getString(R.string.r7_diagnostic_interrupted)}" else ""
 
     private fun localOrigin(origin: DiagnosticOrigin) = getString(when (origin) {
         DiagnosticOrigin.APP -> R.string.r7_diagnostic_app

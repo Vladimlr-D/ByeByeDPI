@@ -55,4 +55,5 @@
         <item>освобождение ресурсов</item>
         <item>сетевой контекст</item>
     </string-array>
+    <string name="r7_diagnostic_interrupted">Процесс прерван. Сохранены записанные события.</string>
 </resources>

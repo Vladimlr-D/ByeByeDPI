@@ -45,6 +45,7 @@ internal data class DiagnosticDetails(
 internal data class DiagnosticEvent(
     val eventId: String, val seq: Int, val timestampUtc: String, val elapsedMs: Long,
     val category: DiagnosticCategory, val kind: DiagnosticKind, val details: DiagnosticDetails,
+    val build: DiagnosticBuild? = null, val segmentId: String? = null,
 )
 
 @Keep
@@ -141,6 +142,8 @@ internal class DiagnosticSessions(
         } }.getOrNull()?.takeIf { it.sessionId == id && it.schemaVersion == 1 }
     }
 
+    fun interrupted(session: DiagnosticSession): Boolean = session.closedAt == null && session.ownerSegment != owner
+
     fun preview(session: DiagnosticSession, categories: Set<DiagnosticCategory>): DiagnosticSelection {
         val subset = session.events.filter { it.category in categories }
         return DiagnosticSelection(categories, subset.size, benchmarkJson.toJson(subset).toByteArray().size,
@@ -164,7 +167,8 @@ internal class DiagnosticSessions(
                                       monotonicSegmentValid: Boolean = true): DiagnosticSession {
         val elapsed = if (monotonicSegmentValid) (monotonic() - elapsedStart).coerceAtLeast(0) else
             events.lastOrNull()?.elapsedMs ?: 0L
-        val next = DiagnosticEvent("$sessionId-$nextSeq", nextSeq, benchmarkUtc(wall()), elapsed, category, kind, details)
+        val next = DiagnosticEvent("$sessionId-$nextSeq", nextSeq, benchmarkUtc(wall()), elapsed, category, kind, details,
+            build = this@DiagnosticSessions.build, segmentId = owner)
         val rows = events + next
         // Keep the opening and durable terminal records when trimming routine samples.
         if (rows.size <= EVENT_LIMIT) return copy(events = rows, nextSeq = nextSeq + 1)
