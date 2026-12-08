@@ -537,18 +537,18 @@ class LabResearchActivity : BaseActivity() {
 
     private fun workerReason(code: String?): CharSequence {
         val text = when (code) {
-        "INVALID_WORKER_REQUEST" -> R.string.r9_workers_invalid
-        "WORKER_ROUTE_PROOF_REQUIRED" -> R.string.r10_workers_route_required
-        "WORKER_MANUAL_UNCERTIFIED" -> R.string.r10_workers_manual_preflight
-        "WORKER_RESOURCE_LIMIT", "WORKER_MANUAL_ABOVE_RECOMMENDATION" -> R.string.r10_workers_recommendation
-        "WORKER_CAPABILITY_LIMIT" -> R.string.r10_workers_capacity
-        "WORKER_SYSTEM_MEMORY_LOW" -> R.string.r10_workers_low_memory
-        "WORKER_THERMAL_CRITICAL" -> R.string.r10_workers_thermal
-        "WORKER_CERTIFICATION_REQUIRED" -> R.string.r10_workers_local_required
-        "WORKER_LOCAL_ISOLATION_FAILED", "WORKER_PROCESS_NOT_ISOLATED" -> R.string.r10_workers_isolation_failed
-        "WORKER_MANUAL_PREFLIGHT_TIMEOUT" -> R.string.r10_workers_preflight_timeout
-        "WORKER_RESOURCE_STATE_UNAVAILABLE", "WORKER_HARD_LIMIT" -> R.string.r10_workers_hard_unknown
-        "EXTERNAL_ROUTE_UNATTESTED" -> R.string.r9_route_unattested
+            "INVALID_WORKER_REQUEST" -> R.string.r9_workers_invalid
+            "WORKER_ROUTE_PROOF_REQUIRED" -> R.string.r10_workers_route_required
+            "WORKER_MANUAL_UNCERTIFIED" -> R.string.r10_workers_manual_preflight
+            "WORKER_RESOURCE_LIMIT", "WORKER_MANUAL_ABOVE_RECOMMENDATION" -> R.string.r10_workers_recommendation
+            "WORKER_CAPABILITY_LIMIT" -> R.string.r10_workers_capacity
+            "WORKER_SYSTEM_MEMORY_LOW" -> R.string.r10_workers_low_memory
+            "WORKER_THERMAL_CRITICAL" -> R.string.r10_workers_thermal
+            "WORKER_CERTIFICATION_REQUIRED" -> R.string.r10_workers_local_required
+            "WORKER_LOCAL_ISOLATION_FAILED", "WORKER_PROCESS_NOT_ISOLATED" -> R.string.r10_workers_isolation_failed
+            "WORKER_MANUAL_PREFLIGHT_TIMEOUT" -> R.string.r10_workers_preflight_timeout
+            "WORKER_RESOURCE_STATE_UNAVAILABLE", "WORKER_HARD_LIMIT" -> R.string.r10_workers_hard_unknown
+            "EXTERNAL_ROUTE_UNATTESTED" -> R.string.r9_route_unattested
             else -> return code.orEmpty()
         }
         return getText(text)

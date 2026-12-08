@@ -55,6 +55,35 @@ import java.util.UUID
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidAuditFlowsTest {
+    @Test fun workerDialogShowsAllCountsAndPersistsManualAndAutomaticChoices() {
+        val context = RuntimeEnvironment.getApplication()
+        val key = "r7_workers_create"
+        val preferences = context.getPreferences()
+        preferences.edit().putString(key, "manual-4").commit()
+        Robolectric.buildActivity(LabResearchActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val menu = descendants(activity.window.decorView).filterIsInstance<TextView>().first {
+                it.isClickable && it.text.toString().startsWith(activity.getString(R.string.r10_workers_manual))
+            }
+            assertTrue(menu.performClick())
+            var dialog = ShadowDialog.getLatestDialog() as AlertDialog
+            fun option(text: CharSequence): TextView =
+                descendants(dialog.window!!.decorView).filterIsInstance<TextView>().single { it.text == text }
+            assertTrue(option("4").isSelected)
+            for (count in 1..8) assertTrue(option(count.toString()).isShown)
+            assertTrue(option("7").performClick())
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            assertEquals("manual-7", preferences.getString(key, null))
+            assertTrue(menu.performClick())
+            dialog = ShadowDialog.getLatestDialog() as AlertDialog
+            assertTrue(option(activity.getText(R.string.r10_workers_automatic)).performClick())
+            assertTrue(option("5").performClick())
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            assertEquals("auto-5", preferences.getString(key, null))
+            assertFalse(TestService.isRunning)
+        }
+    }
+
     @Test fun safeStartupKeepsAutomaticPreferenceAndDiagnosticsWithoutStartingConnection() {
         val context = RuntimeEnvironment.getApplication()
         val prefs = context.getPreferences()

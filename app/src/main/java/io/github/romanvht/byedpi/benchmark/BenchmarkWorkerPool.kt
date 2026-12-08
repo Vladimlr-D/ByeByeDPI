@@ -73,5 +73,9 @@ internal suspend fun verifyWorkerPool(context: Context, level: Int, manual: Bool
     }
     Observation(if (manual) "engine.manual-worker-isolation.v1" else "engine.worker-isolation.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
         benchmarkJson.toJsonTree(mapOf("workers" to trial.workers, "elapsedMs" to SystemClock.elapsedRealtime() - started)),
-        mapOf("scope" to "ANDROID_LOOPBACK", "certificateEvidenceId" to evidenceId.takeUnless { manual }, "externalRouteVerified" to false, "manual" to manual))
+        buildMap {
+            put("scope", "ANDROID_LOOPBACK")
+            put("externalRouteVerified", false)
+            if (manual) put("manual", true) else put("certificateEvidenceId", evidenceId)
+        })
 }
