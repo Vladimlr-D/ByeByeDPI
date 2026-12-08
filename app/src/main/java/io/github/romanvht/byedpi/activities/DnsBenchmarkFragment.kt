@@ -62,10 +62,14 @@ class DnsBenchmarkFragment : Fragment() {
     private lateinit var model: DnsBenchmarkViewModel
     private lateinit var workspace: LinearLayout
     private lateinit var parameterScroll: ScrollView
+    private lateinit var parameters: LinearLayout
+    private lateinit var results: LinearLayout
     private lateinit var resultScroll: ScrollView
     private lateinit var selectors: LinearLayout
     private lateinit var resultList: LinearLayout
     private lateinit var graphSummary: LinearLayout
+    private lateinit var presetButtons: Map<Int, MaterialButton>
+    private lateinit var reset: MaterialButton
     private lateinit var plan: TextView
     private lateinit var status: TextView
     private lateinit var failure: TextView
@@ -80,6 +84,8 @@ class DnsBenchmarkFragment : Fragment() {
     private lateinit var parallel: AppCompatEditText
     private lateinit var warmups: AppCompatEditText
     private lateinit var a: CheckBox
+    private lateinit var majorFilter: CheckBox
+    private lateinit var firstFilter: CheckBox
     private lateinit var aaaa: CheckBox
 
     private val selected = mutableSetOf<String>()
@@ -95,6 +101,7 @@ class DnsBenchmarkFragment : Fragment() {
     private var firstAddress = false
     private var narrowParameters = false
     private var wide = false
+    private var selectedPreset = 0
     private var sortBy = 0
     private var search = ""
     private var pendingExport: String? = null
@@ -104,28 +111,46 @@ class DnsBenchmarkFragment : Fragment() {
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         model = ViewModelProvider(requireActivity())[DnsBenchmarkViewModel::class.java]
         val root = column().apply { setBackgroundColor(color(R.color.lab_background)) }
-        val controls = LinearLayout(requireContext()).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(12), dp(4), dp(12), 0)
-        }
-        parameterButton = controls.action(getString(R.string.r2_dns_parameters), true) {
-            narrowParameters = !narrowParameters
-            updatePanes()
-        }
-        controls.action(getString(R.string.r2_dns_history), true) { historyDialog() }
-        root.addView(controls, LinearLayout.LayoutParams(-1, -2))
+        narrowParameters = state?.getBoolean("parametersExpanded") ?: narrowParameters
+        selectedPreset = state?.getInt("selectedPreset") ?: selectedPreset
+        root.addView(row().apply {
+            setPadding(dp(12), 0, dp(12), 0)
+            val subheading = TextView(context).apply {
+                setText(R.string.r2_dns_intro)
+                setTextColor(color(R.color.lab_muted))
+                textSize = 13f
+            }
+            addView(subheading, LinearLayout.LayoutParams(0, -2, 1f))
+            val history = androidx.appcompat.widget.AppCompatButton(context, null, android.R.attr.borderlessButtonStyle).apply {
+                setText(R.string.r2_dns_history)
+                isAllCaps = false
+                setTextColor(color(R.color.lab_accent))
+                setOnClickListener { historyDialog() }
+            }
+            addView(history, LinearLayout.LayoutParams(-2, -2))
+        }, LinearLayout.LayoutParams(-1, -2))
+        root.addView(column().apply {
+            setPadding(dp(12), 0, dp(12), 0)
+            parameterButton = action(getString(R.string.r5_dns_configure), false) {
+                narrowParameters = !narrowParameters
+                updatePanes()
+            }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }
+        })
 
         workspace = LinearLayout(requireContext())
         root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
-        val parameters = column(12)
-        val results = column(12)
-        parameterScroll = scroll(parameters)
+        parameters = column(12)
+        results = column(12)
+        parameterScroll = ScrollView(requireContext()).apply { isFillViewport = true }
         resultScroll = scroll(results)
         workspace.addView(parameterScroll)
         workspace.addView(resultScroll)
         val saved = model.savedConfiguration()
         custom = model.customEndpoints()
-        val restored = saved ?: researchConfiguration().also { configureResearchFilters() }
+        val restored = saved ?: researchConfiguration().also {
+            configureResearchFilters()
+            selectedPreset = 8
+        }
         domains = restored.domains
         selected.clear()
         selected.addAll(restored.endpoints.map { it.id })
@@ -134,9 +159,10 @@ class DnsBenchmarkFragment : Fragment() {
         root.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left != oldRight - oldLeft) {
                 val newWide = right - left >= dp(720)
-                if (wide != newWide || workspace.orientation == LinearLayout.VERTICAL) {
+                if (wide != newWide) {
                     wide = newWide
                     updatePanes()
+                    renderResults(model.run.value)
                 }
             }
         }
@@ -164,19 +190,44 @@ class DnsBenchmarkFragment : Fragment() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("parametersExpanded", narrowParameters)
+        outState.putInt("selectedPreset", selectedPreset)
+    }
+
     private fun updatePanes() {
         workspace.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         parameterButton.isVisible = !wide
-        parameterButton.setText(if (narrowParameters) R.string.r2_dns_results else R.string.r2_dns_parameters)
-        parameterScroll.isVisible = wide || narrowParameters
-        resultScroll.isVisible = wide || !narrowParameters
-        parameterScroll.layoutParams = LinearLayout.LayoutParams(if (wide) dp(304) else -1, -1)
-        resultScroll.layoutParams = LinearLayout.LayoutParams(if (wide) 0 else -1, -1, if (wide) 1f else 0f)
+        parameterButton.setText(if (narrowParameters) R.string.r5_dns_hide_parameters else R.string.r5_dns_configure)
+        parameterScroll.isVisible = wide
+        parameters.isVisible = wide || narrowParameters
+        val desiredParent = if (wide) parameterScroll else results
+        if (parameters.parent !== desiredParent) {
+            (parameters.parent as? ViewGroup)?.removeView(parameters)
+            desiredParent.addView(parameters, 0)
+        }
+        parameterScroll.layoutParams = LinearLayout.LayoutParams(0, -1, 31f)
+        resultScroll.layoutParams = LinearLayout.LayoutParams(if (wide) 0 else -1, -1, if (wide) 69f else 0f)
     }
 
     private fun setupParameters(panel: LinearLayout, restored: DnsBenchmarkConfig?) {
         panel.heading(getString(R.string.r2_dns_parameters))
         panel.addView(guideHelp(requireActivity(), "dns"))
+        val labels = mapOf(
+            8 to R.string.r5_dns_preset_research, 1 to R.string.r5_dns_preset_quick,
+            4 to R.string.r5_dns_preset_all, 5 to R.string.r5_dns_preset_dot,
+        )
+        val buttons = mutableMapOf<Int, MaterialButton>()
+        labels.entries.chunked(2).forEach { entries ->
+            panel.addView(row().apply {
+                entries.forEach { (id, label) ->
+                    buttons[id] = action(getString(label), true) { applyPreset(id) }
+                }
+            })
+        }
+        presetButtons = buttons
+        markPreset()
         val preset = panel.spinner(resources.getStringArray(R.array.r2_dns_presets).toList())
         val domainsCard = panel.card(getString(R.string.r2_dns_domains))
         domainButton = domainsCard.action("", perRow = false) { domainsDialog() }
@@ -193,8 +244,8 @@ class DnsBenchmarkFragment : Fragment() {
         servers.action(getString(R.string.r2_dns_category), false) {
             choices(R.string.r2_dns_category, DnsProviderCategory.entries, categories, ::category) { categories = it; renderEndpoints() }
         }
-        servers.check(getString(R.string.r2_dns_major), onlyMajor) { onlyMajor = it; renderEndpoints() }
-        servers.check(getString(R.string.r2_dns_first), firstAddress) { firstAddress = it; renderEndpoints() }
+        majorFilter = servers.check(getString(R.string.r2_dns_major), onlyMajor) { onlyMajor = it; renderEndpoints() }
+        firstFilter = servers.check(getString(R.string.r2_dns_first), firstAddress) { firstAddress = it; renderEndpoints() }
         servers.addView(AppCompatEditText(requireContext()).apply {
             hint = getString(R.string.r2_dns_search)
             setSingleLine()
@@ -226,20 +277,22 @@ class DnsBenchmarkFragment : Fragment() {
     }
 
     private fun setupResults(panel: LinearLayout) {
-        panel.heading(getString(R.string.lab_dns))
-        panel.label(getString(R.string.r2_dns_intro), 14, R.color.lab_muted)
         panel.addView(row().apply {
-            start = action(getString(R.string.lab_dns_start), true) { startRun() }
-            stop = action(getString(R.string.r2_dns_stop), true) { model.stop() }
-            action(getString(R.string.r2_dns_reset), true) {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            reset = action(getString(R.string.r2_dns_reset), true) {
                 AlertDialog.Builder(requireContext()).setMessage(R.string.r2_dns_reset_message)
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(android.R.string.ok) { _, _ -> model.openHistory(null) }.show()
             }
+            stop = action(getString(R.string.r2_dns_stop), true) { model.stop() }
+            start = action(getString(R.string.r5_dns_start), true) { startRun() }.apply {
+                backgroundTintList = android.content.res.ColorStateList.valueOf(color(R.color.lab_accent))
+                setTextColor(color(R.color.lab_background))
+            }
         })
         status = panel.label("", 14)
         failure = panel.label("", 14, R.color.lab_muted).apply { isVisible = false }
-        graphSummary = panel.card(getString(R.string.r2_dns_overview))
+        graphSummary = column().also { panel.addView(it) }
         panel.addView(row().apply {
             csv = action("CSV", true) { export(false) }
             json = action("JSON", true) { export(true) }
@@ -249,6 +302,14 @@ class DnsBenchmarkFragment : Fragment() {
         panel.label(getString(R.string.r2_dns_log_axis), 12, R.color.lab_muted)
         resultList = column()
         panel.addView(resultList)
+    }
+
+    private fun markPreset() {
+        presetButtons.forEach { (id, button) ->
+            button.isSelected = id == selectedPreset
+            button.setTypeface(button.typeface, if (button.isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            button.strokeWidth = dp(if (button.isSelected) 2 else 1)
+        }
     }
 
     private fun applyPreset(position: Int) {
@@ -275,8 +336,20 @@ class DnsBenchmarkFragment : Fragment() {
             }
             else -> return
         }
+        if (position != 8) {
+            val matching = catalog.filter { it.id in endpoints }
+            transports = matching.map { it.transport }.toSet()
+            families = matching.map { it.family }.toSet()
+            categories = DnsProviderCategory.entries.toSet()
+            onlyMajor = false
+            firstAddress = false
+        }
+        selectedPreset = position
+        markPreset()
         selected.clear()
         selected.addAll(endpoints)
+        majorFilter.isChecked = onlyMajor
+        firstFilter.isChecked = firstAddress
         renderEndpoints()
     }
 
@@ -433,12 +506,14 @@ class DnsBenchmarkFragment : Fragment() {
         val running = model.run.value?.status == DnsRunStatus.RUNNING
         start.isEnabled = !running
         stop.isEnabled = running
+        reset.isEnabled = run != null && !running
         csv.isEnabled = run != null && !running
         json.isEnabled = csv.isEnabled
         resultList.removeAllViews()
-        while (graphSummary.childCount > 1) graphSummary.removeViewAt(graphSummary.childCount - 1)
+        graphSummary.removeAllViews()
         if (run == null) {
             status.setText(R.string.r2_dns_empty)
+            renderOverview(emptyList(), 0, null)
             return
         }
         val state = when (run.status) {
@@ -458,15 +533,7 @@ class DnsBenchmarkFragment : Fragment() {
             2 -> rows.sortedByDescending { it.second.reliability ?: -1.0 }
             else -> rows.sortedBy { it.second.latency?.p50Ms ?: Long.MAX_VALUE }
         }
-        graphSummary.label(getString(R.string.r2_diag_count, measured.size, run.config.plannedMain), 21, R.color.lab_success)
-        val fastest = rows.filter { it.second.latency != null }.minByOrNull { it.second.latency!!.p50Ms }
-        val reliable = rows.filter { it.second.reliability != null }.maxByOrNull { it.second.reliability!! }
-        graphSummary.label(getString(R.string.r2_dns_fastest, fastest?.first?.provider ?: "—",
-            fastest?.second?.latency?.p50Ms?.let { getString(R.string.r2_diag_ms, it) } ?: "—"), 14)
-        graphSummary.label(getString(R.string.r2_dns_reliable, reliable?.first?.provider ?: "—",
-            percent(reliable?.second?.reliability)), 14)
-        if (!running) graphSummary.label(getString(R.string.r2_dns_no_answers,
-            rows.count { it.second.protocolResponses == 0 }), 13, R.color.lab_muted)
+        renderOverview(rows, measured.size, run.config.plannedMain)
 
         for ((endpoint, summary) in ranked) {
             val card = resultList.card(endpointLabel(endpoint))
@@ -494,6 +561,36 @@ class DnsBenchmarkFragment : Fragment() {
                     }
                 }
             }
+        }
+    }
+
+    private fun renderOverview(rows: List<Pair<DnsEndpoint, DnsSummary>>, measured: Int, planned: Long?) {
+        val tested = rows.filter { it.second.measurements.isNotEmpty() }
+        val fastest = tested.filter { it.second.latency != null }.minByOrNull { it.second.latency!!.p50Ms }
+        val reliable = tested.filter { it.second.reliability != null }.maxByOrNull { it.second.reliability!! }
+        val cards = listOf(
+            Triple(R.string.r5_dns_kpi_median, fastest?.second?.latency?.p50Ms?.let { getString(R.string.r2_diag_ms, it) }, fastest?.first?.provider),
+            Triple(R.string.r5_dns_kpi_reliability, reliable?.let { percent(it.second.reliability) },
+                reliable?.let { "${it.first.provider} · ${it.second.addresses.size}/${it.second.measurements.size}" }),
+            Triple(R.string.r5_dns_kpi_done, planned?.let { getString(R.string.r2_diag_count, measured, it) }, null),
+            Triple(R.string.r5_dns_kpi_silent, tested.takeIf { it.isNotEmpty() }?.let {
+                getString(R.string.r2_diag_count, it.count { (_, summary) -> summary.protocolResponses == 0 }, it.size)
+            }, null),
+        )
+        val columns = if (wide) 2 else 3
+        cards.chunked(columns).forEach { entries ->
+            graphSummary.addView(row().apply {
+                gravity = Gravity.TOP
+                entries.forEach { (title, value, caption) ->
+                    val tile = column()
+                    addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
+                    tile.card(getString(title), 14).apply {
+                        label(value ?: "—", 22, R.color.lab_accent).setTypeface(null, android.graphics.Typeface.BOLD)
+                        caption?.let { label(it, 12, R.color.lab_muted) }
+                    }
+                }
+                repeat(columns - entries.size) { addView(View(context), LinearLayout.LayoutParams(0, 0, 1f)) }
+            })
         }
     }
 
@@ -573,9 +670,9 @@ class DnsBenchmarkFragment : Fragment() {
         setTypeface(typeface, android.graphics.Typeface.BOLD)
     }
 
-    private fun LinearLayout.card(title: String): LinearLayout {
+    private fun LinearLayout.card(title: String, titleSize: Int = 18): LinearLayout {
         val body = column(10)
-        body.heading(title)
+        body.label(title, titleSize).setTypeface(null, android.graphics.Typeface.BOLD)
         val card = MaterialCardView(context).apply {
             radius = dp(12).toFloat()
             cardElevation = 0f

@@ -32,4 +32,26 @@
     <string name="r5_white_undecided">Замеры завершены, вердикт не подтверждён</string>
     <string name="r5_white_undecided_detail">Контрольные группы не дали достаточно согласованных подтверждённых ответов.</string>
     <string name="r5_white_portal">Android обнаружил портал входа в сеть.</string>
+    <string name="r5_dns_configure">Настроить параметры DNS</string>
+    <string name="r5_dns_hide_parameters">Свернуть параметры DNS</string>
+    <string name="r5_dns_preset_research">Исследовательский</string>
+    <string name="r5_dns_preset_quick">Быстрый</string>
+    <string name="r5_dns_preset_all">Все DNS</string>
+    <string name="r5_dns_preset_dot">DoT</string>
+    <string name="r5_dns_kpi_median">Лучшая медиана</string>
+    <string name="r5_dns_kpi_reliability">Надёжность</string>
+    <string name="r5_dns_kpi_done">Выполнено</string>
+    <string name="r5_dns_kpi_silent">Без ответов</string>
+    <string name="r5_library_pinned_folder">%1$s · Закреплена</string>
+    <string name="r5_library_folder_actions">Действия папки</string>
+    <string name="r5_library_strategy_actions">Действия стратегии</string>
+    <string name="r5_library_open">Открыть в библиотеке</string>
+    <string name="r5_library_empty_folder">В папке пока нет стратегий</string>
+    <string name="r5_library_selected">Выбрана</string>
+    <string name="r5_library_stop_to_select">Остановите подключение и тестирование, чтобы выбрать стратегию.</string>
+    <string name="r5_dns_back">Назад на главную</string>
+    <string name="r5_theme_system">Системная</string>
+    <string name="r5_theme_light">Светлая</string>
+    <string name="r5_theme_dark">Тёмная</string>
+    <string name="r5_dns_start">Запустить тест</string>
 </resources>

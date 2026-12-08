@@ -18,6 +18,7 @@ import android.view.MenuItem
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,6 +35,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.data.AppStatus
+import io.github.romanvht.byedpi.data.Command
 import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.TestState
 import io.github.romanvht.byedpi.lab.ResearchOutcome
@@ -58,6 +60,7 @@ import io.github.romanvht.byedpi.ui.R2PowerBackdrop
 import io.github.romanvht.byedpi.ui.R2TrendView
 import io.github.romanvht.byedpi.ui.R2Ui
 import io.github.romanvht.byedpi.utility.HistoryUtils
+import io.github.romanvht.byedpi.utility.SettingsUtils
 import io.github.romanvht.byedpi.utility.DiagnosticExport
 import java.io.OutputStream
 import io.github.romanvht.byedpi.utility.ClipboardUtils
@@ -77,6 +80,7 @@ class LabDashboardActivity : BaseActivity() {
     private lateinit var navigation: BottomNavigationView
     private lateinit var toolbar: MaterialToolbar
     private var currentSection: Int = R.id.lab_home
+    private val expandedFolders = mutableSetOf<String>()
     private var connection: TextView? = null
     private var powerLabel: TextView? = null
     private var powerButton: View? = null
@@ -118,16 +122,24 @@ class LabDashboardActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_lab)
+        expandedFolders.addAll(savedInstanceState?.getStringArrayList("expandedFolders").orEmpty())
         content = findViewById(R.id.lab_content)
         scroll = findViewById(R.id.lab_scroll)
         toolbar = findViewById(R.id.toolbar)
         navigation = findViewById(R.id.lab_navigation)
         navigation.isItemActiveIndicatorEnabled = false
-        toolbar.menu.add(R.string.title_settings).apply {
+        toolbar.menu.add(0, android.R.id.button1, 0, R.string.title_settings).apply {
             setIcon(R.drawable.baseline_settings_24)
             setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         }
-        toolbar.setOnMenuItemClickListener { openSettings(); true }
+        toolbar.menu.add(0, android.R.id.button2, 0, R.string.theme_settings).apply {
+            setIcon(R.drawable.ic_palette)
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        }
+        toolbar.setOnMenuItemClickListener { item ->
+            if (item.itemId == android.R.id.button2) showDnsTheme() else openSettings()
+            true
+        }
         navigation.setOnItemSelectedListener { item ->
             if (item.itemId != currentSection) {
                 selectSection(item.itemId)
@@ -203,6 +215,7 @@ class LabDashboardActivity : BaseActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("section", currentSection)
+        outState.putStringArrayList("expandedFolders", ArrayList(expandedFolders))
         super.onSaveInstanceState(outState)
     }
 
@@ -225,7 +238,14 @@ class LabDashboardActivity : BaseActivity() {
         val isDns = section == R.id.ne_dns_tab
         dnsHost.isVisible = isDns
         scroll.isVisible = !isDns
-        toolbar.logo = if (section == R.id.lab_home) getDrawable(R.drawable.netevolve_mark) else null
+        toolbar.logo = if (isDns || section == R.id.lab_home) getDrawable(R.drawable.netevolve_mark) else null
+        toolbar.navigationIcon = if (isDns) getDrawable(R.drawable.ic_r2_library_back) else null
+        toolbar.navigationContentDescription = if (isDns) getText(R.string.r5_dns_back) else null
+        toolbar.setNavigationOnClickListener {
+            if (currentSection == R.id.ne_dns_tab) navigation.selectedItemId = R.id.lab_home
+        }
+        toolbar.menu.findItem(android.R.id.button1)?.isVisible = !isDns
+        toolbar.menu.findItem(android.R.id.button2)?.isVisible = isDns
         toolbar.setTitle(when (section) {
             R.id.ne_dns_tab -> R.string.lab_dns
             R.id.ne_allowlist_tab -> R.string.ne_allowlist
@@ -242,6 +262,19 @@ class LabDashboardActivity : BaseActivity() {
         }
         renderConnection()
         renderMetrics(TestService.state.value)
+    }
+
+    private fun showDnsTheme() {
+        val values = listOf("system", "light", "dark")
+        val labels = listOf(R.string.r5_theme_system, R.string.r5_theme_light, R.string.r5_theme_dark)
+        AlertDialog.Builder(this).setTitle(R.string.theme_settings)
+            .setSingleChoiceItems(labels.map(::getText).toTypedArray(), values.indexOf(SettingsUtils.migrateTheme(this))) { dialog, index ->
+                val selected = values[index]
+                getPreferences().edit().putString("app_theme", selected).apply()
+                dialog.dismiss()
+                SettingsUtils.setTheme(selected)
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     private fun showDns() {
@@ -265,7 +298,8 @@ class LabDashboardActivity : BaseActivity() {
         val history = HistoryUtils(this)
         val commands = history.getHistory()
         val current = if (prefs.getCmdEnable()) prefs.getCmdArgs() else null
-        val currentName = commands.firstOrNull { it.text == current }?.name?.takeIf(String::isNotBlank)
+        val selected = history.selectedCommand()
+        val currentName = selected?.name?.takeIf(String::isNotBlank)
         ui.add(hero, ui.actionRow(
             R.drawable.ic_terminal,
             currentName ?: getText(R.string.r2_current_strategy),
@@ -311,14 +345,62 @@ class LabDashboardActivity : BaseActivity() {
         })
         ui.add(folders, folderHeader, 8)
         val savedFolders = history.readFolders()
-        for (folder in savedFolders.take(8)) {
-            val count = commands.count { it.folderId == folder.id }
-            ui.add(folders, ui.actionRow(
-                R.drawable.ic_folder,
-                folder.name,
-                folder.description?.takeIf(String::isNotBlank),
-                count.toString(),
-            ) { startActivity(StrategyLibraryActivity.folderIntent(this, folder.id)) }, 4)
+        for (folder in savedFolders) {
+            val strategyList = commands.filter { it.folderId == folder.id }
+            val expanded = folder.id in expandedFolders
+            val folderRow = ui.row()
+            val title = if (folder.pinned) getString(R.string.r5_library_pinned_folder, folder.name) else folder.name
+            folderRow.addView(ui.actionRow(
+                R.drawable.ic_folder, title, folder.description?.takeIf(String::isNotBlank),
+                "${strategyList.size} ${if (expanded) "▴" else "▾"}",
+            ) {
+                if (!expandedFolders.add(folder.id)) expandedFolders.remove(folder.id)
+                refreshHome()
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            val menu = iconButton(android.R.drawable.ic_menu_more, R.string.r5_library_folder_actions) {}
+            menu.setOnClickListener {
+                PopupMenu(this, menu).apply {
+                    val pin = if (folder.pinned) R.string.cmd_history_unpin else R.string.cmd_history_pin
+                    this.menu.add(pin).setOnMenuItemClickListener {
+                        history.toggleFolderPin(folder.id)
+                        refreshHome()
+                        true
+                    }
+                    this.menu.add(R.string.r5_library_open).setOnMenuItemClickListener {
+                        startActivity(StrategyLibraryActivity.folderIntent(this@LabDashboardActivity, folder.id))
+                        true
+                    }
+                }.show()
+            }
+            folderRow.addView(menu)
+            ui.add(folders, folderRow, 4)
+            if (expanded) {
+                val nested = ui.column().apply { setPadding(ui.dp(14), 0, 0, 0) }
+                if (strategyList.isEmpty()) ui.add(nested, ui.label(getText(R.string.r5_library_empty_folder), 13))
+                for (command in strategyList) {
+                    val name = command.name?.takeIf(String::isNotBlank) ?: command.text
+                    val strategyRow = ui.row()
+                    strategyRow.addView(ui.actionRow(R.drawable.ic_terminal, name, command.description,
+                        if (selected?.id == command.id) getText(R.string.r5_library_selected) else "›",
+                    ) { selectHomeStrategy(history, command) }, LinearLayout.LayoutParams(0, -2, 1f))
+                    val actions = iconButton(android.R.drawable.ic_menu_more, R.string.r5_library_strategy_actions) {}
+                    actions.setOnClickListener {
+                        PopupMenu(this, actions).apply {
+                            this.menu.add(R.string.cmd_history_copy).setOnMenuItemClickListener {
+                                ClipboardUtils.copy(this@LabDashboardActivity, command.text)
+                                true
+                            }
+                            this.menu.add(R.string.r5_library_open).setOnMenuItemClickListener {
+                                startActivity(StrategyLibraryActivity.folderIntent(this@LabDashboardActivity, folder.id))
+                                true
+                            }
+                        }.show()
+                    }
+                    strategyRow.addView(actions)
+                    ui.add(nested, strategyRow, 3)
+                }
+                ui.add(folders, nested)
+            }
         }
         if (savedFolders.isEmpty()) {
             ui.add(folders, ui.actionRow(R.drawable.ic_folder, getText(R.string.r2_all_strategies),
@@ -336,6 +418,21 @@ class LabDashboardActivity : BaseActivity() {
             ui.add(content, hero)
             ui.add(content, folders, 8)
         }
+    }
+
+    private fun refreshHome() {
+        val offset = scroll.scrollY
+        selectSection(R.id.lab_home)
+        scroll.post { if (currentSection == R.id.lab_home) scroll.scrollTo(0, offset) }
+    }
+
+    private fun selectHomeStrategy(history: HistoryUtils, command: Command) {
+        if (TestService.isRunning || appStatus.first != AppStatus.Halted || NativeEngine.running(this) != null) {
+            Toast.makeText(this, R.string.r5_library_stop_to_select, Toast.LENGTH_LONG).show()
+            return
+        }
+        history.select(command)
+        refreshHome()
     }
 
     private fun chip(row: LinearLayout, glyph: Int, text: String): TextView {

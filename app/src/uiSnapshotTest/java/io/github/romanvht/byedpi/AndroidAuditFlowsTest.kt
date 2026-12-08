@@ -10,6 +10,11 @@ import io.github.romanvht.byedpi.activities.TestActivity
 import io.github.romanvht.byedpi.lab.ResearchProfile
 import io.github.romanvht.byedpi.utility.getPreferences
 import androidx.appcompat.app.AlertDialog
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import io.github.romanvht.byedpi.activities.LabDashboardActivity
+import io.github.romanvht.byedpi.data.AppStatus
+import io.github.romanvht.byedpi.services.appStatus
+import io.github.romanvht.byedpi.utility.HistoryUtils
 import io.github.romanvht.byedpi.activities.SettingsActivity
 import io.github.romanvht.byedpi.lab.ResearchOutcome
 import io.github.romanvht.byedpi.lab.ResearchPlan
@@ -245,6 +250,55 @@ class AndroidAuditFlowsTest {
         memory.record(row, report, 1, source)
         assertEquals(0, reopened.summary().observations)
         assertFalse(reopened.rollback())
+    }
+
+    @Test fun homeSelectsSavedStrategyInsideFolderWithoutStartingVpn() {
+        val app = RuntimeEnvironment.getApplication()
+        val preferences = app.getPreferences()
+        preferences.edit().putBoolean("auto_connect", false).commit()
+        val catalog = HistoryUtils(app)
+        val folderName = "Test folder ${UUID.randomUUID()}"
+        assertTrue(catalog.saveFolder(null, folderName, null))
+        val folder = catalog.readFolders().single { it.name == folderName }
+        val strategyName = "Saved strategy"
+        catalog.storeStrategy(folder.id, strategyName, null, "-s1", null)
+        val saved = catalog.getHistory().single { it.folderId == folder.id }
+        val originalRouting = preferences.getString("applist_type", "disable")
+
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            fun text(value: CharSequence): TextView = descendants(activity.window.decorView)
+                .filterIsInstance<TextView>().first { it.text == value }
+            fun clickRow(value: CharSequence) {
+                val view = generateSequence<View>(text(value)) { it.parent as? View }.first { it.isClickable }
+                assertTrue(view.performClick())
+            }
+            clickRow(folderName)
+            clickRow(strategyName)
+            assertEquals(saved.id, catalog.selectedCommand()?.id)
+            assertEquals("-s1", catalog.selectedCommand()?.text)
+            assertEquals(originalRouting, preferences.getString("applist_type", "disable"))
+            assertEquals(AppStatus.Halted, appStatus.first)
+            assertNotNull(text(activity.getString(R.string.r5_library_selected)))
+            assertNull(shadowOf(activity).nextStartedActivity)
+        }
+    }
+
+    @Test fun dnsParametersExpandAboveTheResultsAndCanApplyARealPreset() {
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.ne_dns_tab
+            val window = activity.window.decorView
+            fun text(resource: Int): TextView = descendants(window).filterIsInstance<TextView>()
+                .first { it.text.toString() == activity.getString(resource) }
+            assertTrue(text(R.string.r5_dns_configure).performClick())
+            assertTrue(text(R.string.r5_dns_preset_quick).performClick())
+            assertTrue(text(R.string.r5_dns_preset_quick).isSelected)
+            assertFalse(text(R.string.r5_dns_preset_research).isSelected)
+            assertEquals(View.VISIBLE, text(R.string.r5_dns_kpi_median).visibility)
+            assertTrue(text(R.string.r5_dns_hide_parameters).performClick())
+            assertEquals(View.GONE, (text(R.string.r5_dns_preset_quick).parent.parent as View).visibility)
+        }
     }
 
     private fun descendants(view: View): Sequence<View> = sequence {

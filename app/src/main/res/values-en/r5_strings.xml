@@ -32,4 +32,26 @@
     <string name="r5_white_undecided">Measurements complete, finding unconfirmed</string>
     <string name="r5_white_undecided_detail">The control groups did not provide enough consistent verified responses.</string>
     <string name="r5_white_portal">Android detected a captive portal.</string>
+    <string name="r5_dns_configure">Configure DNS parameters</string>
+    <string name="r5_dns_hide_parameters">Hide DNS parameters</string>
+    <string name="r5_dns_preset_research">Research</string>
+    <string name="r5_dns_preset_quick">Quick</string>
+    <string name="r5_dns_preset_all">All DNS</string>
+    <string name="r5_dns_preset_dot">DoT</string>
+    <string name="r5_dns_kpi_median">Best median</string>
+    <string name="r5_dns_kpi_reliability">Reliability</string>
+    <string name="r5_dns_kpi_done">Completed</string>
+    <string name="r5_dns_kpi_silent">No responses</string>
+    <string name="r5_library_pinned_folder">%1$s · Pinned</string>
+    <string name="r5_library_folder_actions">Folder actions</string>
+    <string name="r5_library_strategy_actions">Strategy actions</string>
+    <string name="r5_library_open">Open in library</string>
+    <string name="r5_library_empty_folder">This folder has no strategies</string>
+    <string name="r5_library_selected">Selected</string>
+    <string name="r5_library_stop_to_select">Stop the connection and any tests to select a strategy.</string>
+    <string name="r5_dns_back">Back to home</string>
+    <string name="r5_theme_system">System</string>
+    <string name="r5_theme_light">Light</string>
+    <string name="r5_theme_dark">Dark</string>
+    <string name="r5_dns_start">Run test</string>
 </resources>
