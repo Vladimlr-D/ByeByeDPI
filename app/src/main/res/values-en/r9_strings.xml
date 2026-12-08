@@ -47,4 +47,6 @@
     <string name="r10_workers_hard_unknown">Current safety limits prevent startup.</string>
     <string name="r10_workers_final">Final confirmation uses one worker.</string>
     <string name="r10_bt14_manual">Manual worker isolation · 1–8</string>
+    <string name="r10_paired_blocks">Paired confirmation blocks (default 32)</string>
+    <string name="r10_paired_margin">Comparison margin in basis points (500 = 5 percentage points)</string>
 </resources>

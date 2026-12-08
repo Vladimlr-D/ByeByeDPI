@@ -9,13 +9,17 @@ internal data class ResearchExpert(
     val finalistCount: Int = 2,
     val fixedFlags: String = "",
     val responseBudgetKiB: Int? = null,
+    val confirmationBlocks: Int? = null,
+    val pairedMarginBasisPoints: Int? = null,
 ) {
     fun isValid(): Boolean =
         availabilityWeight in 1..100 && repeatabilityWeight in 1..100 && latencyWeight in 0..100 &&
             availabilityWeight + repeatabilityWeight + latencyWeight == 100 &&
             (generationSize == null || generationSize in 3..24) && parentCount in 1..8 &&
             finalistCount in 1..5 && fixedFlags.all { it in StrategyArguments.MUTABLE_POSITIONS } &&
-            (responseBudgetKiB == null || responseBudgetKiB in 16..100_000)
+            (responseBudgetKiB == null || responseBudgetKiB in 16..100_000) &&
+            (confirmationBlocks == null || confirmationBlocks in 2..4096) &&
+            (pairedMarginBasisPoints == null || pairedMarginBasisPoints in 1..9999)
 
     companion object {
         // This is a bound on application HTTP bytes inspected, including headers.
@@ -33,8 +37,12 @@ internal fun ResearchMeasurement.scoredProbes(): List<ResearchProbe> = if ((scor
 internal enum class MeasurementValidity { VALID, EMPTY, INCOMPLETE, INFRASTRUCTURE }
 internal enum class EvidenceOutcome { VALID_SUCCESS, VALID_FAILURE, INVALID }
 
+internal fun ResearchMeasurement.appliedStrategyHash(): String =
+    knowledgeDigest("${command.length}:$command${engine.length}:$engine")
+
 internal fun ResearchMeasurement.routeEvidence(report: ResearchReport): ResearchRouteReceipt? = routeReceipt?.takeIf { receipt ->
     origin == receipt.origin && workerTask == receipt.task && receipt.task.runId == report.id &&
+        receipt.appliedStrategySha256 == appliedStrategyHash() &&
         receipt.networkHandle == report.plan.networkHandle && receipt.networkHandle != 0L && activePid > 0 &&
         receipt.origin.buildCode > 0 && receipt.origin.commit.matches(Regex("[a-f0-9]{7,40}")) &&
         listOf(receipt.origin.contextId, receipt.evidenceId, receipt.task.taskId, receipt.task.attemptId, receipt.task.workerInstanceId)
@@ -136,7 +144,8 @@ private fun ResearchMeasurement.hasCompleteTrialIdentity(series: Collection<List
     val slots = HashSet<Int>(probes.size)
     for (probe in probes) {
         val slot = probe.plannedOrdinal ?: return false
-        if (slot !in 1..probes.size || !slots.add(slot) || probe.deadlineMs?.toLong() != deadline) return false
+        if (slot !in 1..probes.size || !slots.add(slot) || probe.deadlineMs?.toLong() != deadline ||
+            probe.success && probe.elapsedMs > deadline) return false
         if (expected != null) {
             val position = slot - 1
             if (expected.getOrNull(position / profile.repeats) != ResearchResource(probe.url, probe.category) ||

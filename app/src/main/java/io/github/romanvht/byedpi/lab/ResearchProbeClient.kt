@@ -80,6 +80,8 @@ internal class ResearchProbeClient(
         val started = now()
         val progress = ProbeProgress()
         val sampled = withTimeoutOrNull(timeoutMs.toLong()) { probe(resource, timeoutMs, expected, started, progress, numericLoopback) }
+        if (sampled?.success == true && sampled.elapsedMs > timeoutMs)
+            return sampled.copy(success = false, failure = ProbeFailure.TIMEOUT, transportDetail = "PROBE_DEADLINE")
         return sampled ?: ResearchProbe(resource.url, resource.category, now() - started, false,
             failure = when (progress.stage) {
                 ResearchPathStage.DESTINATION_TLS, ResearchPathStage.DESTINATION_HTTP -> ProbeFailure.TIMEOUT
@@ -188,7 +190,8 @@ internal class ResearchProbeClient(
             val path = url.rawPath?.ifEmpty { "/" } ?: "/"
             val query = url.rawQuery?.let { "?$it" }.orEmpty()
             val hostHeader = if (url.port < 0) host else "$host:${url.port}"
-            val policy = if (expected == null) "Range: bytes=0-2047" else "Cache-Control: no-cache, no-store"
+            val cacheControl = "Cache-Control: no-cache, no-store"
+            val policy = if (expected == null) "$cacheControl\r\nRange: bytes=0-2047" else cacheControl
             val request = "GET $path$query HTTP/1.1\r\nHost: $hostHeader\r\nConnection: close\r\nAccept-Encoding: identity\r\n$policy\r\n\r\n"
             tunnel.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
             val replyStream = tunnel.getInputStream()

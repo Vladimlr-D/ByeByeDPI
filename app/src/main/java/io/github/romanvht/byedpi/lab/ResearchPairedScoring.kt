@@ -1,0 +1,111 @@
+package io.github.romanvht.byedpi.lab
+
+import kotlin.math.ln
+import kotlin.math.sqrt
+
+internal enum class PairedVerdict { IMPROVED, DEGRADED, PRACTICALLY_EQUIVALENT, INSUFFICIENT_EVIDENCE }
+
+internal data class ResearchPairDesign(
+    val candidate: String,
+    val comparisonOrdinal: Int,
+    val plannedBlocks: Int,
+    val margin: Double = 0.05,
+    val methodVersion: Int = 1,
+) {
+    init {
+        require(candidate.isNotBlank() && comparisonOrdinal > 0 && plannedBlocks in 2..4096 &&
+            margin > 0 && margin < 1 && methodVersion == 1)
+    }
+
+    fun baselineFirst(block: Int): Boolean = (block + comparisonOrdinal) % 2 == 0
+}
+
+internal data class ResearchPairMember(val design: ResearchPairDesign, val block: Int, val baseline: Boolean)
+internal data class ScenarioEffect(val scenario: String, val resourceOrdinal: Int, val mean: Double, val lower: Double, val upper: Double)
+internal data class ResearchPairedDecision(
+    val verdict: PairedVerdict,
+    val plannedBlocks: Int,
+    val validBlocks: Int,
+    val excludedBlocks: Int,
+    val effects: List<ScenarioEffect>,
+)
+
+/** Each independent A/B or B/A block is one sample. Repeats inside a block do not increase n. */
+internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List<ResearchMeasurement>): ResearchPairedDecision {
+    val blocks = rows.filter { it.pair?.design == design }.groupBy { checkNotNull(it.pair).block }
+    val mandatory = plan.resources.withIndex().filterNot { it.value.category.isOptionalResearchCategory() }
+    val eligible = mutableListOf<List<Double>>()
+    val seenAttempts = mutableSetOf<String>()
+    val seenWorkers = mutableSetOf<String>()
+    val seenControl = mutableSetOf<String>()
+    var commonOrigin: ResearchMeasurementOrigin? = null
+    var commonProfile: ResearchProfile? = null
+    var excluded = 0
+    for ((slot, pair) in blocks) {
+        val receipts = pair.map { it.routeEvidence(this) }
+        val origin = pair.firstOrNull()?.origin
+        val profile = pair.firstOrNull()?.profile
+        val baselineFirst = design.baselineFirst(slot)
+        val valid = slot in 1..design.plannedBlocks && pair.size == 2 && mandatory.isNotEmpty() &&
+            pair[0].pair?.baseline == baselineFirst && pair[1].pair?.baseline == !baselineFirst &&
+            receipts.all { it != null } && origin != null &&
+            (commonOrigin == null || commonOrigin == origin) && (commonProfile == null || commonProfile == profile) &&
+            pair.all { row ->
+                row.origin == origin && row.profile == profile && row.scoringVersion == ADAPTIVE_SCORING_VERSION &&
+                    row.phase == ResearchPhase.VALIDATION && row.expectedResources == plan.resources &&
+                    row.command == (if (row.pair?.baseline == true) plan.baseline.trim() else design.candidate)
+            } &&
+            pair.all { row -> row.evidenceOutcomes(this).let { it.isNotEmpty() && EvidenceOutcome.INVALID !in it } } &&
+            receipts.mapNotNull { it?.task?.attemptId }.let { it.toSet().size == 2 && it.none(seenAttempts::contains) } &&
+            receipts.mapNotNull { it?.task?.workerInstanceId }.let { it.toSet().size == 2 && it.none(seenWorkers::contains) } &&
+            receipts.mapNotNull { it?.evidenceId }.let { it.toSet().size == 2 && it.none(seenControl::contains) }
+        if (!valid) {
+            excluded++
+            continue
+        }
+        commonOrigin = origin
+        commonProfile = profile
+        for (proof in receipts.filterNotNull()) {
+            seenAttempts.add(proof.task.attemptId)
+            seenWorkers.add(proof.task.workerInstanceId)
+            seenControl.add(proof.evidenceId)
+        }
+        val a = pair[if (baselineFirst) 0 else 1].probes.groupBy { ResearchResource(it.url, it.category) }
+        val b = pair[if (baselineFirst) 1 else 0].probes.groupBy { ResearchResource(it.url, it.category) }
+        eligible.add(mandatory.map { (_, resource) ->
+            val before = a.getValue(resource)
+            val after = b.getValue(resource)
+            (after.count(ResearchProbe::success) - before.count(ResearchProbe::success)).toDouble() / before.size
+        })
+    }
+    fun result(verdict: PairedVerdict, effects: List<ScenarioEffect> = emptyList()) =
+        ResearchPairedDecision(verdict, design.plannedBlocks, eligible.size, excluded, effects)
+
+    // One look at the registered block count. Budget alpha across candidate comparisons and mandatory resources.
+    if (eligible.size != design.plannedBlocks || excluded != 0) return result(PairedVerdict.INSUFFICIENT_EVIDENCE)
+    val index = design.comparisonOrdinal.toDouble()
+    val alpha = 0.05 / (index * (index + 1) * mandatory.size)
+    val log = ln(4.0 / alpha)
+    val effects = mandatory.mapIndexed { scenarioIndex, (resourceIndex, resource) ->
+        val sample = eligible.map { it[scenarioIndex] }
+        val mean = sample.average()
+        val variance = sample.sumOf { (it - mean) * (it - mean) } / (sample.size - 1)
+        // Split alpha between two finite-sample bounds before selecting the tighter interval.
+        val hoeffding = sqrt(2.0 * log / sample.size)
+        val bernstein = sqrt(2.0 * variance * log / sample.size) + 14.0 * log / (3.0 * (sample.size - 1))
+        val radius = minOf(hoeffding, bernstein)
+        ScenarioEffect(resource.category, resourceIndex + 1, mean, (mean - radius).coerceAtLeast(-1.0), (mean + radius).coerceAtMost(1.0))
+    }
+    val verdict = when {
+        effects.any { it.upper < -design.margin } -> PairedVerdict.DEGRADED
+        effects.all { it.lower >= -design.margin } && effects.any { it.lower > design.margin } -> PairedVerdict.IMPROVED
+        effects.all { it.lower >= -design.margin && it.upper <= design.margin } -> PairedVerdict.PRACTICALLY_EQUIVALENT
+        else -> PairedVerdict.INSUFFICIENT_EVIDENCE
+    }
+    return result(verdict, effects)
+}
+
+internal fun ResearchReport.confirmedPairedCandidate(design: ResearchPairDesign, rows: List<ResearchMeasurement>): ResearchMeasurement? =
+    rows.takeIf { evaluatePairs(design, it).verdict == PairedVerdict.IMPROVED }
+        ?.filter { it.pair?.design == design && it.pair?.baseline == false }
+        ?.minByOrNull(::ranking)

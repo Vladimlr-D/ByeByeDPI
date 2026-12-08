@@ -50,24 +50,25 @@ internal class BenchmarkTestLibrary(
         val report = ResearchReport(id(), 0, plan)
         val task = ResearchWorkerTask(report.id, id(), id(), id())
         val origin = ResearchMeasurementOrigin(1, "0000000", id())
-        val proof = ResearchRouteReceipt(task, origin, plan.networkHandle, id())
         val success = ResearchProbe(target.url, target.category, 20, true, 200,
             pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0, plannedOrdinal = 1, repeatOrdinal = 1,
             deadlineMs = 3000, transportDetail = "HTTP_SAMPLE_VERIFIED")
         val failure = success.copy(elapsedMs = 3000, success = false, statusCode = null, failure = ProbeFailure.TIMEOUT,
             plannedOrdinal = 2, repeatOrdinal = 2, transportDetail = "PROBE_DEADLINE")
-        val row = ResearchMeasurement("-s1", null, 1, ResearchPhase.COMPARISON, profile, listOf(success, failure),
-            "fixture", 17, plan.resources, ADAPTIVE_SCORING_VERSION, task, origin, proof)
-        val unverified = row.copy(routeReceipt = null)
+        val unverified = ResearchMeasurement("-s1", null, 1, ResearchPhase.COMPARISON, profile, listOf(success, failure),
+            "fixture", 17, plan.resources, ADAPTIVE_SCORING_VERSION, task, origin)
+        val proof = ResearchRouteReceipt(task, origin, plan.networkHandle, id(), unverified.appliedStrategyHash())
+        val row = unverified.copy(routeReceipt = proof)
         val stale = row.copy(routeReceipt = proof.copy(task = task.copy(attemptId = id())))
         val wrongNetwork = report.copy(plan = plan.copy(networkHandle = 8))
+        val wrongStrategy = row.copy(engine = "different applied arguments")
         val incomplete = row.copy(probes = listOf(success))
         val expected = mapOf("matched" to listOf("VALID_SUCCESS", "VALID_FAILURE"), "unverified" to listOf("INVALID", "INVALID"),
             "staleAttempt" to listOf("INVALID", "INVALID"), "wrongNetwork" to listOf("INVALID", "INVALID"),
-            "incomplete" to listOf("INVALID"), "unverifiedScoring" to false)
+            "wrongStrategy" to listOf("INVALID", "INVALID"), "incomplete" to listOf("INVALID"), "unverifiedScoring" to false)
         val actual = mapOf("matched" to row.evidenceOutcomes(report), "unverified" to unverified.evidenceOutcomes(report),
             "staleAttempt" to stale.evidenceOutcomes(report), "wrongNetwork" to row.evidenceOutcomes(wrongNetwork),
-            "incomplete" to incomplete.evidenceOutcomes(report), "unverifiedScoring" to (report.assessment(unverified).networkRating != null))
+            "wrongStrategy" to wrongStrategy.evidenceOutcomes(report), "incomplete" to incomplete.evidenceOutcomes(report), "unverifiedScoring" to (report.assessment(unverified).networkRating != null))
         return Observation("scoring.evidence-gate.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
             input = benchmarkJson.toJsonTree(mapOf("sampleCount" to 2, "deadlineMs" to 3000)),
             metadata = mapOf("scope" to "CONTROLLED_FIXTURE", "externalRouteVerified" to false, "workingMemoryWritten" to false))

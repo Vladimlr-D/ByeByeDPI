@@ -142,7 +142,11 @@ internal data class ResearchMeasurementOrigin(val buildCode: Int, val commit: St
 
 /** Issued by a trusted external route check for this worker and attempt. A SOCKS preflight cannot issue it. */
 internal data class ResearchRouteReceipt(
-    val task: ResearchWorkerTask, val origin: ResearchMeasurementOrigin, val networkHandle: Long, val evidenceId: String,
+    val task: ResearchWorkerTask,
+    val origin: ResearchMeasurementOrigin,
+    val networkHandle: Long,
+    val evidenceId: String,
+    val appliedStrategySha256: String,
 )
 
 internal data class ResearchMeasurement(
@@ -159,6 +163,7 @@ internal data class ResearchMeasurement(
     val workerTask: ResearchWorkerTask? = null,
     val origin: ResearchMeasurementOrigin? = null,
     val routeReceipt: ResearchRouteReceipt? = null,
+    val pair: ResearchPairMember? = null,
 ) {
     val successes: Int get() = probes.count { it.success }
     val total: Int get() = probes.size
@@ -218,6 +223,7 @@ internal data class ResearchReport(
     }
 
     fun improves(result: ResearchMeasurement, baseline: ResearchMeasurement): Boolean {
+        if (result.origin != null || baseline.origin != null) return false
         val resultScore = assessment(result).networkRating ?: return false
         val baselineScore = assessment(baseline).networkRating ?: return false
         if (result.profile != baseline.profile || result.generation != baseline.generation ||
@@ -251,14 +257,24 @@ internal data class ResearchReport(
 
     val isManual: Boolean get() = plan.manualCommands != null
 
-    val confirmed: List<ResearchMeasurement> get() = measurements
-        .filter { it.phase == ResearchPhase.VALIDATION &&
-            (algorithmVersion < MULTIFACTOR_ALGORITHM || it.profile == comparisonProfile) &&
-            assessment(it).validity == MeasurementValidity.VALID }
-        .groupBy { Triple(it.command, it.generation, it.profile) }.values.filter(::passingPair).map { attempts ->
-            attempts.takeLast(2).minBy(::ranking)
-        }.sortedWith(compareByDescending<ResearchMeasurement>(::ranking).thenBy { it.medianMs ?: Long.MAX_VALUE })
-        .distinctBy { it.command }
+    val confirmed: List<ResearchMeasurement> get() {
+        val paired = if (plan.improve) measurements.filter { it.pair != null }
+            .groupBy { checkNotNull(it.pair).design }.mapNotNull { (design, rows) ->
+                if (rows.size < design.plannedBlocks * 2) null else confirmedPairedCandidate(design, rows)
+            } else emptyList()
+        val previous = measurements
+            .filter { it.pair == null && (!plan.improve || it.origin == null) && it.phase == ResearchPhase.VALIDATION &&
+                (algorithmVersion < MULTIFACTOR_ALGORITHM || it.profile == comparisonProfile) &&
+                assessment(it).validity == MeasurementValidity.VALID }
+            .groupBy { Triple(it.command, it.generation, it.profile) }.values.filter(::passingPair).map { attempts ->
+                attempts.takeLast(2).minBy(::ranking)
+            }
+        return (paired + previous).sortedWith(compareByDescending<ResearchMeasurement>(::ranking).thenBy { it.medianMs ?: Long.MAX_VALUE })
+            .distinctBy { it.command }
+    }
+
+    fun pairedDecisions(): List<Pair<ResearchPairDesign, ResearchPairedDecision>> = measurements.filter { it.pair != null }
+        .groupBy { checkNotNull(it.pair).design }.map { (design, rows) -> design to evaluatePairs(design, rows) }
 
     val probesUsed: Int get() = measurements.sumOf { it.total }
     val candidatesChecked: Int get() = measurements.filter { it.phase != ResearchPhase.CONTROL }

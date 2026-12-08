@@ -1000,6 +1000,8 @@ class LabResearchActivity : BaseActivity() {
         val parents = column.field(R.string.audit_parent_count, current.parentCount.toString())
         val finalists = column.field(R.string.audit_finalist_count, current.finalistCount.toString())
         val flags = column.field(R.string.audit_fixed_flags, current.fixedFlags, numeric = false)
+        val blocks = if (improve) column.field(R.string.r10_paired_blocks, current.confirmationBlocks?.toString().orEmpty()) else null
+        val margin = if (improve) column.field(R.string.r10_paired_margin, current.pairedMarginBasisPoints?.toString().orEmpty()) else null
         val dialog = AlertDialog.Builder(this).setTitle(R.string.audit_expert)
             .setView(ScrollView(this).apply { addView(column) })
             .setNeutralButton(R.string.r2_profile_reset) { _, _ -> expert = null }
@@ -1010,8 +1012,9 @@ class LabResearchActivity : BaseActivity() {
                 fun EditText.number() = text.toString().toIntOrNull()
                 val value = ResearchExpert(avail.number() ?: -1, repeat.number() ?: -1, latency.number() ?: -1,
                     generation.number(), parents.number() ?: -1, finalists.number() ?: -1,
-                    flags.text.toString().filterNot(Char::isWhitespace))
-                if (!value.isValid() || generation.text.isNotBlank() && generation.number() == null) {
+                    flags.text.toString().filterNot(Char::isWhitespace), confirmationBlocks = blocks?.number(),
+                    pairedMarginBasisPoints = margin?.number())
+                if (!value.isValid() || listOfNotNull(generation, blocks, margin).any { it.text.isNotBlank() && it.number() == null }) {
                     Toast.makeText(this, R.string.audit_expert_invalid, Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
@@ -1067,6 +1070,7 @@ class LabResearchActivity : BaseActivity() {
         json.add("networkAssessmentPolicy", writer.toJsonTree(policy))
         json.addProperty("adaptiveScoringVersion", ADAPTIVE_SCORING_VERSION)
         json.add("networkAssessments", writer.toJsonTree(report.measurements.map(report::assessment)))
+        json.add("pairedDecisions", writer.toJsonTree(report.pairedDecisions()))
         json.add("functionalStability", com.google.gson.JsonNull.INSTANCE)
         json.add("throughput", com.google.gson.JsonNull.INSTANCE)
         return writer.toJson(json)

@@ -43,6 +43,8 @@ internal class AdaptiveMemoryStore private constructor(
 
     suspend fun record(row: ResearchMeasurement, report: ResearchReport, sequence: Int, epoch: String): MemoryWriteResult {
         val proof = row.routeEvidence(report) ?: return MemoryWriteResult.ROUTE_UNVERIFIED
+        // Paired observations stay in the research journal until Memory can store and score both sides together.
+        if (row.pair != null) return MemoryWriteResult.SERIES_INELIGIBLE
         if (report.measurements.getOrNull(sequence) != row) return MemoryWriteResult.SERIES_INELIGIBLE
         return insertObservation(row, report, sequence, epoch, proof)
     }

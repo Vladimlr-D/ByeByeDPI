@@ -91,7 +91,7 @@ internal class ResearchRunner(
         }
 
         suspend fun record(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
-                           resources: List<ResearchResource>, allowRetry: Boolean = true): ResearchMeasurement {
+                           resources: List<ResearchResource>, allowRetry: Boolean = true, pair: ResearchPairMember? = null): ResearchMeasurement {
             reserveBatch(profile, resources)
             val measured = try {
                 measure(candidate, profile, phase, generation, resources)
@@ -108,7 +108,7 @@ internal class ResearchRunner(
                     throw repeated
                 }
             }
-            val result = commit(candidate, profile, phase, generation, resources, measured)
+            val result = commit(candidate, profile, phase, generation, resources, measured.copy(pair = pair))
             if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
             return result
         }
@@ -196,6 +196,23 @@ internal class ResearchRunner(
             return validations
         }
 
+        suspend fun confirmPaired(candidate: Candidate, baseline: Candidate, profile: ResearchProfile, generation: Int):
+            List<ResearchMeasurement>? {
+            val comparisonOrdinal = (report.measurements.maxOfOrNull { it.pair?.design?.comparisonOrdinal ?: 0 } ?: 0) + 1
+            val design = ResearchPairDesign(candidate.args.original, comparisonOrdinal,
+                plannedBlocks = expert.confirmationBlocks ?: 32, margin = (expert.pairedMarginBasisPoints ?: 500) / 10_000.0)
+            val rows = mutableListOf<ResearchMeasurement>()
+            for (block in 1..design.plannedBlocks) {
+                val order = if (design.baselineFirst(block)) listOf(true, false) else listOf(false, true)
+                for (original in order) {
+                    rows += record(if (original) baseline else candidate, profile, ResearchPhase.VALIDATION,
+                        generation, plan.resources, allowRetry = false, pair = ResearchPairMember(design, block, original))
+                }
+            }
+            if (report.evaluatePairs(design, rows).verdict != PairedVerdict.IMPROVED) return null
+            return rows.filter { it.pair?.baseline == false }
+        }
+
         val target = plan.targetStability
 
         suspend fun searchUntilDone(): ResearchOutcome {
@@ -255,6 +272,11 @@ internal class ResearchRunner(
                     if (report.assessment(precheck).successfulTrialRate?.let { it > 0 } != true ||
                         target != null && !precheck.meetsTarget(plan) && (rank != 0 || report.confirmed.isNotEmpty())
                     ) continue
+                    if (plan.improve && currentMeasurementOrigin != null) {
+                        val paired = confirmPaired(candidate, baseline, advanced, generation) ?: continue
+                        if (target != null && paired.all { it.meetsTarget(plan) }) return ResearchOutcome.TARGET
+                        continue
+                    }
                     val validations = validate(candidate, advanced, generation)
                     if (validations.size < 2) continue
                     if (verifyImprovement && plan.improve) {
