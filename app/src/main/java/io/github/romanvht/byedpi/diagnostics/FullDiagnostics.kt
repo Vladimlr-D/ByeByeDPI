@@ -11,6 +11,7 @@ import io.github.romanvht.byedpi.benchmark.benchmarkHash
 import io.github.romanvht.byedpi.benchmark.benchmarkJson
 import io.github.romanvht.byedpi.benchmark.benchmarkUtc
 import io.github.romanvht.byedpi.lab.ResearchStatus
+import io.github.romanvht.byedpi.lab.StrategyArguments
 import io.github.romanvht.byedpi.lab.AdaptiveMemoryStore
 import io.github.romanvht.byedpi.lab.DNS_BENCHMARK_HISTORY_FILE
 import io.github.romanvht.byedpi.lab.DiagnosticRun
@@ -48,6 +49,8 @@ internal object FullDiagnostics {
         val entries = linkedMapOf<String, ByteArray>()
         fun json(path: String, data: Any) { entries[path] = benchmarkJson.toJson(data).toByteArray(Charsets.UTF_8) }
         json("build.json", build)
+        json("language/registry.json", mapOf("version" to StrategyArguments.LANGUAGE_VERSION, "core" to build.core,
+            "scope" to "PARSER_SYNTAX", "options" to StrategyArguments.languageOptions()))
         json("device.json", device)
         val sessionEvents = sessions.flatMap { session -> session.events.map { session.sessionId to it } }
         val timeline = sessionEvents.sortedWith(compareBy({ it.second.timestampUtc }, { it.first }, { it.second.seq }))

@@ -11,6 +11,8 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import io.github.romanvht.byedpi.R
+import io.github.romanvht.byedpi.lab.RESEARCH_CORE_VERSION
+import io.github.romanvht.byedpi.lab.StrategyArguments
 import io.github.romanvht.byedpi.ui.GuideArticle
 import io.github.romanvht.byedpi.ui.GuideCatalog
 import io.github.romanvht.byedpi.ui.R2Ui
@@ -84,8 +86,33 @@ class GuideActivity : BaseActivity() {
             }, 4)
         }, 4)
         query.doAfterTextChanged { render() }
+        ui.add(panel, button(R.string.r8_language_title) { showLanguageReference() }, 6)
         ui.add(panel, results, 6)
         render()
+    }
+
+    private fun showLanguageReference() {
+        val options = StrategyArguments.languageOptions()
+        val query = AppCompatEditText(this).apply { setSingleLine(); setHint(R.string.r4_guide_search) }
+        val rows = android.widget.ListView(this)
+        val body = ui.column().apply {
+            ui.add(this, ui.label(getString(R.string.r8_language_version, StrategyArguments.LANGUAGE_VERSION, RESEARCH_CORE_VERSION), 12))
+            ui.add(this, query)
+            addView(rows, LinearLayout.LayoutParams(-1, ui.dp((resources.configuration.screenHeightDp - 260).coerceIn(120, 470))))
+        }
+        fun display() {
+            val filter = query.text.toString().trim()
+            val items = options.map { option ->
+                val arg = if (option.takesValue) " ${getString(R.string.r8_language_value)}" else ""
+                val isolation = if (!option.isolated) " · ${getString(R.string.r8_language_isolated_blocked)}" else ""
+                "-${option.flag}, --${option.option}$arg$isolation"
+            }.filter { it.contains(filter, ignoreCase = true) }
+            rows.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, items)
+        }
+        query.doAfterTextChanged { display() }
+        display()
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.r8_language_title).setView(body)
+            .setPositiveButton(android.R.string.ok, null).show()
     }
 
     private fun renderArticle(panel: LinearLayout, catalog: GuideCatalog, article: GuideArticle) {

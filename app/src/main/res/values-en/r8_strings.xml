@@ -54,4 +54,12 @@
     <string name="r8_gap_scaling">External control and single-worker endurance must pass first.</string>
     <string name="r8_gap_cognitive">Matched isolated experiments with and without memory are required.</string>
     <string name="r8_gap_regression">Basic automated regression is available. Device and external checks run separately.</string>
+    <string name="r8_language_title">N.A.E. Language</string>
+    <string name="r8_language_version">Grammar %1$d · core %2$s · runtime support is verified by the core</string>
+    <string name="r8_language_value">&lt;value&gt;</string>
+    <string name="r8_language_isolated_blocked">restricted in isolated tests</string>
+    <string name="r8_language_format">Format arguments</string>
+    <string name="r8_language_format_same">Original expression retained.</string>
+    <string name="r8_language_draft_formatted">Draft format updated</string>
+    <string name="r8_undo">Undo</string>
 </resources>

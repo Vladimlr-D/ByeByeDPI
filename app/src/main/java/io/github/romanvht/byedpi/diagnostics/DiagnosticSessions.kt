@@ -17,7 +17,7 @@ internal enum class DiagnosticKind {
 
 @Keep
 internal data class DiagnosticBuild(val versionName: String, val versionCode: Int, val commit: String?,
-    val core: String, val scoring: Int, val memory: Int)
+    val core: String, val scoring: Int, val memory: Int, val language: Int? = null)
 
 @Keep
 internal data class DiagnosticSnapshot(val network: String, val mode: String?, val connected: Boolean?,

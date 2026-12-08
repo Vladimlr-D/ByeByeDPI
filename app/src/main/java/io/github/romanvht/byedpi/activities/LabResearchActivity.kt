@@ -151,6 +151,7 @@ class LabResearchActivity : BaseActivity() {
                     if (text != null) commandField.setText(text)
                 }
             }
+            baselineCard.button(R.string.r8_language_format) { previewStrategyFormat() }
             ui.add(form, baselineCard, 8)
         }
         val goals = ui.panel(padding = 10)
@@ -321,6 +322,30 @@ class LabResearchActivity : BaseActivity() {
 
     private fun chooseCommand() {
         showStrategyPicker(this, multiple = false) { selected, _ -> commandField.setText(selected.single()) }
+    }
+
+    private fun previewStrategyFormat() {
+        val previous = commandField.text.toString()
+        val parsed = try {
+            StrategyArguments.parse(previous)
+        } catch (_: IllegalArgumentException) {
+            commandField.error = getString(R.string.r2_invalid)
+            return
+        }
+        val formatted = parsed.formatted()
+        if (formatted == previous) {
+            Toast.makeText(this, R.string.r8_language_format_same, Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle(R.string.r8_language_format).setMessage(formatted)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                commandField.setText(formatted)
+                com.google.android.material.snackbar.Snackbar.make(panel, R.string.r8_language_draft_formatted,
+                    com.google.android.material.snackbar.Snackbar.LENGTH_LONG).setAction(R.string.r8_undo) {
+                    if (commandField.text.toString() == formatted) commandField.setText(previous)
+                }.show()
+            }.show()
     }
 
     private fun chooseLists() {

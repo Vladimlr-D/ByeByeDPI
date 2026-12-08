@@ -10,6 +10,7 @@ import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.lab.ADAPTIVE_SCORING_VERSION
 import io.github.romanvht.byedpi.lab.KnowledgePackageCodec
 import io.github.romanvht.byedpi.lab.RESEARCH_CORE_VERSION
+import io.github.romanvht.byedpi.lab.StrategyArguments
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.services.appStatus
 import io.github.romanvht.byedpi.data.AppStatus
@@ -29,7 +30,7 @@ internal object DiagnosticRuntime {
 
     fun build() = DiagnosticBuild(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
         BuildConfig.BENCHMARK_SOURCE_COMMIT.ifBlank { null }, RESEARCH_CORE_VERSION,
-        ADAPTIVE_SCORING_VERSION, KnowledgePackageCodec.SCHEMA)
+        ADAPTIVE_SCORING_VERSION, KnowledgePackageCodec.SCHEMA, StrategyArguments.LANGUAGE_VERSION)
 
     suspend fun researchDependencyUnavailable(context: Context, operation: String, reason: String, failure: Exception) =
         withContext(Dispatchers.IO) {

@@ -9,7 +9,7 @@ internal data class StrategyArguments(
 ) {
     internal data class Option(val flag: Char, val value: String? = null)
 
-    val blockedFlags: List<Char> get() = options.map { it.flag }.filter { it in "DwyEhvP/C" }
+    val blockedFlags: List<Char> get() = options.map { it.flag }.filter { it in isolatedBlocked }
 
     fun isolatedArgv(port: Int, sni: String, resolveList: (String) -> List<String> = { emptyList() }): List<String> {
         require(port in 1..65535)
@@ -32,6 +32,12 @@ internal data class StrategyArguments(
 
     /** Normalized key compares semantics of aliases without rewriting the user's source. */
     fun key(): String = options.filterNot { it.flag in "ip#" }.joinToString(" ") { it.asToken() }
+
+    fun formatted(): String {
+        if (isExecutable(tokenize(original).firstOrNull())) return original
+        val candidate = options.joinToString(" ") { it.asToken() }
+        return candidate.takeIf { runCatching { parse(it).options }.getOrNull() == options } ?: original
+    }
 
     fun variations(
         random: Random,
@@ -76,7 +82,9 @@ internal data class StrategyArguments(
     }
 
     companion object {
+        const val LANGUAGE_VERSION = 1
         const val MUTABLE_POSITIONS = "sdoqfrO"
+        private const val isolatedBlocked = "DwyEhvP/C"
         private const val noValue = "DNXUEhvFSZYP"
         private const val needsValue = "wipIbcxALuTByKHV Rsdoqfnt lOQeMrm agWjC#/P"
         private val valueFlags = needsValue.filterNot(Char::isWhitespace).toSet()
@@ -98,9 +106,17 @@ internal data class StrategyArguments(
         private val position = Regex("([+-]?(?:0|[1-9][0-9]*))((?::[0-9]+){0,2}(?:\\+[shn][emrs]?)?)")
         private val listReference = Regex("\\{list:([^}]+)\\}")
 
+        data class LanguageOption(val option: String, val flag: Char, val takesValue: Boolean, val isolated: Boolean)
+
+        fun languageOptions(): List<LanguageOption> = longOptions.map { (name, flag) ->
+            LanguageOption(name, flag, flag in valueFlags, flag !in isolatedBlocked)
+        }
+
+        private fun isExecutable(token: String?): Boolean = token?.substringAfterLast('/') in setOf("ciadpi", "byedpi")
+
         fun parse(source: String): StrategyArguments {
             val tokens = tokenize(source)
-            var cursor = if (tokens.firstOrNull()?.substringAfterLast('/') in setOf("ciadpi", "byedpi")) 1 else 0
+            var cursor = if (isExecutable(tokens.firstOrNull())) 1 else 0
             val options = mutableListOf<Option>()
             fun nextValue(token: String): String {
                 require(cursor < tokens.size) { "Missing value: $token" }

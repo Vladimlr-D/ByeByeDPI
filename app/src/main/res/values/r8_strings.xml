@@ -54,4 +54,12 @@
     <string name="r8_gap_scaling">Требуется сначала подтвердить внешний контроль и стабильность одного исполнителя.</string>
     <string name="r8_gap_cognitive">Требуются сопоставимые изолированные эксперименты с памятью и без неё.</string>
     <string name="r8_gap_regression">Доступна базовая автоматическая регрессия. Физические и внешние проверки отдельно.</string>
+    <string name="r8_language_title">Язык N.A.E.</string>
+    <string name="r8_language_version">Грамматика %1$d · ядро %2$s · доступность проверяет ядро</string>
+    <string name="r8_language_value">&lt;значение&gt;</string>
+    <string name="r8_language_isolated_blocked">ограничено в изолированном тесте</string>
+    <string name="r8_language_format">Форматировать аргументы</string>
+    <string name="r8_language_format_same">Исходная запись сохранена.</string>
+    <string name="r8_language_draft_formatted">Формат черновика обновлён</string>
+    <string name="r8_undo">Отменить</string>
 </resources>
