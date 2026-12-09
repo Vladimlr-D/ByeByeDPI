@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.View.MeasureSpec
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.appbar.MaterialToolbar
+import io.github.romanvht.byedpi.activities.AdaptiveMemoryActivity
 import io.github.romanvht.byedpi.activities.ConnectionAnalyticsActivity
 import io.github.romanvht.byedpi.activities.ConnectionControlsActivity
 import io.github.romanvht.byedpi.activities.DataManagerActivity
@@ -132,6 +133,7 @@ class AndroidUiSnapshotTest {
                 "test" to Intent(application, TestActivity::class.java),
                 "domains" to Intent(application, TestSettingsActivity::class.java).putExtra("open_fragment", "domain_lists"),
                 "analytics" to Intent(application, ConnectionAnalyticsActivity::class.java),
+                "memory" to Intent(application, AdaptiveMemoryActivity::class.java),
                 "app-benchmark" to Intent(application, io.github.romanvht.byedpi.activities.AppBenchmarkActivity::class.java),
                 "diagnostic-sessions" to Intent(application, io.github.romanvht.byedpi.activities.DiagnosticSessionsActivity::class.java),
                 "data" to Intent(application, DataManagerActivity::class.java),

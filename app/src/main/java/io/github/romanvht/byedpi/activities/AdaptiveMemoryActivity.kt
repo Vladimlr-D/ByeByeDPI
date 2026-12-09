@@ -14,6 +14,9 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import io.github.romanvht.byedpi.R
+import io.github.romanvht.byedpi.benchmark.BenchmarkApp
+import io.github.romanvht.byedpi.benchmark.BenchmarkCapability
+import io.github.romanvht.byedpi.benchmark.Verdict
 import io.github.romanvht.byedpi.lab.AdaptiveMemoryStore
 import io.github.romanvht.byedpi.lab.KnowledgeImportMode
 import io.github.romanvht.byedpi.lab.KnowledgeIdentityConflict
@@ -75,6 +78,7 @@ class AdaptiveMemoryActivity : BaseActivity() {
         action(panel, R.drawable.ic_documentation, R.string.r5_memory_history, ::history)
         action(panel, R.drawable.r2_database, R.string.r8_memory_contexts, ::contexts)
         action(panel, R.drawable.ic_speed, R.string.r10_paired_history, ::pairedHistory)
+        action(panel, R.drawable.r2_latency, R.string.r10_evolution_analytics, ::evolutionHistory)
         action(panel, R.drawable.ic_autorenew, R.string.r5_memory_rollback, ::confirmRollback)
         action(panel, R.drawable.ic_close, R.string.r5_memory_reset, ::confirmReset)
         operation { Unit }
@@ -151,6 +155,35 @@ class AdaptiveMemoryActivity : BaseActivity() {
         AlertDialog.Builder(this).setTitle(R.string.r10_paired_history)
             .setMessage(rows.joinToString("\n\n").ifEmpty { getString(R.string.r10_paired_unknown) })
             .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    private fun evolutionHistory() = operation {
+        val benchmark = BenchmarkApp.get(application)
+        val history = benchmark.evolutionHistory()
+        val message = getString(R.string.r10_evolution_unqualified)
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.r10_evolution_analytics)
+            .setNegativeButton(android.R.string.cancel, null)
+        if (history.isEmpty()) {
+            dialog.setMessage(listOf(message, getString(R.string.r10_evolution_empty)).joinToString("\n\n"))
+        } else {
+            val rows = history.map { run ->
+                val cases = run.results.filter { it.action == BenchmarkCapability.EVOLUTION_CONTRACT.id }
+                getString(R.string.r10_evolution_test_row, run.startedAtUtc, run.build.versionCode?.toString() ?: "—",
+                    cases.count { it.status == Verdict.PASS }, cases.size)
+            }
+            dialog.setCustomTitle(ui.label(getString(R.string.r10_evolution_analytics) + "\n" + message, 14).apply {
+                setPadding(ui.dp(20), ui.dp(18), ui.dp(20), ui.dp(8))
+            })
+            dialog.setItems(rows.toTypedArray()) { _, index ->
+                if (benchmark.state.value.running) {
+                    toast(R.string.ne_trial_busy)
+                } else {
+                    benchmark.showHistory(history[index])
+                    startActivity(Intent(this, AppBenchmarkActivity::class.java))
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun share() = confirm(R.string.r5_memory_share_confirm) {

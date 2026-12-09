@@ -128,3 +128,7 @@ internal fun evaluateEvolution(design: EvolutionDesign, rows: List<EvolutionCase
         if (regression) "DECISION_QUALITY_REGRESSION" else "LIVE_QUALIFICATION_REQUIRED",
         rows.size, reference, candidate, interval.mean, interval.lower, interval.upper, lei)
 }
+
+/** Read actual benchmark outcomes from the existing checkpoint history. Fixtures never qualify a live score. */
+internal fun BenchmarkSnapshot.hasEvolutionEvidence(): Boolean = terminal &&
+    results.any { result -> result.action == BenchmarkCapability.EVOLUTION_CONTRACT.id }

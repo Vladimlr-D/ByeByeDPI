@@ -75,6 +75,10 @@ class AndroidBenchmarkFlowTest {
             assertTrue(BenchmarkReport.verify(archive))
             File(evidence, "host-${file.substringBefore('_')}-controlled-report.zip").writeBytes(archive)
         }
+        val analytics = BenchmarkApp(context).evolutionHistory().single()
+        assertTrue(analytics.results.all { it.action == BenchmarkCapability.EVOLUTION_CONTRACT.id })
+        assertTrue(analytics.raw.isNotEmpty())
+        assertFalse(analytics.copy(state = BenchmarkState.RUNNING).hasEvolutionEvidence())
         if (original == null) assertFalse(working.exists()) else assertArrayEquals(original, working.readBytes())
     }
 

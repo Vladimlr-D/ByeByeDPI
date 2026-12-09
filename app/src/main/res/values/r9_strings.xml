@@ -76,4 +76,8 @@
     <string name="r10_dns_queries">Домены и параметры запросов</string>
     <string name="r10_confirmation_history">Парные проверки: %1$d · финальные: %2$d · отклонены досрочно: %3$d</string>
     <string name="r10_information_history">Теневая рекомендация, поколение %1$d: ресурс №%2$d, ожидаемая информация %3$.3f бит.</string>
+    <string name="r10_evolution_analytics">Аналитика N.A.E.</string>
+    <string name="r10_evolution_unqualified">Общий балл, динамика алгоритма и эффект обучения пока не измерены на независимых сетевых задачах.</string>
+    <string name="r10_evolution_empty">Проверки контракта BT15 пока не запускались.</string>
+    <string name="r10_evolution_test_row">%1$s · сборка %2$s\nКонтракт BT15: %3$d/%4$d PASS</string>
 </resources>

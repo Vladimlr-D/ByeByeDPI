@@ -261,6 +261,8 @@ internal class BenchmarkApp(private val app: Application) {
         running?.cancel()
     }
 
+    suspend fun evolutionHistory(): List<BenchmarkSnapshot> = disk.history().filter(BenchmarkSnapshot::hasEvolutionEvidence)
+
     fun showHistory(entry: BenchmarkSnapshot) {
         model.update { if (it.running) it else it.copy(current = entry, notice = null) }
     }

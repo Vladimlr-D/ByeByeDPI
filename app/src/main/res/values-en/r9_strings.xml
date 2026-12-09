@@ -76,4 +76,8 @@
     <string name="r10_dns_queries">Domains and query options</string>
     <string name="r10_confirmation_history">Paired comparisons: %1$d · final: %2$d · rejected early: %3$d</string>
     <string name="r10_information_history">Shadow recommendation, generation %1$d: resource %2$d, expected information %3$.3f bits.</string>
+    <string name="r10_evolution_analytics">N.A.E. analytics</string>
+    <string name="r10_evolution_unqualified">Overall score, algorithm progress and learning impact await independent live tasks.</string>
+    <string name="r10_evolution_empty">No BT15 contract checks have run yet.</string>
+    <string name="r10_evolution_test_row">%1$s · build %2$s\nBT15 contract: %3$d/%4$d PASS</string>
 </resources>
