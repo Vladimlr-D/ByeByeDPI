@@ -5,6 +5,9 @@ import io.github.romanvht.byedpi.lab.boundedMeanInterval
 internal enum class EvolutionComparisonMode { VERSION, LEARNED, CROSS_NETWORK, ABLATION }
 internal enum class EvolutionResolution { CORRECT, FALSE_WIN, MISSED_REGRESSION, UNRESOLVED }
 internal enum class EvolutionVerdict { IMPROVED, REGRESSION, NO_PROVEN_GAIN, INSUFFICIENT_EVIDENCE }
+internal enum class EvolutionTrend { IMPROVING, STABLE, REGRESSION, INSUFFICIENT_EVIDENCE }
+
+private const val EVOLUTION_TREND_VERSION = 1
 
 internal data class EvolutionFingerprint(
     val algorithm: String,
@@ -64,6 +67,8 @@ internal data class EvolutionEvaluation(
     val lower: Double? = null,
     val upper: Double? = null,
     val learningEfficiencyPercent: Double? = null,
+    val trend: EvolutionTrend = EvolutionTrend.INSUFFICIENT_EVIDENCE,
+    val trendVersion: Int = EVOLUTION_TREND_VERSION,
 )
 
 /** One registered final look over independent, matched holdout tasks. */
@@ -133,6 +138,18 @@ internal fun evaluateEvolution(design: EvolutionDesign, rows: List<EvolutionCase
         interval.lower > design.usefulProbeSaving && candidate.correct > 0 -> EvolutionVerdict.IMPROVED
         else -> EvolutionVerdict.NO_PROVEN_GAIN
     }
+    // A wide interval is inconclusive even when its mean is zero. Count every registered task
+    // before assessing equivalence, including cases neither arm could resolve.
+    val allCorrect = reference.correct == rows.size && candidate.correct == rows.size
+    val usefulSaving = design.usefulProbeSaving
+    val trend = when {
+        regression -> EvolutionTrend.REGRESSION
+        !allCorrect -> EvolutionTrend.INSUFFICIENT_EVIDENCE
+        interval.lower > usefulSaving -> EvolutionTrend.IMPROVING
+        interval.upper < -usefulSaving -> EvolutionTrend.REGRESSION
+        interval.lower >= -usefulSaving && interval.upper <= usefulSaving -> EvolutionTrend.STABLE
+        else -> EvolutionTrend.INSUFFICIENT_EVIDENCE
+    }
     val lei = if (design.mode == EvolutionComparisonMode.LEARNED && !regression && reference.correct == candidate.correct &&
         candidate.correct > 0 && reference.probesIncludingUnresolved > 0) {
         100.0 * (1.0 - candidate.probesIncludingUnresolved.toDouble() / reference.probesIncludingUnresolved)
@@ -140,7 +157,7 @@ internal fun evaluateEvolution(design: EvolutionDesign, rows: List<EvolutionCase
     // This evaluator is registered only for isolated contract verification. Live release qualification has a separate gate.
     return EvolutionEvaluation(verdict, false,
         if (regression) "DECISION_QUALITY_REGRESSION" else "LIVE_QUALIFICATION_REQUIRED",
-        rows.size, reference, candidate, interval.mean, interval.lower, interval.upper, lei)
+        rows.size, reference, candidate, interval.mean, interval.lower, interval.upper, lei, trend)
 }
 
 /** Read actual benchmark outcomes from the existing checkpoint history. Fixtures never qualify a live score. */

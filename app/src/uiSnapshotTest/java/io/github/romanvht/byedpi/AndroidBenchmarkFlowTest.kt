@@ -84,6 +84,12 @@ class AndroidBenchmarkFlowTest {
             it.metadata["scope"] == "OFFLINE_ORACLE_FIXTURE" &&
                 it.metadata["networkProbePerformed"] == false && it.metadata["workingMemoryWritten"] == false
         })
+        assertTrue(executed.all {
+            val evaluation = it.fixture.asJsonObject.getAsJsonObject("evaluation")
+            evaluation.get("trendVersion").asInt == 1 &&
+                evaluation.get("trend").asString != EvolutionTrend.STABLE.name &&
+                !evaluation.get("eligibleForLiveClaim").asBoolean
+        })
         assertFalse(analytics.copy(state = BenchmarkState.RUNNING).hasEvolutionEvidence())
         if (original == null) assertFalse(working.exists()) else assertArrayEquals(original, working.readBytes())
     }

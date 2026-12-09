@@ -50,4 +50,41 @@ class EvolutionGateTest {
         assertEquals(160L, valid.candidate?.timeIncludingUnresolvedMs)
         assertFalse(valid.eligibleForLiveClaim)
     }
+
+    @Test fun noProvenGainIsOnlyStableWhenTheWholeIntervalFitsTheRegisteredMargin() {
+        val short = repeatedComparison(2, 80)
+        assertEquals(EvolutionVerdict.NO_PROVEN_GAIN, short.verdict)
+        assertEquals(EvolutionTrend.INSUFFICIENT_EVIDENCE, short.trend)
+
+        val precise = repeatedComparison(512, 80)
+        assertEquals(EvolutionVerdict.NO_PROVEN_GAIN, precise.verdict)
+        assertEquals(EvolutionTrend.STABLE, precise.trend)
+        assertEquals(1, precise.trendVersion)
+        assertFalse(precise.eligibleForLiveClaim)
+
+        val unsolved = repeatedComparison(512, 80, oneUnresolvedPair = true)
+        assertEquals(EvolutionTrend.INSUFFICIENT_EVIDENCE, unsolved.trend)
+        assertEquals(1, unsolved.candidate?.unresolved)
+    }
+
+    @Test fun aClearSearchCostIncreaseIsReportedWithoutChangingGateAdmission() {
+        val regression = repeatedComparison(512, 100)
+        assertEquals(EvolutionTrend.REGRESSION, regression.trend)
+        assertEquals(EvolutionVerdict.NO_PROVEN_GAIN, regression.verdict)
+        assertFalse(regression.eligibleForLiveClaim)
+
+        val improvement = repeatedComparison(512, 50)
+        assertEquals(EvolutionTrend.IMPROVING, improvement.trend)
+        assertFalse(improvement.eligibleForLiveClaim)
+    }
+
+    private fun repeatedComparison(count: Int, candidateProbes: Int, oneUnresolvedPair: Boolean = false): EvolutionEvaluation {
+        val registered = (1..count).map { index ->
+            val resolution = if (index == count && oneUnresolvedPair) EvolutionResolution.UNRESOLVED else EvolutionResolution.CORRECT
+            EvolutionCase("case-$index", "oracle-$index", 120L + index,
+                EvolutionArm("ref-$index", true, resolution, 80, 90),
+                EvolutionArm("trial-$index", true, resolution, candidateProbes, 80))
+        }
+        return evaluateEvolution(design.copy(expectedCases = registered.map(EvolutionCase::caseId).toSet()), registered)
+    }
 }
