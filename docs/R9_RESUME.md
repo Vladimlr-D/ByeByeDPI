@@ -24,3 +24,7 @@
 В Cloud использовать Gradle Wrapper, сохранённый SDK/NDK и полный SHA через `-PnetevolveSourceCommit`. При ограничении диска временный каталог JVM можно направить в /dev/shm внутри одной shell-сессии. Проверять доставляемый APK командой `python3 scripts/check-r9-apk.py <APK> <Android build-tools 35.0.0> --delivery`. Проверять регистр командами `scripts/check-r9-completion.py --validate`, `--minimum`, `--release`. Не смешивать тестовую сборку инструментария и прохождение на физическом Android.
 
 Облачный выпуск 1838 собран из `03c6f72ee8b789e593ba2fee4fcb576238cc3dfe`. Проверки и SHA-256 перечислены в [R9_PROGRESS](R9_PROGRESS.md#apk-1838).
+
+## После аудита 1838
+
+Коммит `689ccdc` защищает агрегаты Evolution Gate и валидирует обязательные поля fixture-входа. Проверки JVM (127 PASS) и целевой Robolectric BT10/BT15 прошли. Работа продолжается с квалифицируемого holdout-исполнителя в существующем BT15 и разрешённого внешнего контроля. Последняя проверенная распространявшаяся APK остаётся 1838.
