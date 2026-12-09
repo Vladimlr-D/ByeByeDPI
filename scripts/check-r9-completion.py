@@ -13,10 +13,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 SPEC = DOCS / "updates/NE-R9-001-006/NetEvolve_R9_Consolidated_v1.6.1.md"
+MASTER_PLAN = DOCS / "updates/NE-R10-001/NetEvolve_R10_Reconstruction_Master_Plan_v1.0.md"
 REGISTER_FIELDS = ("Set", "ID", "Criterion", "RequiredEvidence", "implementationStatus",
                    "evidenceStatus", "Mapping", "EvidenceOrNext")
 IMPLEMENTATION = {"COMPLETE", "PARTIAL", "NOT_IMPLEMENTED", "BLOCKED", "UNKNOWN"}
-EVIDENCE = {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "SKIPPED"}
+EVIDENCE = {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "SKIPPED", "ABORTED"}
 # Preserve approved top-level R10 contracts even if a row and its index entry are both removed.
 R10_UI_BASE = {f"R10-UI-{index:02d}" for index in range(1, 9)}
 UI_WEIGHTS = {"space": 25, "ergonomics": 25, "adaptive": 20, "access": 15, "consistency": 10, "state": 5}
@@ -106,8 +107,46 @@ def ui_layout_gate(evidence_path):
             "pending": pending, "hardFailures": failed}
 
 
+def master_summary(rows):
+    total = len(rows)
+    completed = sum(row["implementationStatus"] == "COMPLETE" for row in rows)
+    accepted = sum(row["implementationStatus"] == "COMPLETE" and row["evidenceStatus"] == "PASS" for row in rows)
+    return {"total": total, "complete": completed, "accepted": accepted,
+            "implementationPercent": round(100 * completed / total, 2),
+            "acceptancePercent": round(100 * accepted / total, 2), "closed": accepted == total,
+            "pending": [row["ID"] for row in rows if row["evidenceStatus"] != "PASS"]}
+
+
+def reconstruction(rows, historical):
+    spec_rows = dict(re.findall(r"^\| (0[1-6]-(?:[ABC])?\d{2}) \| (.*?) \|", MASTER_PLAN.read_text(), re.MULTILINE))
+    tasks = {f"{index:02d}": [] for index in range(1, 7)}
+    expected = {f"01-{stage}{index:02d}" for stage, count in {"A": 12, "B": 5, "C": 7}.items()
+                for index in range(1, count + 1)} | {
+        f"{task:02d}-{index:02d}" for task, count in {2: 6, 3: 5, 4: 5, 5: 5, 6: 4}.items() for index in range(1, count + 1)}
+    require(rows.keys() == spec_rows.keys() == expected, "Master Plan criterion IDs or denominators changed")
+    for key, row in rows.items():
+        task = key[:2]
+        require(row["Set"] == f"MASTER_{task}" and row["Criterion"] == spec_rows[key] and row["RequiredEvidence"].strip(),
+                f"{key}: master scope, text or required evidence is missing")
+        if row["evidenceStatus"] == "PASS":
+            require(row["implementationStatus"] == "COMPLETE", f"{key}: PASS requires COMPLETE")
+        tasks[task].append(row)
+    crosswalk = read_table("R10_SCOPE_MAPPING.tsv", ("HistoricalID", "Decision", "MasterCriteria", "Rationale"), "HistoricalID")
+    require(crosswalk.keys() == historical.keys(), "Every historical row must retain an explicit Master Plan mapping")
+    for key, row in crosswalk.items():
+        decision = row["Decision"]
+        targets = row["MasterCriteria"].split(",") if row["MasterCriteria"] else []
+        require(decision in {"RETAINED", "MERGED", "SUPERSEDED", "VERIFIED_REGRESSION_ONLY", "ARCHIVED_OUT_OF_SCOPE"}
+                and len(set(targets)) == len(targets) and set(targets) <= rows.keys() and row["Rationale"].strip()
+                and bool(targets) == (decision != "ARCHIVED_OUT_OF_SCOPE"), f"{key}: invalid scope mapping")
+    return {"functionalReadinessGate": master_summary([r for r in tasks["01"] if r["ID"].startswith("01-A")]),
+            "tasks": {key: master_summary(value) for key, value in tasks.items()}}
+
+
 def check(ui_evidence=None):
-    current = read_table("R9_ACCEPTANCE.tsv", REGISTER_FIELDS, "ID")
+    registered = read_table("R9_ACCEPTANCE.tsv", REGISTER_FIELDS, "ID")
+    master = {key: row for key, row in registered.items() if row["Set"].startswith("MASTER_")}
+    current = {key: row for key, row in registered.items() if key not in master}
     original = read_table("R9_G0.tsv", REGISTER_FIELDS, "ID")
     aliases = read_table("R9_SUPERSESSION.tsv",
                          ("HistoricalId", "CountedIn", "Decision", "PreservedConditions", "NormativeSource"),
@@ -128,13 +167,13 @@ def check(ui_evidence=None):
     trace = {key for key, row in current.items() if row["Set"] == "TRACE_ONLY"}
     counted = set(current) - trace
     require(trace == set(aliases) and len(counted) == 397 + len(additions), "The canonical 397 and explicit supersessions must agree")
-    for key, row in current.items():
-        require(row["Set"] in {"CORE", "HIST", "TRACE_ONLY", "R10_P1"}, f"{key}: invalid register set")
+    for key, row in registered.items():
+        require(row["Set"] in {"CORE", "HIST", "TRACE_ONLY", "R10_P1"} or key in master, f"{key}: invalid register set")
         require(row["Criterion"].strip() and row["Mapping"].strip() and row["EvidenceOrNext"].strip(),
                 f"{key}: missing contract, mapping or evidence/next step")
         require(row["implementationStatus"] in IMPLEMENTATION and row["evidenceStatus"] in EVIDENCE,
                 f"{key}: invalid implementation or evidence status")
-        if row["evidenceStatus"] == "PASS":
+        if key in current and row["evidenceStatus"] == "PASS":
             require(key in counted and row["implementationStatus"] == "COMPLETE", f"{key}: PASS requires COMPLETE")
     for key, row in aliases.items():
         targets = row["CountedIn"].split(";")
@@ -150,19 +189,21 @@ def check(ui_evidence=None):
     minimum = all(row["complete"] >= row["minimum"] for row in registries.values())
     target = all(row["complete"] >= row["target"] for row in registries.values())
     open_gates = [key for key, row in gates.items() if row["Status"] != "PASS"]
-    # G6 requires evidence for all active contracts, including every P0.
+    # Historical gates are kept as evidence. Current release criteria are those retained by the Master Plan.
+    queue = reconstruction(master, current)
     ui = ui_layout_gate(ui_evidence)
-    accepted = minimum and not open_gates and registries["full"]["verified"] == len(counted) and ui["status"] == "PASS"
+    accepted = all(task["closed"] for task in queue["tasks"].values()) and ui["status"] == "PASS"
     return {"registries": registries, "supersededOrDuplicate": len(trace), "minimumMet": minimum,
-            "targetMet": target, "openGates": open_gates, "uiLayoutGate": ui, "releaseAccepted": accepted}
+            "targetMet": target, "openGates": open_gates, "masterPlan": queue, "uiLayoutGate": ui, "releaseAccepted": accepted}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--validate", action="store_true", help="check register consistency, allow development backlog (default)")
-    mode.add_argument("--minimum", action="store_true", help="also require at least 80%% implementation in each register")
-    mode.add_argument("--release", action="store_true", help="require proof for all obligations and closed G0–G6")
+    mode.add_argument("--minimum", action="store_true", help="historical report: require 80%% implementation in the old registers")
+    mode.add_argument("--task01", action="store_true", help="require all 24 reconstruction criteria to pass")
+    mode.add_argument("--release", action="store_true", help="require proof for the retained Master Plan contracts and the UI gate")
     mode.add_argument("--ui-layout", action="store_true", help="require accepted UI evidence for a specific APK")
     parser.add_argument("--ui-evidence", type=Path, help="versioned UI evidence JSON from host and physical checks")
     args = parser.parse_args()
@@ -173,6 +214,7 @@ def main():
         return 2
     print(json.dumps(result, indent=2))
     if ((args.minimum and not result["minimumMet"]) or (args.release and not result["releaseAccepted"]) or
+            (args.task01 and not result["masterPlan"]["tasks"]["01"]["closed"]) or
             (args.ui_layout and result["uiLayoutGate"]["status"] != "PASS")):
         return 1
     return 0
