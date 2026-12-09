@@ -145,4 +145,5 @@ internal fun evaluateEvolution(design: EvolutionDesign, rows: List<EvolutionCase
 
 /** Read actual benchmark outcomes from the existing checkpoint history. Fixtures never qualify a live score. */
 internal fun BenchmarkSnapshot.hasEvolutionEvidence(): Boolean = terminal &&
-    results.any { result -> result.action == BenchmarkCapability.EVOLUTION_CONTRACT.id }
+    results.any { result -> result.action == BenchmarkCapability.EVOLUTION_CONTRACT.id ||
+        result.action == BenchmarkCapability.EVOLUTION_EXECUTION.id }

@@ -246,4 +246,5 @@
     <string name="r10_control_strict">Strict control with signed route receipts.</string>
     <string name="r10_control_use_standard">Use standard control</string>
     <string name="r10_control_use_strict">Use strict control</string>
+    <string name="r10_evolution_execution_row">Offline search executions: %1$d/%2$d</string>
 </resources>

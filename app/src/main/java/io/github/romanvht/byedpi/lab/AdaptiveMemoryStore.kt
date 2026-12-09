@@ -116,7 +116,26 @@ internal class AdaptiveMemoryStore private constructor(
                     "SELECT 1 FROM paired_knowledge WHERE scope=? AND run_id<>? LIMIT 1", arrayOf(scope, report.id),
                 ).use { it.moveToFirst() }
                 if (known) MemoryShadow(KnowledgeLevel.L1, ShadowReason.REVALIDATE)
-                else MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_MATCHED_EVIDENCE)
+                else {
+                    val hypothesis = report.hypothesisContext(control, profile)?.let { context ->
+                        db.rawQuery("""SELECT data FROM paired_knowledge
+                            WHERE run_id<>? AND captured_at BETWEEN ? AND ? AND verdict='IMPROVED'
+                            ORDER BY captured_at DESC, id LIMIT 20""",
+                            arrayOf(report.id, (now - SHADOW_MAX_AGE_MS).toString(), now.toString())).use { rows ->
+                            var found: String? = null
+                            while (found == null && rows.moveToNext()) {
+                                val record = gson.fromJson(rows.getString(0), PairedKnowledge::class.java)
+                                if (record.hypothesisScope == context.scope && record.networkIdentity != null &&
+                                    record.networkIdentity != context.network && record.assessedLook == ConfirmationLook.FINAL) {
+                                    found = record.candidateKey
+                                }
+                            }
+                            found
+                        }
+                    }
+                    if (hypothesis != null) MemoryShadow(KnowledgeLevel.L1, ShadowReason.CROSS_NETWORK_HYPOTHESIS, hypothesis)
+                    else MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_MATCHED_EVIDENCE)
+                }
             }
         }
     }

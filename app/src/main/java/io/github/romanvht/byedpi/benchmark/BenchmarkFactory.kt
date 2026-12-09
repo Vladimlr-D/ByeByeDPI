@@ -21,6 +21,6 @@ internal val factoryBenchmarks = listOf(
     FactoryBenchmark("BT13", R.string.r8_bt13, gap = R.string.r8_gap_endurance),
     FactoryBenchmark("BT14", R.string.r8_bt14, "BT14_R9_Worker_Isolation.netest", R.string.r8_gap_scaling),
     FactoryBenchmark("BT14-M", R.string.r10_bt14_manual, "BT14_R10_Manual.netest"),
-    FactoryBenchmark("BT15", R.string.r8_bt15, "BT15_R10_Evolution_Contract.netest", R.string.r8_gap_cognitive),
+    FactoryBenchmark("BT15", R.string.r8_bt15, "BT15_R10_Evolution_Execution.netest", R.string.r8_gap_cognitive),
     FactoryBenchmark("BT16", R.string.r8_bt16, "BT16_R9_Journal.netest", R.string.r8_gap_regression),
 )

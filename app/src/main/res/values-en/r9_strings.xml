@@ -80,4 +80,8 @@
     <string name="r10_evolution_unqualified">Overall score, algorithm progress and learning impact await independent live tasks.</string>
     <string name="r10_evolution_empty">No BT15 contract checks have run yet.</string>
     <string name="r10_evolution_test_row">%1$s · build %2$s\nBT15 contract: %3$d/%4$d PASS</string>
+    <string name="r10_shadow_cross_network">Hypothesis from a different network. Repeat it on the current route.</string>
+    <string name="r10_factor_measurement">Single-factor comparison: −%1$s, position %2$d</string>
+    <string name="r10_factor_simplification">Simplification candidate: remove −%1$s, position %2$d</string>
+    <string name="r10_factor_interaction">Observed contrast for −%1$s and −%2$s: [%3$.1f, %4$.1f] pp</string>
 </resources>

@@ -17,6 +17,7 @@ internal class ResearchRunner(
     private val recoverTransport: (suspend (ResearchTransportIssue) -> Unit)? = null,
     private val currentMeasurementOrigin: ResearchMeasurementOrigin? = null,
     private val controlProbesPerBatch: () -> Int = { 0 },
+    private val trialAdaptiveMutation: Boolean = false,
     private val recommendInShadow: (suspend (ResearchReport, ResearchMeasurement, ResearchProfile) -> MemoryShadow?)? = null,
 ) {
     var current: ResearchReport? = null
@@ -236,7 +237,7 @@ internal class ResearchRunner(
             }
             // Until Learning Progress is independently validated, saved recommendations cannot steer production.
             val search = AdaptiveSearch(if (currentMeasurementOrigin == null) plan else plan.copy(priorCommands = null),
-                checkpoint.algorithmVersion)
+                checkpoint.algorithmVersion, trialAdaptiveMutation = trialAdaptiveMutation)
             val direct = Candidate(StrategyArguments.parse(""))
             val baseline = Candidate(StrategyArguments.parse(plan.baseline))
             if (runRouteControl) record(direct, screen, ResearchPhase.CONTROL, 0, plan.resources)

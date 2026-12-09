@@ -23,6 +23,7 @@ import io.github.romanvht.byedpi.lab.KnowledgeIdentityConflict
 import io.github.romanvht.byedpi.lab.KnowledgePackage
 import io.github.romanvht.byedpi.lab.KnowledgePackageCodec
 import io.github.romanvht.byedpi.lab.PairedVerdict
+import io.github.romanvht.byedpi.lab.researchFactorEvidence
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.ui.R2Ui
 import kotlinx.coroutines.CancellationException
@@ -138,7 +139,21 @@ class AdaptiveMemoryActivity : BaseActivity() {
 
     private fun pairedHistory() = operation {
         val date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-        val rows = store.recentComparisons().map { entry ->
+        val history = store.recentComparisons()
+        val factors = researchFactorEvidence(history)
+        val observations = factors.parameters.take(5).map { parameter ->
+            val change = parameter.change
+            val label = getString(if (change.removal && parameter.comparison.verdict == PairedVerdict.PRACTICALLY_EQUIVALENT) {
+                R.string.r10_factor_simplification
+            } else R.string.r10_factor_measurement, change.flag.toString(), change.position + 1)
+            val interval = parameter.comparison.effects.first()
+            "$label · #${interval.resourceOrdinal} · ${getString(R.string.r10_paired_interval, interval.lower * 100, interval.upper * 100)}"
+        } + factors.interactions.take(5).map { interaction ->
+            val interval = interaction.contrasts.first()
+            getString(R.string.r10_factor_interaction, interaction.changes[0].flag.toString(),
+                interaction.changes[1].flag.toString(), interval.lower * 100, interval.upper * 100) + " · #${interval.resourceOrdinal}"
+        }
+        val rows = history.map { entry ->
             val label = when (entry.verdict) {
                 PairedVerdict.IMPROVED -> R.string.r10_paired_improved
                 PairedVerdict.DEGRADED -> R.string.r10_paired_degraded
@@ -153,7 +168,7 @@ class AdaptiveMemoryActivity : BaseActivity() {
                 getString(R.string.r10_paired_context_id, entry.scope.take(12))).joinToString(" · ")
         }
         AlertDialog.Builder(this).setTitle(R.string.r10_paired_history)
-            .setMessage(rows.joinToString("\n\n").ifEmpty { getString(R.string.r10_paired_unknown) })
+            .setMessage((observations + rows).joinToString("\n\n").ifEmpty { getString(R.string.r10_paired_unknown) })
             .setPositiveButton(android.R.string.ok, null).show()
     }
 
@@ -167,9 +182,12 @@ class AdaptiveMemoryActivity : BaseActivity() {
             dialog.setMessage(listOf(message, getString(R.string.r10_evolution_empty)).joinToString("\n\n"))
         } else {
             val rows = history.map { run ->
-                val cases = run.results.filter { it.action == BenchmarkCapability.EVOLUTION_CONTRACT.id }
-                getString(R.string.r10_evolution_test_row, run.startedAtUtc, run.build.versionCode?.toString() ?: "—",
-                    cases.count { it.status == Verdict.PASS }, cases.size)
+                val contracts = run.results.filter { it.action == BenchmarkCapability.EVOLUTION_CONTRACT.id }
+                val executions = run.results.filter { it.action == BenchmarkCapability.EVOLUTION_EXECUTION.id }
+                val title = getString(R.string.r10_evolution_test_row, run.startedAtUtc, run.build.versionCode?.toString() ?: "—",
+                    contracts.count { it.status == Verdict.PASS }, contracts.size)
+                if (executions.isEmpty()) title else "$title\n" + getString(R.string.r10_evolution_execution_row,
+                    executions.count { it.status == Verdict.PASS }, executions.size)
             }
             dialog.setCustomTitle(ui.label(getString(R.string.r10_evolution_analytics) + "\n" + message, 14).apply {
                 setPadding(ui.dp(20), ui.dp(18), ui.dp(20), ui.dp(8))

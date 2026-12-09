@@ -43,6 +43,7 @@ import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.data.Command
 import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.TestState
+import io.github.romanvht.byedpi.lab.ResearchControlMode
 import io.github.romanvht.byedpi.lab.ResearchOutcome
 import io.github.romanvht.byedpi.lab.ConnectionMonitorStore
 import io.github.romanvht.byedpi.lab.MonitorCycle
@@ -694,6 +695,8 @@ class LabDashboardActivity : BaseActivity() {
         title.addView(ui.label(getText(status), 12, R.color.lab_success, true))
         ui.add(card, title)
         ui.add(card, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 3)
+        if (report.controlMode == ResearchControlMode.STANDARD)
+            ui.add(card, ui.label(getText(R.string.r10_control_standard), 12, R.color.lab_muted), 3)
         val best = report.confirmed.firstOrNull()
         val elapsedSeconds = report.elapsedMs.coerceAtLeast(0) / 1000
         val bestText = best?.weakestCategoryReachability()?.let { java.text.NumberFormat.getPercentInstance().format(it / 100.0) }

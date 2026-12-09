@@ -27,6 +27,7 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.EVIDENCE_GATE -> verifyEvidenceGate()
             BenchmarkCapability.PAIRED_SCORING -> verifyPairedScoringContract()
             BenchmarkCapability.EVOLUTION_CONTRACT -> verifyEvolutionContract(EvolutionComparisonMode.valueOf(step.params.string("mode")))
+            BenchmarkCapability.EVOLUTION_EXECUTION -> executeEvolutionHoldout(EvolutionComparisonMode.valueOf(step.params.string("mode")))
             BenchmarkCapability.WHITELIST -> whitelist(fixture(step))
             BenchmarkCapability.ISOLATION -> sandbox.verifyIsolation()
             BenchmarkCapability.LISTENER -> verifyListener()

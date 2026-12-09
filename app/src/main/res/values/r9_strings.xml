@@ -80,4 +80,8 @@
     <string name="r10_evolution_unqualified">Общий балл, динамика алгоритма и эффект обучения пока не измерены на независимых сетевых задачах.</string>
     <string name="r10_evolution_empty">Проверки контракта BT15 пока не запускались.</string>
     <string name="r10_evolution_test_row">%1$s · сборка %2$s\nКонтракт BT15: %3$d/%4$d PASS</string>
+    <string name="r10_shadow_cross_network">Гипотеза из другой сети. Требуется повтор на текущем маршруте.</string>
+    <string name="r10_factor_measurement">Однофакторное сравнение: −%1$s, позиция %2$d</string>
+    <string name="r10_factor_simplification">Кандидат на упрощение: удаление −%1$s, позиция %2$d</string>
+    <string name="r10_factor_interaction">Наблюдаемый контраст −%1$s и −%2$s от %3$.1f до %4$.1f п. п.</string>
 </resources>

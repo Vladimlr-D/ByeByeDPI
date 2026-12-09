@@ -7,6 +7,7 @@ internal data class Candidate(val args: StrategyArguments, val parent: String? =
 internal class AdaptiveSearch(
     private val plan: ResearchPlan,
     private val algorithmVersion: Int = ResearchReport.CURRENT_ALGORITHM,
+    private val trialAdaptiveMutation: Boolean = false,
 ) {
     private val expert = plan.expert ?: ResearchExpert()
     private val modern = algorithmVersion >= ResearchReport.MULTIFACTOR_ALGORITHM
@@ -37,12 +38,14 @@ internal class AdaptiveSearch(
         val screens = measured.filter {
             it.phase == ResearchPhase.SCREENING && assess(it).validity == MeasurementValidity.VALID
         }
+        val widenMutation = trialAdaptiveMutation && researchSearchPlateau(screens, assess)
         val parents = screens.sortedWith(compareByDescending<ResearchMeasurement> {
             if (modern) assess(it).networkRating ?: 0.0 else it.score
         }.thenBy { it.medianMs ?: Long.MAX_VALUE }).take(expert.parentCount)
         for ((rank, parent) in parents.shuffled(random).withIndex()) {
             val parsed = StrategyArguments.parse(parent.command)
-            val operation = (index + rank) % 5
+            val ordinaryOperation = (index + rank) % 5
+            val operation = if (widenMutation && ordinaryOperation in setOf(0, 4)) 3 else ordinaryOperation
             parsed.variations(random, operation, expert.fixedFlags, !modern).take(4).forEach { add(it, parsed.original) }
         }
         val localCount = candidates.size
@@ -72,4 +75,19 @@ internal class AdaptiveSearch(
             exploratory.take(if (index == 1) 3 else 1)
         return (primary + candidates).distinct().take(slots)
     }
+}
+
+/** Only compare consecutive screened generations measured against the same profile and resources. */
+internal fun researchSearchPlateau(
+    screened: List<ResearchMeasurement>,
+    assess: (ResearchMeasurement) -> ResearchAssessment,
+): Boolean {
+    val generations = screened.groupBy(ResearchMeasurement::generation).toSortedMap().entries.toList().takeLast(3)
+    if (generations.size != 3 || generations.zipWithNext().any { (a, b) -> b.key != a.key + 1 }) return false
+    val current = generations.last().value.first()
+    val resources = current.expectedResources ?: return false
+    if (generations.any { (_, rows) -> rows.any { it.expectedResources != resources || it.profile != current.profile } }) return false
+    val best = generations.map { (_, rows) -> rows.mapNotNull { assess(it).networkRating }.maxOrNull() ?: return false }
+    val observedChange = best.max() - best.min()
+    return observedChange <= 1.0
 }

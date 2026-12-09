@@ -49,6 +49,33 @@ class BenchmarkProtocolTest {
         })
     }
 
+    @Test fun evolutionRevisionExecutesBothSearchArmsAgainstHeldOutOfflineTasks() = runBlocking {
+        val temp = java.nio.file.Files.createTempDirectory("netevolve-evolution-test").toFile()
+        try {
+            val plan = fixture("BT15_R10_Evolution_Execution.netest")
+            assertEquals(2, plan.scenario.revision)
+            val snapshot = runner().run(plan, build, BenchmarkDisk(temp), BenchmarkControl())
+            assertEquals(List(8) { Verdict.PASS }, snapshot.results.map(BenchmarkResult::status))
+            val raw = snapshot.raw.filter { it.testId == "evolution.research-holdout.v1" }
+            assertEquals(4, raw.size)
+            for (record in raw) {
+                val input = record.fixture.asJsonObject
+                assertEquals(false, input.getAsJsonObject("evaluation").get("eligibleForLiveClaim").asBoolean)
+                val design = input.getAsJsonObject("design")
+                val training = design.getAsJsonArray("trainingCases").map { it.asString }.toSet()
+                for (pair in input.getAsJsonArray("records").map { it.asJsonObject }) {
+                    assertFalse(pair.getAsJsonObject("pair").get("caseId").asString in training)
+                    for (arm in listOf(pair.getAsJsonObject("reference"), pair.getAsJsonObject("candidate"))) {
+                        assertTrue(arm.get("measuredBatches").asInt > 0)
+                        assertTrue(arm.get("reservedProbes").asInt <= design.get("probeBudget").asInt)
+                    }
+                }
+            }
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
     @Test fun malformedOversizeUnsupportedAndUnsafeInputsNeverReachExecution() {
         val original = fixture().original.decodeToString()
         val invalid = listOf(

@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT15-R10-evolution-contract",
+  "revision": 2,
+  "name": "BT15 · Evolution Gate и выполнение поиска на офлайн-оракуле",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 120,
+    "maxProbes": 0,
+    "maxTrafficBytes": 0,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "version",
+      "action": "evolution.verify_contract",
+      "actionVersion": 1,
+      "params": {
+        "mode": "VERSION"
+      },
+      "timeoutSeconds": 15,
+      "dependsOn": []
+    },
+    {
+      "id": "learned",
+      "action": "evolution.verify_contract",
+      "actionVersion": 1,
+      "params": {
+        "mode": "LEARNED"
+      },
+      "timeoutSeconds": 15,
+      "dependsOn": []
+    },
+    {
+      "id": "cross_network",
+      "action": "evolution.verify_contract",
+      "actionVersion": 1,
+      "params": {
+        "mode": "CROSS_NETWORK"
+      },
+      "timeoutSeconds": 15,
+      "dependsOn": []
+    },
+    {
+      "id": "ablation",
+      "action": "evolution.verify_contract",
+      "actionVersion": 1,
+      "params": {
+        "mode": "ABLATION"
+      },
+      "timeoutSeconds": 15,
+      "dependsOn": []
+    },
+    {
+      "id": "execute_version",
+      "action": "evolution.execute_holdout",
+      "actionVersion": 1,
+      "params": {
+        "mode": "VERSION"
+      },
+      "timeoutSeconds": 15,
+      "dependsOn": [
+        "version"
+      ]
+    },
+    {
+      "id": "execute_learned",
+      "action": "evolution.execute_holdout",
+      "actionVersion": 1,
+      "params": {
+        "mode": "LEARNED"
+      },
+      "timeoutSeconds": 15,
+      "dependsOn": [
+        "learned"
+      ]
+    },
+    {
+      "id": "execute_cross_network",
+      "action": "evolution.execute_holdout",
+      "actionVersion": 1,
+      "params": {
+        "mode": "CROSS_NETWORK"
+      },
+      "timeoutSeconds": 15,
+      "dependsOn": [
+        "cross_network"
+      ]
+    },
+    {
+      "id": "execute_ablation",
+      "action": "evolution.execute_holdout",
+      "actionVersion": 1,
+      "params": {
+        "mode": "ABLATION"
+      },
+      "timeoutSeconds": 15,
+      "dependsOn": [
+        "ablation"
+      ]
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

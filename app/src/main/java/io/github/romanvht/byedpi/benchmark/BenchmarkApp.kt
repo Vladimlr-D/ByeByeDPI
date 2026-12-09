@@ -385,10 +385,13 @@ internal class BenchmarkApp(private val app: Application) {
         val file = sandbox.memoryFile()
         val store = AdaptiveMemoryStore.benchmark(app, file)
         val now = 2_000_000L
-        val first = controlledPairReport(now - 200L)
-        val second = controlledPairReport(now - 100L)
-        val current = controlledPairReport(now)
-        val unrelated = controlledPairReport(now, routeName = "other-fixture-route")
+        fun knownContext(report: ResearchReport, profile: String) = report.copy(
+            plan = report.plan.copy(context = ResearchContext(null, profile, null, null, emptyList())))
+        val first = knownContext(controlledPairReport(now - 200L), "fixture-network-a")
+        val second = knownContext(controlledPairReport(now - 100L), "fixture-network-a")
+        val current = knownContext(controlledPairReport(now), "fixture-network-a")
+        val unrelated = knownContext(controlledPairReport(now, routeName = "other-fixture-route"), "fixture-network-a")
+        val foreign = knownContext(controlledPairReport(now, routeName = "other-fixture-route"), "fixture-network-b")
         val design = checkNotNull(first.measurements.first().pair).design
         val epoch = store.epoch()
         val initial = store.recordComparison(first, design, epoch)
@@ -404,17 +407,20 @@ internal class BenchmarkApp(private val app: Application) {
         val reopened = AdaptiveMemoryStore.benchmark(app, file)
         val two = reopened.shadow(current, current.measurements.first(), current.comparisonProfile, now)
         val other = reopened.shadow(unrelated, unrelated.measurements.first(), unrelated.comparisonProfile, now)
+        val crossNetwork = reopened.shadow(foreign, foreign.measurements.first(), foreign.comparisonProfile, now)
         val aged = reopened.shadow(current, current.measurements.first(), current.comparisonProfile, now + 31L * 24 * 60 * 60 * 1000)
         val intact = reopened.pairedSummary()
         reopened.clear()
         val stale = reopened.recordComparison(first, design, epoch)
         val actual = mapOf("first" to initial.name, "replay" to repeated.name, "partial" to partial.name, "second" to saved.name,
             "firstLevel" to one.level.name, "secondLevel" to two.level.name, "independentRuns" to two.independentRuns,
-            "otherRoute" to other.reason.name, "aged" to aged.level.name, "retained" to intact.comparisons,
+            "otherRoute" to other.reason.name, "foreignContext" to crossNetwork.reason.name,
+            "foreignLevel" to crossNetwork.level.name, "foreignRuns" to crossNetwork.independentRuns, "aged" to aged.level.name, "retained" to intact.comparisons,
             "stale" to stale.name, "remaining" to reopened.pairedSummary().comparisons)
         val expected = mapOf("first" to "RECORDED", "replay" to "DUPLICATE", "partial" to "SERIES_INELIGIBLE",
             "second" to "RECORDED", "firstLevel" to "L2", "secondLevel" to "L3", "independentRuns" to 2,
-            "otherRoute" to "NO_MATCHED_EVIDENCE", "aged" to "L1", "retained" to 2, "stale" to "STALE_EPOCH", "remaining" to 0)
+            "otherRoute" to "NO_MATCHED_EVIDENCE", "foreignContext" to "CROSS_NETWORK_HYPOTHESIS",
+            "foreignLevel" to "L1", "foreignRuns" to 0, "aged" to "L1", "retained" to 2, "stale" to "STALE_EPOCH", "remaining" to 0)
         return Observation("memory.paired-projection.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
             benchmarkJson.toJsonTree(mapOf("source" to "controlled-route-fixture", "database" to "benchmark-sandbox")))
     }

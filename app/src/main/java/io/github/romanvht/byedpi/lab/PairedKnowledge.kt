@@ -25,11 +25,16 @@ internal data class PairedKnowledge(
     val verdict: PairedVerdict,
     val observations: Int,
     val effects: List<ScenarioEffect>,
+    val assessedLook: ConfirmationLook? = null,
+    val hypothesisScope: String? = null,
+    val networkIdentity: String? = null,
 )
 
 internal data class PairedKnowledgeEvidence(val value: PairedKnowledge, val claims: List<String>)
 
-internal enum class ShadowReason { NO_CONFIRMED_ROUTE, NO_MATCHED_EVIDENCE, REVALIDATE, RECHECK_GAIN, RECHECK_REGRESSION }
+internal enum class ShadowReason {
+    NO_CONFIRMED_ROUTE, NO_MATCHED_EVIDENCE, REVALIDATE, RECHECK_GAIN, RECHECK_REGRESSION, CROSS_NETWORK_HYPOTHESIS,
+}
 
 @Keep
 internal data class MemoryShadow(
@@ -56,6 +61,23 @@ internal fun ResearchReport.knowledgeScope(row: ResearchMeasurement, profile: Re
     )))
 }
 
+internal data class ResearchHypothesisContext(val scope: String, val network: String)
+
+internal fun ResearchReport.hypothesisContext(row: ResearchMeasurement, profile: ResearchProfile): ResearchHypothesisContext? {
+    val proof = row.attestedExternalRoute(this) ?: return null
+    if (row.scoringVersion != ADAPTIVE_SCORING_VERSION) return null
+    val context = plan.context ?: return null
+    if (context.networkProfileId.isNullOrBlank() && context.carrierCode.isNullOrBlank()) return null
+    val baseline = runCatching { StrategyArguments.parse(plan.baseline).key() }.getOrNull() ?: return null
+    val scope = knowledgeDigest(scopeJson.toJson(listOf(
+        proof.origin.buildCode, proof.origin.commit, engineVersion, algorithmVersion, row.scoringVersion,
+        StrategyArguments.LANGUAGE_VERSION, PAIRED_SCORING_METHOD, plan.resources, plan.hostLists.toSortedMap(),
+        context.targetPackage, context.selectedListIds, context.youtubeCatalogVersion, baseline, profile, plan.sni, plan.expert,
+    )))
+    val network = knowledgeDigest(scopeJson.toJson(listOf(plan.networkLabel, context.carrierCode, context.networkProfileId)))
+    return ResearchHypothesisContext(scope, network)
+}
+
 internal fun ResearchReport.pairedKnowledge(design: ResearchPairDesign): PairedKnowledgeEvidence? {
     if (!plan.improve || !isResearchUuid(id) || !design.isValid()) return null
     val rows = measurements.filter { it.pair?.design == design }
@@ -72,12 +94,14 @@ internal fun ResearchReport.pairedKnowledge(design: ResearchPairDesign): PairedK
         listOf("attempt/${proof.task.attemptId}") + proof.controlIds().map { "control/$it" }
     }
     if (seen.distinct().size != seen.size) return null
+    val transfer = hypothesisContext(probe, probe.profile)
     return PairedKnowledgeEvidence(
         PairedKnowledge(knowledgeDigest("$id:${design.comparisonOrdinal}"), id, scope, baseline.original, candidate.original,
             baseline.formatted(), candidate.formatted(), knowledgeDigest(candidate.key()), probe.parent, algorithmVersion,
             ADAPTIVE_SCORING_VERSION, StrategyArguments.LANGUAGE_VERSION, engineVersion,
             rows.mapNotNull(ResearchMeasurement::observedAtMs).maxOrNull() ?: updatedAt ?: createdAt,
-            design.methodVersion, decision.verdict, decision.validBlocks, decision.effects),
+            design.methodVersion, decision.verdict, decision.validBlocks, decision.effects,
+            assessedLook = decision.assessedLook, hypothesisScope = transfer?.scope, networkIdentity = transfer?.network),
         seen,
     )
 }
