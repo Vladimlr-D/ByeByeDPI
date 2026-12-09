@@ -3,7 +3,7 @@ package io.github.romanvht.byedpi.lab
 internal const val RESEARCH_CORE_VERSION = "ba53229"
 
 internal enum class ResearchPhase { CONTROL, SCREENING, VALIDATION, COMPARISON, MANUAL }
-internal enum class ResearchOutcome { TARGET, MANUAL_COMPLETE, TIME, BUDGET, RESPONSE_BUDGET, EXHAUSTED, STOPPED, PAUSED, NETWORK_CHANGED, INFRASTRUCTURE, INTERRUPTED }
+internal enum class ResearchOutcome { TARGET, MANUAL_COMPLETE, TIME, BUDGET, RESPONSE_BUDGET, EXHAUSTED, STOPPED, PAUSED, NETWORK_CHANGED, INFRASTRUCTURE, INTERRUPTED, MANUAL_PARTIAL }
 internal enum class ResearchPathStage { UNKNOWN, WORKER_START, LISTENER_TCP, SOCKS_GREETING, SOCKS_CONNECT, DESTINATION_TLS, DESTINATION_HTTP, CLEANUP, CONTEXT }
 
 internal data class ResearchTransportIssue(
@@ -19,6 +19,8 @@ internal data class ResearchTransportIssue(
 ) {
     val technicalMessage get() =
         if (reason == "SOCKS_BATCH") "Isolated worker SOCKS protocol failures: $invalid/$completed probes" else reason
+    val workerExited get() = stage == ResearchPathStage.WORKER_START && reason == "WORKER_EXITED_DURING_MEASUREMENT"
+    val localBatchFailure get() = retryable && (isolatedConnectTimeout || workerExited)
 }
 internal class ResearchBatchFault(val issue: ResearchTransportIssue) : IllegalStateException(issue.technicalMessage)
 

@@ -284,6 +284,7 @@ class TestActivity : BaseActivity() {
             active -> R.string.r2_research_active
             else -> when (report.outcome) {
                 ResearchOutcome.MANUAL_COMPLETE -> R.string.r3_manual_complete
+                ResearchOutcome.MANUAL_PARTIAL -> R.string.r3_manual_partial
                 ResearchOutcome.NETWORK_CHANGED -> R.string.lab_dns_network_change
                 ResearchOutcome.INFRASTRUCTURE -> R.string.r2_infrastructure
                 ResearchOutcome.STOPPED -> R.string.r2_stopped
@@ -296,7 +297,15 @@ class TestActivity : BaseActivity() {
         if (report.controlMode == ResearchControlMode.STANDARD)
             ui.add(resultBox, ui.label(getText(R.string.r10_control_standard), 13, R.color.lab_muted), 4)
         ui.add(resultBox, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 2)
-        report.lastTransportIssue?.takeIf { report.outcome == ResearchOutcome.INFRASTRUCTURE }?.let { fault ->
+        if (report.outcome == ResearchOutcome.MANUAL_PARTIAL) {
+            val measured = report.measurements.filter { it.phase == ResearchPhase.MANUAL }.map(ResearchMeasurement::generation).toSet()
+            report.plan.manualCommands.orEmpty().forEachIndexed { index, command ->
+                if (index + 1 !in measured)
+                    ui.add(resultBox, ui.label(getString(R.string.r3_manual_excluded, command), 13, R.color.lab_muted), 4)
+            }
+        }
+        report.lastTransportIssue?.takeIf { report.outcome == ResearchOutcome.INFRASTRUCTURE ||
+            report.outcome == ResearchOutcome.MANUAL_PARTIAL }?.let { fault ->
             val text = when (fault.reason) {
                 "EXTERNAL_ROUTE_UNATTESTED" -> getText(R.string.r9_route_unattested)
                 "EXTERNAL_CONTROL_NOT_CONFIGURED" -> getText(R.string.r10_control_missing)

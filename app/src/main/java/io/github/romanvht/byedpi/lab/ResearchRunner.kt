@@ -137,7 +137,7 @@ internal class ResearchRunner(
             try {
                 measurement()
             } catch (fault: ResearchBatchFault) {
-                if (!fault.issue.isolatedConnectTimeout || recoverTransport == null) throw fault
+                if (!fault.issue.localBatchFailure || recoverTransport == null) throw fault
                 null
             }
 
@@ -211,7 +211,7 @@ internal class ResearchRunner(
                                 }
                             }
                         }
-                        attempt.isRetry && error.issue.isolatedConnectTimeout && recover != null -> Unit
+                        attempt.isRetry && error.issue.localBatchFailure && recover != null -> Unit
                         else -> if (failure == null) failure = error
                     }
                 }
@@ -263,10 +263,17 @@ internal class ResearchRunner(
             val manual = plan.manualCommands
             if (manual != null) {
                 val profile = requireNotNull(plan.profile)
+                var accepted = 0
+                var rejected = false
                 for ((index, command) in manual.withIndex()) {
-                    cached(Candidate(StrategyArguments.parse(command)), profile, ResearchPhase.MANUAL, index + 1)
+                    val measurement = withoutRejectedLocalBatch {
+                        cached(Candidate(StrategyArguments.parse(command)), profile, ResearchPhase.MANUAL, index + 1)
+                    }
+                    if (measurement == null) rejected = true else accepted++
                 }
-                return ResearchOutcome.MANUAL_COMPLETE
+                if (!rejected) return ResearchOutcome.MANUAL_COMPLETE
+                if (accepted == 0) throw ResearchBatchFault(checkNotNull(report.lastTransportIssue))
+                return ResearchOutcome.MANUAL_PARTIAL
             }
             // Until Learning Progress is independently validated, saved recommendations cannot steer production.
             val search = AdaptiveSearch(if (currentMeasurementOrigin == null) plan else plan.copy(priorCommands = null),

@@ -3,6 +3,8 @@
     <string name="r3_manual_commands">Команды · одна стратегия на строку</string>
     <string name="r3_manual_profile">Профиль тестирования</string>
     <string name="r3_manual_complete">Измерения завершены</string>
+    <string name="r3_manual_partial">Измерения завершены частично</string>
+    <string name="r3_manual_excluded">Стратегия без пригодной серии: %1$s</string>
     <string name="r3_manual_stopping">Сохранение измерений</string>
     <string name="r3_manual_plan">Ресурсов: %1$d · проб на стратегию: %2$d · стратегий: %3$d</string>
     <string name="r3_manual_results">Выполнено %1$d/%2$d · успешно %3$d</string>

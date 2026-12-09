@@ -382,6 +382,34 @@ class AndroidAuditFlowsTest {
         }
     }
 
+    @Test fun manualPartialReportShowsTheOmittedStrategyWithoutScoringIt() {
+        val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
+        val previous = flow.value
+        val app = RuntimeEnvironment.getApplication()
+        val resource = ResearchResource("https://fixture.invalid/", "core")
+        val screened = ResearchMeasurement("-s2", null, 2, ResearchPhase.MANUAL, ResearchProfile.quick,
+            listOf(ResearchProbe(resource.url, resource.category, 9L, true)), "fixture", 0)
+        val initial = report(System.currentTimeMillis(), false, ResearchOutcome.MANUAL_PARTIAL)
+        val saved = initial.copy(plan = initial.plan.copy(resources = listOf(resource), manualCommands = listOf("-s1", "-s2")),
+            measurements = listOf(screened))
+        try {
+            runBlocking { ResearchStore(app).write(saved) }
+            flow.value = ResearchStatus(report = saved)
+            Robolectric.buildActivity(TestActivity::class.java).setup().use { screen ->
+                val activity = screen.get()
+                fun displayed(text: String) = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                    .any { it.text.toString() == text }
+                awaitUi { displayed(activity.getString(R.string.r3_manual_partial)) }
+                assertTrue(displayed(activity.getString(R.string.r3_manual_excluded, "-s1")))
+                assertTrue(displayed("-s2"))
+                assertFalse(displayed(activity.getString(R.string.r3_manual_complete)))
+                assertFalse(TestService.isRunning)
+            }
+        } finally {
+            flow.value = previous
+        }
+    }
+
     @Test fun startupDoesNotCrashOrRestoreDraftThroughMalformedResetMarker() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
         val store = ResearchStore(app)

@@ -951,6 +951,7 @@ class LabResearchActivity : BaseActivity() {
     private fun outcomeString(value: ResearchOutcome?): Int = when (value) {
         ResearchOutcome.TARGET -> R.string.r2_target
         ResearchOutcome.MANUAL_COMPLETE -> R.string.r3_manual_complete
+        ResearchOutcome.MANUAL_PARTIAL -> R.string.r3_manual_partial
         ResearchOutcome.TIME -> R.string.r2_time
         ResearchOutcome.BUDGET -> R.string.r2_budget
         ResearchOutcome.RESPONSE_BUDGET -> R.string.audit_response_budget_reached

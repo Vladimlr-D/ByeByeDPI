@@ -138,6 +138,39 @@ class ResearchRunnerTest {
         assertTrue(checkNotNull(runner.current).measurements.all { it.phase == ResearchPhase.CONTROL })
     }
 
+    @Test fun manualPartialResultPreservesOtherStrategiesAndNeverCountsTheRejectedBatch() = runBlocking {
+        val commands = listOf("-s1", "-s2")
+        val initial = report().copy(plan = plan.copy(manualCommands = commands,
+            resources = plan.resources + ResearchResource("https://other.invalid/", "web")))
+        val localFailures = listOf(
+            ResearchTransportIssue(ResearchPathStage.SOCKS_CONNECT, "SOCKS_BATCH", 2, 1, 2, true, isolatedConnectTimeout = true),
+            ResearchTransportIssue(ResearchPathStage.WORKER_START, "WORKER_EXITED_DURING_MEASUREMENT", 1, 1, 2, true),
+        )
+        for ((failure, failAll) in localFailures.flatMap { issue -> listOf(issue to false, issue to true) }) {
+            val attempts = mutableListOf<String>()
+            val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+                attempts.add(candidate.args.original)
+                if (candidate.args.original == commands.first() || failAll)
+                    throw ResearchBatchFault(failure)
+                ResearchMeasurement(candidate.args.original, null, generation, phase, profile,
+                    resources.map { ResearchProbe(it.url, it.category, 3, true) }, "fixture", 321)
+            }, save = {}, recoverTransport = {})
+            val result = runCatching { runner.run(initial) }
+            val checkpoint = checkNotNull(runner.current)
+            if (failAll) {
+                assertTrue(result.exceptionOrNull() is ResearchBatchFault)
+                assertEquals(0, checkpoint.probesUsed)
+                assertEquals(8, checkpoint.reservedProbes)
+            } else {
+                assertEquals(ResearchOutcome.MANUAL_PARTIAL, result.getOrThrow().outcome)
+                assertEquals(listOf("-s2"), checkpoint.measurements.map(ResearchMeasurement::command))
+                assertEquals(2, checkpoint.probesUsed)
+                assertEquals(6, checkpoint.reservedProbes)
+            }
+            assertEquals(2, attempts.count { it == commands.first() })
+        }
+    }
+
     @Test fun unattestedHttpSuccessIsDiagnosticOnlyInAutomaticAndManualRuns() = runBlocking {
         fun id() = java.util.UUID.randomUUID().toString()
         val origin = ResearchMeasurementOrigin(1836, "abcdef0", id())

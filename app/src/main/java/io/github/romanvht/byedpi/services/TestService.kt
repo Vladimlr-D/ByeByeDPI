@@ -703,9 +703,14 @@ class TestService : Service() {
                     } catch (fault: ResearchBatchFault) {
                         cleanupFailed = fault.suppressed.any { it is NativeWorkerUnavailable && it.code == "WORKER_CLEANUP_UNVERIFIED" }
                         if (cleanupFailed) stoppedCleanly = false
-                        val stats = if (cleanupFailed) fault.issue.copy(stage = ResearchPathStage.CLEANUP,
-                            reason = "WORKER_CLEANUP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false)
-                        else fault.issue
+                        val contextLost = fault.issue.workerExited && researchNetwork(this@TestService)?.matches(plan) != true
+                        val stats = when {
+                            cleanupFailed -> fault.issue.copy(stage = ResearchPathStage.CLEANUP,
+                                reason = "WORKER_CLEANUP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false)
+                            contextLost -> fault.issue.copy(stage = ResearchPathStage.CONTEXT,
+                                reason = "NETWORK_CHANGED", retryable = false, isolatedConnectTimeout = false)
+                            else -> fault.issue
+                        }
                         if (stats.retryable && !retry) pendingRetries.add(task)
                         latestIssue = stats
                         val (records, omitted) = probeEvidence()
@@ -716,10 +721,11 @@ class TestService : Service() {
                             probes = records, omittedProbeRecords = omitted,
                             decision = when {
                                 stats.retryable && !retry -> "STOP_WORKER_BEFORE_RETRY"
-                                stats.isolatedConnectTimeout -> "BATCH_EXCLUDED_AFTER_RETRY"
+                                stats.localBatchFailure -> "BATCH_EXCLUDED_AFTER_RETRY"
                                 else -> "STOP_RESEARCH"
                             }))
                         if (cleanupFailed) throw ResearchBatchFault(stats).also { it.addSuppressed(fault) }
+                        if (contextLost) throw NetworkChanged()
                         throw fault
                     } catch (error: Exception) {
                         cleanupFailed = (error is NativeWorkerUnavailable && error.code == "WORKER_CLEANUP_UNVERIFIED") ||
