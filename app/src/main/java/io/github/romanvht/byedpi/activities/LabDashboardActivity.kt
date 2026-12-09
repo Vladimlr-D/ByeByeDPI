@@ -66,6 +66,7 @@ import io.github.romanvht.byedpi.ui.R2MetricRing
 import io.github.romanvht.byedpi.ui.R2PowerBackdrop
 import io.github.romanvht.byedpi.ui.R2TrendView
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.AdaptivePaneGroup
 import io.github.romanvht.byedpi.ui.renderOperationProgress
 import io.github.romanvht.byedpi.utility.HistoryUtils
 import io.github.romanvht.byedpi.utility.DiagnosticExport
@@ -420,16 +421,7 @@ class LabDashboardActivity : BaseActivity() {
             ) { startActivity(Intent(this, StrategyLibraryActivity::class.java)) }, 3)
         }
 
-        if (resources.configuration.screenWidthDp >= 720) {
-            ui.add(content, ui.row().apply {
-                gravity = Gravity.TOP
-                ui.equal(this, hero)
-                ui.equal(this, folders, 16)
-            })
-        } else {
-            ui.add(content, hero)
-            ui.add(content, folders, 8)
-        }
+        ui.add(content, AdaptivePaneGroup(this, hero, folders, startPercent = 50, horizontalGapDp = 16))
     }
 
     private fun refreshHome() {

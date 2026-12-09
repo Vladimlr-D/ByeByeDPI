@@ -111,6 +111,7 @@ class AppBenchmarkActivity : BaseActivity() {
             addView(resultsColumn)
         }
         workspace = ui.row().apply {
+            tag = "benchmark-workspace"
             gravity = Gravity.TOP
             addView(scenarioScroll)
             addView(resultsScroll)

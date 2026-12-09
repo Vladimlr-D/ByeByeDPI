@@ -44,6 +44,7 @@ internal class DnsBenchmarkViewModel(private val app: Application) : AndroidView
     private val mutableFailure = MutableStateFlow<StartProblem?>(null)
     val failure = mutableFailure.asStateFlow()
     private var job: Job? = null
+    var pendingExport: Pair<DnsBenchmarkRun, Boolean>? = null
 
     enum class StartProblem { API, NO_NETWORK, CONFIGURATION, HISTORY_WRITE }
 

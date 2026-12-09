@@ -20,6 +20,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.appcompat.widget.TooltipCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.core.widget.NestedScrollView
@@ -83,6 +84,7 @@ class DnsBenchmarkFragment : Fragment() {
     private lateinit var graphSummary: LinearLayout
     private lateinit var graphLegend: TextView
     private lateinit var presetButtons: Map<Int, MaterialButton>
+    private lateinit var morePresets: MaterialButton
     private lateinit var reset: MaterialButton
     private lateinit var plan: TextView
     private lateinit var status: TextView
@@ -126,7 +128,6 @@ class DnsBenchmarkFragment : Fragment() {
     private var selectedPreset = 0
     private var sortBy = 0
     private var search = ""
-    private var pendingExport: String? = null
     private val createCsv = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv"), ::writeExport)
     private val createJson = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json"), ::writeExport)
 
@@ -167,6 +168,12 @@ class DnsBenchmarkFragment : Fragment() {
         onlyMajor = state?.getBoolean("onlyMajor") ?: onlyMajor
         firstAddress = state?.getBoolean("firstAddress") ?: firstAddress
         openProviders.addAll(state?.getStringArrayList("openProviders").orEmpty())
+        openEndpoints.addAll(state?.getStringArrayList("openEndpoints").orEmpty())
+        state?.getStringArrayList("openDetails").orEmpty().chunked(3).forEach { fields ->
+            if (fields.size == 3) DnsQueryType.entries.find { it.name == fields[2] }?.let { type ->
+                openDetails.add(Triple(fields[0], fields[1], type))
+            }
+        }
         domains = state?.getStringArrayList("domains") ?: restored.domains
         selected.clear()
         selected.addAll(state?.getStringArrayList("selectedEndpoints") ?: restored.endpoints.map { it.id })
@@ -193,10 +200,13 @@ class DnsBenchmarkFragment : Fragment() {
         parameters.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resizeProviderList() }
         parameterScroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resizeProviderList() }
         state?.let { savedState ->
-            root.post {
+            root.doOnPreDraw {
                 parameterScroll.scrollTo(0, savedState.getInt("parameterScroll"))
                 resultScroll.scrollTo(0, savedState.getInt("resultScroll"))
                 providerScroll.scrollTo(0, savedState.getInt("providerScroll"))
+                savedState.getString("focus")?.let { tag ->
+                    root.findViewWithTag<AppCompatEditText>(tag)?.takeIf(View::isShown)?.requestFocus()
+                }
             }
         }
         updatePanes()
@@ -247,6 +257,10 @@ class DnsBenchmarkFragment : Fragment() {
         outState.putBoolean("onlyMajor", onlyMajor)
         outState.putBoolean("firstAddress", firstAddress)
         outState.putStringArrayList("openProviders", ArrayList(openProviders))
+        outState.putStringArrayList("openEndpoints", ArrayList(openEndpoints))
+        outState.putStringArrayList("openDetails", ArrayList(openDetails.flatMap { (endpoint, domain, type) ->
+            listOf(endpoint, domain, type.name)
+        }))
         outState.putStringArrayList("domains", ArrayList(domains))
         outState.putStringArrayList("selectedEndpoints", ArrayList(selected))
         if (::warmups.isInitialized) {
@@ -255,6 +269,7 @@ class DnsBenchmarkFragment : Fragment() {
             outState.putInt("parameterScroll", parameterScroll.scrollY)
             outState.putInt("resultScroll", resultScroll.scrollY)
             outState.putInt("providerScroll", providerScroll.scrollY)
+            outState.putString("focus", (parameters.findFocus() as? AppCompatEditText)?.tag as? String)
         }
     }
 
@@ -324,9 +339,8 @@ class DnsBenchmarkFragment : Fragment() {
                 1 to button(getString(R.string.r5_dns_preset_quick)) { applyPreset(1) },
             )
             presetButtons.values.forEach(::addView)
-            addView(button(getString(R.string.r10_dns_more_presets), ::showPresets).apply {
-                contentDescription = getText(R.string.r10_dns_presets)
-            })
+            morePresets = button(getString(R.string.r10_dns_more_presets), ::showPresets)
+            addView(morePresets)
         }
         markPreset()
         val servers = panel.card(null)
@@ -362,6 +376,7 @@ class DnsBenchmarkFragment : Fragment() {
         })
         servers.addView(row().apply {
             addView(AppCompatEditText(requireContext()).apply {
+                tag = "dns-provider-search"
                 hint = getString(R.string.r2_dns_search)
                 contentDescription = getText(R.string.r2_dns_search)
                 textSize = 14f
@@ -470,6 +485,12 @@ class DnsBenchmarkFragment : Fragment() {
             button.setTypeface(button.typeface, if (button.isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             button.strokeWidth = dp(if (button.isSelected) 2 else 1)
         }
+        val name = resources.getStringArray(R.array.r2_dns_presets).getOrNull(selectedPreset)
+        morePresets.isSelected = selectedPreset !in presetButtons
+        morePresets.strokeWidth = dp(if (morePresets.isSelected) 2 else 1)
+        morePresets.text = if (morePresets.isSelected && name != null) name else getText(R.string.r10_dns_more_presets)
+        morePresets.contentDescription = if (name == null) getText(R.string.r10_dns_presets)
+            else getString(R.string.r10_dns_preset_selected, name)
     }
 
     private fun applyPreset(position: Int) {
@@ -862,18 +883,26 @@ class DnsBenchmarkFragment : Fragment() {
 
     private fun export(formatJson: Boolean) {
         val run = model.run.value ?: return
-        pendingExport = if (formatJson) Gson().toJson(run) else run.toCsv()
-        if (formatJson) createJson.launch("netevolve-dns.json") else createCsv.launch("netevolve-dns.csv")
+        if (model.pendingExport != null) return
+        model.pendingExport = run to formatJson
+        try {
+            if (formatJson) createJson.launch("netevolve-dns.json") else createCsv.launch("netevolve-dns.csv")
+        } catch (_: android.content.ActivityNotFoundException) {
+            model.pendingExport = null
+            Toast.makeText(requireContext(), R.string.r2_diag_save_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun writeExport(uri: Uri?) {
-        val report = pendingExport
-        pendingExport = null
-        if (uri == null || report == null) return
+        val request = model.pendingExport
+        model.pendingExport = null
+        if (uri == null || request == null) return
         val context = requireContext().applicationContext
         lifecycleScope.launch {
             val written = withContext(Dispatchers.IO) {
                 runCatching {
+                    val (run, json) = request
+                    val report = if (json) Gson().toJson(run) else run.toCsv()
                     checkNotNull(context.contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(report) }
                 }.isSuccess
             }

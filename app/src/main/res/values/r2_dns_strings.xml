@@ -6,6 +6,7 @@
     <string name="r10_dns_timeout_short">Лимит, мс</string>
     <string name="r10_dns_query_volume">%1$d DNS · Пробы %2$d · Прогрев %3$d</string>
     <string name="r10_dns_more_presets">Все профили</string>
+    <string name="r10_dns_preset_selected">Предустановки. Выбрано: %1$s</string>
     <string name="r10_dns_other_providers">Другие провайдеры</string>
     <string name="r10_dns_expand_provider">Показать адреса %1$s</string>
     <string name="r10_dns_collapse_provider">Скрыть адреса %1$s</string>

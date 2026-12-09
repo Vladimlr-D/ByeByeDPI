@@ -2,7 +2,10 @@ package io.github.romanvht.byedpi.ui
 
 import android.content.Context
 import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
 import android.widget.GridLayout
+import android.widget.LinearLayout
 
 /** Shared workspace geometry in dp. Decisions use the measured pane or window. */
 internal object AdaptiveWorkspace {
@@ -15,6 +18,41 @@ internal object AdaptiveWorkspace {
         val widthDp = width / density
         return widthDp * startPercent / 100 >= startMinimum * scale &&
             widthDp * (100 - startPercent) / 100 >= endMinimum * scale
+    }
+}
+
+/** Keeps related panes in one hierarchy as the window changes width or text scale. */
+internal class AdaptivePaneGroup(
+    context: Context,
+    private val first: View,
+    private val second: View,
+    private val startPercent: Int,
+    private val horizontalGapDp: Int,
+) : LinearLayout(context) {
+    private var wide: Boolean? = null
+
+    init {
+        gravity = Gravity.TOP
+        addView(first)
+        addView(second)
+    }
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val density = resources.displayMetrics.density
+        val gap = (horizontalGapDp * density + 0.5f).toInt()
+        val horizontal = AdaptiveWorkspace.split(context, MeasureSpec.getSize(widthSpec) - gap,
+            startPercent, (680 * startPercent) / 100, (680 * (100 - startPercent)) / 100)
+        if (wide != horizontal) {
+            wide = horizontal
+            orientation = if (horizontal) HORIZONTAL else VERTICAL
+            first.layoutParams = LayoutParams(if (horizontal) 0 else LayoutParams.MATCH_PARENT,
+                LayoutParams.WRAP_CONTENT, if (horizontal) startPercent.toFloat() else 0f)
+            second.layoutParams = LayoutParams(if (horizontal) 0 else LayoutParams.MATCH_PARENT,
+                LayoutParams.WRAP_CONTENT, if (horizontal) (100 - startPercent).toFloat() else 0f).apply {
+                if (horizontal) marginStart = gap else topMargin = (8 * density + 0.5f).toInt()
+            }
+        }
+        super.onMeasure(widthSpec, heightSpec)
     }
 }
 

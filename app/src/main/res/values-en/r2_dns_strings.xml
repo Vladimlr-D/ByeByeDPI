@@ -6,6 +6,7 @@
     <string name="r10_dns_timeout_short">Limit, ms</string>
     <string name="r10_dns_query_volume">%1$d DNS · Probes %2$d · Warmup %3$d</string>
     <string name="r10_dns_more_presets">All presets</string>
+    <string name="r10_dns_preset_selected">Presets. Selected: %1$s</string>
     <string name="r10_dns_other_providers">Other providers</string>
     <string name="r10_dns_expand_provider">Show %1$s addresses</string>
     <string name="r10_dns_collapse_provider">Hide %1$s addresses</string>

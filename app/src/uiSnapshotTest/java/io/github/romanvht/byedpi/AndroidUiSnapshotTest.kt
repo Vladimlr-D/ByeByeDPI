@@ -118,6 +118,28 @@ class AndroidUiSnapshotTest {
     }
 
     @Test
+    @Config(qualifiers = "ru-w1024dp-h500dp-land-mdpi")
+    fun largeSystemTextUsesScrollableDnsWorkspaceInsteadOfClippingControls() {
+        RuntimeEnvironment.setFontScale(1.65f)
+        val application = RuntimeEnvironment.getApplication()
+        application.getPreferences().edit().putString("app_theme", "light").putString("language", "ru").commit()
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.ne_dns_tab
+            val toolbar = activity.findViewById<MaterialToolbar>(R.id.toolbar)
+            assertTrue(toolbar.menu.performIdentifierAction(R.id.dns_workspace_parameters, 0))
+            captureView(activity, "landscape-large-font-dns", 1024, 500)
+            val root = activity.window.decorView
+            val workspace = root.findViewWithTag<android.widget.LinearLayout>("dns-workspace")
+            assertEquals(android.widget.LinearLayout.VERTICAL, workspace.orientation)
+            val results = root.findViewWithTag<androidx.core.widget.NestedScrollView>("dns-results")
+            assertTrue(results.canScrollVertically(1))
+            val field = root.findViewWithTag<android.widget.EditText>("dns-field-${R.string.r2_dns_repeats}")
+            assertTrue(field.width >= 48 && field.height >= 48)
+        }
+    }
+
+    @Test
     @Config(qualifiers = "ru-w800dp-h920dp-port-night-mdpi")
     fun benchmarkInSystemThemeWithAnActualFixtureResult() {
         val application = RuntimeEnvironment.getApplication()
@@ -129,6 +151,9 @@ class AndroidUiSnapshotTest {
             benchmark.useBuiltIn("quick")
             awaitBenchmark { benchmark.state.value.imported != null }
             captureView(activity, "tablet-system-app-benchmark-preview", 800, 920)
+            val workspace = activity.window.decorView.findViewWithTag<android.widget.LinearLayout>("benchmark-workspace")
+            assertEquals(android.widget.LinearLayout.HORIZONTAL, workspace.orientation)
+            assertTrue(kotlin.math.abs(workspace.getChildAt(0).width * 100 - workspace.width * 39) <= 100)
             benchmark.start(foreground = false)
             awaitBenchmark { benchmark.state.value.current?.terminal == true && !benchmark.state.value.running }
             assertEquals(3, benchmark.state.value.current?.counts()?.get("PASS"))

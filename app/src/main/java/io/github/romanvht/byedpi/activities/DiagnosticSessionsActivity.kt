@@ -19,6 +19,7 @@ import io.github.romanvht.byedpi.benchmark.benchmarkUtc
 import io.github.romanvht.byedpi.diagnostics.*
 import io.github.romanvht.byedpi.ui.R2Ui
 import io.github.romanvht.byedpi.ui.InlineOperationFeedback
+import io.github.romanvht.byedpi.ui.AdaptivePaneGroup
 import io.github.romanvht.byedpi.utility.DiagnosticExport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -135,16 +136,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
         archived.forEach { session ->
             ui.add(right, ui.actionRow(R.drawable.ic_description, localOrigin(session.origin), describe(session)) { inspect(session) }, 6)
         }
-        if (resources.configuration.screenWidthDp >= 720) {
-            ui.add(board, ui.row().apply {
-                gravity = android.view.Gravity.TOP
-                addView(left, LinearLayout.LayoutParams(0, -2, 45f))
-                addView(right, LinearLayout.LayoutParams(0, -2, 55f).apply { marginStart = ui.dp(10) })
-            }, 8)
-        } else {
-            ui.add(board, left, 8)
-            ui.add(board, right, 8)
-        }
+        ui.add(board, AdaptivePaneGroup(this, left, right, startPercent = 45, horizontalGapDp = 10), 8)
     }
 
     private fun recoveryPanel(capsules: List<CrashCapsule>) = ui.panel().apply {
