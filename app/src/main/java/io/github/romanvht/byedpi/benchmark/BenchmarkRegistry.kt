@@ -101,7 +101,7 @@ internal enum class BenchmarkCapability(
         mapOf("levelId" to BenchmarkParam.Choice((1..8).map(Int::toString))),
         prerequisites = listOf("android-native-pool", "vpn-and-research-idle", "local-loopback"), timeoutLimit = 90),
     RESEARCH_LOOPBACK("engine.verify_research_loopback", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
-        listOf("engine.research-loopback.v1"), listOf("01-A04", "01-A06", "01-A12"),
+        listOf("engine.research-loopback.v2"), listOf("01-A04", "01-A06", "01-A12"),
         mapOf("mode" to BenchmarkParam.Choice(ResearchLoopbackMode.entries.map { it.name })),
         prerequisites = listOf("android-native-pool", "vpn-and-research-idle", "local-loopback")),
     ROUTE("monitor.verify_route", EvidenceLevel.LIVE, SafetyClass.LIVE_READ_ONLY,
@@ -151,7 +151,7 @@ internal enum class BenchmarkCapability(
 }
 
 internal object BenchmarkRegistry {
-    const val VERSION = "1.11.0"
+    const val VERSION = "1.12.0"
 
     fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
 

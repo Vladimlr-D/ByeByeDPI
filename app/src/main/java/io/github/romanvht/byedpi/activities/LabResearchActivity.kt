@@ -535,7 +535,8 @@ class LabResearchActivity : BaseActivity() {
                     return@launch
                 }
                 val report = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(), plan)
-                if (TestService.startResearch(this@LabResearchActivity, report)) {
+                val start = TestService.startResearch(this@LabResearchActivity, report)
+                if (start.message == null) {
                     getPreferences().edit().putString("r3_last_goal_$improve", goalField.text.toString())
                         .putString("r3_last_duration_$improve", durationField.text.toString())
                         .putBoolean("r4_goal_enabled_$improve", byGoal)
@@ -543,7 +544,7 @@ class LabResearchActivity : BaseActivity() {
                         .putString("r3_last_target_$improve", targetPackage)
                         .putString("r3_last_network_$improve", operatorProfileId)
                         .putString("r2_last_lists", selectedLists.joinToString(",")).apply()
-                } else Toast.makeText(this@LabResearchActivity, R.string.ne_trial_busy, Toast.LENGTH_SHORT).show()
+                } else Toast.makeText(this@LabResearchActivity, start.message, Toast.LENGTH_SHORT).show()
             } finally {
                 preparing = false
             }
@@ -877,9 +878,10 @@ class LabResearchActivity : BaseActivity() {
             if (report.canResume) {
                 status.button(R.string.r2_resume) {
                     lifecycleScope.launch {
-                        if (readHistory(currentOnly = true)?.any { it.id == report.id } == true &&
-                            !TestService.startResearch(this@LabResearchActivity, report)) {
-                            Toast.makeText(this@LabResearchActivity, R.string.r2_resume_network, Toast.LENGTH_LONG).show()
+                        if (readHistory(currentOnly = true)?.any { it.id == report.id } == true) {
+                            TestService.startResearch(this@LabResearchActivity, report).message?.let {
+                                Toast.makeText(this@LabResearchActivity, it, Toast.LENGTH_LONG).show()
+                            }
                         }
                         renderDependencies()
                     }

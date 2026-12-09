@@ -10,6 +10,42 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 class ResearchSocksProbeTest {
+    @Test fun standardControlScopesTlsFailureToWorkerAndChangesEndpointOnlyAtOpening() = runBlocking {
+        val android = ResearchControlEndpoint.ANDROID
+        val cloudflare = ResearchControlEndpoint.CLOUDFLARE
+        val valid = ResearchProbe("https://fixture.invalid/", "core", 30, true, 204,
+            pathStage = ResearchPathStage.DESTINATION_HTTP, transportDetail = "CONTROL_BODY_VERIFIED")
+        val tls = valid.copy(success = false, statusCode = null, failure = ProbeFailure.TLS,
+            pathStage = ResearchPathStage.DESTINATION_TLS, transportDetail = null)
+        val deadline = tls.copy(failure = ProbeFailure.SOCKS, socksReplyCode = null,
+            pathStage = ResearchPathStage.SOCKS_CONNECT, transportDetail = "PROBE_DEADLINE")
+        val calls = mutableListOf<String>()
+        suspend fun boundary(endpoint: ResearchControlEndpoint, name: String, direct: ResearchProbe,
+                             worker: ResearchProbe): Pair<ResearchStandardObservation, ResearchStandardObservation> =
+            readStandardBoundary(endpoint, name, 4, 4, { 200L }, { if (it) direct else worker }) { label, _, _ ->
+                calls.add(label)
+            }
+        val opening = readStandardOpening(android) { endpoint ->
+            boundary(endpoint, "BEFORE", valid, (if (endpoint == android) tls else valid).copy(socksReplyCode = 0))
+        }
+        assertEquals(cloudflare, opening.endpoint)
+        assertEquals(listOf("STANDARD_CONTROL_BEFORE_DIRECT_ANDROID", "STANDARD_CONTROL_BEFORE_WORKER_ANDROID",
+            "STANDARD_CONTROL_BEFORE_DIRECT_CLOUDFLARE", "STANDARD_CONTROL_BEFORE_WORKER_CLOUDFLARE"), calls)
+        val closing = runCatching { boundary(opening.endpoint, "AFTER", valid, deadline) }.exceptionOrNull() as ResearchBatchFault
+        assertTrue(closing.issue.localBatchFailure)
+        assertEquals("STANDARD_CONTROL_AFTER_WORKER_CLOUDFLARE_PROBE_DEADLINE", closing.issue.reason)
+        assertEquals(4, closing.issue.invalid)
+
+        val missingDirect = runCatching { boundary(android, "BEFORE", tls, valid.copy(socksReplyCode = 0)) }
+            .exceptionOrNull() as ResearchBatchFault
+        assertFalse(missingDirect.issue.localBatchFailure)
+        assertEquals("STANDARD_CONTROL_BEFORE_DIRECT_ANDROID_TLS", missingDirect.issue.reason)
+        assertEquals("STANDARD_CONTROL_BEFORE_DIRECT_ANDROID", calls.last())
+        val certificate = runCatching { boundary(android, "BEFORE", valid, tls.copy(failure = ProbeFailure.CERTIFICATE, socksReplyCode = 0)) }
+            .exceptionOrNull() as ResearchBatchFault
+        assertFalse(certificate.issue.retryable)
+    }
+
     @Test fun matchedLoopbackDeadlinesKeepRequestAndContentContractConstant() = runBlocking {
         val expected = ResearchControlResponse(4, "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5")
         val requests = java.util.concurrent.LinkedBlockingQueue<String>()

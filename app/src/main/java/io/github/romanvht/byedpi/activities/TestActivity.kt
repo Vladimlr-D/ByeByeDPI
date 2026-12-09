@@ -263,7 +263,7 @@ class TestActivity : BaseActivity() {
                 YOUTUBE_CATALOG_VERSION.takeIf { selected.any { list -> list.id == "youtube_universal" && list.isBuiltIn && !list.isModified } }),
             manualCommands = input)
         val report = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(), plan)
-        if (!TestService.startResearch(this, report)) toast(R.string.ne_trial_busy)
+        TestService.startResearch(this, report).message?.let { toast(it) }
     }
 
     private fun render(value: ResearchStatus) {
@@ -355,7 +355,7 @@ class TestActivity : BaseActivity() {
             ui.add(resultBox, card, 8)
         }
         if (!active && report.canResume) ui.add(resultBox, button(R.string.r2_resume) {
-            if (!TestService.startResearch(this, report)) toast(R.string.r2_resume_network)
+            TestService.startResearch(this, report).message?.let { toast(it) }
         })
         if (!active) {
             val actions = ui.row()

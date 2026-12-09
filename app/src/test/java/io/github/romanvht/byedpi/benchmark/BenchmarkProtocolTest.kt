@@ -2,6 +2,7 @@ package io.github.romanvht.byedpi.benchmark
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import io.github.romanvht.byedpi.lab.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -59,7 +60,7 @@ class BenchmarkProtocolTest {
         val result = runner(library).run(scenario, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
         assertEquals(ResearchLoopbackMode.entries.toList(), selected)
         assertEquals(listOf(Verdict.PASS, Verdict.BLOCKED, Verdict.BLOCKED, Verdict.BLOCKED), result.results.map { it.status })
-        assertTrue(result.raw.none { it.testId == "engine.research-loopback.v1" })
+        assertTrue(result.raw.none { it.testId == "engine.research-loopback.v2" })
         val original = scenario.original.decodeToString()
         assertThrows(ScenarioRejected::class.java) {
             BenchmarkScenarioCodec.decode(original.replace("\"mode\":\"ANALYZE\"", "\"mode\":\"OTHER\"").byteInputStream())
@@ -67,6 +68,20 @@ class BenchmarkProtocolTest {
         assertThrows(ScenarioRejected::class.java) {
             BenchmarkScenarioCodec.decode(original.replace("\"mode\":\"ANALYZE\"", "\"mode\":\"ANALYZE\",\"host\":\"example.org\"").byteInputStream())
         }
+    }
+
+    @Test fun loopbackBenchmarkProvidesBothTrialOrdinalsWithoutChangingTheWireEvidence() {
+        val resource = ResearchResource("http://127.0.0.1/", "web")
+        val actual = ResearchProbe("http://127.0.0.1:1234/control", "core", 17, true, 200,
+            socksReplyCode = 0, deadlineMs = 3000, transportDetail = "CONTROL_BODY_VERIFIED")
+        val result = ResearchMeasurement("", null, 0, ResearchPhase.CONTROL, ResearchProfile.quick,
+            listOf(actual.copy(url = resource.url, category = resource.category)), "android-loopback", 100,
+            expectedResources = listOf(resource))
+        assertEquals(MeasurementValidity.INCOMPLETE, result.assessment().validity)
+        assertNull(result.medianMs)
+        val fixed = result.copy(probes = listOf(actual.asSingleResourceTrial(resource)))
+        assertEquals(MeasurementValidity.VALID, fixed.assessment().validity)
+        assertEquals(17L, checkNotNull(fixed.medianMs))
     }
 
     @Test fun evolutionRevisionExecutesBothSearchArmsAgainstHeldOutOfflineTasks() = runBlocking {

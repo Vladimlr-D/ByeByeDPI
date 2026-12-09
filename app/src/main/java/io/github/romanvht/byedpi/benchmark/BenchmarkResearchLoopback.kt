@@ -20,6 +20,11 @@ internal enum class ResearchLoopbackMode(val expectedOutcome: ResearchOutcome, v
 
 internal const val RESEARCH_LOOPBACK_PROBE_LIMIT = 12
 
+private class LoopbackProofRejected(val phase: ResearchPhase, val evidence: LocalSocksResult) : IllegalStateException()
+
+internal fun ResearchProbe.asSingleResourceTrial(resource: ResearchResource): ResearchProbe =
+    copy(url = resource.url, category = resource.category, plannedOrdinal = 1, repeatOrdinal = 1)
+
 /** Fixed local endpoint with independent request and response checks. All reports stay in App Benchmark. */
 internal suspend fun verifyResearchLoopback(context: Context, mode: ResearchLoopbackMode): Observation {
     fun checkEnvironment() {
@@ -41,6 +46,7 @@ internal suspend fun verifyResearchLoopback(context: Context, mode: ResearchLoop
     val simultaneousRequests = CompletableDeferred<Unit>()
     val arrivals = AtomicInteger()
     val overlapTimedOut = AtomicBoolean()
+    var rejected: LoopbackProofRejected? = null
     val result = try {
         NativeWorkerPool.use(context, 2) { lease ->
             val runner = ResearchRunner(SystemClock::elapsedRealtime, { candidate, profile, phase, generation, resources ->
@@ -56,11 +62,10 @@ internal suspend fun verifyResearchLoopback(context: Context, mode: ResearchLoop
                         }
                     }
                     checkEnvironment()
-                    check(local.matched && local.probe.success && local.probe.transportDetail == "CONTROL_BODY_VERIFIED") {
-                        "LOOPBACK_PROOF_REJECTED"
-                    }
+                    if (!local.matched || !local.probe.success || local.probe.transportDetail != "CONTROL_BODY_VERIFIED")
+                        throw LoopbackProofRejected(phase, local)
                     ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
-                        listOf(local.probe.copy(url = resource.url, category = resource.category)), "android-loopback", worker.pid,
+                        listOf(local.probe.asSingleResourceTrial(resource)), "android-loopback", worker.pid,
                         workerTask = ResearchWorkerTask(initial.id, "$generation:$phase:${candidate.args.original}",
                             UUID.randomUUID().toString(), worker.id))
                 }
@@ -70,6 +75,9 @@ internal suspend fun verifyResearchLoopback(context: Context, mode: ResearchLoop
     } catch (unavailable: NativeWorkerUnavailable) {
         if (unavailable.code == "WORKER_POOL_BUSY") throw BenchmarkBlocked(unavailable.code)
         throw unavailable
+    } catch (failure: LoopbackProofRejected) {
+        rejected = failure
+        checkpoint ?: initial
     }
     requireIdleWorkerBenchmark(context)
     val expected = mapOf("outcome" to mode.expectedOutcome.name, "phaseObserved" to true, "checkpointConsistent" to true,
@@ -77,12 +85,20 @@ internal suspend fun verifyResearchLoopback(context: Context, mode: ResearchLoop
     val actual = mapOf("outcome" to result.outcome?.name, "phaseObserved" to result.measurements.any { it.phase == mode.expectedPhase },
         "checkpointConsistent" to (result == checkpoint && result.measurements.size == result.probesUsed &&
             result.probesUsed <= RESEARCH_LOOPBACK_PROBE_LIMIT),
-        "actualSamples" to (result.measurements.isNotEmpty() && result.measurements.all { it.workerTask != null && it.routeReceipt == null }),
+        "actualSamples" to (rejected == null && result.measurements.isNotEmpty() && result.measurements.all {
+            it.workerTask != null && it.routeReceipt == null && result.assessment(it).validity == MeasurementValidity.VALID
+        }),
         "concurrentEndpointRequests" to (simultaneousRequests.isCompleted && !overlapTimedOut.get()),
         "cleanupConfirmed" to NativeWorkerPool.cleanupConfirmed)
     val input = mapOf("mode" to mode.name, "runId" to result.id, "elapsedMs" to result.elapsedMs, "reservedProbes" to result.reservedProbes,
         "probes" to result.measurements.map { sample -> mapOf("phase" to sample.phase.name, "attempt" to sample.workerTask?.attemptId,
-            "worker" to sample.workerTask?.workerInstanceId, "pid" to sample.activePid, "latencyMs" to sample.medianMs) })
-    return Observation("engine.research-loopback.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
+            "worker" to sample.workerTask?.workerInstanceId, "pid" to sample.activePid, "latencyMs" to sample.medianMs) },
+        "rejectedProbe" to rejected?.let { rejection ->
+            val probe = rejection.evidence.probe
+            mapOf("phase" to rejection.phase.name, "endpointMatched" to rejection.evidence.matched,
+                "stage" to probe.pathStage?.name, "failure" to probe.failure?.name, "detail" to probe.transportDetail,
+                "socksReplyCode" to probe.socksReplyCode, "elapsedMs" to probe.elapsedMs, "deadlineMs" to probe.deadlineMs)
+        })
+    return Observation("engine.research-loopback.v2", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
         benchmarkJson.toJsonTree(input), mapOf("scope" to "ANDROID_LOOPBACK", "externalRouteVerified" to false, "workingMemoryWritten" to false))
 }

@@ -5,6 +5,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import io.github.romanvht.byedpi.services.ResearchStartResult
+import io.github.romanvht.byedpi.services.researchStartBlocker
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -16,6 +18,16 @@ class ResearchRunnerTest {
         durationSeconds = 10, maxProbes = 30, networkLabel = "test", networkHandle = 33,
         templates = emptyList(), hostLists = emptyMap(), sni = "example.org",
     )
+
+    @Test fun resumeSeparatesBusyOrUnavailableFromActualNetworkChange() {
+        val same = ResearchConnection(33, "Wi-Fi", null)
+        assertNull(researchStartBlocker(plan, false, same))
+        assertEquals(ResearchStartResult.BUSY, researchStartBlocker(plan, true, same))
+        assertEquals(ResearchStartResult.NETWORK_UNAVAILABLE, researchStartBlocker(plan, false, null))
+        assertEquals(ResearchStartResult.NETWORK_CHANGED, researchStartBlocker(plan, false, same.copy(handle = 44)))
+        assertEquals(ResearchStartResult.INVALID_WORKER_POLICY,
+            researchStartBlocker(plan.copy(workerPolicy = ResearchWorkerPolicy(true, 9)), false, same))
+    }
 
     @Test fun concurrentScreeningCommitsIndependentSuccessBeforeReportingWorkerFailure() = runBlocking {
         val bothStarted = CompletableDeferred<Unit>()
@@ -145,6 +157,8 @@ class ResearchRunnerTest {
         val localFailures = listOf(
             ResearchTransportIssue(ResearchPathStage.SOCKS_CONNECT, "SOCKS_BATCH", 2, 1, 2, true, isolatedConnectTimeout = true),
             ResearchTransportIssue(ResearchPathStage.WORKER_START, "WORKER_EXITED_DURING_MEASUREMENT", 1, 1, 2, true),
+            ResearchTransportIssue(ResearchPathStage.DESTINATION_TLS, "STANDARD_CONTROL_BEFORE_WORKER_ANDROID_TLS", 0, 0, 2,
+                retryable = true, isolatedStandardControl = true),
         )
         for ((failure, failAll) in localFailures.flatMap { issue -> listOf(issue to false, issue to true) }) {
             val attempts = mutableListOf<String>()

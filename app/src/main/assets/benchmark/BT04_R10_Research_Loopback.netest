@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "scenarioId": "BT04_R10_Research_Loopback",
-  "revision": 1,
+  "revision": 2,
   "name": "BT04 · N.A.E. loopback",
   "profile": "regression",
   "isolation": true,

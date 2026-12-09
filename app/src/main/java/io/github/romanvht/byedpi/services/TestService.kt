@@ -48,6 +48,23 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.util.UUID
 
+internal enum class ResearchStartResult(val message: Int?) {
+    STARTED(null),
+    BUSY(R.string.r10_research_start_busy),
+    NETWORK_UNAVAILABLE(R.string.ne_trial_busy),
+    NETWORK_CHANGED(R.string.r2_resume_network),
+    INVALID_WORKER_POLICY(R.string.r10_research_start_workers),
+    START_FAILED(R.string.r10_research_start_failed),
+}
+
+internal fun researchStartBlocker(plan: ResearchPlan, busy: Boolean, network: ResearchConnection?): ResearchStartResult? = when {
+    plan.workerPolicy?.validRequest == false -> ResearchStartResult.INVALID_WORKER_POLICY
+    busy -> ResearchStartResult.BUSY
+    network == null -> ResearchStartResult.NETWORK_UNAVAILABLE
+    !network.matches(plan) -> ResearchStartResult.NETWORK_CHANGED
+    else -> null
+}
+
 class TestService : Service() {
 
     companion object {
@@ -87,19 +104,18 @@ class TestService : Service() {
             return ResearchConnection(network.networkHandle, name, carrier)
         }
 
-        internal fun startResearch(context: Context, report: ResearchReport): Boolean {
-            if (report.plan.workerPolicy?.validRequest == false) return false
-            if (NativeWorkerPool.occupied) return false
-            if (isRunning || researchNetwork(context)?.matches(report.plan) != true) return false
+        internal fun startResearch(context: Context, report: ResearchReport): ResearchStartResult {
+            val busy = isRunning || NativeWorkerPool.occupied
+            researchStartBlocker(report.plan, busy, if (busy) null else researchNetwork(context))?.let { return it }
             mutableResearch.value = ResearchStatus(report = report, running = true)
             return try {
                 ContextCompat.startForegroundService(context, Intent(context, TestService::class.java)
                     .setAction(START_ACTION).putExtra("research", true))
-                true
+                ResearchStartResult.STARTED
             } catch (exception: Exception) {
                 mutableResearch.value = ResearchStatus(report.copy(outcome = ResearchOutcome.INFRASTRUCTURE,
                     issue = exception.javaClass.simpleName))
-                false
+                ResearchStartResult.START_FAILED
             }
         }
 
@@ -450,7 +466,8 @@ class TestService : Service() {
                 },
                 recoverTransport = { fault ->
                     if (!stoppedCleanly) throw ResearchBatchFault(fault.copy(stage = ResearchPathStage.CLEANUP,
-                        reason = "WORKER_STOP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false))
+                        reason = "WORKER_STOP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false,
+                        isolatedStandardControl = false))
                     mutableResearch.value = research.value.copy(recovering = true)
                     localControlAt = null
                     recordDiagnostic(DiagnosticKind.RECOVERY, DiagnosticCategory.ENGINE,
@@ -592,39 +609,22 @@ class TestService : Service() {
                                 val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
                                 val network = manager.activeNetwork?.takeIf { it.networkHandle == plan.networkHandle }
                                     ?: throw NetworkChanged()
-                                suspend fun observe(direct: Boolean): ResearchStandardObservation {
+                                return readStandardBoundary(endpoint, boundary, observed, planned, SystemClock::elapsedRealtime, { direct ->
                                     if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
-                                    val probe = sharedProbeBudget.withPermit {
+                                    sharedProbeBudget.withPermit {
                                         endpoint.measure(client, minOf(deadlineMs, 4000),
                                             if (direct) network.researchDirectConnection() else null)
                                     }
-                                    val proof = ResearchStandardObservation.from(probe, SystemClock.elapsedRealtime(), !direct)
-                                    val path = if (direct) "DIRECT" else "WORKER"
-                                    val label = "STANDARD_CONTROL_${boundary}_${path}_${endpoint.name}"
-                                    controlDiagnostic(label, probe, proof != null)
-                                    return proof ?: throw controlFault(label, probe)
-                                }
-                                return observe(true) to observe(false)
-                            }
-                            suspend fun standardOpening(): Pair<ResearchStandardObservation, ResearchStandardObservation> {
-                                standardEndpoint?.let { return standardBoundary(it, "BEFORE") }
-                                var failure: ResearchBatchFault? = null
-                                for (endpoint in ResearchControlEndpoint.entries) {
-                                    try {
-                                        val result = standardBoundary(endpoint, "BEFORE")
-                                        standardEndpoint = endpoint
-                                        return result
-                                    } catch (fault: ResearchBatchFault) {
-                                        failure = fault
-                                    }
-                                }
-                                throw checkNotNull(failure)
+                                }, ::controlDiagnostic)
                             }
                             val (probes, receipt) = supervisorScope {
                                 val exit = async { applied.awaitExit() }
                                 val measured = async {
                                     val signedBefore = if (contract != null) witness("BEFORE") else null
-                                    val standardBefore = if (contract == null) standardOpening() else null
+                                    val standardBefore = if (contract == null) {
+                                        readStandardOpening(standardEndpoint) { standardBoundary(it, "BEFORE") }
+                                            .also { standardEndpoint = it.endpoint }
+                                    } else null
                                     val batchStarted = SystemClock.elapsedRealtime()
                                     val partial = mutableListOf<ResearchProbe>()
                                     terminalStage = ResearchPathStage.DESTINATION_HTTP
@@ -651,8 +651,7 @@ class TestService : Service() {
                                         receipt.copy(control = ResearchControlTrail(contract.fingerprint, contract.response.bytes,
                                             contract.response.sha256, batchStarted, batchFinished, checkNotNull(signedBefore), after))
                                     } else {
-                                        val endpoint = checkNotNull(standardEndpoint)
-                                        val (directBefore, workerBefore) = checkNotNull(standardBefore)
+                                        val (endpoint, directBefore, workerBefore) = checkNotNull(standardBefore)
                                         val (directAfter, workerAfter) = standardBoundary(endpoint, "AFTER")
                                         receipt.copy(standard = ResearchStandardControlTrail(endpoint.contractSha256,
                                             batchStarted, batchFinished, directBefore, workerBefore, directAfter, workerAfter))
@@ -706,9 +705,11 @@ class TestService : Service() {
                         val contextLost = fault.issue.workerExited && researchNetwork(this@TestService)?.matches(plan) != true
                         val stats = when {
                             cleanupFailed -> fault.issue.copy(stage = ResearchPathStage.CLEANUP,
-                                reason = "WORKER_CLEANUP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false)
+                                reason = "WORKER_CLEANUP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false,
+                                isolatedStandardControl = false)
                             contextLost -> fault.issue.copy(stage = ResearchPathStage.CONTEXT,
-                                reason = "NETWORK_CHANGED", retryable = false, isolatedConnectTimeout = false)
+                                reason = "NETWORK_CHANGED", retryable = false, isolatedConnectTimeout = false,
+                                isolatedStandardControl = false)
                             else -> fault.issue
                         }
                         if (stats.retryable && !retry) pendingRetries.add(task)
@@ -782,6 +783,7 @@ class TestService : Service() {
                 }
                 admission = policy.admission(productionWorkerLimits(this@TestService, certified ?: 0))
                 mutableResearch.value = research.value.copy(admittedWorkers = admission.count, workerAdmissionReason = admission.blocker ?: admission.notice)
+                if (!admission.allowed) throw NativeWorkerUnavailable(admission.blocker.orEmpty())
                 memoryEpoch = try {
                     val activeEpoch = memory.epoch()
                     when {
@@ -808,7 +810,6 @@ class TestService : Service() {
                         }
                     }
                 }
-                if (!admission.allowed) throw NativeWorkerUnavailable(admission.blocker.orEmpty())
                 outcome = NativeWorkerPool.use(this@TestService, admission.count, onState = { ready, busy ->
                     mutableResearch.value = research.value.copy(readyWorkers = ready, busyWorkers = busy, activeWorkers = ready)
                 }) {

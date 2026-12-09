@@ -47,6 +47,9 @@
     <string name="r2_resources_count">Списки %1$d · ресурсов %2$d</string>
     <string name="r2_resume">Продолжить</string>
     <string name="r2_resume_network">Для продолжения восстановите исходную сеть</string>
+    <string name="r10_research_start_busy">Дождитесь завершения активной проверки и освобождения исполнителей.</string>
+    <string name="r10_research_start_workers">Проверьте выбранное количество исполнителей.</string>
+    <string name="r10_research_start_failed">Android не запустил службу исследования. Подробности доступны в отчёте.</string>
     <string name="r2_save_strategy">Сохранить стратегию</string>
     <string name="r2_saved_strategies">Сохранённые стратегии</string>
     <string name="r2_screening">Первичная проверка</string>

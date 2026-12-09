@@ -47,6 +47,9 @@
     <string name="r2_resources_count">Lists %1$d · resources %2$d</string>
     <string name="r2_resume">Resume</string>
     <string name="r2_resume_network">Reconnect to the original network to resume</string>
+    <string name="r10_research_start_busy">Wait for the active test to finish and release its workers.</string>
+    <string name="r10_research_start_workers">Check the selected worker count.</string>
+    <string name="r10_research_start_failed">Android could not start the research service. See the report for details.</string>
     <string name="r2_save_strategy">Save strategy</string>
     <string name="r2_saved_strategies">Saved strategies</string>
     <string name="r2_screening">Screening</string>

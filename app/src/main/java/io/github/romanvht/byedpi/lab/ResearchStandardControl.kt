@@ -48,6 +48,63 @@ internal data class ResearchStandardObservation(
     }
 }
 
+/** A worker fault is local only after the direct control at the same boundary has passed. */
+internal suspend fun readStandardBoundary(
+    endpoint: ResearchControlEndpoint,
+    boundary: String,
+    completed: Int,
+    planned: Int,
+    now: () -> Long,
+    measure: suspend (direct: Boolean) -> ResearchProbe,
+    diagnostic: suspend (label: String, probe: ResearchProbe, valid: Boolean) -> Unit,
+): Pair<ResearchStandardObservation, ResearchStandardObservation> {
+    suspend fun observe(direct: Boolean): ResearchStandardObservation {
+        val probe = measure(direct)
+        val proof = ResearchStandardObservation.from(probe, now(), !direct)
+        val path = if (direct) "DIRECT" else "WORKER"
+        val label = "STANDARD_CONTROL_${boundary}_${path}_${endpoint.name}"
+        diagnostic(label, probe, proof != null)
+        if (proof != null) return proof
+        val stage = probe.pathStage ?: ResearchPathStage.CONTEXT
+        val reason = probe.transportDetail ?: probe.failure?.name ?: "CONTROL_UNKNOWN"
+        val local = !direct && when (stage) {
+            ResearchPathStage.SOCKS_CONNECT -> probe.failure == ProbeFailure.SOCKS && probe.socksReplyCode == null &&
+                reason in setOf("PROBE_DEADLINE", "SOCKET_TIMEOUT")
+            ResearchPathStage.DESTINATION_TLS -> probe.socksReplyCode == 0 && (probe.failure == ProbeFailure.TLS ||
+                probe.failure == ProbeFailure.TIMEOUT && reason in setOf("PROBE_DEADLINE", "SOCKET_TIMEOUT"))
+            else -> false
+        }
+        throw ResearchBatchFault(ResearchTransportIssue(stage, "${label}_$reason", completed, completed, planned,
+            retryable = local, isolatedStandardControl = local))
+    }
+    return observe(true) to observe(false)
+}
+
+internal data class ResearchStandardOpening(
+    val endpoint: ResearchControlEndpoint,
+    val direct: ResearchStandardObservation,
+    val worker: ResearchStandardObservation,
+)
+
+internal suspend fun readStandardOpening(
+    preferred: ResearchControlEndpoint?,
+    boundary: suspend (ResearchControlEndpoint) -> Pair<ResearchStandardObservation, ResearchStandardObservation>,
+): ResearchStandardOpening {
+    val endpoints = if (preferred == null) ResearchControlEndpoint.entries
+        else listOf(preferred) + ResearchControlEndpoint.entries.filterNot { it == preferred }
+    var fault: ResearchBatchFault? = null
+    var localFault: ResearchBatchFault? = null
+    for (endpoint in endpoints) {
+        try {
+            val (direct, worker) = boundary(endpoint)
+            return ResearchStandardOpening(endpoint, direct, worker)
+        } catch (error: ResearchBatchFault) {
+            if (error.issue.isolatedStandardControl) localFault = error else fault = error
+        }
+    }
+    throw checkNotNull(fault ?: localFault)
+}
+
 /** Standard proof is bounded to one Android network and one batch, with direct and worker TLS controls. */
 internal data class ResearchStandardControlTrail(
     val endpointFingerprint: String,
