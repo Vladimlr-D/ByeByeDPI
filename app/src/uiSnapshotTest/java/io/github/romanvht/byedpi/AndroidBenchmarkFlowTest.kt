@@ -67,7 +67,7 @@ class AndroidBenchmarkFlowTest {
         val disk = BenchmarkDisk(File(context.noBackupFilesDir, "benchmark-v1"))
         val build = BenchmarkApp(context).build().copy(apkSha256 = null)
         val evidence = File("build/benchmark-r6-evidence").apply { mkdirs() }
-        for ((file, steps) in listOf("BT10_R10_Paired_Contract.netest" to 1, "BT15_R10_Evolution_Contract.netest" to 4)) {
+        for ((file, steps) in listOf("BT10_R10_Paired_Contract.netest" to 1, "BT15_R10_Evolution_Execution.netest" to 8)) {
             val result = runner.run(BenchmarkScenarioCodec.decode(asset(file)), build, disk, BenchmarkControl())
             assertEquals(List(steps) { Verdict.PASS }, result.results.map { it.status })
             assertTrue(result.results.flatMap(BenchmarkResult::assertions).all { it.level == EvidenceLevel.FIXTURE })
@@ -76,8 +76,14 @@ class AndroidBenchmarkFlowTest {
             File(evidence, "host-${file.substringBefore('_')}-controlled-report.zip").writeBytes(archive)
         }
         val analytics = BenchmarkApp(context).evolutionHistory().single()
-        assertTrue(analytics.results.all { it.action == BenchmarkCapability.EVOLUTION_CONTRACT.id })
-        assertTrue(analytics.raw.isNotEmpty())
+        assertEquals(4, analytics.results.count { it.action == BenchmarkCapability.EVOLUTION_CONTRACT.id })
+        assertEquals(4, analytics.results.count { it.action == BenchmarkCapability.EVOLUTION_EXECUTION.id })
+        val executed = analytics.raw.filter { it.testId == "evolution.research-holdout.v1" }
+        assertEquals(4, executed.size)
+        assertTrue(executed.all {
+            it.metadata["scope"] == "OFFLINE_ORACLE_FIXTURE" &&
+                it.metadata["networkProbePerformed"] == false && it.metadata["workingMemoryWritten"] == false
+        })
         assertFalse(analytics.copy(state = BenchmarkState.RUNNING).hasEvolutionEvidence())
         if (original == null) assertFalse(working.exists()) else assertArrayEquals(original, working.readBytes())
     }
