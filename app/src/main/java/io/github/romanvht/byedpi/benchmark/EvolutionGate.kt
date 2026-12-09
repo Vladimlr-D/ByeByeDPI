@@ -75,6 +75,10 @@ internal fun evaluateEvolution(design: EvolutionDesign, rows: List<EvolutionCase
         design.usefulProbeSaving !in 0.0..1.0 || design.frozenAtMs < 0 ||
         a.core != b.core || a.scoring != b.scoring || a.dataset != b.dataset || a.network != b.network)
         return insufficient("UNMATCHED_CONDITIONS")
+    if (listOf(a, b).any { fingerprint ->
+            listOf(fingerprint.algorithm, fingerprint.core, fingerprint.scoring, fingerprint.dataset,
+                fingerprint.memory, fingerprint.network, fingerprint.intervention).any(String::isBlank)
+        }) return insufficient("INCOMPLETE_FINGERPRINT")
     val oneChange = when (design.mode) {
         EvolutionComparisonMode.VERSION -> a.algorithm != b.algorithm && a.memory == b.memory && a.intervention == b.intervention
         EvolutionComparisonMode.LEARNED -> a.algorithm == b.algorithm && a.memory != b.memory && a.intervention == b.intervention
@@ -86,26 +90,36 @@ internal fun evaluateEvolution(design: EvolutionDesign, rows: List<EvolutionCase
     if (caseIds.any { it in design.trainingCases } || rows.any { it.startedAtMs <= design.frozenAtMs })
         return insufficient("HOLDOUT_CONTAMINATED")
     val runIds = rows.flatMap { listOf(it.reference.runId, it.candidate.runId) }
-    if (rows.size < 2 || caseIds.toSet() != design.expectedCases || caseIds.size != caseIds.toSet().size ||
+    if (rows.size < 2 || caseIds.any(String::isBlank) || caseIds.toSet() != design.expectedCases ||
+        caseIds.size != caseIds.toSet().size ||
         runIds.any(String::isBlank) || runIds.size != runIds.toSet().size ||
         rows.any { it.oracleId.isBlank() } || rows.map(EvolutionCase::oracleId).toSet().size != rows.size)
         return insufficient("INCOMPLETE_OR_REUSED_EVIDENCE")
 
     fun valid(arm: EvolutionArm): Boolean =
-        arm.valid && arm.probes in 0..design.probeBudget && arm.elapsedMs in 0..design.timeBudgetMs
+        arm.valid && arm.probes in 0..design.probeBudget && arm.elapsedMs in 0..design.timeBudgetMs &&
+            (arm.resolution != EvolutionResolution.CORRECT || arm.probes > 0)
     if (rows.any { !valid(it.reference) || !valid(it.candidate) }) return insufficient("INVALID_MEASUREMENT")
     fun chargedProbes(arm: EvolutionArm): Int =
         if (arm.resolution == EvolutionResolution.CORRECT) arm.probes else design.probeBudget
-    fun quality(arms: List<EvolutionArm>) = EvolutionQuality(
-        arms.count { it.resolution == EvolutionResolution.CORRECT },
-        arms.count { it.resolution == EvolutionResolution.FALSE_WIN },
-        arms.count { it.resolution == EvolutionResolution.MISSED_REGRESSION },
-        arms.count { it.resolution == EvolutionResolution.UNRESOLVED },
-        arms.sumOf { chargedProbes(it).toLong() },
-        arms.sumOf { if (it.resolution == EvolutionResolution.CORRECT) it.elapsedMs else design.timeBudgetMs },
-    )
-    val reference = quality(rows.map(EvolutionCase::reference))
-    val candidate = quality(rows.map(EvolutionCase::candidate))
+    fun quality(arms: List<EvolutionArm>): EvolutionQuality? {
+        var chargedTimeMs = 0L
+        for (arm in arms) {
+            val time = if (arm.resolution == EvolutionResolution.CORRECT) arm.elapsedMs else design.timeBudgetMs
+            if (time > Long.MAX_VALUE - chargedTimeMs) return null
+            chargedTimeMs += time
+        }
+        return EvolutionQuality(
+            arms.count { it.resolution == EvolutionResolution.CORRECT },
+            arms.count { it.resolution == EvolutionResolution.FALSE_WIN },
+            arms.count { it.resolution == EvolutionResolution.MISSED_REGRESSION },
+            arms.count { it.resolution == EvolutionResolution.UNRESOLVED },
+            arms.sumOf { chargedProbes(it).toLong() },
+            chargedTimeMs,
+        )
+    }
+    val reference = quality(rows.map(EvolutionCase::reference)) ?: return insufficient("AGGREGATE_COST_OVERFLOW")
+    val candidate = quality(rows.map(EvolutionCase::candidate)) ?: return insufficient("AGGREGATE_COST_OVERFLOW")
     val effects = rows.map { (chargedProbes(it.reference) - chargedProbes(it.candidate)).toDouble() / design.probeBudget }
     val interval = boundedMeanInterval(effects, 0.05)
     val regression = rows.any { row ->
