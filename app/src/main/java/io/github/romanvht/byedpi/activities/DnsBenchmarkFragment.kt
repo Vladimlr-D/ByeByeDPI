@@ -142,7 +142,10 @@ class DnsBenchmarkFragment : Fragment() {
         root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
         parameters = column(12)
         results = column(12)
-        parameterScroll = ScrollView(requireContext()).apply { isFillViewport = true }
+        parameterScroll = ScrollView(requireContext()).apply {
+            tag = "dns-parameters"
+            isFillViewport = true
+        }
         resultScroll = scroll(results)
         workspace.addView(parameterScroll)
         workspace.addView(resultScroll)
@@ -219,9 +222,10 @@ class DnsBenchmarkFragment : Fragment() {
             8 to R.string.r5_dns_preset_research, 1 to R.string.r5_dns_preset_quick,
             4 to R.string.r5_dns_preset_all, 5 to R.string.r5_dns_preset_dot,
         )
+        val presets = panel.card(getString(R.string.r10_dns_presets), 15)
         val buttons = mutableMapOf<Int, MaterialButton>()
         labels.entries.chunked(2).forEach { entries ->
-            panel.addView(row().apply {
+            presets.addView(row().apply {
                 entries.forEach { (id, label) ->
                     buttons[id] = action(getString(label), true) { applyPreset(id) }
                 }
@@ -229,22 +233,21 @@ class DnsBenchmarkFragment : Fragment() {
         }
         presetButtons = buttons
         markPreset()
-        val preset = panel.spinner(resources.getStringArray(R.array.r2_dns_presets).toList())
-        val domainsCard = panel.card(getString(R.string.r2_dns_domains))
-        domainButton = domainsCard.action("", perRow = false) { domainsDialog() }
-        domainsCard.action(getString(R.string.r2_dns_research_domains), false) { applyPreset(8) }
-        val servers = panel.card(getString(R.string.r2_dns_resolvers))
-        servers.action(getString(R.string.r2_dns_transport), false) {
-            choices(R.string.r2_dns_transport, DnsTransport.entries.filterNot { it == DnsTransport.DOQ },
-                transports, { it.label }) { transports = it; renderEndpoints() }
-        }
-        servers.label(getString(R.string.r2_dns_doq), 12, R.color.lab_muted)
-        servers.action(getString(R.string.r2_dns_family), false) {
-            choices(R.string.r2_dns_family, DnsAddressFamily.entries, families, ::family) { families = it; renderEndpoints() }
-        }
+        val preset = presets.spinner(resources.getStringArray(R.array.r2_dns_presets).toList())
+        val servers = panel.card(getString(R.string.r2_dns_resolvers), 15)
+        servers.addView(row().apply {
+            action(getString(R.string.r2_dns_family), true) {
+                choices(R.string.r2_dns_family, DnsAddressFamily.entries, families, ::family) { families = it; renderEndpoints() }
+            }
+            action(getString(R.string.r2_dns_transport), true) {
+                choices(R.string.r2_dns_transport, DnsTransport.entries.filterNot { it == DnsTransport.DOQ },
+                    transports, { it.label }) { transports = it; renderEndpoints() }
+            }
+        })
         servers.action(getString(R.string.r2_dns_category), false) {
             choices(R.string.r2_dns_category, DnsProviderCategory.entries, categories, ::category) { categories = it; renderEndpoints() }
         }
+        servers.label(getString(R.string.r2_dns_doq), 12, R.color.lab_muted)
         majorFilter = servers.check(getString(R.string.r2_dns_major), onlyMajor) { onlyMajor = it; renderEndpoints() }
         firstFilter = servers.check(getString(R.string.r2_dns_first), firstAddress) { firstAddress = it; renderEndpoints() }
         servers.addView(AppCompatEditText(requireContext()).apply {
@@ -259,15 +262,23 @@ class DnsBenchmarkFragment : Fragment() {
         selectors = column()
         servers.addView(selectors)
         servers.action(getString(R.string.r2_dns_custom), false) { customDialog() }
-        val timings = panel.card(getString(R.string.r2_dns_query_parameters))
-        timings.addView(row().apply {
+        val queries = panel.card(getString(R.string.r10_dns_queries), 15)
+        queries.addView(row().apply {
+            domainButton = action("", perRow = true) { domainsDialog() }
+            action(getString(R.string.r2_dns_research_domains), true) { applyPreset(8) }
+        })
+        queries.addView(row().apply {
             a = check("A", restored?.types?.contains(DnsQueryType.A) ?: true) { updatePlan() }
             aaaa = check("AAAA", restored?.types?.contains(DnsQueryType.AAAA) ?: true) { updatePlan() }
         })
-        repeats = timings.number(R.string.r2_dns_repeats, restored?.repeats ?: 5)
-        timeout = timings.number(R.string.r2_dns_timeout, restored?.timeoutMs ?: 3000)
-        parallel = timings.number(R.string.r2_dns_parallel, restored?.parallelism ?: 4)
-        warmups = timings.number(R.string.r2_dns_warmups, restored?.warmups ?: 1)
+        queries.addView(row().apply {
+            repeats = number(R.string.r2_dns_repeats, restored?.repeats ?: 5)
+            timeout = number(R.string.r2_dns_timeout, restored?.timeoutMs ?: 3000)
+        })
+        queries.addView(row().apply {
+            parallel = number(R.string.r2_dns_parallel, restored?.parallelism ?: 4)
+            warmups = number(R.string.r2_dns_warmups, restored?.warmups ?: 1)
+        })
         plan = panel.label("", 13, R.color.lab_muted)
         panel.action(getString(R.string.r2_dns_use_parameters), false) {
             if (!wide) { narrowParameters = false; updatePanes() }
@@ -745,14 +756,19 @@ class DnsBenchmarkFragment : Fragment() {
         }
 
     private fun LinearLayout.number(label: Int, value: Int): AppCompatEditText {
-        label(getString(label), 13)
-        return AppCompatEditText(context).also {
-            it.inputType = InputType.TYPE_CLASS_NUMBER
-            it.setSingleLine()
-            it.setText(value.toString())
-            it.doAfterTextChanged { updatePlan() }
-            addView(it, LinearLayout.LayoutParams(-1, -2))
+        val field = column(3)
+        val caption = field.label(getString(label), 12)
+        val input = AppCompatEditText(context).apply {
+            id = View.generateViewId()
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine()
+            setText(value.toString())
+            doAfterTextChanged { updatePlan() }
         }
+        caption.labelFor = input.id
+        field.addView(input, LinearLayout.LayoutParams(-1, dp(48)))
+        addView(field, LinearLayout.LayoutParams(0, -2, 1f))
+        return input
     }
 
     private fun LinearLayout.spinner(options: List<String>): Spinner = Spinner(context).also {

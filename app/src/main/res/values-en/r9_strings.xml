@@ -72,4 +72,6 @@
     <string name="r10_control_authorize">Authorize</string>
     <string name="r10_control_remove">Disconnect</string>
     <string name="r10_control_not_saved">Could not save external control.</string>
+    <string name="r10_dns_presets">Presets</string>
+    <string name="r10_dns_queries">Domains and query options</string>
 </resources>

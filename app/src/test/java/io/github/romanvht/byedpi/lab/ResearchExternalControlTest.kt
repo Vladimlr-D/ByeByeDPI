@@ -6,6 +6,7 @@ import org.junit.Test
 import java.io.DataInputStream
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.SocketException
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.Signature
@@ -97,7 +98,7 @@ class ResearchExternalControlTest {
     )
 
     private suspend fun witness(contract: ResearchExternalControl, client: ResearchProbeClient, boundary: String) =
-        contract.witness(boundary, task, origin, 22L, knowledgeDigest("configuration"), 3000, client, ::now)
+        contract.witness(boundary, task, origin, 22L, appliedStrategyHash("configuration", "native argv"), 3000, client, ::now)
 
     private fun header(contract: ResearchExternalControl, challenge: String, route: String): String {
         val payload = "NetEvolve-witness-v1\n${contract.fingerprint}\n$challenge\n$route\n"
@@ -142,7 +143,14 @@ class ResearchExternalControlTest {
                             out.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 0, 0))
                             (serverTls.createSocket(socket, contract.endpoint.host, 443, true) as SSLSocket).use { tls ->
                                 tls.useClientMode = false
-                                tls.startHandshake()
+                                try {
+                                    tls.startHandshake()
+                                } catch (issue: java.io.IOException) {
+                                    if (!allowTlsRejection || (issue !is SSLHandshakeException && issue !is SocketException))
+                                        throw issue
+                                    handled.complete(Unit)
+                                    return@thread
+                                }
                                 val request = tls.inputStream.bufferedReader(Charsets.US_ASCII)
                                 val line = checkNotNull(request.readLine())
                                 val query = line.split(' ')[1].substringAfter('?').split('&').associate {
@@ -156,8 +164,7 @@ class ResearchExternalControlTest {
                     }
                     handled.complete(Unit)
                 } catch (issue: Throwable) {
-                    if (allowTlsRejection && issue is SSLHandshakeException) handled.complete(Unit)
-                    else handled.completeExceptionally(issue)
+                    handled.completeExceptionally(issue)
                 }
             }
             val result = block(ResearchProbeClient(server.localPort, tlsFactory = clientTls, now = ::now))

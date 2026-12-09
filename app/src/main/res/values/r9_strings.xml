@@ -72,4 +72,6 @@
     <string name="r10_control_authorize">Разрешить</string>
     <string name="r10_control_remove">Отключить</string>
     <string name="r10_control_not_saved">Не удалось сохранить внешний контроль.</string>
+    <string name="r10_dns_presets">Предустановки</string>
+    <string name="r10_dns_queries">Домены и параметры запросов</string>
 </resources>

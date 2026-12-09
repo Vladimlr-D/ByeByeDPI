@@ -113,6 +113,8 @@ class AndroidUiSnapshotTest {
                     activity.supportFragmentManager.executePendingTransactions()
                     assertEquals(activity.getText(title), activity.findViewById<MaterialToolbar>(R.id.toolbar).title)
                     captureView(activity, "$device-$theme-$key", width, height)
+                    if (key == "tools") verifyToolRows(activity)
+                    if (key == "dns" && width >= 800) verifyDnsSplit(activity)
                 }
             }
 
@@ -172,14 +174,50 @@ class AndroidUiSnapshotTest {
         }
     }
 
+    private fun verifyToolRows(activity: Activity) {
+        val content = activity.findViewById<android.widget.LinearLayout>(R.id.lab_content)
+        val rows = listOf(
+            R.string.lab_backup_title to R.string.lab_vpn,
+            R.string.r3_data_title to R.string.ne_source,
+            R.string.r6_benchmark to R.string.r4_guide,
+            R.string.r5_memory to R.string.ne_latency,
+        )
+        for ((index, titles) in rows.withIndex()) {
+            val row = content.getChildAt(index) as android.widget.LinearLayout
+            assertEquals(2, row.childCount)
+            val left = row.getChildAt(0)
+            val right = row.getChildAt(1)
+            assertTrue(hasText(left, activity.getString(titles.first)))
+            assertTrue(hasText(right, activity.getString(titles.second)))
+            assertTrue(left.height > 0)
+            assertEquals(left.height, right.height)
+            assertTrue(kotlin.math.abs(left.width - right.width) <= 1)
+        }
+        val wideCards = listOf(R.string.r9_reliability_center, R.string.r4_diagnostic_reports, R.string.close_app)
+        for ((index, title) in wideCards.withIndex()) {
+            val card = content.getChildAt(rows.size + index)
+            assertTrue(hasText(card, activity.getString(title)))
+            assertEquals(content.getChildAt(0).width, card.width)
+        }
+    }
+
+    private fun verifyDnsSplit(activity: Activity) {
+        val parameters = checkNotNull(activity.window.decorView.findViewWithTag<android.view.View>("dns-parameters"))
+        val workspace = parameters.parent as android.widget.LinearLayout
+        assertEquals(android.widget.LinearLayout.HORIZONTAL, workspace.orientation)
+        assertTrue(kotlin.math.abs(parameters.width * 100 - workspace.width * 31) <= 100)
+    }
+
     private fun captureView(activity: Activity, name: String, width: Int, height: Int) {
         shadowOf(Looper.getMainLooper()).idle()
         val content = activity.window.decorView
-        content.measure(
-            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
-        )
-        content.layout(0, 0, width, height)
+        repeat(2) {
+            content.measure(
+                MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+            )
+            content.layout(0, 0, width, height)
+        }
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
             content.draw(Canvas(bitmap))

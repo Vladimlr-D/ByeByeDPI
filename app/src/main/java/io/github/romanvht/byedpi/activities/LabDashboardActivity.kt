@@ -537,35 +537,50 @@ class LabDashboardActivity : BaseActivity() {
     }
 
     private fun showTools() {
-        val actions = ui.column()
-        val reference = ui.column()
-        val backup = ui.panel(padding = 10)
-        val header = ui.row()
-        header.addView(ui.icon(R.drawable.r2_database),
-            LinearLayout.LayoutParams(ui.dp(25), ui.dp(25)).apply { marginEnd = ui.dp(8) })
-        header.addView(ui.column().apply {
-            ui.add(this, ui.label(getText(R.string.lab_backup_title), 15, bold = true))
-            ui.add(this, ui.label(getText(R.string.r2_backup_explanation), 12, R.color.lab_muted), 2)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        ui.add(backup, header)
-        ui.add(backup, ui.row().apply {
-            ui.equal(this, ui.tile(R.drawable.r2_import, getText(R.string.r2_import), true) { openSettings(backup = "import") })
-            ui.equal(this, ui.tile(R.drawable.r2_export, getText(R.string.r2_export)) { openSettings(backup = "export") }, 6)
-            ui.equal(this, ui.tile(R.drawable.ic_autorenew, getText(R.string.r2_reset)) { openSettings(backup = "reset") }, 6)
-        }, 8)
-        ui.add(actions, backup)
-        ui.add(actions, ui.actionRow(R.drawable.r2_database, getText(R.string.r3_data_title), getText(R.string.r3_data_total)) {
+        val backup = ui.actionRow(R.drawable.r2_database, getText(R.string.lab_backup_title),
+            getText(R.string.r2_backup_explanation), trailing = "") {
+            val choices = listOf(R.string.r2_import to "import", R.string.r2_export to "export", R.string.r2_reset to "reset")
+            AlertDialog.Builder(this).setTitle(R.string.lab_backup_title)
+                .setItems(choices.map { getText(it.first) }.toTypedArray()) { _, index ->
+                    openSettings(backup = choices[index].second)
+                }.setNegativeButton(android.R.string.cancel, null).show()
+        }
+        val library = ui.actionRow(R.drawable.r2_database, getText(R.string.r3_data_title),
+            getText(R.string.r3_data_total), trailing = "") {
             startActivity(Intent(this, DataManagerActivity::class.java))
-        }, 8)
-        ui.add(actions, ui.actionRow(R.drawable.ne_flask, getText(R.string.r6_benchmark), getText(R.string.r6_entry_subtitle)) {
+        }
+        val benchmark = ui.actionRow(R.drawable.ne_flask, getText(R.string.r6_benchmark),
+            getText(R.string.r6_entry_subtitle), trailing = "") {
             startActivity(Intent(this, AppBenchmarkActivity::class.java))
-        }, 8)
-        ui.add(actions, ui.actionRow(R.drawable.r2_database, getText(R.string.r5_memory), getText(R.string.r5_memory_protected)) {
+        }
+        val memory = ui.actionRow(R.drawable.r2_database, getText(R.string.r5_memory),
+            getText(R.string.r5_memory_protected), trailing = "") {
             startActivity(Intent(this, AdaptiveMemoryActivity::class.java))
-        }, 8)
-        ui.add(actions, ui.actionRow(R.drawable.ic_speed, getText(R.string.ne_latency), getText(R.string.r2_latency_subtitle)) {
+        }
+        val latency = ui.actionRow(R.drawable.ic_speed, getText(R.string.ne_latency),
+            getText(R.string.r2_latency_subtitle), trailing = "") {
             startActivity(Intent(this, NetworkDiagnosticsActivity::class.java))
-        }, 6)
+        }
+        val connection = ui.actionRow(R.drawable.ic_computer, getText(R.string.lab_vpn),
+            getText(R.string.r2_connection_subtitle), trailing = "") {
+            startActivity(Intent(this, ConnectionControlsActivity::class.java))
+        }
+        val licenses = ui.actionRow(R.drawable.ic_code, getText(R.string.ne_source),
+            getText(R.string.r2_licenses_subtitle), trailing = "") {
+            startActivity(Intent(this, ToolsDetailsActivity::class.java).putExtra("licenses", true))
+        }
+        val guide = ui.actionRow(R.drawable.ic_documentation, getText(R.string.r4_guide),
+            getText(R.string.r4_guide_hint), trailing = "") {
+            startActivity(GuideActivity.intent(this))
+        }
+        val toolRows = listOf(backup to connection, library to licenses, benchmark to guide, memory to latency)
+        for ((left, right) in toolRows) {
+            ui.add(content, ui.row().apply {
+                ui.equal(this, left)
+                ui.equal(this, right, 8)
+                for (tile in listOf(left, right)) tile.layoutParams.height = LinearLayout.LayoutParams.MATCH_PARENT
+            }, if (left === backup) 0 else 8)
+        }
         val reports = ui.panel(padding = 10).apply {
             ui.add(this, ui.label(getText(R.string.r4_diagnostic_reports), 15, bold = true))
             ui.add(this, ui.label(getText(R.string.r4_diagnostic_subtitle), 12, R.color.lab_muted), 2)
@@ -589,28 +604,9 @@ class LabDashboardActivity : BaseActivity() {
                 }, 6)
             }, 8)
         }
-        ui.add(reference, ui.actionRow(R.drawable.ic_computer, getText(R.string.lab_vpn), getText(R.string.r2_connection_subtitle)) {
-            startActivity(Intent(this, ConnectionControlsActivity::class.java))
-        })
-        ui.add(reference, ui.actionRow(R.drawable.ic_code, getText(R.string.ne_source), getText(R.string.r2_licenses_subtitle)) {
-            startActivity(Intent(this, ToolsDetailsActivity::class.java).putExtra("licenses", true))
-        }, 6)
-        ui.add(reference, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r4_guide),
-            getText(R.string.r4_guide_hint)) { startActivity(GuideActivity.intent(this)) }, 6)
         val stop = ui.actionRow(
             R.drawable.ic_close, getText(R.string.close_app), trailing = "", danger = true,
         ) { confirmStop() }
-
-        if (resources.configuration.screenWidthDp >= 720) {
-            ui.add(content, ui.row().apply {
-                gravity = Gravity.TOP
-                ui.equal(this, actions)
-                ui.equal(this, reference, 14)
-            })
-        } else {
-            ui.add(content, actions)
-            ui.add(content, reference, 6)
-        }
         ui.add(content, ui.actionRow(R.drawable.r2_latency, getText(R.string.r9_reliability_center),
             getText(R.string.r9_reliability_center_hint)) {
             startActivity(Intent(this, DiagnosticSessionsActivity::class.java)
