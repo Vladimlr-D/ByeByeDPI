@@ -16,6 +16,8 @@ REGISTER_FIELDS = ("Set", "ID", "Criterion", "RequiredEvidence", "implementation
                    "evidenceStatus", "Mapping", "EvidenceOrNext")
 IMPLEMENTATION = {"COMPLETE", "PARTIAL", "NOT_IMPLEMENTED", "BLOCKED", "UNKNOWN"}
 EVIDENCE = {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "SKIPPED"}
+# Preserve approved top-level R10 contracts even if a row and its index entry are both removed.
+R10_UI_BASE = {f"R10-UI-{index:02d}" for index in range(1, 9)}
 
 
 def require(condition, reason):
@@ -65,6 +67,7 @@ def check():
     gates = read_table("R9_RELEASE_GATES.tsv", ("Gate", "Status", "EvidenceOrBlocker"), "Gate")
     additions = set(re.findall(r"^\| (R10-UI-\d{2}) \| P1 \|",
                                (ROOT / "REQUIREMENTS.md").read_text(encoding="utf-8"), re.MULTILINE))
+    require(R10_UI_BASE <= additions, "Approved R10 UI-01 through UI-08 must remain registered")
     require(len(original) == 402 and set(current) == set(original) | additions,
             "The original 402 IDs and approved R10 additions must remain traceable")
     require(not (set(original) & additions) and all(current[key]["Set"] == "R10_P1" for key in additions),

@@ -2,7 +2,7 @@
 
 ## NetEvolve R10
 
-Продолжать в `netevolve/round9` из фактической контрольной точки. [ТЗ R10](docs/updates/NE-R10-001/NetEvolve_R10_Consolidated_TZ_v1.0.md) имеет приоритет. Порядок: R10-001 → Evidence Gate и интеллектуальная модернизация → остальные обязательства → приёмка. Единственные рабочие реестр, отчёт и точка продолжения остаются в R9_ACCEPTANCE, R9_PROGRESS и R9_RESUME. Ограничения сертификации применяются к Adaptive. Manual требует реальной изоляции и соблюдения жёстких ограничений безопасности.
+Продолжать в `netevolve/round9` из фактической контрольной точки. [ТЗ R10](docs/updates/NE-R10-001/NetEvolve_R10_Consolidated_TZ_v1.0.md) имеет приоритет. Порядок: R10-001 → Evidence Gate и интеллектуальная модернизация → [пакет NALS, MFS и UI Layout Gate](docs/updates/NE-R10-001/NetEvolve_R10_UI_Layout_Motion_Addendum_v1.0.md) и остальные обязательства → приёмка. Единственные рабочие реестр, отчёт и точка продолжения остаются в R9_ACCEPTANCE, R9_PROGRESS и R9_RESUME. Ограничения сертификации применяются к Adaptive. Manual требует реальной изоляции и соблюдения жёстких ограничений безопасности.
 
 ## NetEvolve R9
 
