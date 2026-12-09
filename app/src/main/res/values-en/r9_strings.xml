@@ -74,4 +74,6 @@
     <string name="r10_control_not_saved">Could not save external control.</string>
     <string name="r10_dns_presets">Presets</string>
     <string name="r10_dns_queries">Domains and query options</string>
+    <string name="r10_confirmation_history">Paired comparisons: %1$d · final: %2$d · rejected early: %3$d</string>
+    <string name="r10_information_history">Shadow recommendation, generation %1$d: resource %2$d, expected information %3$.3f bits.</string>
 </resources>

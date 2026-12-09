@@ -415,9 +415,7 @@ class TestService : Service() {
             val diagnosticContext = UUID.randomUUID().toString()
             val measurementOrigin = ResearchMeasurementOrigin(BuildConfig.VERSION_CODE,
                 BuildConfig.BENCHMARK_SOURCE_COMMIT, diagnosticContext)
-            val externalControl = withContext(Dispatchers.IO) {
-                runCatching { ResearchExternalControlSettings(this@TestService).load() }
-            }
+            var externalControl: Result<ResearchExternalControl?> = Result.success(null)
             val resourceIds = initial.plan.resources.associate { it.url to UUID.randomUUID().toString() }
             suspend fun recordDiagnostic(kind: DiagnosticKind, category: DiagnosticCategory, details: DiagnosticDetails) {
                 val id = diagnosticId ?: return
@@ -435,7 +433,7 @@ class TestService : Service() {
                 pauseRequested = { research.value.pausing },
                 runRouteControl = true,
                 currentMeasurementOrigin = measurementOrigin,
-                controlProbesPerBatch = if (externalControl.getOrNull() != null) 2 else 0,
+                controlProbesPerBatch = { if (externalControl.getOrNull() != null) 2 else 0 },
                 recommendInShadow = { report, baseline, profile ->
                     try {
                         memory.shadow(report, baseline, profile, System.currentTimeMillis())
@@ -699,6 +697,9 @@ class TestService : Service() {
                     }
                 }
                 ensureActive()
+                externalControl = withContext(Dispatchers.IO) {
+                    runCatching { ResearchExternalControlSettings(this@TestService).load() }
+                }
                 val certified = withContext(Dispatchers.IO) {
                     WorkerIsolationStore(this@TestService).availableLevels().lastOrNull()
                 }

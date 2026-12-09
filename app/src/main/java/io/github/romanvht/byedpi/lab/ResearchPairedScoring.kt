@@ -38,13 +38,21 @@ internal data class ResearchPairMember(val design: ResearchPairDesign, val block
 }
 @Keep
 internal data class ScenarioEffect(val scenario: String, val resourceOrdinal: Int, val mean: Double, val lower: Double, val upper: Double)
+@Keep
+internal enum class ConfirmationLook { NOT_REACHED, INTERIM, FINAL }
+
+@Keep
 internal data class ResearchPairedDecision(
     val verdict: PairedVerdict,
     val plannedBlocks: Int,
     val validBlocks: Int,
     val excludedBlocks: Int,
     val effects: List<ScenarioEffect>,
-)
+    val assessedLook: ConfirmationLook = ConfirmationLook.NOT_REACHED,
+) {
+    val earlyRejection: Boolean
+        get() = assessedLook == ConfirmationLook.INTERIM && verdict == PairedVerdict.DEGRADED
+}
 
 /** Each independent A/B or B/A block is one sample. Repeats inside a block do not increase n. */
 internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List<ResearchMeasurement>): ResearchPairedDecision {
@@ -105,14 +113,14 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
             (after.count(ResearchProbe::success) - before.count(ResearchProbe::success)).toDouble() / before.size
         })
     }
-    fun result(verdict: PairedVerdict, effects: List<ScenarioEffect> = emptyList()) =
-        ResearchPairedDecision(verdict, design.plannedBlocks, eligible.size, excluded, effects)
-
     val finalLook = eligible.size == design.plannedBlocks
     val rejectionLook = design.rejectionLook?.let { look ->
         eligible.size == look && blocks.keys.all { it in 1..look }
     } == true
-    if ((!finalLook && !rejectionLook) || excluded != 0) return result(PairedVerdict.INSUFFICIENT_EVIDENCE)
+    if ((!finalLook && !rejectionLook) || excluded != 0) {
+        return ResearchPairedDecision(PairedVerdict.INSUFFICIENT_EVIDENCE, design.plannedBlocks,
+            eligible.size, excluded, emptyList())
+    }
     val index = design.comparisonOrdinal.toDouble()
     // Spend alpha across comparisons, mandatory resources and both predeclared looks.
     val looks = if (design.rejectionLook == null) 1 else 2
@@ -128,7 +136,8 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
         effects.all { it.lower >= -design.margin && it.upper <= design.margin } -> PairedVerdict.PRACTICALLY_EQUIVALENT
         else -> PairedVerdict.INSUFFICIENT_EVIDENCE
     }
-    return result(verdict, effects)
+    return ResearchPairedDecision(verdict, design.plannedBlocks, eligible.size, excluded, effects,
+        if (finalLook) ConfirmationLook.FINAL else ConfirmationLook.INTERIM)
 }
 
 internal fun ResearchReport.confirmedPairedCandidate(design: ResearchPairDesign, rows: List<ResearchMeasurement>): ResearchMeasurement? =

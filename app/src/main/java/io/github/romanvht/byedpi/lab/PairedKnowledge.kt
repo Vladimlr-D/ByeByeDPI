@@ -62,7 +62,7 @@ internal fun ResearchReport.pairedKnowledge(design: ResearchPairDesign): PairedK
     val decision = evaluatePairs(design, rows)
     if (decision.excludedBlocks != 0 ||
         (decision.validBlocks != design.plannedBlocks &&
-            !(decision.validBlocks == design.rejectionLook && decision.verdict == PairedVerdict.DEGRADED))) return null
+            !decision.earlyRejection)) return null
     val probe = rows.firstOrNull { it.pair?.baseline == false } ?: return null
     val scope = knowledgeScope(probe) ?: return null
     val candidate = runCatching { StrategyArguments.parse(design.candidate) }.getOrNull() ?: return null

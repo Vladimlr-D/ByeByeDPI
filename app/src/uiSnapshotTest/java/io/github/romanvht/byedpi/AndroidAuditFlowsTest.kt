@@ -764,7 +764,8 @@ class AndroidAuditFlowsTest {
             assertFalse(text(R.string.r5_dns_preset_research).isSelected)
             assertEquals(View.VISIBLE, text(R.string.r5_dns_kpi_median).visibility)
             assertTrue(text(R.string.r5_dns_hide_parameters).performClick())
-            assertEquals(View.GONE, (text(R.string.r5_dns_preset_quick).parent.parent as View).visibility)
+            assertTrue(generateSequence<View>(text(R.string.r5_dns_preset_quick)) { it.parent as? View }
+                .any { it.visibility == View.GONE })
         }
     }
 

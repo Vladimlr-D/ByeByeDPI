@@ -45,6 +45,8 @@ class ResearchPairedScoringTest {
         val result = report.evaluatePairs(design, rows)
         assertEquals(PairedVerdict.IMPROVED, result.verdict)
         assertEquals(64, result.validBlocks)
+        assertEquals(ConfirmationLook.FINAL, result.assessedLook)
+        assertFalse(result.earlyRejection)
         assertTrue(result.effects.all { it.lower > design.margin })
         assertEquals(listOf("-s2"), report.copy(measurements = rows).confirmed.map { it.command })
     }
@@ -86,7 +88,10 @@ class ResearchPairedScoringTest {
         val degraded = samples(design) { baseline, _ -> baseline }.take(64)
         assertEquals(PairedVerdict.INSUFFICIENT_EVIDENCE, report.evaluatePairs(design, improved).verdict)
         assertEquals(PairedVerdict.INSUFFICIENT_EVIDENCE, report.evaluatePairs(design, degraded.dropLast(2)).verdict)
-        assertEquals(PairedVerdict.DEGRADED, report.evaluatePairs(design, degraded).verdict)
+        val interim = report.evaluatePairs(design, degraded)
+        assertEquals(PairedVerdict.DEGRADED, interim.verdict)
+        assertEquals(ConfirmationLook.INTERIM, interim.assessedLook)
+        assertTrue(interim.earlyRejection)
     }
 
     @Test fun interimLookCannotUseLaterBlocksOrMixGenerations() {

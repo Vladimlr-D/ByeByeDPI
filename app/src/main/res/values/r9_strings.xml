@@ -74,4 +74,6 @@
     <string name="r10_control_not_saved">Не удалось сохранить внешний контроль.</string>
     <string name="r10_dns_presets">Предустановки</string>
     <string name="r10_dns_queries">Домены и параметры запросов</string>
+    <string name="r10_confirmation_history">Парные проверки: %1$d · финальные: %2$d · отклонены досрочно: %3$d</string>
+    <string name="r10_information_history">Теневая рекомендация, поколение %1$d: ресурс №%2$d, ожидаемая информация %3$.3f бит.</string>
 </resources>

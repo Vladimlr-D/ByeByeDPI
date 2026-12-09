@@ -920,6 +920,16 @@ class LabResearchActivity : BaseActivity() {
             appendLine("Seed: ${report.plan.seed} · ByeDPI ${report.engineVersion}")
             appendLine(report.plan.listNames.joinToString(", "))
             if (report.plan.baseline.isNotBlank()) appendLine(report.plan.baseline)
+            val comparisons = report.pairedDecisions()
+            if (comparisons.isNotEmpty()) {
+                appendLine(getString(R.string.r10_confirmation_history, comparisons.size,
+                    comparisons.count { it.second.assessedLook == ConfirmationLook.FINAL },
+                    comparisons.count { it.second.earlyRejection }))
+            }
+            report.informationGainShadow?.let { advice ->
+                appendLine(getString(R.string.r10_information_history, advice.generation, advice.resourceOrdinal,
+                    advice.expectedBits))
+            }
             for (row in report.measurements.takeLast(20)) {
                 appendLine("G${row.generation} · ${profileLabel(row.profile)} · ${row.successes}/${row.total} · ${row.command}")
                 if (row.phase == ResearchPhase.VALIDATION) appendLine(assessmentLabel(row, report))

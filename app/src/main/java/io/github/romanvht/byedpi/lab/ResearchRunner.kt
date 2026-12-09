@@ -16,7 +16,7 @@ internal class ResearchRunner(
     private val runRouteControl: Boolean = false,
     private val recoverTransport: (suspend (ResearchTransportIssue) -> Unit)? = null,
     private val currentMeasurementOrigin: ResearchMeasurementOrigin? = null,
-    private val controlProbesPerBatch: Int = 0,
+    private val controlProbesPerBatch: () -> Int = { 0 },
     private val recommendInShadow: (suspend (ResearchReport, ResearchMeasurement, ResearchProfile) -> MemoryShadow?)? = null,
 ) {
     var current: ResearchReport? = null
@@ -48,7 +48,7 @@ internal class ResearchRunner(
                 currentCoroutineContext().ensureActive()
                 if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
                 if (deadline != null && initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
-                val planned = (resources.size.toLong() * profile.repeats + controlProbesPerBatch) * batches
+                val planned = (resources.size.toLong() * profile.repeats + controlProbesPerBatch()) * batches
                 val reserved = report.reservedProbes + planned
                 if (reserved > Int.MAX_VALUE || plan.stopRules == null && reserved > plan.maxProbes)
                     throw Finished(ResearchOutcome.BUDGET)
@@ -217,7 +217,7 @@ internal class ResearchRunner(
                     rows += record(if (original) baseline else candidate, profile, ResearchPhase.VALIDATION,
                         generation, plan.resources, allowRetry = false, pair = ResearchPairMember(design, block, original))
                 }
-                if (block == design.rejectionLook && report.evaluatePairs(design, rows).verdict == PairedVerdict.DEGRADED) return null
+                if (block == design.rejectionLook && report.evaluatePairs(design, rows).earlyRejection) return null
             }
             if (report.evaluatePairs(design, rows).verdict != PairedVerdict.IMPROVED) return null
             return rows.filter { it.pair?.baseline == false }
