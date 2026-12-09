@@ -16,6 +16,7 @@ internal class ResearchRunner(
     private val runRouteControl: Boolean = false,
     private val recoverTransport: (suspend (ResearchTransportIssue) -> Unit)? = null,
     private val currentMeasurementOrigin: ResearchMeasurementOrigin? = null,
+    private val controlProbesPerBatch: Int = 0,
     private val recommendInShadow: (suspend (ResearchReport, ResearchMeasurement, ResearchProfile) -> MemoryShadow?)? = null,
 ) {
     var current: ResearchReport? = null
@@ -47,7 +48,7 @@ internal class ResearchRunner(
                 currentCoroutineContext().ensureActive()
                 if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
                 if (deadline != null && initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
-                val planned = resources.size.toLong() * profile.repeats * batches
+                val planned = (resources.size.toLong() * profile.repeats + controlProbesPerBatch) * batches
                 val reserved = report.reservedProbes + planned
                 if (reserved > Int.MAX_VALUE || plan.stopRules == null && reserved > plan.maxProbes)
                     throw Finished(ResearchOutcome.BUDGET)

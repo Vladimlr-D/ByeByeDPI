@@ -1,0 +1,172 @@
+package io.github.romanvht.byedpi.lab
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.DataInputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.Signature
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.TrustManagerFactory
+import kotlin.concurrent.thread
+
+class ResearchExternalControlTest {
+    private val password = "netevolve-fixture".toCharArray()
+    private val keyStore = KeyStore.getInstance("PKCS12").apply {
+        checkNotNull(ResearchExternalControlTest::class.java.getResourceAsStream("/research-control-fixture.p12")).use { load(it, password) }
+    }
+    private val goodRoute = knowledgeDigest("fixture route A")
+    private val otherRoute = knowledgeDigest("fixture route B")
+    private val bodyHash = knowledgeDigest("body")
+    private val task = ResearchWorkerTask(id(), id(), id(), id())
+    private val origin = ResearchMeasurementOrigin(1838, "a".repeat(40), id())
+
+    @Test fun signedWitnessesBracketASeriesOnOneRoute() = runBlocking {
+        val contract = contract()
+        var batchStarted = 0L
+        var batchFinished = 0L
+        val ids = mutableListOf<String>()
+        val witnesses = exchange(contract, 2, reply = { query ->
+            ids.add(query.getValue("challenge"))
+            reply(header(contract, ids.last(), goodRoute))
+        }) { client ->
+            val before = witness(contract, client, "BEFORE").first!!
+            batchStarted = now()
+            batchFinished = now()
+            before to witness(contract, client, "AFTER").first!!
+        }
+        val trail = ResearchControlTrail(contract.fingerprint, 4, bodyHash, batchStarted, batchFinished,
+            witnesses.first, witnesses.second)
+        assertEquals(goodRoute, trail.verifiedRoute(task.workerInstanceId))
+        assertEquals(2, ids.distinct().size)
+        assertNull(trail.copy(after = trail.after.copy(routeFingerprint = otherRoute)).verifiedRoute(task.workerInstanceId))
+        assertNull(trail.copy(after = trail.after.copy(elapsedMs = batchFinished + 5001)).verifiedRoute(task.workerInstanceId))
+        assertNull(trail.verifiedRoute(witnesses.first.observerId))
+        val resource = ResearchResource("https://target.fixture.test/", "core")
+        val plan = ResearchPlan(false, "", 42L, listOf(resource), emptyList(), ResearchProfile.quick, 90, 60, 200,
+            "fixture", 22L, emptyList(), emptyMap(), "fixture.test")
+        val report = ResearchReport(task.runId, 0, plan)
+        val probe = ResearchProbe(resource.url, "core", 3000L, false, failure = ProbeFailure.TIMEOUT,
+            socksReplyCode = 0, plannedOrdinal = 1, repeatOrdinal = 1, deadlineMs = 3000)
+        val row = ResearchMeasurement("configuration", null, 1, ResearchPhase.SCREENING,
+            ResearchProfile.quick, listOf(probe), "native argv", 321, listOf(resource),
+            ADAPTIVE_SCORING_VERSION, task, origin)
+        val accepted = row.copy(routeReceipt = ResearchRouteReceipt(task, origin, 22L, id(), row.appliedStrategyHash(), trail))
+        assertEquals(listOf(EvidenceOutcome.VALID_FAILURE), accepted.evidenceOutcomes(report))
+        assertEquals(listOf(EvidenceOutcome.INVALID), accepted.copy(engine = "changed").evidenceOutcomes(report))
+        assertEquals(listOf(EvidenceOutcome.INVALID), row.evidenceOutcomes(report))
+    }
+
+    @Test fun trustedTlsAloneCannotIssueWitnessForReplayWrongRouteOrWrongBody() = runBlocking {
+        val contract = contract()
+        val failureCases = listOf(
+            "CONTROL_WITNESS_MISSING" to { _: Map<String, String> -> reply(null) },
+            "CONTROL_WITNESS_REJECTED" to { _ -> reply(header(contract, knowledgeDigest("old"), goodRoute)) },
+            "CONTROL_WITNESS_REJECTED" to { query -> reply(header(contract, query.getValue("challenge"), "0".repeat(64))) },
+            "CONTROL_BODY_HASH" to { query -> reply(header(contract, query.getValue("challenge"), goodRoute), "fake") },
+        )
+        for ((reason, failure) in failureCases) {
+            val (witness, probe) = exchange(contract, 1, failure) { witness(contract, it, "BEFORE") }
+            assertNull(witness)
+            assertFalse(probe.success)
+            assertEquals(reason, probe.transportDetail)
+        }
+    }
+
+    @Test fun checksCertificateHostnameInsideSocksTunnel() = runBlocking {
+        val wrongName = contract("wrong.fixture.test")
+        val (witness, probe) = exchange(wrongName, 1, reply = { error("No request expected") },
+            allowTlsRejection = true) { witness(wrongName, it, "BEFORE") }
+        assertNull(witness)
+        assertEquals(ProbeFailure.CERTIFICATE, probe.failure)
+        assertEquals(ResearchPathStage.DESTINATION_TLS, probe.pathStage)
+    }
+
+    private fun contract(host: String = "control.fixture.test") = ResearchExternalControl.parse(
+        """{"version":1,"endpoint":"https://$host/control","bytes":4,"sha256":"$bodyHash",
+        "rsaSpkiHex":"${keyStore.getCertificate("fixture").publicKey.encoded.hex()}","routes":["$goodRoute","$otherRoute"]}"""
+    )
+
+    private suspend fun witness(contract: ResearchExternalControl, client: ResearchProbeClient, boundary: String) =
+        contract.witness(boundary, task, origin, 22L, knowledgeDigest("configuration"), 3000, client, ::now)
+
+    private fun header(contract: ResearchExternalControl, challenge: String, route: String): String {
+        val payload = "NetEvolve-witness-v1\n${contract.fingerprint}\n$challenge\n$route\n"
+        val signature = Signature.getInstance("SHA256withRSA").apply {
+            initSign(keyStore.getKey("fixture", password) as PrivateKey)
+            update(payload.toByteArray(Charsets.US_ASCII))
+        }
+        return "$route.${signature.sign().hex()}"
+    }
+
+    private fun reply(witness: String?, body: String = "body") =
+        "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n" +
+            (witness?.let { "X-NetEvolve-Witness: $it\r\n" } ?: "") + "\r\n" + body
+
+    private suspend fun <T> exchange(
+        contract: ResearchExternalControl,
+        count: Int,
+        reply: (Map<String, String>) -> String,
+        allowTlsRejection: Boolean = false,
+        block: suspend (ResearchProbeClient) -> T,
+    ): T {
+        val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keyStore, password) }
+        val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(keyStore) }
+        val serverTls = SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) }.socketFactory
+        val clientTls = SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }.socketFactory
+        val handled = CompletableFuture<Unit>()
+        return ServerSocket(0, 2, InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 5_000
+            thread(isDaemon = true) {
+                try {
+                    repeat(count) {
+                        server.accept().use { socket ->
+                            socket.soTimeout = 4_000
+                            val input = DataInputStream(socket.getInputStream())
+                            val out = socket.getOutputStream()
+                            check(ByteArray(3).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0)))
+                            out.write(byteArrayOf(5, 0))
+                            check(ByteArray(4).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0, 3)))
+                            val host = ByteArray(input.readUnsignedByte()).also(input::readFully)
+                            check(String(host, Charsets.US_ASCII) == contract.endpoint.host)
+                            check(input.readUnsignedShort() == 443)
+                            out.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 0, 0))
+                            (serverTls.createSocket(socket, contract.endpoint.host, 443, true) as SSLSocket).use { tls ->
+                                tls.useClientMode = false
+                                tls.startHandshake()
+                                val request = tls.inputStream.bufferedReader(Charsets.US_ASCII)
+                                val line = checkNotNull(request.readLine())
+                                val query = line.split(' ')[1].substringAfter('?').split('&').associate {
+                                    it.substringBefore('=') to it.substringAfter('=')
+                                }
+                                check(query.getValue("contract") == contract.fingerprint)
+                                while (request.readLine().orEmpty().isNotEmpty()) Unit
+                                tls.outputStream.write(reply(query).toByteArray(Charsets.US_ASCII))
+                            }
+                        }
+                    }
+                    handled.complete(Unit)
+                } catch (issue: Throwable) {
+                    if (allowTlsRejection && issue is SSLHandshakeException) handled.complete(Unit)
+                    else handled.completeExceptionally(issue)
+                }
+            }
+            val result = block(ResearchProbeClient(server.localPort, tlsFactory = clientTls, now = ::now))
+            handled.get(7, TimeUnit.SECONDS)
+            result
+        }
+    }
+
+    private fun now(): Long = System.nanoTime() / 1_000_000L
+    private fun id(): String = UUID.randomUUID().toString()
+    private fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
+}

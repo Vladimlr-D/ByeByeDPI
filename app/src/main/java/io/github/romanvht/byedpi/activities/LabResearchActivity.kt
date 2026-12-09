@@ -118,6 +118,26 @@ class LabResearchActivity : BaseActivity() {
         exportReport = null
     }
 
+    private val openExternalControl = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            val imported = withContext(Dispatchers.IO) {
+                runCatching {
+                    val document = requireNotNull(contentResolver.openInputStream(uri)).use(ResearchExternalControl::readDocument)
+                    document to ResearchExternalControl.parse(document)
+                }.getOrNull()
+            }
+            if (imported == null) {
+                Toast.makeText(this@LabResearchActivity, R.string.r10_control_invalid, Toast.LENGTH_LONG).show()
+            } else {
+                val (document, contract) = imported
+                AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.r10_control_title)
+                    .setMessage(getString(R.string.r10_control_permission, contract.endpoint.host, contract.fingerprint))
+                    .setPositiveButton(R.string.r10_control_authorize) { _, _ -> saveExternalControl(document) }
+                    .setNegativeButton(android.R.string.cancel, null).show()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.ACTIVITY_CREATE)
         super.onCreate(savedInstanceState)
@@ -549,6 +569,8 @@ class LabResearchActivity : BaseActivity() {
             "WORKER_MANUAL_PREFLIGHT_TIMEOUT" -> R.string.r10_workers_preflight_timeout
             "WORKER_RESOURCE_STATE_UNAVAILABLE", "WORKER_HARD_LIMIT" -> R.string.r10_workers_hard_unknown
             "EXTERNAL_ROUTE_UNATTESTED" -> R.string.r9_route_unattested
+            "EXTERNAL_CONTROL_NOT_CONFIGURED" -> R.string.r10_control_missing
+            "EXTERNAL_CONTROL_INVALID" -> R.string.r10_control_invalid
             else -> return code.orEmpty()
         }
         return getText(text)
@@ -574,6 +596,39 @@ class LabResearchActivity : BaseActivity() {
             else -> ""
         }
         return listOf(label, context, state, reason, phase).filter(CharSequence::isNotBlank).joinToString("\n")
+    }
+
+    private fun showExternalControl() {
+        lifecycleScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching { ResearchExternalControlSettings(this@LabResearchActivity).load() }
+            }
+            val contract = loaded.getOrNull()
+            val message = when {
+                contract != null -> getString(R.string.r10_control_current, contract.endpoint.host, contract.fingerprint)
+                loaded.isFailure -> getString(R.string.r10_control_invalid)
+                else -> getString(R.string.r10_control_missing)
+            }
+            AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.r10_control_title).setMessage(message)
+                .setPositiveButton(R.string.r10_control_choose) { _, _ ->
+                    openExternalControl.launch(arrayOf("application/json", "application/octet-stream"))
+                }
+                .setNeutralButton(R.string.r10_control_remove) { _, _ -> saveExternalControl(null) }
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }
+    }
+
+    private fun saveExternalControl(document: String?) {
+        if (TestService.isRunning) {
+            Toast.makeText(this, R.string.ne_trial_busy, Toast.LENGTH_SHORT).show()
+            return
+        }
+        lifecycleScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { ResearchExternalControlSettings(this@LabResearchActivity).authorize(document) }.getOrDefault(false)
+            }
+            if (!saved) Toast.makeText(this@LabResearchActivity, R.string.r10_control_not_saved, Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun showWorkerPolicy() {
@@ -603,6 +658,11 @@ class LabResearchActivity : BaseActivity() {
         }
         val explanation = ui.label("", 13, R.color.lab_muted)
         ui.add(content, explanation, 8)
+        val external = MaterialButton(this).apply {
+            setText(R.string.r10_control_title)
+            ui.styleR3Button(this, primary = false)
+        }
+        ui.add(content, external, 8)
         fun update() {
             ui.styleR3Button(manual, selection.fixed)
             ui.styleR3Button(automatic, !selection.fixed)
@@ -621,7 +681,7 @@ class LabResearchActivity : BaseActivity() {
         for ((level, button) in levels) button.setOnClickListener { selection = selection.copy(requested = level); update() }
         update()
         val view = android.widget.ScrollView(this).apply { addView(content) }
-        AlertDialog.Builder(this).setTitle(R.string.r4_workers).setView(view)
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.r4_workers).setView(view)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val mode = if (selection.fixed) "manual" else "auto"
                 getPreferences().edit().putString(workerPreferenceKey, "$mode-${selection.requested}").apply()
@@ -632,6 +692,10 @@ class LabResearchActivity : BaseActivity() {
                 startActivity(Intent(this, AppBenchmarkActivity::class.java).putExtra(AppBenchmarkActivity.EXTRA_BT14, true)
                     .putExtra(AppBenchmarkActivity.EXTRA_BT14_MANUAL, selection.fixed))
             }.setNegativeButton(android.R.string.cancel, null).show()
+        external.setOnClickListener {
+            dialog.dismiss()
+            showExternalControl()
+        }
     }
 
     private fun renderStatus(value: ResearchStatus) {
@@ -757,9 +821,11 @@ class LabResearchActivity : BaseActivity() {
                 val stage = resources.getStringArray(R.array.r7_research_stages)[fault.stage.ordinal]
                 ui.add(status, ui.panel(padding = 10, danger = true).apply {
                     ui.add(this, ui.label(getString(R.string.r7_research_fault, stage, fault.invalid, fault.completed, fault.planned), 14, bold = true))
-                    val explanation = if (fault.reason.startsWith("WORKER_") || fault.reason == "EXTERNAL_ROUTE_UNATTESTED")
-                        workerReason(fault.reason) else fault.technicalMessage
+                    val explanation = workerReason(fault.reason)
                     ui.add(this, ui.label(explanation, 12), 4)
+                    if (fault.reason in setOf("EXTERNAL_CONTROL_NOT_CONFIGURED", "EXTERNAL_CONTROL_INVALID")) {
+                        button(R.string.r10_control_title, gap = 4) { showExternalControl() }
+                    }
                     button(R.string.r7_diagnostic_details, gap = 4) {
                         startActivity(Intent(this@LabResearchActivity, DiagnosticSessionsActivity::class.java))
                     }

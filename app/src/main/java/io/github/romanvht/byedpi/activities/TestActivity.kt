@@ -289,8 +289,14 @@ class TestActivity : BaseActivity() {
         }
         ui.add(resultBox, ui.label(getText(status), bold = true))
         ui.add(resultBox, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 2)
-        if (report.lastTransportIssue?.reason == "EXTERNAL_ROUTE_UNATTESTED") {
-            ui.add(resultBox, ui.label(getText(R.string.r9_route_unattested), 13, R.color.lab_muted), 4)
+        report.lastTransportIssue?.takeIf { report.outcome == ResearchOutcome.INFRASTRUCTURE }?.let { fault ->
+            val text = when (fault.reason) {
+                "EXTERNAL_ROUTE_UNATTESTED" -> getText(R.string.r9_route_unattested)
+                "EXTERNAL_CONTROL_NOT_CONFIGURED" -> getText(R.string.r10_control_missing)
+                "EXTERNAL_CONTROL_INVALID" -> getText(R.string.r10_control_invalid)
+                else -> fault.technicalMessage
+            }
+            ui.add(resultBox, ui.label(text, 13, R.color.lab_muted), 4)
         }
         val results = report.measurements + listOfNotNull(draft)
         if (results.isEmpty() && !active) ui.add(resultBox, ui.label(getText(R.string.r3_manual_no_probes), 13), 4)

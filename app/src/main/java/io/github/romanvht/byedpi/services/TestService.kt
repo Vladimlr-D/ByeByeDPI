@@ -31,6 +31,7 @@ import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 
 import android.net.ConnectivityManager
@@ -414,6 +415,9 @@ class TestService : Service() {
             val diagnosticContext = UUID.randomUUID().toString()
             val measurementOrigin = ResearchMeasurementOrigin(BuildConfig.VERSION_CODE,
                 BuildConfig.BENCHMARK_SOURCE_COMMIT, diagnosticContext)
+            val externalControl = withContext(Dispatchers.IO) {
+                runCatching { ResearchExternalControlSettings(this@TestService).load() }
+            }
             val resourceIds = initial.plan.resources.associate { it.url to UUID.randomUUID().toString() }
             suspend fun recordDiagnostic(kind: DiagnosticKind, category: DiagnosticCategory, details: DiagnosticDetails) {
                 val id = diagnosticId ?: return
@@ -431,6 +435,7 @@ class TestService : Service() {
                 pauseRequested = { research.value.pausing },
                 runRouteControl = true,
                 currentMeasurementOrigin = measurementOrigin,
+                controlProbesPerBatch = if (externalControl.getOrNull() != null) 2 else 0,
                 recommendInShadow = { report, baseline, profile ->
                     try {
                         memory.shadow(report, baseline, profile, System.currentTimeMillis())
@@ -542,25 +547,64 @@ class TestService : Service() {
                                     planned = 1, completed = 1, valid = 1, successful = 1, decision = "LOCAL_SOCKS_CONFIRMED",
                                     reason = local.probe.transportDetail))
                             }
-                            terminalStage = ResearchPathStage.DESTINATION_HTTP
-                            val probes = supervisorScope {
+                            terminalStage = ResearchPathStage.CONTEXT
+                            val contract = externalControl.getOrNull() ?: throw ResearchBatchFault(
+                                ResearchTransportIssue(terminalStage,
+                                    if (externalControl.isFailure) "EXTERNAL_CONTROL_INVALID" else "EXTERNAL_CONTROL_NOT_CONFIGURED",
+                                    0, 0, planned, retryable = false))
+                            val client = ResearchProbeClient(port)
+                            val workerTask = ResearchWorkerTask(initial.id, candidateId, attemptId, id)
+                            val engine = argv.joinToString(" ")
+                            val appliedHash = appliedStrategyHash(candidate.args.original, engine)
+                            suspend fun witness(boundary: String): ResearchControlWitness {
+                                if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
+                                val deadlineMs = profile.timeoutSeconds * 1000
+                                val (proof, probe) = sharedProbeBudget.withPermit {
+                                    contract.witness(boundary, workerTask, measurementOrigin, plan.networkHandle,
+                                        appliedHash, deadlineMs, client, SystemClock::elapsedRealtime)
+                                }
+                                if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
+                                val stage = probe.pathStage ?: ResearchPathStage.CONTEXT
+                                val reason = probe.transportDetail ?: probe.failure?.name ?: "CONTROL_UNKNOWN"
+                                recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(
+                                    pid = pid, stage = stage.name, decision = "EXTERNAL_CONTROL_$boundary",
+                                    reason = reason, planned = 1, completed = 1, valid = if (proof != null) 1 else 0,
+                                    invalid = if (proof == null) 1 else 0,
+                                    probes = listOf(DiagnosticProbe("$attemptId-control-$boundary", stage.name,
+                                        probe.socksReplyCode, probe.elapsedMs, probe.statusCode, reason, deadlineMs = deadlineMs))))
+                                return proof ?: throw ResearchBatchFault(ResearchTransportIssue(stage,
+                                    "EXTERNAL_CONTROL_${boundary}_$reason", observed, observed, planned, retryable = false))
+                            }
+                            val (probes, receipt) = supervisorScope {
                                 val exit = async { applied.awaitExit() }
                                 val measured = async {
+                                    val before = witness("BEFORE")
+                                    val batchStarted = SystemClock.elapsedRealtime()
                                     val partial = mutableListOf<ResearchProbe>()
-                                    ResearchProbeClient(port).measure(resources, profile,
+                                    terminalStage = ResearchPathStage.DESTINATION_HTTP
+                                    val samples = client.measure(resources, profile,
                                         sharedPermits = sharedProbeBudget.takeIf { admission.count > 1 }) { probe ->
                                         observed++
                                         observedProbes.add(probe)
+                                        if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                                         if (phase == ResearchPhase.MANUAL) {
-                                            if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                                             partial.add(probe)
                                             val progress = ResearchMeasurement(candidate.args.original, null, generation, phase,
-                                                profile, partial.toList(), argv.joinToString(" "), applied.processId,
+                                                profile, partial.toList(), engine, applied.processId,
                                                 expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION,
                                                 origin = measurementOrigin)
                                             mutableResearch.value = research.value.copy(manualProgress = progress)
                                         }
                                     }
+                                    val batchFinished = SystemClock.elapsedRealtime()
+                                    terminalStage = ResearchPathStage.CONTEXT
+                                    val after = witness("AFTER")
+                                    val trail = ResearchControlTrail(contract.fingerprint, contract.response.bytes,
+                                        contract.response.sha256, batchStarted, batchFinished, before, after)
+                                    if (trail.verifiedRoute(id) == null) throw ResearchBatchFault(ResearchTransportIssue(
+                                        terminalStage, "EXTERNAL_CONTROL_ROUTE_DRIFT", observed, observed, planned, retryable = false))
+                                    samples to ResearchRouteReceipt(workerTask, measurementOrigin, plan.networkHandle,
+                                        UUID.randomUUID().toString(), appliedHash, trail)
                                 }
                                 try {
                                     select {
@@ -579,9 +623,9 @@ class TestService : Service() {
                             val fault = transportIssue(probes, planned)
                             if (fault != null) throw ResearchBatchFault(fault)
                             val measurement = ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
-                                probes, argv.joinToString(" "), applied.processId, expectedResources = resources,
-                                scoringVersion = ADAPTIVE_SCORING_VERSION,
-                                workerTask = ResearchWorkerTask(initial.id, candidateId, attemptId, id), origin = measurementOrigin)
+                                probes, engine, applied.processId, expectedResources = resources,
+                                scoringVersion = ADAPTIVE_SCORING_VERSION, workerTask = workerTask, origin = measurementOrigin,
+                                routeReceipt = receipt)
                             val evidence = measurement.evidenceOutcomes(initial)
                             if (EvidenceOutcome.INVALID in evidence || evidence.isEmpty()) {
                                 val reason = if (measurement.routeEvidence(initial) == null) "EXTERNAL_ROUTE_UNATTESTED"

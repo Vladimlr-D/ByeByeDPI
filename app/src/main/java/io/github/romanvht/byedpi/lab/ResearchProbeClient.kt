@@ -37,6 +37,7 @@ internal data class ResearchControlResponse(val bytes: Int, val sha256: String) 
 internal class ResearchProbeClient(
     private val port: Int,
     private val listenerHost: String = "127.0.0.1",
+    private val tlsFactory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
     private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
     private val byteRange = Regex("bytes 0-([0-9]{1,4})/([0-9]{1,19}|\\*)")
@@ -75,11 +76,21 @@ internal class ResearchProbeClient(
         return probe(ResearchResource(url, "core"), deadlineMs, expected, numericLoopback).copy(deadlineMs = deadlineMs)
     }
 
+    suspend fun measureExternalControl(url: String, expected: ResearchControlResponse, deadlineMs: Int,
+                                       checkAttestation: (String) -> Boolean): ResearchProbe {
+        require(URI(url).scheme == "https" && deadlineMs in 1..60_000)
+        return probe(ResearchResource(url, "core"), deadlineMs, expected, checkAttestation = checkAttestation)
+            .copy(deadlineMs = deadlineMs)
+    }
+
     private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse? = null,
-                              numericLoopback: Boolean = false): ResearchProbe {
+                              numericLoopback: Boolean = false,
+                              checkAttestation: ((String) -> Boolean)? = null): ResearchProbe {
         val started = now()
         val progress = ProbeProgress()
-        val sampled = withTimeoutOrNull(timeoutMs.toLong()) { probe(resource, timeoutMs, expected, started, progress, numericLoopback) }
+        val sampled = withTimeoutOrNull(timeoutMs.toLong()) {
+            probe(resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation)
+        }
         if (sampled?.success == true && sampled.elapsedMs > timeoutMs)
             return sampled.copy(success = false, failure = ProbeFailure.TIMEOUT, transportDetail = "PROBE_DEADLINE")
         return sampled ?: ResearchProbe(resource.url, resource.category, now() - started, false,
@@ -96,14 +107,15 @@ internal class ResearchProbeClient(
     }
 
     private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse?, started: Long,
-                              progress: ProbeProgress, numericLoopback: Boolean): ResearchProbe = suspendCancellableCoroutine { continuation ->
+                              progress: ProbeProgress, numericLoopback: Boolean,
+                              checkAttestation: ((String) -> Boolean)?): ResearchProbe = suspendCancellableCoroutine { continuation ->
             val owner = ProbeSocket()
             continuation.invokeOnCancellation { owner.cancel() }
             CoroutineScope(continuation.context).launch(Dispatchers.IO) {
                 val socket = Socket()
                 if (!owner.acquire(socket)) return@launch
                 try {
-                    continuation.resume(probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback))
+                    continuation.resume(probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation))
                 } catch (exception: Exception) {
                     if (continuation.isActive) continuation.resumeWithException(exception)
                 } finally {
@@ -113,7 +125,8 @@ internal class ResearchProbeClient(
         }
 
     private fun probe(socket: Socket, resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse?,
-                      started: Long, progress: ProbeProgress, numericLoopback: Boolean): ResearchProbe {
+                      started: Long, progress: ProbeProgress, numericLoopback: Boolean,
+                      checkAttestation: ((String) -> Boolean)?): ResearchProbe {
         var stage = ProbeFailure.SOCKS
         var tls: SSLSocket? = null
         fun elapsed() = now() - started
@@ -174,12 +187,15 @@ internal class ResearchProbeClient(
             val tunnel = if (https) {
                 stage = ProbeFailure.TLS
                 progress.stage = ResearchPathStage.DESTINATION_TLS
-                val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
-                (factory.createSocket(socket, host, targetPort, false) as SSLSocket).apply {
+                (tlsFactory.createSocket(socket, host, targetPort, false) as SSLSocket).apply {
                     tls = this
                     timeout(this)
+                    val legacyAndroid = android.os.Build.VERSION.SDK_INT in 1..23
+                    if (!legacyAndroid) {
+                        sslParameters = sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+                    }
                     startHandshake()
-                    if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, session)) {
+                    if (legacyAndroid && !HttpsURLConnection.getDefaultHostnameVerifier().verify(host, session)) {
                         throw SSLPeerUnverifiedException("Hostname verification failed")
                     }
                 }
@@ -215,11 +231,17 @@ internal class ResearchProbeClient(
             var contentLength: Long? = null
             var contentRange: String? = null
             var transferEncoding: String? = null
+            var attestation: String? = null
             while (true) {
                 val header = line()
                 if (header.isEmpty()) break
                 val value = header.substringAfter(':', "").trim()
                 when (header.substringBefore(':').lowercase()) {
+                    "x-netevolve-witness" -> if (checkAttestation != null) {
+                        if (attestation != null)
+                            return fail(ProbeFailure.RESPONSE, status, "CONTROL_WITNESS_DUPLICATE")
+                        attestation = value
+                    }
                     "content-type" -> contentType = value.lowercase()
                     "content-length" -> {
                         val length = value.toLongOrNull()?.takeIf { it >= 0 && value.all(Char::isDigit) }
@@ -249,7 +271,9 @@ internal class ResearchProbeClient(
                 var remaining = expected.bytes
                 while (remaining > 0) {
                     timeout(tunnel)
-                    val read = replyStream.read(buffer, 0, minOf(buffer.size, remaining))
+                    val budget = ResearchExpert.MAX_HTTP_BYTES_PER_PROBE - progress.bytes
+                    if (budget <= 0) return fail(ProbeFailure.RESPONSE, status, "CONTROL_BYTE_BUDGET")
+                    val read = replyStream.read(buffer, 0, minOf(buffer.size, remaining, budget))
                     if (read < 0) return fail(ProbeFailure.RESPONSE, status, "CONTROL_BODY_TRUNCATED")
                     digest.update(buffer, 0, read)
                     remaining -= read
@@ -257,13 +281,20 @@ internal class ResearchProbeClient(
                 }
                 val hash = digest.digest().joinToString("") { "%02x".format(it) }
                 if (hash != expected.sha256) return fail(ProbeFailure.RESPONSE, status, "CONTROL_BODY_HASH")
+                if (progress.bytes >= ResearchExpert.MAX_HTTP_BYTES_PER_PROBE)
+                    return fail(ProbeFailure.RESPONSE, status, "CONTROL_BYTE_BUDGET")
                 timeout(tunnel)
                 if (replyStream.read() != -1) {
                     progress.bytes++
                     return fail(ProbeFailure.RESPONSE, status, "CONTROL_TRAILING_BYTES")
                 }
+                if (checkAttestation != null && attestation?.let(checkAttestation) != true) {
+                    return fail(ProbeFailure.RESPONSE, status,
+                        if (attestation == null) "CONTROL_WITNESS_MISSING" else "CONTROL_WITNESS_REJECTED")
+                }
                 return ResearchProbe(resource.url, resource.category, elapsed(), true, status, bytes = progress.bytes,
-                    pathStage = progress.stage, socksReplyCode = progress.reply, transportDetail = "CONTROL_BODY_VERIFIED")
+                    pathStage = progress.stage, socksReplyCode = progress.reply,
+                    transportDetail = if (checkAttestation == null) "CONTROL_BODY_VERIFIED" else "CONTROL_WITNESS_VERIFIED")
             }
             if (resource.category == "images" && contentType?.startsWith("image/") != true) {
                 return fail(ProbeFailure.RESPONSE, status, "HTTP_CONTENT_TYPE")
@@ -329,8 +360,10 @@ internal class ResearchProbeClient(
                 pathStage = progress.stage, socksReplyCode = progress.reply, transportDetail = "HTTP_SAMPLE_VERIFIED")
         } catch (_: SSLPeerUnverifiedException) {
             return fail(ProbeFailure.CERTIFICATE)
-        } catch (_: SSLException) {
-            return fail(ProbeFailure.TLS)
+        } catch (error: SSLException) {
+            val certificate = generateSequence<Throwable>(error) { it.cause }
+                .any { it is java.security.cert.CertificateException }
+            return fail(if (certificate) ProbeFailure.CERTIFICATE else ProbeFailure.TLS)
         } catch (_: SocketTimeoutException) {
             return fail(if (stage == ProbeFailure.SOCKS) ProbeFailure.SOCKS else ProbeFailure.TIMEOUT,
                 detail = "SOCKET_TIMEOUT")

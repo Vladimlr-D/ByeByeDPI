@@ -37,7 +37,9 @@ internal fun ResearchMeasurement.scoredProbes(): List<ResearchProbe> = if ((scor
 internal enum class MeasurementValidity { VALID, EMPTY, INCOMPLETE, INFRASTRUCTURE }
 internal enum class EvidenceOutcome { VALID_SUCCESS, VALID_FAILURE, INVALID }
 
-internal fun ResearchMeasurement.appliedStrategyHash(): String =
+internal fun ResearchMeasurement.appliedStrategyHash(): String = appliedStrategyHash(command, engine)
+
+internal fun appliedStrategyHash(command: String, engine: String): String =
     knowledgeDigest("${command.length}:$command${engine.length}:$engine")
 
 internal fun ResearchMeasurement.routeEvidence(report: ResearchReport): ResearchRouteReceipt? = routeReceipt?.takeIf { receipt ->

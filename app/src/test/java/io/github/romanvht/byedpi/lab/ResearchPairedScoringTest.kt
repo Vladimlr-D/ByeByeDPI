@@ -89,6 +89,18 @@ class ResearchPairedScoringTest {
         assertEquals(PairedVerdict.DEGRADED, report.evaluatePairs(design, degraded).verdict)
     }
 
+    @Test fun interimLookCannotUseLaterBlocksOrMixGenerations() {
+        val design = ResearchPairDesign("-s2", 1, 64)
+        val rows = samples(design) { baseline, _ -> baseline }
+        val interimSize = checkNotNull(design.rejectionLook) * 2
+        val prefix = rows.take(interimSize)
+        assertEquals(PairedVerdict.DEGRADED, report.evaluatePairs(design, prefix).verdict)
+        val shifted = rows.drop(2).take(interimSize)
+        assertEquals(PairedVerdict.INSUFFICIENT_EVIDENCE, report.evaluatePairs(design, shifted).verdict)
+        assertEquals(PairedVerdict.INSUFFICIENT_EVIDENCE, report.evaluatePairs(design,
+            prefix.dropLast(2) + prefix.takeLast(2).map { it.copy(generation = 2) }).verdict)
+    }
+
     @Test fun corruptedStoredPairAndReceiptCannotProduceAConfirmedResult() {
         val design = ResearchPairDesign("-s2", 1, 64)
         val sample = samples(design) { baseline, _ -> !baseline }.first()

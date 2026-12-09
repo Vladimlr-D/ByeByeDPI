@@ -63,4 +63,13 @@
     <string name="r10_paired_interval">Границы для наименее надёжного ресурса %1$.1f…%2$.1f п. п.</string>
     <string name="r10_paired_block_count">Блоков %1$d</string>
     <string name="r10_paired_context_id">Контекст %1$s</string>
+    <string name="r10_control_title">Внешний контроль</string>
+    <string name="r10_control_missing">Подключите JSON-контракт независимого HTTPS-стенда, который вы контролируете или имеете разрешение использовать.</string>
+    <string name="r10_control_invalid">Контракт недействителен. Проверьте адрес HTTPS, открытый ключ, длину и хеш ответа, идентификаторы маршрутов.</string>
+    <string name="r10_control_current">Активный стенд: %1$s\nОтпечаток контракта: %2$s</string>
+    <string name="r10_control_permission">Разрешить контрольные запросы к %1$s? Подтвердите, что имеете право использовать этот стенд.\nОтпечаток контракта: %2$s</string>
+    <string name="r10_control_choose">Выбрать файл</string>
+    <string name="r10_control_authorize">Разрешить</string>
+    <string name="r10_control_remove">Отключить</string>
+    <string name="r10_control_not_saved">Не удалось сохранить внешний контроль.</string>
 </resources>

@@ -57,6 +57,7 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
     val seenControl = mutableSetOf<String>()
     var commonOrigin: ResearchMeasurementOrigin? = null
     var commonProfile: ResearchProfile? = null
+    var commonGeneration: Int? = null
     var commonControl: ResearchControlScope? = null
     var excluded = 0
     for ((slot, pair) in blocks) {
@@ -65,14 +66,17 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
         val controls = receipts.filterNotNull().flatMap(ResearchRouteReceipt::controlIds)
         val origin = pair.firstOrNull()?.origin
         val profile = pair.firstOrNull()?.profile
+        val generation = pair.firstOrNull()?.generation
         val baselineFirst = design.baselineFirst(slot)
         val valid = slot in 1..design.plannedBlocks && pair.size == 2 && mandatory.isNotEmpty() &&
             pair[0].pair?.baseline == baselineFirst && pair[1].pair?.baseline == !baselineFirst &&
             receipts.all { it != null } && origin != null &&
             scopes.size == 2 && scopes[0] == scopes[1] && (commonControl == null || commonControl == scopes[0]) &&
             (commonOrigin == null || commonOrigin == origin) && (commonProfile == null || commonProfile == profile) &&
+            (commonGeneration == null || commonGeneration == generation) &&
             pair.all { row ->
-                row.origin == origin && row.profile == profile && row.scoringVersion == ADAPTIVE_SCORING_VERSION &&
+                row.origin == origin && row.profile == profile && row.generation == generation &&
+                    row.scoringVersion == ADAPTIVE_SCORING_VERSION &&
                     row.phase == ResearchPhase.VALIDATION && row.expectedResources == plan.resources &&
                     row.command == (if (row.pair?.baseline == true) plan.baseline.trim() else design.candidate)
             } &&
@@ -86,6 +90,7 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
         }
         commonOrigin = origin
         commonProfile = profile
+        commonGeneration = generation
         commonControl = scopes.first()
         seenControl.addAll(controls)
         for (proof in receipts.filterNotNull()) {
@@ -104,7 +109,9 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
         ResearchPairedDecision(verdict, design.plannedBlocks, eligible.size, excluded, effects)
 
     val finalLook = eligible.size == design.plannedBlocks
-    val rejectionLook = eligible.size == design.rejectionLook
+    val rejectionLook = design.rejectionLook?.let { look ->
+        eligible.size == look && blocks.keys.all { it in 1..look }
+    } == true
     if ((!finalLook && !rejectionLook) || excluded != 0) return result(PairedVerdict.INSUFFICIENT_EVIDENCE)
     val index = design.comparisonOrdinal.toDouble()
     // Spend alpha across comparisons, mandatory resources and both predeclared looks.

@@ -63,4 +63,13 @@
     <string name="r10_paired_interval">Bounds for the weakest resource %1$.1f…%2$.1f pp</string>
     <string name="r10_paired_block_count">Blocks %1$d</string>
     <string name="r10_paired_context_id">Context %1$s</string>
+    <string name="r10_control_title">External control</string>
+    <string name="r10_control_missing">Connect the JSON contract of an independent HTTPS stand you operate or have permission to use.</string>
+    <string name="r10_control_invalid">Invalid contract. Check the HTTPS address, public key, response length and digest, and route identifiers.</string>
+    <string name="r10_control_current">Active stand: %1$s\nContract fingerprint: %2$s</string>
+    <string name="r10_control_permission">Allow control requests to %1$s? Confirm that you have permission to use this stand.\nContract fingerprint: %2$s</string>
+    <string name="r10_control_choose">Choose file</string>
+    <string name="r10_control_authorize">Authorize</string>
+    <string name="r10_control_remove">Disconnect</string>
+    <string name="r10_control_not_saved">Could not save external control.</string>
 </resources>
