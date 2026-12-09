@@ -19,6 +19,7 @@ internal class BenchmarkTestLibrary(
     private val verifyWorkers: suspend (Int) -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
     private val verifyManualWorkers: suspend (Int) -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
     private val verifyPairedMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
+    private val verifyResearchModes: suspend (ResearchLoopbackMode) -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
     private val verifyMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
 ) {
     suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox): Observation =
@@ -33,6 +34,7 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.LISTENER -> verifyListener()
             BenchmarkCapability.WORKER_ISOLATION -> verifyWorkers(step.params.string("levelId").toInt())
             BenchmarkCapability.MANUAL_WORKER_ISOLATION -> verifyManualWorkers(step.params.string("levelId").toInt())
+            BenchmarkCapability.RESEARCH_LOOPBACK -> verifyResearchModes(ResearchLoopbackMode.valueOf(step.params.string("mode")))
             BenchmarkCapability.REPORT -> BenchmarkReport.verifyTestArchive()
             BenchmarkCapability.CRASH_CAPSULE -> verifyCrashCapsule(sandbox)
             BenchmarkCapability.CHECKPOINT -> verifyCheckpoint(sandbox)

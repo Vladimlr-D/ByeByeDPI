@@ -23,15 +23,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-internal suspend fun verifyWorkerPool(context: Context, level: Int, manual: Boolean = false): Observation = withContext(Dispatchers.Main.immediate) {
-    require(level in if (manual) ResearchWorkerPolicy.levels else ResearchWorkerPolicy.certificationLevels)
+internal fun requireIdleWorkerBenchmark(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) throw BenchmarkBlocked("WORKER_CONTEXT_UNAVAILABLE")
     val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         ?: throw BenchmarkBlocked("WORKER_CONTEXT_UNAVAILABLE")
+    val vpn = manager.activeNetwork?.let(manager::getNetworkCapabilities)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+    if (vpn == true || appStatus.first == AppStatus.Running ||
+        TestService.isRunning || NativeEngine.running(context) != null) throw BenchmarkBlocked("VPN_OR_RESEARCH_ACTIVE")
+}
+
+internal suspend fun verifyWorkerPool(context: Context, level: Int, manual: Boolean = false): Observation = withContext(Dispatchers.Main.immediate) {
+    require(level in if (manual) ResearchWorkerPolicy.levels else ResearchWorkerPolicy.certificationLevels)
     fun checkEnvironment() {
-        val vpn = manager.activeNetwork?.let(manager::getNetworkCapabilities)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-        if (vpn == true || appStatus.first == AppStatus.Running ||
-            TestService.isRunning || NativeEngine.running(context) != null) throw BenchmarkBlocked("VPN_OR_RESEARCH_ACTIVE")
+        requireIdleWorkerBenchmark(context)
         if (manual) {
             val decision = ResearchWorkerPolicy(true, level).admission(productionWorkerLimits(context))
             decision.blocker?.let { throw BenchmarkBlocked(it) }

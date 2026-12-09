@@ -49,6 +49,26 @@ class BenchmarkProtocolTest {
         })
     }
 
+    @Test fun researchLoopbackRunsOnlyTheRegisteredModesAndRequiresAndroidEvidence() = runBlocking<Unit> {
+        val scenario = fixture("BT04_R10_Research_Loopback.netest")
+        val selected = mutableListOf<ResearchLoopbackMode>()
+        val library = BenchmarkTestLibrary(::asset, verifyResearchModes = { mode ->
+            selected.add(mode)
+            throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED")
+        })
+        val result = runner(library).run(scenario, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+        assertEquals(ResearchLoopbackMode.entries.toList(), selected)
+        assertEquals(listOf(Verdict.PASS, Verdict.BLOCKED, Verdict.BLOCKED, Verdict.BLOCKED), result.results.map { it.status })
+        assertTrue(result.raw.none { it.testId == "engine.research-loopback.v1" })
+        val original = scenario.original.decodeToString()
+        assertThrows(ScenarioRejected::class.java) {
+            BenchmarkScenarioCodec.decode(original.replace("\"mode\":\"ANALYZE\"", "\"mode\":\"OTHER\"").byteInputStream())
+        }
+        assertThrows(ScenarioRejected::class.java) {
+            BenchmarkScenarioCodec.decode(original.replace("\"mode\":\"ANALYZE\"", "\"mode\":\"ANALYZE\",\"host\":\"example.org\"").byteInputStream())
+        }
+    }
+
     @Test fun evolutionRevisionExecutesBothSearchArmsAgainstHeldOutOfflineTasks() = runBlocking {
         val temp = java.nio.file.Files.createTempDirectory("netevolve-evolution-test").toFile()
         try {

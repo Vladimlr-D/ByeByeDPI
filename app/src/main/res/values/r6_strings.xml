@@ -107,6 +107,9 @@
     <string name="r10_benchmark_recovery">Восстановление ядра</string>
     <string name="r10_benchmark_listener">Локальный сетевой слушатель</string>
     <string name="r10_benchmark_worker_isolation">Изоляция исполнителей</string>
+    <string name="r10_benchmark_research_analyze">Локальная проверка анализа стратегий</string>
+    <string name="r10_benchmark_research_create">Локальная проверка создания стратегий</string>
+    <string name="r10_benchmark_research_improve">Локальная проверка улучшения стратегий</string>
     <string name="r10_benchmark_manual_worker_isolation">Изоляция в ручном режиме</string>
     <string name="r10_benchmark_route">Проверка сетевого маршрута</string>
     <string name="r10_benchmark_monitor">Сбор сетевых показателей</string>

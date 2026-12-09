@@ -179,7 +179,7 @@ internal class BenchmarkApp(private val app: Application) {
                 val runner = BenchmarkRunner(BenchmarkTestLibrary(::asset, { verifyBenchmarkListener(app) }, ::observeMorphe,
                     verifyCheckpoint = ::checkpointRecovery, verifyWorkers = { verifyWorkerPool(app, it) },
                     verifyManualWorkers = { verifyWorkerPool(app, it, manual = true) }, verifyMemory = ::memory,
-                    verifyPairedMemory = ::pairedMemory),
+                    verifyPairedMemory = ::pairedMemory, verifyResearchModes = { verifyResearchLoopback(app, it) }),
                     SystemClock::elapsedRealtime, System::currentTimeMillis,
                     checkRuntime = { if (scenario.scenario.profile == "load") unsafeForLoad() else null },
                     measureResources = { resources(startCpu) },

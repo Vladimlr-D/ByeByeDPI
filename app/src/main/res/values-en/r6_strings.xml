@@ -107,6 +107,9 @@
     <string name="r10_benchmark_recovery">Core recovery</string>
     <string name="r10_benchmark_listener">Local listener</string>
     <string name="r10_benchmark_worker_isolation">Worker isolation</string>
+    <string name="r10_benchmark_research_analyze">Strategy analysis loopback</string>
+    <string name="r10_benchmark_research_create">Strategy creation loopback</string>
+    <string name="r10_benchmark_research_improve">Strategy improvement loopback</string>
     <string name="r10_benchmark_manual_worker_isolation">Manual worker isolation</string>
     <string name="r10_benchmark_route">Network route verification</string>
     <string name="r10_benchmark_monitor">Network metric collection</string>

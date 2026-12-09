@@ -9,7 +9,7 @@ internal val factoryBenchmarks = listOf(
     FactoryBenchmark("BT01B", R.string.r8_bt01b, "BT01B_1829_Capability_Guard.netest"),
     FactoryBenchmark("BT02", R.string.r8_bt02, "03_Monitor_Live.netest", R.string.r8_gap_route),
     FactoryBenchmark("BT03", R.string.r8_bt03, "BT03_R7_1_Local_Worker.netest", R.string.r8_gap_external),
-    FactoryBenchmark("BT04", R.string.r8_bt04, gap = R.string.r8_gap_research),
+    FactoryBenchmark("BT04", R.string.r8_bt04, "BT04_R10_Research_Loopback.netest", R.string.r8_gap_external),
     FactoryBenchmark("BT05", R.string.r8_bt05, gap = R.string.r8_gap_research),
     FactoryBenchmark("BT06", R.string.r8_bt06, gap = R.string.r8_gap_research),
     FactoryBenchmark("BT07", R.string.r8_bt07, "BT07_R10_Adaptive_Memory.netest", R.string.r8_gap_memory),
