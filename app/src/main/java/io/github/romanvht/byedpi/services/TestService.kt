@@ -623,7 +623,7 @@ class TestService : Service() {
                             val measurement = ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
                                 probes, engine, applied.processId, expectedResources = resources,
                                 scoringVersion = ADAPTIVE_SCORING_VERSION, workerTask = workerTask, origin = measurementOrigin,
-                                routeReceipt = receipt)
+                                routeReceipt = receipt, observedAtMs = System.currentTimeMillis())
                             val evidence = measurement.evidenceOutcomes(initial)
                             if (EvidenceOutcome.INVALID in evidence || evidence.isEmpty()) {
                                 val reason = if (measurement.routeEvidence(initial) == null) "EXTERNAL_ROUTE_UNATTESTED"

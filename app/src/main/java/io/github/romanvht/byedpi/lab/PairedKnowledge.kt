@@ -75,7 +75,8 @@ internal fun ResearchReport.pairedKnowledge(design: ResearchPairDesign): PairedK
     return PairedKnowledgeEvidence(
         PairedKnowledge(knowledgeDigest("$id:${design.comparisonOrdinal}"), id, scope, baseline.original, candidate.original,
             baseline.formatted(), candidate.formatted(), knowledgeDigest(candidate.key()), probe.parent, algorithmVersion,
-            ADAPTIVE_SCORING_VERSION, StrategyArguments.LANGUAGE_VERSION, engineVersion, updatedAt ?: createdAt,
+            ADAPTIVE_SCORING_VERSION, StrategyArguments.LANGUAGE_VERSION, engineVersion,
+            rows.mapNotNull(ResearchMeasurement::observedAtMs).maxOrNull() ?: updatedAt ?: createdAt,
             design.methodVersion, decision.verdict, decision.validBlocks, decision.effects),
         seen,
     )

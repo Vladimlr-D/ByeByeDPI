@@ -51,6 +51,18 @@ class ResearchPairedScoringTest {
         assertEquals(listOf("-s2"), report.copy(measurements = rows).confirmed.map { it.command })
     }
 
+    @Test fun memoryAgingUsesTheObservationTimeInsteadOfCheckpointRewriteTime() {
+        val design = ResearchPairDesign("-s2", 1, 64)
+        val rows = samples(design) { baseline, _ -> !baseline }.mapIndexed { index, row ->
+            row.copy(observedAtMs = 100L + index)
+        }
+        val measured = report.copy(updatedAt = 900L, measurements = rows)
+        val restored = measured.copy(updatedAt = 10_000L)
+        val original = checkNotNull(measured.pairedKnowledge(design))
+        assertEquals(227L, original.value.capturedAtMs)
+        assertEquals(original, restored.pairedKnowledge(design))
+    }
+
     @Test fun failingMandatoryPreviewOutweighsImprovedStartup() {
         val design = ResearchPairDesign("-s2", 1, 64)
         val rows = samples(design) { baseline, resource -> if (resource == 0) !baseline else baseline }

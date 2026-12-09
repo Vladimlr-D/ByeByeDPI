@@ -165,6 +165,7 @@ internal data class ResearchMeasurement(
     val origin: ResearchMeasurementOrigin? = null,
     val routeReceipt: ResearchRouteReceipt? = null,
     val pair: ResearchPairMember? = null,
+    val observedAtMs: Long? = null,
 ) {
     val successes: Int get() = probes.count { it.success }
     val total: Int get() = probes.size
