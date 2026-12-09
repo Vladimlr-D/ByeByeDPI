@@ -758,12 +758,16 @@ class AndroidAuditFlowsTest {
             val window = activity.window.decorView
             fun text(resource: Int): TextView = descendants(window).filterIsInstance<TextView>()
                 .first { it.text.toString() == activity.getString(resource) }
-            assertTrue(text(R.string.r5_dns_configure).performClick())
+            val toolbar = activity.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar)
+            assertTrue(toolbar.menu.performIdentifierAction(R.id.dns_workspace_parameters, 0))
+            val volume = window.findViewWithTag<TextView>("dns-query-volume")
+            val before = volume.text.toString()
             assertTrue(text(R.string.r5_dns_preset_quick).performClick())
             assertTrue(text(R.string.r5_dns_preset_quick).isSelected)
-            assertFalse(text(R.string.r5_dns_preset_research).isSelected)
+            assertFalse(text(R.string.r10_dns_research_short).isSelected)
+            assertNotEquals(before, volume.text.toString())
             assertEquals(View.VISIBLE, text(R.string.r5_dns_kpi_median).visibility)
-            assertTrue(text(R.string.r5_dns_hide_parameters).performClick())
+            assertTrue(toolbar.menu.performIdentifierAction(R.id.dns_workspace_parameters, 0))
             assertTrue(generateSequence<View>(text(R.string.r5_dns_preset_quick)) { it.parent as? View }
                 .any { it.visibility == View.GONE })
         }

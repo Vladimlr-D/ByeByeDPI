@@ -1,0 +1,17 @@
+Check	Category	Scope	HardBlocker	Acceptance
+DNS_LAYOUT_HOST	space	HOST	YES	Production layout workspace meets toolbar and aligned split, query controls fit, long provider list scrolls independently.
+DNS_HUAWEI_BEFORE_AFTER	space	DEVICE	YES	Real landscape baseline and candidate at ordinary font scale: both panes start below toolbar, primary settings fully visible, independent provider scrolling.
+SECONDARY_SPACING	space	HOST	NO	Measured gaps within secondary cards remain consistent across reference widths and keep related controls together.
+DNS_AND_BENCHMARK_REFLOW	adaptive	HOST	YES	Split and single pane adapt to measured widths in both themes and languages, controls never overlap or clip.
+DEVICE_WINDOW_AND_IME	adaptive	DEVICE	YES	Phone/tablet, portrait/landscape, window and IME changes, ordinary/large font, light/dark/system, RU/EN preserve access.
+INPUT_HIT_TARGETS	ergonomics	DEVICE	YES	Touch/accessibility inspection confirms targets at least 48 dp, no overlap, text and responsive controls usable.
+FEEDBACK_TIMING	ergonomics	DEVICE	NO	Observe feedback and transition timings against the calibrated local baseline and the recommended motion durations.
+DNS_AND_BENCHMARK_PRIMARY_ROUTES	access	HOST	YES	Production controls open settings, change filters and collapse or restore the workspace without triggering a run.
+TOOLS_BACKUP_AND_NAVIGATION	access	DEVICE	YES	All eight cards, diagnosis, stop and backup import/export/reset remain accessible and lead to real behavior.
+TALKBACK_AND_REDUCED_MOTION	access	DEVICE	YES	Focus, labels, TalkBack and animation scale 0 keep meaningful status, actions and navigation available.
+APPROVED_REFERENCES_AND_TOOLS_GRID	consistency	DEVICE	YES	Compare actual RU/EN visual artifacts to approved references and previously accepted physical grid.
+TRUE_OPERATION_STATES	consistency	HOST	YES	State, counters, error and terminal result agree with the executing controller, including rejected start and offline evidence level.
+ANIMATION_LOAD	consistency	DEVICE	YES	Compare normal and reduced motion against a registered baseline, report CPU/PSS, frame times, thermal and valid throughput or measured limitations.
+DRAFT_AND_FILTER_RESTORE	state	HOST	YES	Production screen preserves unsaved fields, filters, scroll or focus and layout after recreation/reflow without restarting.
+DEVICE_LIFECYCLE	state	DEVICE	YES	Rotate, background/return, rapid tap, cancel and lifecycle checks preserve operation identity and clean up visual animations.
+SCROLL_READING_POSITION	state	HOST	NO	When feasible, preserve the reading position of a secondary list across rearrangement and history navigation.

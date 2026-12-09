@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="r10_feedback_memory">Processing adaptive memory</string>
+    <string name="r10_feedback_diagnostics">Processing diagnostics</string>
+    <string name="r10_feedback_storage_error">Could not process storage data</string>
+    <string name="r10_feedback_benchmark_data">Processing benchmark data</string>
+    <string name="r10_connection_starting">Connecting</string>
+    <string name="r10_connection_stopping">Disconnecting</string>
+    <string name="r10_connection_failed">Connection failed</string>
+    <string name="r10_feedback_workers_busy">Busy %1$d of %2$d</string>
+    <string name="r10_feedback_workers_idle">Ready %1$d · waiting for tasks</string>
+    <string name="r10_benchmark_hide_scenario">Hide scenario panel</string>
+    <string name="r10_benchmark_show_scenario">Show scenario panel</string>
     <string name="r6_benchmark">App Benchmark</string>
     <string name="r6_entry_subtitle">Scenarios, checks, and diagnostic reports</string>
     <string name="r6_build">Build %1$d · %2$s · Android API %3$d</string>
@@ -78,4 +89,40 @@
     <string name="r6_yes">Yes</string>
     <string name="r6_no">No</string>
     <string name="r6_adaptive_report">A failed or blocked step may add one ZIP check from the selected plan. The original result is preserved.</string>
+    <string name="r10_benchmark_scoring">Score calculation</string>
+    <string name="r10_benchmark_evidence_gate">Evidence Gate validation</string>
+    <string name="r10_benchmark_paired_scoring">Paired strategy comparison</string>
+    <string name="r10_benchmark_evolution_contract">Evolution contract · %1$s</string>
+    <string name="r10_benchmark_evolution_execution">Comparative search · %1$s</string>
+    <string name="r10_benchmark_whitelist">Allowlist classification</string>
+    <string name="r10_benchmark_isolation">Benchmark data isolation</string>
+    <string name="r10_benchmark_report">Report integrity</string>
+    <string name="r10_benchmark_crash_capsule">Crash capsule recording</string>
+    <string name="r10_benchmark_checkpoint">Checkpoint recovery</string>
+    <string name="r10_benchmark_journal">Journal recovery</string>
+    <string name="r10_benchmark_memory">Memory rollback</string>
+    <string name="r10_benchmark_paired_memory">Paired memory observations</string>
+    <string name="r10_benchmark_dns">DNS statistics</string>
+    <string name="r10_benchmark_parser">Core command parsing</string>
+    <string name="r10_benchmark_recovery">Core recovery</string>
+    <string name="r10_benchmark_listener">Local listener</string>
+    <string name="r10_benchmark_worker_isolation">Worker isolation</string>
+    <string name="r10_benchmark_manual_worker_isolation">Manual worker isolation</string>
+    <string name="r10_benchmark_route">Network route verification</string>
+    <string name="r10_benchmark_monitor">Network metric collection</string>
+    <string name="r10_benchmark_morphe">Morphe observation</string>
+    <string name="r10_benchmark_doq">DNS over QUIC</string>
+    <string name="r10_benchmark_version">algorithm versions</string>
+    <string name="r10_benchmark_learned">effect of learned memory</string>
+    <string name="r10_benchmark_cross_network">cross-network transfer</string>
+    <string name="r10_benchmark_ablation">mechanism ablation</string>
+    <string name="r10_benchmark_none">No evidence</string>
+    <string name="r10_benchmark_level">Evidence · %1$s</string>
+    <string name="r10_benchmark_fixture_label">Controlled fixture</string>
+    <string name="r10_benchmark_integration_label">Integration test</string>
+    <string name="r10_benchmark_live_label">Live measurements</string>
+    <string name="r10_benchmark_manual_label">Manual observation</string>
+    <string name="r10_benchmark_developer_label">Developer verification</string>
+    <string name="r10_benchmark_unknown">Unknown check</string>
+    <string name="r10_benchmark_worker_count">%1$s · %2$s</string>
 </resources>

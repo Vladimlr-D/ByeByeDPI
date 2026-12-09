@@ -20,6 +20,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import io.github.romanvht.byedpi.ui.renderOperationProgress
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.lab.AllowlistFinding
 import io.github.romanvht.byedpi.lab.ALLOWLIST_CLASSIFIER_V2
@@ -146,7 +147,7 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
         current = run
         val inProgress = run != null && run.exit == null
         button.setText(if (inProgress) R.string.r2_diag_stop else R.string.r2_diag_run)
-        progress.isVisible = inProgress
+        progress.renderOperationProgress(inProgress, run?.samples?.size?.toLong() ?: 0L, run?.expectedCount?.toLong())
         showRoute(run)
         if (run == null) {
             completedAt.setText(R.string.r2_diag_no_measurements)
@@ -161,8 +162,6 @@ private class AllowlistView(activity: BaseActivity, private val container: Linea
         fun reached(sample: DiagnosticSample): Boolean =
             if (v2) sample.result.authenticatedReachability() else sample.result.accessible
         completedAt.isVisible = true
-        progress.max = run.expectedCount.coerceAtLeast(1)
-        progress.progress = run.samples.size
         completedAt.text = activity.getString(
             R.string.r2_diag_progress_date, run.samples.size, run.expectedCount, date(run.startedAt),
         )

@@ -1,4 +1,15 @@
 <resources>
+    <string name="r10_dns_latest_event">Последнее обновление · %1$s</string>
+    <string name="r10_dns_no_recent_events">Нет новых событий с %1$s</string>
+    <string name="r10_dns_research_short">Исслед.</string>
+    <string name="r10_dns_parallel_short">Потоки</string>
+    <string name="r10_dns_timeout_short">Лимит, мс</string>
+    <string name="r10_dns_query_volume">%1$d DNS · Пробы %2$d · Прогрев %3$d</string>
+    <string name="r10_dns_more_presets">Все профили</string>
+    <string name="r10_dns_other_providers">Другие провайдеры</string>
+    <string name="r10_dns_expand_provider">Показать адреса %1$s</string>
+    <string name="r10_dns_collapse_provider">Скрыть адреса %1$s</string>
+    <string-array name="r10_dns_categories_short"><item>Мир</item><item>Регион</item><item>Фильтр</item><item>Приват.</item><item>Свои</item></string-array>
     <string name="r2_dns_address_auto">Авто</string>
     <string name="r2_dns_all">Все</string>
     <string name="r2_dns_bad_endpoint">Проверьте адрес и TLS-имя</string>

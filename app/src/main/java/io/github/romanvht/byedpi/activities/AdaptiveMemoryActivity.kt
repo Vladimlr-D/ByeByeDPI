@@ -26,6 +26,7 @@ import io.github.romanvht.byedpi.lab.PairedVerdict
 import io.github.romanvht.byedpi.lab.researchFactorEvidence
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.InlineOperationFeedback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,9 +39,10 @@ class AdaptiveMemoryActivity : BaseActivity() {
     private val ui by lazy { R2Ui(this) }
     private val store by lazy { AdaptiveMemoryStore(this) }
     private lateinit var counts: TextView
+    private lateinit var feedback: InlineOperationFeedback
     private var busy = false
     private val createDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(MIME)) { uri ->
-        if (uri != null) operation {
+        if (uri != null) operation(R.string.r5_memory_export) {
             val content = store.export()
             withContext(Dispatchers.IO) {
                 checkNotNull(contentResolver.openOutputStream(uri)).use { it.write(content) }
@@ -49,7 +51,7 @@ class AdaptiveMemoryActivity : BaseActivity() {
         }
     }
     private val openDocument = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) operation {
+        if (uri != null) operation(R.string.r5_memory_import) {
             val pack = withContext(Dispatchers.IO) {
                 checkNotNull(contentResolver.openInputStream(uri)).use(KnowledgePackageCodec::decode)
             }
@@ -72,6 +74,8 @@ class AdaptiveMemoryActivity : BaseActivity() {
             ui.add(this, ui.label(getText(R.string.r5_memory_protected), 14, bold = true))
             counts = ui.label(getText(R.string.r2_dns_empty), 13, R.color.lab_muted)
             ui.add(this, counts, 6)
+            feedback = InlineOperationFeedback(this@AdaptiveMemoryActivity)
+            ui.add(this, feedback, 4)
         })
         action(panel, R.drawable.r2_export, R.string.r5_memory_export) { createDocument.launch("NetEvolve-memory.nek") }
         action(panel, R.drawable.r2_export, R.string.r5_memory_share, ::share)
@@ -246,19 +250,21 @@ class AdaptiveMemoryActivity : BaseActivity() {
             .setPositiveButton(android.R.string.ok) { _, _ -> action() }.show()
     }
 
-    private fun operation(task: suspend () -> Unit) {
+    private fun operation(phase: Int = R.string.r10_feedback_memory, task: suspend () -> Unit) {
         if (busy) return
         busy = true
         lifecycleScope.launch {
             try {
-                task()
-                val evidence = store.evidenceSummary()
-                val pairs = store.pairedSummary()
-                val info = evidence.totals
-                counts.text = getString(R.string.r5_memory_counts, info.observations, info.strategies, info.contexts,
-                    info.imported, Formatter.formatShortFileSize(this@AdaptiveMemoryActivity, info.bytes)) + "\n" +
-                    getString(R.string.r9_memory_evidence_counts, evidence.routeVerified, evidence.localWithoutProvenance) + "\n" +
-                    getString(R.string.r10_paired_memory_summary, pairs.comparisons, pairs.gains, pairs.regressions, pairs.undecided)
+                feedback.during(phase) {
+                    task()
+                    val evidence = store.evidenceSummary()
+                    val pairs = store.pairedSummary()
+                    val info = evidence.totals
+                    counts.text = getString(R.string.r5_memory_counts, info.observations, info.strategies, info.contexts,
+                        info.imported, Formatter.formatShortFileSize(this@AdaptiveMemoryActivity, info.bytes)) + "\n" +
+                        getString(R.string.r9_memory_evidence_counts, evidence.routeVerified, evidence.localWithoutProvenance) + "\n" +
+                        getString(R.string.r10_paired_memory_summary, pairs.comparisons, pairs.gains, pairs.regressions, pairs.undecided)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: KnowledgeIdentityConflict) {

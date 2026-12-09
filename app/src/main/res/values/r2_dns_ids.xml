@@ -1,3 +1,7 @@
 <resources>
     <item type="id" name="r2_dns_container" />
+    <item type="id" name="dns_workspace_actions" />
+    <item type="id" name="dns_workspace_parameters" />
+    <item type="id" name="dns_workspace_history" />
+    <item type="id" name="dns_workspace_help" />
 </resources>

@@ -18,6 +18,7 @@ import io.github.romanvht.byedpi.benchmark.benchmarkJson
 import io.github.romanvht.byedpi.benchmark.benchmarkUtc
 import io.github.romanvht.byedpi.diagnostics.*
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.InlineOperationFeedback
 import io.github.romanvht.byedpi.utility.DiagnosticExport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
     private val ui by lazy { R2Ui(this) }
     private val journal by lazy { DiagnosticRuntime.get(this) }
     private lateinit var board: LinearLayout
+    private lateinit var feedback: InlineOperationFeedback
     private lateinit var exportState: DiagnosticExportState
     private var refreshJob: Job? = null
     private val output = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip"), ::save)
@@ -81,6 +83,8 @@ class DiagnosticSessionsActivity : BaseActivity() {
             navigationContentDescription = getText(android.R.string.cancel)
             setNavigationOnClickListener { finish() }
         }, LinearLayout.LayoutParams(-1, ui.dp(56)))
+        feedback = InlineOperationFeedback(this).apply { setPadding(ui.dp(12), 0, ui.dp(12), 0) }
+        ui.add(root, feedback)
         board = ui.column().apply { setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(18)) }
         root.addView(ScrollView(this).apply { addView(board); isFillViewport = true })
         setContentView(root)
@@ -338,7 +342,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
 
     private fun work(block: suspend () -> Unit): Job = lifecycleScope.launch {
         try {
-            block()
+            feedback.during(R.string.r10_feedback_diagnostics, block)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

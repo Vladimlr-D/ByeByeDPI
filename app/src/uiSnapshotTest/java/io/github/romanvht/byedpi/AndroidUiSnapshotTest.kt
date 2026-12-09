@@ -65,6 +65,59 @@ class AndroidUiSnapshotTest {
     fun tabletLandscape() = capture("tablet-landscape", 1280, 840)
 
     @Test
+    @Config(qualifiers = "ru-w1024dp-h674dp-land-notnight-mdpi")
+    fun dnsWorkspaceUsesTheAreaUnderToolbarAndKeepsQuerySettingsVisible() {
+        val application = RuntimeEnvironment.getApplication()
+        application.getPreferences().edit().putString("app_theme", "light").putString("language", "ru").commit()
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val nav = activity.findViewById<BottomNavigationView>(R.id.lab_navigation)
+            nav.selectedItemId = R.id.ne_dns_tab
+            captureView(activity, "huawei-proxy-light-dns", 1024, 674)
+            verifyDnsSplit(activity)
+            val root = activity.window.decorView
+            val toolbar = activity.findViewById<MaterialToolbar>(R.id.toolbar)
+            val workspace = root.findViewWithTag<android.view.View>("dns-workspace")
+            assertEquals(absoluteBottom(toolbar), absoluteTop(workspace))
+            val parameters = root.findViewWithTag<android.view.View>("dns-parameters")
+            val queries = root.findViewWithTag<android.view.View>("dns-query-settings")
+            val providerList = root.findViewWithTag<androidx.core.widget.NestedScrollView>("dns-provider-list")
+            assertTrue("Query settings bottom ${absoluteBottom(queries)}, pane bottom ${absoluteBottom(parameters)}",
+                absoluteBottom(queries) <= absoluteBottom(parameters))
+            assertTrue(providerList.canScrollVertically(1))
+            assertTrue(toolbar.menu.performIdentifierAction(R.id.dns_workspace_parameters, 0))
+            captureView(activity, "huawei-proxy-light-dns-results", 1024, 674)
+            assertEquals(android.view.View.GONE, parameters.visibility)
+            assertEquals(workspace.width, root.findViewWithTag<android.view.View>("dns-results").width)
+            assertTrue(toolbar.menu.performIdentifierAction(R.id.dns_workspace_parameters, 0))
+            captureView(activity, "huawei-proxy-light-dns-restored", 1024, 674)
+            verifyDnsSplit(activity)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-w360dp-h800dp-port-mdpi")
+    fun dnsWorkspaceRestoresUnsubmittedQueryParameters() {
+        val application = RuntimeEnvironment.getApplication()
+        application.getPreferences().edit().putString("app_theme", "dark").putString("language", "en").commit()
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.ne_dns_tab
+            val toolbar = activity.findViewById<MaterialToolbar>(R.id.toolbar)
+            assertTrue(toolbar.menu.performIdentifierAction(R.id.dns_workspace_parameters, 0))
+            captureView(activity, "phone-en-dark-dns-parameters", 360, 800)
+            val field = "dns-field-${R.string.r2_dns_repeats}"
+            activity.window.decorView.findViewWithTag<android.widget.EditText>(field).setText("27")
+            controller.recreate()
+            val restored = controller.get()
+            captureView(restored, "phone-en-dark-dns-draft-restored", 360, 800)
+            val input = restored.window.decorView.findViewWithTag<android.widget.EditText>(field)
+            assertTrue(input.isShown)
+            assertEquals("27", input.text.toString())
+        }
+    }
+
+    @Test
     @Config(qualifiers = "ru-w800dp-h920dp-port-night-mdpi")
     fun benchmarkInSystemThemeWithAnActualFixtureResult() {
         val application = RuntimeEnvironment.getApplication()
@@ -80,6 +133,8 @@ class AndroidUiSnapshotTest {
             awaitBenchmark { benchmark.state.value.current?.terminal == true && !benchmark.state.value.running }
             assertEquals(3, benchmark.state.value.current?.counts()?.get("PASS"))
             captureView(activity, "tablet-system-app-benchmark-fixture-report", 800, 920)
+            assertTrue(hasText(activity.window.decorView,
+                activity.getString(R.string.r10_benchmark_level, "${activity.getString(R.string.r10_benchmark_fixture_label)} (FIXTURE)")))
         }
     }
 
@@ -210,10 +265,14 @@ class AndroidUiSnapshotTest {
         assertTrue(kotlin.math.abs(parameters.width * 100 - workspace.width * 31) <= 100)
     }
 
+    private fun absoluteTop(view: android.view.View): Int = IntArray(2).also(view::getLocationInWindow)[1]
+
+    private fun absoluteBottom(view: android.view.View): Int = absoluteTop(view) + view.height
+
     private fun captureView(activity: Activity, name: String, width: Int, height: Int) {
         shadowOf(Looper.getMainLooper()).idle()
         val content = activity.window.decorView
-        repeat(2) {
+        repeat(4) {
             content.measure(
                 MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),

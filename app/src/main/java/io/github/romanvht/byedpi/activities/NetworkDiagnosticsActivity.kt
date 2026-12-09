@@ -20,6 +20,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import io.github.romanvht.byedpi.ui.renderOperationProgress
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.lab.DiagnosticExit
 import io.github.romanvht.byedpi.lab.DiagnosticRun
@@ -242,7 +243,7 @@ private class LatencyPanel(
     private fun render(run: DiagnosticRun?) {
         selected = run
         button.setText(if (active != null && active?.exit == null) R.string.r2_diag_stop else R.string.r2_diag_latency_run)
-        progress.isVisible = run != null && run.exit == null
+        progress.renderOperationProgress(run != null && run.exit == null, run?.samples?.size?.toLong() ?: 0L, run?.expectedCount?.toLong())
         exportButton.isEnabled = run != null && run.exit != null
         historyButton.isEnabled = model.latencyHistory.value.isNotEmpty()
         showRoute(run)
@@ -253,8 +254,6 @@ private class LatencyPanel(
             results.addView(label(activity.getString(R.string.r2_diag_no_measurements), 14f).muted())
             return
         }
-        progress.max = run.expectedCount.coerceAtLeast(1)
-        progress.progress = run.samples.size
         val state = when (run.exit) {
             DiagnosticExit.DONE -> R.string.r2_diag_complete
             DiagnosticExit.STOPPED -> R.string.r2_diag_stopped

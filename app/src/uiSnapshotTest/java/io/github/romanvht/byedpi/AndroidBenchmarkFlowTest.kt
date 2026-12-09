@@ -1,15 +1,25 @@
 package io.github.romanvht.byedpi
 
 import android.os.Looper
+import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.github.romanvht.byedpi.activities.AppBenchmarkActivity
 import io.github.romanvht.byedpi.activities.LabDashboardActivity
 import io.github.romanvht.byedpi.benchmark.*
 import io.github.romanvht.byedpi.lab.WorkerIsolationCertificate
 import io.github.romanvht.byedpi.lab.WorkerIsolationStore
+import io.github.romanvht.byedpi.ui.benchmarkEvidence
+import io.github.romanvht.byedpi.ui.benchmarkTitle
+import io.github.romanvht.byedpi.ui.InlineOperationFeedback
+import io.github.romanvht.byedpi.ui.renderOperationProgress
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -21,12 +31,34 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidBenchmarkFlowTest {
+    @Test fun feedbackUsesOnlyTheControllerBudgetAndClearsOnCancellation() = runBlocking {
+        val context = android.view.ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_Lab)
+        val progress = LinearProgressIndicator(context)
+        progress.renderOperationProgress(true, 5, 10)
+        assertEquals(5, progress.progress)
+        assertEquals(10, progress.max)
+        assertFalse(progress.isIndeterminate)
+        progress.renderOperationProgress(true, 15, 10)
+        assertTrue(progress.visibility != View.VISIBLE || progress.isIndeterminate)
+        progress.renderOperationProgress(false, 5, 10)
+        assertEquals(View.GONE, progress.visibility)
+
+        val feedback = InlineOperationFeedback(context)
+        val pending = launch(start = CoroutineStart.UNDISPATCHED) {
+            feedback.during(R.string.r10_feedback_diagnostics) { CompletableDeferred<Unit>().await() }
+        }
+        assertEquals(View.VISIBLE, feedback.visibility)
+        pending.cancelAndJoin()
+        assertEquals(View.GONE, feedback.visibility)
+    }
+
     @Test fun bt07ExercisesEvidenceGateAndSandboxMemoryWithoutWritingWorkingMemory() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val app = BenchmarkApp(context)
@@ -90,6 +122,19 @@ class AndroidBenchmarkFlowTest {
                 evaluation.get("trend").asString != EvolutionTrend.STABLE.name &&
                 !evaluation.get("eligibleForLiveClaim").asBoolean
         })
+        val contractId = BenchmarkCapability.EVOLUTION_CONTRACT.id
+        val variants = analytics.plan.steps.filter { it.action == contractId }
+        val localized = listOf("ru", "en").map { language ->
+            val localeContext = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag(language))
+            })
+            variants.map { localeContext.benchmarkTitle(it) }.also { titles ->
+                assertEquals(4, titles.distinct().size)
+                assertTrue(titles.none { it.contains(contractId) })
+            }
+        }
+        assertTrue(localized.first().zip(localized.last()).all { (russian, english) -> russian != english })
+        assertTrue(analytics.results.all { context.benchmarkEvidence(it).contains("(FIXTURE)") })
         assertFalse(analytics.copy(state = BenchmarkState.RUNNING).hasEvolutionEvidence())
         if (original == null) assertFalse(working.exists()) else assertArrayEquals(original, working.readBytes())
     }

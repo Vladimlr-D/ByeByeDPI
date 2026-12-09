@@ -7,6 +7,7 @@ import json
 import re
 import sys
 from collections import Counter
+from fractions import Fraction
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +19,7 @@ IMPLEMENTATION = {"COMPLETE", "PARTIAL", "NOT_IMPLEMENTED", "BLOCKED", "UNKNOWN"
 EVIDENCE = {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "SKIPPED"}
 # Preserve approved top-level R10 contracts even if a row and its index entry are both removed.
 R10_UI_BASE = {f"R10-UI-{index:02d}" for index in range(1, 9)}
+UI_WEIGHTS = {"space": 25, "ergonomics": 25, "adaptive": 20, "access": 15, "consistency": 10, "state": 5}
 
 
 def require(condition, reason):
@@ -58,7 +60,53 @@ def measure(rows, before):
     }
 
 
-def check():
+def ui_layout_gate(evidence_path):
+    contract = read_table("R10_UI_GATE.tsv", ("Check", "Category", "Scope", "HardBlocker", "Acceptance"), "Check")
+    require({row["Category"] for row in contract.values()} == UI_WEIGHTS.keys(), "UI gate category coverage")
+    require(all(row["Scope"] in {"HOST", "DEVICE"} and row["HardBlocker"] in {"YES", "NO"}
+                and row["Acceptance"].strip() for row in contract.values()), "Invalid UI gate contract")
+    envelope = json.loads(evidence_path.read_text(encoding="utf-8")) if evidence_path else None
+    commit, build, evidence = None, None, {}
+    if envelope is not None:
+        require(isinstance(envelope, dict) and envelope.get("revision") == 1, "Unsupported UI evidence schema")
+        commit, build, evidence = envelope.get("commit"), envelope.get("versionCode"), envelope.get("checks")
+        require(isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit) and type(build) is int and build > 0,
+                "UI evidence requires exact APK source revision and build number")
+        require(isinstance(evidence, dict) and evidence.keys() <= contract.keys(), "Unknown UI evidence check")
+    counts = {category: Counter() for category in UI_WEIGHTS}
+    pending, failed = [], []
+    for key, rule in contract.items():
+        item = evidence.get(key, {})
+        require(isinstance(item, dict), f"{key}: invalid UI evidence")
+        status = item.get("status", "NOT_RUN")
+        hard = rule["HardBlocker"] == "YES"
+        require(status in {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "N/A"}, f"{key}: invalid UI status")
+        if status in {"PASS", "FAIL"}:
+            require(item.get("scope") == rule["Scope"] and bool(str(item.get("artifact") or "").strip()),
+                    f"{key}: {rule['Scope']} artifact required for {status}")
+        if status == "N/A":
+            require(not hard and bool(str(item.get("reason") or "").strip()), f"{key}: N/A requires applicable justification")
+        counts[rule["Category"]][status] += 1
+        if status in {"BLOCKED", "NOT_RUN"}:
+            pending.append(key)
+        if status == "FAIL" and hard:
+            failed.append(key)
+    known = sum(count["PASS"] + count["FAIL"] for count in counts.values())
+    applicable = sum(sum(count.values()) - count["N/A"] for count in counts.values())
+    score = None
+    if not pending and all(count["PASS"] + count["FAIL"] for count in counts.values()):
+        score = sum(weight * Fraction(counts[category]["PASS"], counts[category]["PASS"] + counts[category]["FAIL"])
+                    for category, weight in UI_WEIGHTS.items())
+    status = "FAIL" if failed or (score is not None and score < 95) else (
+        "PASS" if score is not None else ("PROVISIONAL" if known else "UNKNOWN"))
+    return {"revision": 1, "commit": commit, "versionCode": build, "status": status,
+            "score": round(float(score), 2) if score is not None else None, "target": 95,
+            "coverage": {"tested": known, "applicable": applicable},
+            "categories": {category: dict(count) for category, count in counts.items()},
+            "pending": pending, "hardFailures": failed}
+
+
+def check(ui_evidence=None):
     current = read_table("R9_ACCEPTANCE.tsv", REGISTER_FIELDS, "ID")
     original = read_table("R9_G0.tsv", REGISTER_FIELDS, "ID")
     aliases = read_table("R9_SUPERSESSION.tsv",
@@ -103,9 +151,10 @@ def check():
     target = all(row["complete"] >= row["target"] for row in registries.values())
     open_gates = [key for key, row in gates.items() if row["Status"] != "PASS"]
     # G6 requires evidence for all active contracts, including every P0.
-    accepted = minimum and not open_gates and registries["full"]["verified"] == len(counted)
+    ui = ui_layout_gate(ui_evidence)
+    accepted = minimum and not open_gates and registries["full"]["verified"] == len(counted) and ui["status"] == "PASS"
     return {"registries": registries, "supersededOrDuplicate": len(trace), "minimumMet": minimum,
-            "targetMet": target, "openGates": open_gates, "releaseAccepted": accepted}
+            "targetMet": target, "openGates": open_gates, "uiLayoutGate": ui, "releaseAccepted": accepted}
 
 
 def main():
@@ -114,14 +163,17 @@ def main():
     mode.add_argument("--validate", action="store_true", help="check register consistency, allow development backlog (default)")
     mode.add_argument("--minimum", action="store_true", help="also require at least 80%% implementation in each register")
     mode.add_argument("--release", action="store_true", help="require proof for all obligations and closed G0–G6")
+    mode.add_argument("--ui-layout", action="store_true", help="require accepted UI evidence for a specific APK")
+    parser.add_argument("--ui-evidence", type=Path, help="versioned UI evidence JSON from host and physical checks")
     args = parser.parse_args()
     try:
-        result = check()
+        result = check(args.ui_evidence)
     except (OSError, ValueError, csv.Error) as error:
         print(f"R9 registry: {error}", file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2))
-    if (args.minimum and not result["minimumMet"]) or (args.release and not result["releaseAccepted"]):
+    if ((args.minimum and not result["minimumMet"]) or (args.release and not result["releaseAccepted"]) or
+            (args.ui_layout and result["uiLayoutGate"]["status"] != "PASS")):
         return 1
     return 0
 

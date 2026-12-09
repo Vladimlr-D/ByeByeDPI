@@ -29,6 +29,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import io.github.romanvht.byedpi.ui.renderOperationProgress
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
@@ -834,9 +835,21 @@ class LabResearchActivity : BaseActivity() {
         if (value.running) {
             ui.add(status, ui.panel(padding = 10).apply {
                 ui.add(this, ui.label(getText(R.string.r4_worker_tasks), 14, bold = true))
-                val worker = if (value.workerPid == null) getText(R.string.r4_worker_starting)
-                    else getString(R.string.r4_worker_active, phase ?: "")
+                val worker = when {
+                    value.stopping -> getText(R.string.r2_stopping)
+                    value.pausing -> getText(R.string.r4_pausing)
+                    value.recovering -> getText(R.string.r7_research_recovery)
+                    value.preflighting -> getText(R.string.r7_research_preflight)
+                    value.busyWorkers > 0 -> getString(R.string.r10_feedback_workers_busy, value.busyWorkers, value.readyWorkers)
+                    value.readyWorkers > 0 -> getString(R.string.r10_feedback_workers_idle, value.readyWorkers)
+                    else -> getText(R.string.r4_worker_starting)
+                }
                 ui.add(this, ui.label(worker, 13, R.color.lab_muted), 4)
+                if (value.preflighting || value.recovering || value.stopping || value.pausing) {
+                    ui.add(this, LinearProgressIndicator(this@LabResearchActivity).apply {
+                        renderOperationProgress(true, 0, null)
+                    }, 3)
+                }
                 value.candidate?.takeIf(String::isNotBlank)?.let { ui.add(this, ui.label(it, 12), 4) }
             }, 6)
         }

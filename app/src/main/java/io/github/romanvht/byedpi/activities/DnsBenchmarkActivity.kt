@@ -2,6 +2,7 @@ package io.github.romanvht.byedpi.activities
 
 import android.os.Bundle
 import android.view.View
+import android.view.MenuItem
 import android.widget.FrameLayout
 import androidx.core.view.isVisible
 import com.google.android.material.appbar.MaterialToolbar
@@ -14,8 +15,15 @@ class DnsBenchmarkActivity : BaseActivity() {
         findViewById<View>(R.id.lab_navigation).isVisible = false
         findViewById<MaterialToolbar>(R.id.toolbar).apply {
             setTitle(R.string.lab_dns)
-            setNavigationIcon(R.drawable.ic_close)
+            logo = getDrawable(R.drawable.netevolve_dns_mark)
+            setNavigationIcon(R.drawable.ic_r2_library_back)
+            navigationContentDescription = getText(R.string.r5_dns_back)
             setNavigationOnClickListener { finish() }
+            menu.add(R.string.theme_settings).apply {
+                setIcon(R.drawable.ic_palette)
+                setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                setOnMenuItemClickListener { showThemeChooser(); true }
+            }
         }
 
         val previous = findViewById<View>(R.id.lab_scroll)

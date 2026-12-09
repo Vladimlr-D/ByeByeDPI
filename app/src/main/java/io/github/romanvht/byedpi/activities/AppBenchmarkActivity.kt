@@ -8,14 +8,17 @@ import android.os.Build
 import android.os.Bundle
 import android.text.format.Formatter
 import android.view.Gravity
+import android.view.MenuItem
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.ListView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SearchView
+import androidx.core.view.isVisible
+import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
@@ -30,7 +33,12 @@ import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.services.appStatus
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.AdaptiveWorkspace
+import io.github.romanvht.byedpi.ui.InlineOperationFeedback
+import io.github.romanvht.byedpi.ui.benchmarkEvidence
+import io.github.romanvht.byedpi.ui.benchmarkTitle
 import io.github.romanvht.byedpi.ui.guideHelp
+import io.github.romanvht.byedpi.ui.renderOperationProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -43,7 +51,16 @@ class AppBenchmarkActivity : BaseActivity() {
     private val ui by lazy { R2Ui(this) }
     private lateinit var model: BenchmarkViewModel
     private lateinit var board: LinearLayout
-    private lateinit var scroll: ScrollView
+    private lateinit var workspace: LinearLayout
+    private lateinit var scenarioPane: LinearLayout
+    private lateinit var resultsPane: LinearLayout
+    private lateinit var resultsColumn: LinearLayout
+    private lateinit var scenarioScroll: NestedScrollView
+    private lateinit var resultsScroll: NestedScrollView
+    private lateinit var settingsAction: MenuItem
+    private lateinit var fileFeedback: InlineOperationFeedback
+    private var wide = false
+    private var showScenario = true
     private val benchmark get() = model.benchmark
     private val importFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) benchmark.import(uri)
@@ -61,6 +78,7 @@ class AppBenchmarkActivity : BaseActivity() {
             val id = if (intent.getBooleanExtra(EXTRA_BT14_MANUAL, false)) "BT14-M" else "BT14"
             benchmark.useFactory(factoryBenchmarks.single { it.id == id })
         }
+        showScenario = savedInstanceState?.getBoolean("showScenario", true) ?: true
         val root = ui.column().apply { setBackgroundColor(ui.color(R.color.lab_background)) }
         root.addView(MaterialToolbar(this).apply {
             title = getText(R.string.r6_benchmark)
@@ -70,11 +88,47 @@ class AppBenchmarkActivity : BaseActivity() {
             setNavigationIcon(R.drawable.ic_r2_library_back)
             navigationContentDescription = getText(R.string.r5_dns_back)
             setNavigationOnClickListener { finish() }
+            settingsAction = menu.add(R.string.r10_benchmark_hide_scenario).apply {
+                setIcon(R.drawable.ic_tune)
+                setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                setOnMenuItemClickListener {
+                    showScenario = !showScenario
+                    layoutWorkspace()
+                    true
+                }
+            }
         }, LinearLayout.LayoutParams(-1, ui.dp(56)))
-        board = ui.column().apply { setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(20)) }
-        scroll = ScrollView(this).apply { isFillViewport = true; addView(board) }
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        board = ui.column().apply { setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(4)) }
+        root.addView(board, LinearLayout.LayoutParams(-1, -2))
+        fileFeedback = InlineOperationFeedback(this).apply { setPadding(ui.dp(12), 0, ui.dp(12), 0) }
+        ui.add(root, fileFeedback)
+        scenarioPane = ui.column().apply { tag = "benchmark-scenario" }
+        resultsPane = ui.column().apply { tag = "benchmark-results" }
+        resultsColumn = ui.column().apply { addView(resultsPane) }
+        scenarioScroll = NestedScrollView(this).apply { setPadding(ui.dp(12), 0, ui.dp(5), ui.dp(12)) }
+        resultsScroll = NestedScrollView(this).apply {
+            setPadding(ui.dp(12), 0, ui.dp(12), ui.dp(12))
+            addView(resultsColumn)
+        }
+        workspace = ui.row().apply {
+            gravity = Gravity.TOP
+            addView(scenarioScroll)
+            addView(resultsScroll)
+        }
+        root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
+        layoutWorkspace()
+        root.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            val split = AdaptiveWorkspace.split(this, right - left, 39, 265, 360)
+            if (wide != split) {
+                wide = split
+                layoutWorkspace()
+            }
+        }
         setContentView(root)
+        if (savedInstanceState != null) root.post {
+            scenarioScroll.scrollTo(0, savedInstanceState.getInt("scenarioScroll"))
+            resultsScroll.scrollTo(0, savedInstanceState.getInt("resultScroll"))
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 benchmark.state.collect(::draw)
@@ -82,8 +136,32 @@ class AppBenchmarkActivity : BaseActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("showScenario", showScenario)
+        outState.putInt("scenarioScroll", scenarioScroll.scrollY)
+        outState.putInt("resultScroll", resultsScroll.scrollY)
+    }
+
+    private fun layoutWorkspace() {
+        workspace.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        scenarioScroll.isVisible = wide && showScenario
+        scenarioPane.isVisible = showScenario
+        settingsAction.setTitle(if (showScenario) R.string.r10_benchmark_hide_scenario else R.string.r10_benchmark_show_scenario)
+        val parent = if (wide) scenarioScroll else resultsColumn
+        if (scenarioPane.parent !== parent) {
+            val focused = scenarioPane.findFocus()
+            (scenarioPane.parent as? ViewGroup)?.removeView(scenarioPane)
+            parent.addView(scenarioPane, 0)
+            if (showScenario) focused?.requestFocus()
+        }
+        scenarioScroll.layoutParams = LinearLayout.LayoutParams(0, -1, 39f)
+        resultsScroll.layoutParams = LinearLayout.LayoutParams(if (wide) 0 else -1, -1, if (wide) 61f else 0f)
+    }
+
     private fun draw(state: BenchmarkUiState) {
-        val offset = scroll.scrollY
+        val scenarioOffset = scenarioScroll.scrollY
+        val resultsOffset = resultsScroll.scrollY
         board.removeAllViews()
         val imported = state.imported
         val scenario = imported?.scenario
@@ -99,8 +177,8 @@ class AppBenchmarkActivity : BaseActivity() {
         })
         ui.add(top, ui.label(getString(R.string.r6_context, currentNetwork(), connectionState()), 12, R.color.lab_muted), 3)
         ui.add(board, top)
-        val left = ui.column()
-        val right = ui.column()
+        val left = scenarioPane.apply { removeAllViews() }
+        val right = resultsPane.apply { removeAllViews() }
         val source = panel(left, R.string.r6_scenario)
         ui.add(source, button(R.string.r8_benchmark_library, enabled = !state.running) { openLibrary() }, 4)
         ui.add(source, button(R.string.r6_import, enabled = !state.running) { importFile.launch(arrayOf("*/*")) }, 4)
@@ -162,6 +240,9 @@ class AppBenchmarkActivity : BaseActivity() {
         val report = state.current
         ui.add(progress, ui.label(state.transition?.let(::noticeText)
             ?: report?.state?.let(::stateText) ?: getText(R.string.r6_empty_run), 14, bold = true), 4)
+        if (state.transition == "PREFLIGHT") ui.add(progress, LinearProgressIndicator(this).apply {
+            renderOperationProgress(true, 0, null)
+        }, 4)
         if (state.running) ui.add(progress, ui.row().apply {
             ui.equal(this, button(if (report?.state == BenchmarkState.PAUSED || state.transition == "PAUSING")
                 R.string.r6_resume else R.string.r6_pause, enabled = state.transition != "STOPPING") { benchmark.pauseOrResume() })
@@ -181,7 +262,7 @@ class AppBenchmarkActivity : BaseActivity() {
                 max = planned.coerceAtLeast(1)
                 setProgressCompat(done, false)
             }, 4)
-            report.activeStep?.let { ui.add(progress, ui.label(it.action, 12, R.color.lab_muted), 5) }
+            report.activeStep?.let { ui.add(progress, ui.label(benchmarkTitle(it), 12, R.color.lab_muted), 5) }
             val results = panel(right, R.string.r6_results, gap = 8)
             val rows = report.counts()
             val passed = rows.getValue("PASS")
@@ -190,8 +271,10 @@ class AppBenchmarkActivity : BaseActivity() {
             ui.add(results, ui.label(getString(R.string.r6_rates, "$passed/$planned", evaluated), 13), 4)
             ui.add(results, ui.label(Verdict.entries.joinToString(" · ") { "${it.name} ${rows.getValue(it.name)}" }, 13), 4)
             report.results.takeLast(4).forEach { row ->
-                ui.add(results, ui.actionRow(R.drawable.ic_description, row.action, row.reasonCode?.let(::noticeText), row.status.name) {
-                    resultDetails(row)
+                val title = resultTitle(report, row)
+                val subtitle = listOfNotNull(benchmarkEvidence(row), row.reasonCode?.let(::noticeText)).joinToString("\n")
+                ui.add(results, ui.actionRow(R.drawable.ic_description, title, subtitle, row.status.name) {
+                    resultDetails(title, row)
                 }, 3)
             }
             if (report.results.size > 4) ui.add(results, button(R.string.r6_steps) { selectResult(report) })
@@ -221,17 +304,10 @@ class AppBenchmarkActivity : BaseActivity() {
             history(state.history)
         }, 8)
 
-        if (resources.configuration.screenWidthDp >= 720) {
-            ui.add(board, ui.row().apply {
-                gravity = Gravity.TOP
-                addView(left, LinearLayout.LayoutParams(0, -2, 40f))
-                addView(right, LinearLayout.LayoutParams(0, -2, 60f).apply { marginStart = ui.dp(10) })
-            }, 8)
-        } else {
-            ui.add(board, left, 8)
-            ui.add(board, right, 8)
+        workspace.post {
+            scenarioScroll.scrollTo(0, scenarioOffset)
+            resultsScroll.scrollTo(0, resultsOffset)
         }
-        scroll.post { scroll.scrollTo(0, offset) }
     }
 
     private fun connectionState(): String =
@@ -345,7 +421,7 @@ class AppBenchmarkActivity : BaseActivity() {
         val choices = scenario.steps
         val flags = BooleanArray(choices.size) { selected == null || choices[it].id in selected }
         val dialog = AlertDialog.Builder(this).setTitle(R.string.r6_selection).setMessageForLargePlan()
-            .setMultiChoiceItems(choices.map { it.action }.toTypedArray(), flags) { _, index, value -> flags[index] = value }
+            .setMultiChoiceItems(choices.map { benchmarkTitle(it) }.toTypedArray(), flags) { _, index, value -> flags[index] = value }
             .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok, null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -374,7 +450,7 @@ class AppBenchmarkActivity : BaseActivity() {
             }.orEmpty()
             val availability = known?.unavailable(step.params)?.let { "\n${noticeText(it)}" }.orEmpty()
             val excluded = if (selected != null && step.id !in selected) "\n${getString(R.string.r6_not_selected)}" else ""
-            "${step.id} · ${step.action} · ${step.timeoutSeconds}s$dependency$availability$excluded"
+            "${benchmarkTitle(step)}\n${step.id} · ${step.action} · ${step.timeoutSeconds}s$dependency$availability$excluded"
         }
         AlertDialog.Builder(this).setTitle(R.string.r6_steps).setMessage(plan)
             .setPositiveButton(android.R.string.ok, null).show()
@@ -399,11 +475,17 @@ class AppBenchmarkActivity : BaseActivity() {
     }
 
     private fun selectResult(snapshot: BenchmarkSnapshot) = AlertDialog.Builder(this)
-        .setTitle(R.string.r6_results).setItems(snapshot.results.map { "${it.status} · ${it.action}" }.toTypedArray()) { _, index ->
-            resultDetails(snapshot.results[index])
+        .setTitle(R.string.r6_results).setItems(snapshot.results.map {
+            "${it.status} · ${resultTitle(snapshot, it)}\n${benchmarkEvidence(it)}"
+        }.toTypedArray()) { _, index ->
+            val row = snapshot.results[index]
+            resultDetails(resultTitle(snapshot, row), row)
         }.setNegativeButton(android.R.string.cancel, null).show()
 
-    private fun resultDetails(row: BenchmarkResult) = showJson("${row.status} · ${row.action}", row)
+    private fun resultTitle(snapshot: BenchmarkSnapshot, row: BenchmarkResult): String =
+        benchmarkTitle(snapshot.plan.steps.firstOrNull { it.id == row.stepId }, row.action)
+
+    private fun resultDetails(title: String, row: BenchmarkResult) = showJson("${row.status} · $title", row)
 
     private fun showJson(title: String, data: Any) {
         val text = com.google.gson.GsonBuilder().setPrettyPrinting().serializeNulls().create().toJson(data)
@@ -434,7 +516,7 @@ class AppBenchmarkActivity : BaseActivity() {
 
     private fun action(block: suspend () -> Unit) {
         lifecycleScope.launch {
-            try { block() } catch (cancelled: CancellationException) {
+            try { fileFeedback.during(R.string.r10_feedback_benchmark_data, block) } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 toast(R.string.r6_file_error)

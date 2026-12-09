@@ -1,5 +1,6 @@
 package io.github.romanvht.byedpi.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -88,6 +89,8 @@ internal class R2Ui(private val context: Context) {
     }
 
     fun styleR3Button(button: com.google.android.material.button.MaterialButton, primary: Boolean) {
+        button.minHeight = maxOf(button.minHeight, dp(AdaptiveWorkspace.TOUCH_TARGET_DP))
+        button.minimumHeight = maxOf(button.minimumHeight, dp(AdaptiveWorkspace.TOUCH_TARGET_DP))
         val dark = !context.resources.getBoolean(R.bool.netevolve_light)
         button.cornerRadius = dp(9)
         button.strokeWidth = dp(1)
@@ -116,6 +119,8 @@ internal class R2Ui(private val context: Context) {
     }
 
     fun clickable(view: View, action: () -> Unit) {
+        view.minimumWidth = maxOf(view.minimumWidth, dp(AdaptiveWorkspace.TOUCH_TARGET_DP))
+        view.minimumHeight = maxOf(view.minimumHeight, dp(AdaptiveWorkspace.TOUCH_TARGET_DP))
         view.isFocusable = true
         view.isClickable = true
         view.foreground = RippleDrawable(
@@ -187,15 +192,51 @@ internal class R2MetricRing(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private val circle = RectF()
     private var fraction: Float? = null
+    private var drawnFraction: Float? = null
+    private var transition: ValueAnimator? = null
     private var displayValue: String = ""
     var accent: Int = ui.color(R.color.lab_accent)
 
-    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
     fun setMeasurement(value: String, ratio: Float? = null) {
         displayValue = value
-        fraction = ratio?.coerceIn(0f, 1f)
+        contentDescription = value
+        val target = ratio?.takeIf(Float::isFinite)?.coerceIn(0f, 1f)
+        val old = drawnFraction
+        if (target != fraction) {
+            transition?.cancel()
+            transition = null
+            fraction = target
+            drawnFraction = target
+            if (old != null && target != null && isAttachedToWindow && isShown && context.operationMotionEnabled()) {
+                transition = ValueAnimator.ofFloat(old, target).apply {
+                    duration = 180L
+                    addUpdateListener {
+                        drawnFraction = it.animatedValue as Float
+                        invalidate()
+                    }
+                    start()
+                }
+            }
+        }
         invalidate()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) finishTransition()
+    }
+
+    override fun onDetachedFromWindow() {
+        finishTransition()
+        super.onDetachedFromWindow()
+    }
+
+    private fun finishTransition() {
+        transition?.cancel()
+        transition = null
+        drawnFraction = fraction
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -207,7 +248,7 @@ internal class R2MetricRing(context: Context) : View(context) {
         paint.strokeWidth = ui.dp(5).toFloat()
         paint.color = ui.color(R.color.lab_border)
         canvas.drawArc(circle, 135f, 270f, false, paint)
-        fraction?.let {
+        drawnFraction?.let {
             paint.shader = LinearGradient(
                 circle.left, circle.bottom, circle.right, circle.top,
                 ui.color(R.color.r2_secondary), accent, Shader.TileMode.CLAMP

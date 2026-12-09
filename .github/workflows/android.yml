@@ -30,7 +30,7 @@ jobs:
           echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
       - name: Build debug and unsigned release
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
+        run: ./gradlew --no-daemon -PnetevolveUiSnapshots :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
       - name: Check APK package, version and signature
         run: python3 scripts/check-r9-apk.py app/build/outputs/apk/debug/app-universal-debug.apk "$ANDROID_HOME/build-tools/35.0.0"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -38,3 +38,11 @@ jobs:
           name: ByeByeDPI-Lab-debug
           path: app/build/outputs/apk/debug/app-universal-debug.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: NetEvolve-host-ui-evidence
+          path: |
+            app/build/round2-snapshots/
+            app/build/test-results/testDebugUnitTest/TEST-*.xml
+          if-no-files-found: warn

@@ -12,12 +12,16 @@ import io.github.romanvht.byedpi.data.*
 import io.github.romanvht.byedpi.utility.createPauseNotification
 import io.github.romanvht.byedpi.utility.registerNotificationChannel
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 
 object ServiceManager {
+    internal enum class ConnectionPhase { IDLE, INITIALIZING, CONNECTED, STOPPING, FAILED }
+
     private const val TAG = "ServiceManager"
     private const val PAUSE_NOTIFICATION_ID = 3
     private val scope = CoroutineScope(
@@ -29,6 +33,8 @@ object ServiceManager {
     private val mutex = Mutex()
     private var application: Application? = null
     private var session: Session? = null
+    private val mutableConnectionPhase = MutableStateFlow(ConnectionPhase.IDLE)
+    internal val connectionPhase = mutableConnectionPhase.asStateFlow()
 
     private class Session(val mode: Mode, val engine: NativeEngine) {
         val configuration = CompletableDeferred<Configuration>()
@@ -161,6 +167,7 @@ object ServiceManager {
 
         val current = Session(mode, NativeEngine(app, mode))
         session = current
+        mutableConnectionPhase.value = ConnectionPhase.INITIALIZING
         configure(current, app)
         publish(mode, AppStatus.Running, STARTED_BROADCAST)
         (app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(PAUSE_NOTIFICATION_ID)
@@ -177,6 +184,7 @@ object ServiceManager {
     private suspend fun stopSession(current: Session, await: Boolean = true) {
         if (!current.stopping) {
             current.stopping = true
+            if (session === current) mutableConnectionPhase.value = ConnectionPhase.STOPPING
             current.started.complete(false)
             current.job?.cancel()
         }
@@ -207,6 +215,7 @@ object ServiceManager {
         }
         val current = Session(running.first, NativeEngine(app, running.first, running.second))
         session = current
+        mutableConnectionPhase.value = ConnectionPhase.INITIALIZING
         publish(current.mode, AppStatus.Running, STARTED_BROADCAST)
         monitor(current, launchService = false)
     }
@@ -239,6 +248,7 @@ object ServiceManager {
                     }
                 }
                 if (!current.stopping) {
+                    if (session === current) mutableConnectionPhase.value = ConnectionPhase.CONNECTED
                     publish(current.mode, AppStatus.Running, STARTED_BROADCAST)
                     current.started.complete(true)
                 }
@@ -258,6 +268,7 @@ object ServiceManager {
                         Log.e(TAG, "Could not confirm native process exit", e)
                         current.started.complete(false)
                         current.stopped.completeExceptionally(e)
+                        if (session === current) mutableConnectionPhase.value = ConnectionPhase.FAILED
                         publish(current.mode, AppStatus.Halted, FAILED_BROADCAST)
                         scope.launch {
                             current.engine.awaitStopped()
@@ -273,6 +284,7 @@ object ServiceManager {
         current.engine.onStopping = null
         if (session === current) {
             session = null
+            mutableConnectionPhase.value = if (failed) ConnectionPhase.FAILED else ConnectionPhase.IDLE
             publish(current.mode, AppStatus.Halted, if (failed) FAILED_BROADCAST else STOPPED_BROADCAST)
         }
         current.started.complete(false)

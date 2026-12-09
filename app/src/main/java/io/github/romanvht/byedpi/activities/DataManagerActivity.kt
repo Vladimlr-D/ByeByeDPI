@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.text.format.Formatter
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
@@ -16,6 +17,8 @@ import io.github.romanvht.byedpi.lab.ManagedStorage
 import io.github.romanvht.byedpi.lab.StorageGroup
 import io.github.romanvht.byedpi.lab.StorageSlice
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.InlineOperationFeedback
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -24,6 +27,8 @@ class DataManagerActivity : BaseActivity() {
     private val ui by lazy { R2Ui(this) }
     private val storage by lazy { ManagedStorage(this) }
     private lateinit var card: LinearLayout
+    private lateinit var feedback: InlineOperationFeedback
+    private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,6 +41,8 @@ class DataManagerActivity : BaseActivity() {
             setNavigationOnClickListener { finish() }
         }
         val panel = findViewById<LinearLayout>(R.id.lab_content)
+        feedback = InlineOperationFeedback(this)
+        ui.add(panel, feedback)
         card = ui.panel()
         ui.add(panel, card, 6)
         ui.add(panel, ui.actionRow(R.drawable.r2_database, getText(R.string.r3_data_analysis)) { update() }, 8)
@@ -44,44 +51,62 @@ class DataManagerActivity : BaseActivity() {
     }
 
     private fun update() {
-        lifecycleScope.launch {
-            val slices = withContext(Dispatchers.IO) { storage.sizes() }
-            val total = slices.sumOf(StorageSlice::bytes)
-            card.removeAllViews()
-            val header = ui.row()
-            header.addView(StorageDonut(this@DataManagerActivity, slices), LinearLayout.LayoutParams(ui.dp(106), ui.dp(106)))
-            header.addView(ui.column().apply {
-                ui.add(this, ui.label(Formatter.formatFileSize(this@DataManagerActivity, total), 22, bold = true))
-                ui.add(this, ui.label(getText(R.string.r3_data_total), 12, R.color.lab_muted), 4)
-            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(14) })
-            ui.add(card, header)
-            for (slice in slices) {
-                val row = ui.row()
-                row.addView(ui.label(getText(names.getValue(slice.group)), 13, colors.getValue(slice.group)),
-                    LinearLayout.LayoutParams(0, -2, 1f))
-                row.addView(ui.label(Formatter.formatFileSize(this@DataManagerActivity, slice.bytes), 13))
-                ui.add(card, row, 8)
-            }
+        work(R.string.r3_data_analysis) { showSizes() }
+    }
+
+    private suspend fun showSizes() {
+        val slices = withContext(Dispatchers.IO) { storage.sizes() }
+        val total = slices.sumOf(StorageSlice::bytes)
+        card.removeAllViews()
+        val header = ui.row()
+        header.addView(StorageDonut(this@DataManagerActivity, slices), LinearLayout.LayoutParams(ui.dp(106), ui.dp(106)))
+        header.addView(ui.column().apply {
+            ui.add(this, ui.label(Formatter.formatFileSize(this@DataManagerActivity, total), 22, bold = true))
+            ui.add(this, ui.label(getText(R.string.r3_data_total), 12, R.color.lab_muted), 4)
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ui.dp(14) })
+        ui.add(card, header)
+        for (slice in slices) {
+            val row = ui.row()
+            row.addView(ui.label(getText(names.getValue(slice.group)), 13, colors.getValue(slice.group)),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(ui.label(Formatter.formatFileSize(this@DataManagerActivity, slice.bytes), 13))
+            ui.add(card, row, 8)
         }
     }
 
     private fun confirmCleanup() {
-        lifecycleScope.launch {
+        work(R.string.r3_data_cleanup) {
             val forecast = withContext(Dispatchers.IO) { storage.previewExpiredCache(System.currentTimeMillis()) }
             val bytes = Formatter.formatFileSize(this@DataManagerActivity, forecast.sumOf { it.size })
             val builder = AlertDialog.Builder(this@DataManagerActivity).setTitle(R.string.r3_data_cleanup)
                 .setMessage(getString(R.string.r3_data_candidates, forecast.size, bytes))
                 .setNegativeButton(android.R.string.cancel, null)
             if (forecast.isNotEmpty()) builder.setPositiveButton(android.R.string.ok) { _, _ ->
-                lifecycleScope.launch {
+                work(R.string.r3_data_cleanup) {
                     val result = withContext(Dispatchers.IO) { storage.cleanExpiredCache(forecast, System.currentTimeMillis()) }
                     AlertDialog.Builder(this@DataManagerActivity).setMessage(getString(R.string.r3_data_result, result.removed,
                         Formatter.formatFileSize(this@DataManagerActivity, result.bytes)))
                         .setPositiveButton(android.R.string.ok, null).show()
-                    update()
+                    showSizes()
                 }
             }
             builder.show()
+        }
+    }
+
+    private fun work(phase: Int, block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        lifecycleScope.launch {
+            try {
+                feedback.during(phase, block)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(this@DataManagerActivity, R.string.r10_feedback_storage_error, Toast.LENGTH_SHORT).show()
+            } finally {
+                busy = false
+            }
         }
     }
 

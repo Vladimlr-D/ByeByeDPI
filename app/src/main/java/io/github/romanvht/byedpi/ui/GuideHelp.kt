@@ -20,36 +20,41 @@ internal fun guideHelp(activity: FragmentActivity, articleId: String): MaterialB
         minimumWidth = ui.dp(48)
         minHeight = ui.dp(48)
         ui.styleR3Button(this, primary = false)
-        setOnClickListener {
-            activity.lifecycleScope.launch {
-                val article = withContext(Dispatchers.IO) {
-                    runCatching { GuideCatalog.load(activity).find(articleId) }.getOrNull()
-                } ?: return@launch
-                if (activity.isFinishing) return@launch
-                val text = article.text(GuideCatalog.russian(activity))
-                if (activity.resources.configuration.screenWidthDp >= 600) {
-                    AlertDialog.Builder(activity).setTitle(text.title).setMessage(text.summary)
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(R.string.r4_guide_full) { _, _ ->
-                            activity.startActivity(GuideActivity.intent(activity, articleId))
-                        }.show()
-                } else {
-                    val dialog = BottomSheetDialog(activity)
-                    val body = ui.panel(padding = 18)
-                    ui.add(body, ui.label(text.title, 18, bold = true))
-                    ui.add(body, ui.label(text.summary, 14), 8)
-                    ui.add(body, MaterialButton(activity).apply {
-                        ui.styleR3Button(this, primary = true)
-                        setText(R.string.r4_guide_full)
-                        setOnClickListener {
-                            dialog.dismiss()
-                            activity.startActivity(GuideActivity.intent(activity, articleId))
-                        }
-                    }, 10)
-                    dialog.setContentView(body)
-                    dialog.show()
+        setOnClickListener { showGuideHelp(activity, articleId) }
+    }
+}
+
+internal fun showGuideHelp(activity: FragmentActivity, articleId: String, introduction: CharSequence? = null,
+    isCurrent: () -> Boolean = { true }) {
+    val ui = R2Ui(activity)
+    activity.lifecycleScope.launch {
+        val article = withContext(Dispatchers.IO) {
+            runCatching { GuideCatalog.load(activity).find(articleId) }.getOrNull()
+        } ?: return@launch
+        if (activity.isFinishing || activity.isDestroyed || !isCurrent()) return@launch
+        val text = article.text(GuideCatalog.russian(activity))
+        val summary = listOfNotNull(introduction, text.summary).joinToString("\n\n")
+        if (activity.resources.configuration.screenWidthDp >= 600) {
+            AlertDialog.Builder(activity).setTitle(text.title).setMessage(summary)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.r4_guide_full) { _, _ ->
+                    activity.startActivity(GuideActivity.intent(activity, articleId))
+                }.show()
+        } else {
+            val dialog = BottomSheetDialog(activity)
+            val body = ui.panel(padding = 18)
+            ui.add(body, ui.label(text.title, 18, bold = true))
+            ui.add(body, ui.label(summary, 14), 8)
+            ui.add(body, MaterialButton(activity).apply {
+                ui.styleR3Button(this, primary = true)
+                setText(R.string.r4_guide_full)
+                setOnClickListener {
+                    dialog.dismiss()
+                    activity.startActivity(GuideActivity.intent(activity, articleId))
                 }
-            }
+            }, 10)
+            dialog.setContentView(body)
+            dialog.show()
         }
     }
 }

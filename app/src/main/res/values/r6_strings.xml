@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="r10_feedback_memory">Обработка интеллектуальной памяти</string>
+    <string name="r10_feedback_diagnostics">Обработка диагностических данных</string>
+    <string name="r10_feedback_storage_error">Не удалось обработать данные хранилища</string>
+    <string name="r10_feedback_benchmark_data">Обработка данных бенчмарка</string>
+    <string name="r10_connection_starting">Подключение</string>
+    <string name="r10_connection_stopping">Отключение</string>
+    <string name="r10_connection_failed">Ошибка подключения</string>
+    <string name="r10_feedback_workers_busy">Заняты %1$d из %2$d</string>
+    <string name="r10_feedback_workers_idle">Готовы %1$d · ожидают задач</string>
+    <string name="r10_benchmark_hide_scenario">Скрыть панель сценария</string>
+    <string name="r10_benchmark_show_scenario">Показать панель сценария</string>
     <string name="r6_benchmark">Бенчмарк приложения</string>
     <string name="r6_entry_subtitle">Сценарии, проверки и диагностические отчёты</string>
     <string name="r6_build">Сборка %1$d · %2$s · Android API %3$d</string>
@@ -78,4 +89,40 @@
     <string name="r6_yes">Да</string>
     <string name="r6_no">Нет</string>
     <string name="r6_adaptive_report">Если шаг завершится с ошибкой или блокировкой, профиль может добавить одну проверку ZIP из выбранного плана. Исходный результат сохранится.</string>
+    <string name="r10_benchmark_scoring">Проверка расчёта оценки</string>
+    <string name="r10_benchmark_evidence_gate">Допуск измерений Evidence Gate</string>
+    <string name="r10_benchmark_paired_scoring">Парное сравнение стратегий</string>
+    <string name="r10_benchmark_evolution_contract">Контракт эволюции · %1$s</string>
+    <string name="r10_benchmark_evolution_execution">Сравнительный поиск · %1$s</string>
+    <string name="r10_benchmark_whitelist">Классификация белых списков</string>
+    <string name="r10_benchmark_isolation">Изоляция данных бенчмарка</string>
+    <string name="r10_benchmark_report">Целостность отчёта</string>
+    <string name="r10_benchmark_crash_capsule">Запись аварийной капсулы</string>
+    <string name="r10_benchmark_checkpoint">Восстановление контрольной точки</string>
+    <string name="r10_benchmark_journal">Восстановление журнала</string>
+    <string name="r10_benchmark_memory">Откат изменений памяти</string>
+    <string name="r10_benchmark_paired_memory">Парные наблюдения памяти</string>
+    <string name="r10_benchmark_dns">Статистика DNS</string>
+    <string name="r10_benchmark_parser">Синтаксис команд ядра</string>
+    <string name="r10_benchmark_recovery">Восстановление ядра</string>
+    <string name="r10_benchmark_listener">Локальный сетевой слушатель</string>
+    <string name="r10_benchmark_worker_isolation">Изоляция исполнителей</string>
+    <string name="r10_benchmark_manual_worker_isolation">Изоляция в ручном режиме</string>
+    <string name="r10_benchmark_route">Проверка сетевого маршрута</string>
+    <string name="r10_benchmark_monitor">Сбор сетевых показателей</string>
+    <string name="r10_benchmark_morphe">Наблюдение в Morphe</string>
+    <string name="r10_benchmark_doq">DNS через QUIC</string>
+    <string name="r10_benchmark_version">версии алгоритма</string>
+    <string name="r10_benchmark_learned">влияние обученной памяти</string>
+    <string name="r10_benchmark_cross_network">перенос между сетями</string>
+    <string name="r10_benchmark_ablation">вклад механизма</string>
+    <string name="r10_benchmark_none">Нет доказательств</string>
+    <string name="r10_benchmark_level">Доказательства · %1$s</string>
+    <string name="r10_benchmark_fixture_label">Контролируемый сценарий</string>
+    <string name="r10_benchmark_integration_label">Интеграционное испытание</string>
+    <string name="r10_benchmark_live_label">Измерения в сети</string>
+    <string name="r10_benchmark_manual_label">Ручное наблюдение</string>
+    <string name="r10_benchmark_developer_label">Инженерная проверка</string>
+    <string name="r10_benchmark_unknown">Неизвестная проверка</string>
+    <string name="r10_benchmark_worker_count">%1$s · %2$s</string>
 </resources>

@@ -1,0 +1,73 @@
+package io.github.romanvht.byedpi.ui
+
+import android.content.Context
+import io.github.romanvht.byedpi.R
+import io.github.romanvht.byedpi.benchmark.BenchmarkCapability
+import io.github.romanvht.byedpi.benchmark.BenchmarkResult
+import io.github.romanvht.byedpi.benchmark.BenchmarkStep
+import io.github.romanvht.byedpi.benchmark.EvidenceLevel
+import io.github.romanvht.byedpi.benchmark.EvolutionComparisonMode
+
+internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step?.action): String {
+    val capability = BenchmarkCapability.entries.firstOrNull { it.id == action }
+    val label = when (capability) {
+        BenchmarkCapability.SCORING -> R.string.r10_benchmark_scoring
+        BenchmarkCapability.EVIDENCE_GATE -> R.string.r10_benchmark_evidence_gate
+        BenchmarkCapability.PAIRED_SCORING -> R.string.r10_benchmark_paired_scoring
+        BenchmarkCapability.EVOLUTION_CONTRACT -> R.string.r10_benchmark_evolution_contract
+        BenchmarkCapability.EVOLUTION_EXECUTION -> R.string.r10_benchmark_evolution_execution
+        BenchmarkCapability.WHITELIST -> R.string.r10_benchmark_whitelist
+        BenchmarkCapability.ISOLATION -> R.string.r10_benchmark_isolation
+        BenchmarkCapability.REPORT -> R.string.r10_benchmark_report
+        BenchmarkCapability.CRASH_CAPSULE -> R.string.r10_benchmark_crash_capsule
+        BenchmarkCapability.CHECKPOINT -> R.string.r10_benchmark_checkpoint
+        BenchmarkCapability.JOURNAL -> R.string.r10_benchmark_journal
+        BenchmarkCapability.MEMORY -> R.string.r10_benchmark_memory
+        BenchmarkCapability.PAIRED_MEMORY -> R.string.r10_benchmark_paired_memory
+        BenchmarkCapability.DNS -> R.string.r10_benchmark_dns
+        BenchmarkCapability.PARSER -> R.string.r10_benchmark_parser
+        BenchmarkCapability.RECOVERY -> R.string.r10_benchmark_recovery
+        BenchmarkCapability.LISTENER -> R.string.r10_benchmark_listener
+        BenchmarkCapability.WORKER_ISOLATION -> R.string.r10_benchmark_worker_isolation
+        BenchmarkCapability.MANUAL_WORKER_ISOLATION -> R.string.r10_benchmark_manual_worker_isolation
+        BenchmarkCapability.ROUTE -> R.string.r10_benchmark_route
+        BenchmarkCapability.MONITOR -> R.string.r10_benchmark_monitor
+        BenchmarkCapability.MORPHE -> R.string.r10_benchmark_morphe
+        BenchmarkCapability.DOQ -> R.string.r10_benchmark_doq
+        null -> R.string.r10_benchmark_unknown
+    }
+    return when (capability) {
+        BenchmarkCapability.EVOLUTION_CONTRACT, BenchmarkCapability.EVOLUTION_EXECUTION -> {
+            val mode = step?.params?.get("mode")?.takeIf { it.isJsonPrimitive }?.asString
+            val variant = when (EvolutionComparisonMode.entries.find { it.name == mode }) {
+                EvolutionComparisonMode.VERSION -> R.string.r10_benchmark_version
+                EvolutionComparisonMode.LEARNED -> R.string.r10_benchmark_learned
+                EvolutionComparisonMode.CROSS_NETWORK -> R.string.r10_benchmark_cross_network
+                EvolutionComparisonMode.ABLATION -> R.string.r10_benchmark_ablation
+                null -> R.string.r10_benchmark_unknown
+            }
+            getString(label, getString(variant))
+        }
+        BenchmarkCapability.WORKER_ISOLATION, BenchmarkCapability.MANUAL_WORKER_ISOLATION -> {
+            val level = step?.params?.get("levelId")?.takeIf { it.isJsonPrimitive }?.asString
+            level?.let { getString(R.string.r10_benchmark_worker_count, getString(label), it) } ?: getString(label)
+        }
+        else -> getString(label)
+    }
+}
+
+internal fun Context.benchmarkEvidence(result: BenchmarkResult): String {
+    val levels = result.assertions.orEmpty().mapNotNull { it.level }.distinct()
+    if (levels.isEmpty()) return getString(R.string.r10_benchmark_none)
+    val names = levels.joinToString(" / ") { level ->
+        val label = when (level) {
+            EvidenceLevel.FIXTURE -> R.string.r10_benchmark_fixture_label
+            EvidenceLevel.INTEGRATION -> R.string.r10_benchmark_integration_label
+            EvidenceLevel.LIVE -> R.string.r10_benchmark_live_label
+            EvidenceLevel.MANUAL -> R.string.r10_benchmark_manual_label
+            EvidenceLevel.DEVELOPER -> R.string.r10_benchmark_developer_label
+        }
+        "${getString(label)} (${level.name})"
+    }
+    return getString(R.string.r10_benchmark_level, names)
+}

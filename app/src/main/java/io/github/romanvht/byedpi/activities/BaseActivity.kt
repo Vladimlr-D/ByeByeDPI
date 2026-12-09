@@ -1,6 +1,7 @@
 package io.github.romanvht.byedpi.activities
 
 import android.os.Bundle
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.appbar.MaterialToolbar
 import io.github.romanvht.byedpi.R
@@ -28,6 +29,19 @@ abstract class BaseActivity : AppCompatActivity() {
     protected fun setupToolbar() {
         val toolbar: MaterialToolbar = findViewById(R.id.toolbar)
         setSupportActionBar(toolbar)
+    }
+
+    protected fun showThemeChooser() {
+        val values = listOf("system", "light", "dark")
+        val labels = listOf(R.string.r5_theme_system, R.string.r5_theme_light, R.string.r5_theme_dark)
+        AlertDialog.Builder(this).setTitle(R.string.theme_settings)
+            .setSingleChoiceItems(labels.map(::getText).toTypedArray(), values.indexOf(SettingsUtils.migrateTheme(this))) { dialog, index ->
+                val selected = values[index]
+                getPreferences().edit().putString("app_theme", selected).apply()
+                dialog.dismiss()
+                SettingsUtils.setTheme(selected)
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
 }

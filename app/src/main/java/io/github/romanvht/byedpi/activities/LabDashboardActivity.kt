@@ -58,6 +58,7 @@ import io.github.romanvht.byedpi.lab.ResearchPhase
 import io.github.romanvht.byedpi.lab.ResearchStatus
 import io.github.romanvht.byedpi.services.NativeEngine
 import io.github.romanvht.byedpi.services.ServiceManager
+import io.github.romanvht.byedpi.services.ServiceManager.ConnectionPhase
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.services.appStatus
 import io.github.romanvht.byedpi.services.appStatusState
@@ -65,8 +66,8 @@ import io.github.romanvht.byedpi.ui.R2MetricRing
 import io.github.romanvht.byedpi.ui.R2PowerBackdrop
 import io.github.romanvht.byedpi.ui.R2TrendView
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.renderOperationProgress
 import io.github.romanvht.byedpi.utility.HistoryUtils
-import io.github.romanvht.byedpi.utility.SettingsUtils
 import io.github.romanvht.byedpi.utility.DiagnosticExport
 import java.io.OutputStream
 import io.github.romanvht.byedpi.utility.ClipboardUtils
@@ -91,6 +92,7 @@ class LabDashboardActivity : BaseActivity() {
     private var powerLabel: TextView? = null
     private var powerButton: View? = null
     private var powerBackdrop: R2PowerBackdrop? = null
+    private var connectionProgress: LinearProgressIndicator? = null
     private var transport: TextView? = null
     private var repeatabilityMetric: R2MetricRing? = null
     private var monitoringLine: TextView? = null
@@ -143,7 +145,7 @@ class LabDashboardActivity : BaseActivity() {
             setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         }
         toolbar.setOnMenuItemClickListener { item ->
-            if (item.itemId == android.R.id.button2) showDnsTheme() else openSettings()
+            if (item.itemId == android.R.id.button2) showThemeChooser() else openSettings()
             true
         }
         navigation.setOnItemSelectedListener { item ->
@@ -179,6 +181,7 @@ class LabDashboardActivity : BaseActivity() {
                     }
                 }
                 launch { appStatusState.collect { renderConnection(); renderMetrics(TestService.state.value) } }
+                launch { ServiceManager.connectionPhase.collect { renderConnection() } }
                 launch {
                     val monitor = ConnectionMonitorStore(this@LabDashboardActivity)
                     while (isActive) {
@@ -234,6 +237,7 @@ class LabDashboardActivity : BaseActivity() {
         powerLabel = null
         powerButton = null
         powerBackdrop = null
+        connectionProgress = null
         transport = null
         repeatabilityMetric = null
         monitoringLine = null
@@ -259,6 +263,7 @@ class LabDashboardActivity : BaseActivity() {
         }
         toolbar.menu.findItem(android.R.id.button1)?.isVisible = !isDns
         toolbar.menu.findItem(android.R.id.button2)?.isVisible = isDns
+        toolbar.menu.setGroupVisible(R.id.dns_workspace_actions, isDns)
         toolbar.setTitle(when (section) {
             R.id.ne_dns_tab -> R.string.lab_dns
             R.id.ne_allowlist_tab -> R.string.ne_allowlist
@@ -277,19 +282,6 @@ class LabDashboardActivity : BaseActivity() {
         renderMetrics(TestService.state.value)
     }
 
-    private fun showDnsTheme() {
-        val values = listOf("system", "light", "dark")
-        val labels = listOf(R.string.r5_theme_system, R.string.r5_theme_light, R.string.r5_theme_dark)
-        AlertDialog.Builder(this).setTitle(R.string.theme_settings)
-            .setSingleChoiceItems(labels.map(::getText).toTypedArray(), values.indexOf(SettingsUtils.migrateTheme(this))) { dialog, index ->
-                val selected = values[index]
-                getPreferences().edit().putString("app_theme", selected).apply()
-                dialog.dismiss()
-                SettingsUtils.setTheme(selected)
-            }
-            .setNegativeButton(android.R.string.cancel, null).show()
-    }
-
     private fun showDns() {
         if (supportFragmentManager.findFragmentByTag(DNS_FRAGMENT) == null) {
             supportFragmentManager.beginTransaction()
@@ -303,9 +295,16 @@ class LabDashboardActivity : BaseActivity() {
         val folders = ui.column()
         val network = ui.row()
         transport = chip(network, R.drawable.ic_network, "")
-        connection = chip(network, R.drawable.ic_vpn_key, "")
+        connection = chip(network, R.drawable.ic_vpn_key, "").apply {
+            maxLines = 2
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
         ui.add(hero, network)
         ui.add(hero, powerControl(), 2)
+        connectionProgress = LinearProgressIndicator(this).also { indicator ->
+            indicator.isVisible = false
+            ui.add(hero, indicator, 2)
+        }
 
         val prefs = getPreferences()
         val history = HistoryUtils(this)
@@ -815,13 +814,27 @@ class LabDashboardActivity : BaseActivity() {
 
     private fun renderConnection() {
         val (status, mode) = appStatus
-        val running = status == AppStatus.Running
-        val label = if (running) R.string.r2_disconnect else R.string.r2_start
+        val phase = ServiceManager.connectionPhase.value
+        val running = phase == ConnectionPhase.CONNECTED
+        val initializing = phase == ConnectionPhase.INITIALIZING
+        val stopping = phase == ConnectionPhase.STOPPING
+        val label = if (running || initializing || stopping) R.string.r2_disconnect else R.string.r2_start
         powerLabel?.setText(label)
         powerButton?.contentDescription = getText(label)
+        powerButton?.isEnabled = !stopping
         powerBackdrop?.active = running
-        connection?.setText(connectionLabel(status, mode))
-        connection?.setTextColor(ui.color(if (running) R.color.lab_success else R.color.lab_text))
+        connectionProgress?.renderOperationProgress(initializing || stopping, 0, null)
+        connection?.setText(when (phase) {
+            ConnectionPhase.INITIALIZING -> R.string.r10_connection_starting
+            ConnectionPhase.STOPPING -> R.string.r10_connection_stopping
+            ConnectionPhase.FAILED -> R.string.r10_connection_failed
+            ConnectionPhase.IDLE, ConnectionPhase.CONNECTED -> connectionLabel(status, mode)
+        })
+        connection?.setTextColor(ui.color(when (phase) {
+            ConnectionPhase.CONNECTED -> R.color.lab_success
+            ConnectionPhase.FAILED -> R.color.r2_danger
+            else -> R.color.lab_text
+        }))
         transport?.setText(activeTransport(networkManager))
     }
 
