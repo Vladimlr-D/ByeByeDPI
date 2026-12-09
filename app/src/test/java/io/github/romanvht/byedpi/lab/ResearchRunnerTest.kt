@@ -54,6 +54,35 @@ class ResearchRunnerTest {
         assertEquals(1, saved.last().measurements.size)
     }
 
+    @Test fun repeatedLocalConnectTimeoutDoesNotStopOtherSearchWorkOrEnterScoring() = runBlocking {
+        for (workers in listOf(1, 2)) {
+            val attempts = mutableMapOf<Pair<ResearchPhase, String>, Int>()
+            var affectedCandidate: String? = null
+            var recoveries = 0
+            val initial = report().copy(plan = plan.copy(maxProbes = 40,
+                resources = plan.resources + ResearchResource("https://other.invalid/", "web")))
+            val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+                if (phase == ResearchPhase.SCREENING && affectedCandidate == null) affectedCandidate = candidate.args.original
+                val key = phase to candidate.args.original
+                attempts[key] = attempts.getOrDefault(key, 0) + 1
+                if (phase == ResearchPhase.CONTROL || phase == ResearchPhase.SCREENING && candidate.args.original == affectedCandidate) {
+                    throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.SOCKS_CONNECT,
+                        "SOCKS_BATCH", 2, 1, 2, true, isolatedConnectTimeout = true))
+                }
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                    resources.map { ResearchProbe(it.url, it.category, 3, true) }, "fixture", 321)
+            }, save = {}, runRouteControl = true, recoverTransport = { recoveries++ })
+            val result = runner.run(initial, screeningWorkers = workers)
+            assertEquals(ResearchOutcome.TARGET, result.outcome)
+            assertEquals(2, attempts.getValue(ResearchPhase.CONTROL to ""))
+            assertEquals(2, attempts.getValue(ResearchPhase.SCREENING to checkNotNull(affectedCandidate)))
+            assertEquals(2, recoveries)
+            assertTrue(result.measurements.none { it.phase == ResearchPhase.CONTROL || it.command == affectedCandidate })
+            assertEquals(result.probesUsed + 8, result.reservedProbes)
+            assertEquals("SOCKS_BATCH", result.lastTransportIssue?.reason)
+        }
+    }
+
     @Test fun unattestedHttpSuccessIsDiagnosticOnlyInAutomaticAndManualRuns() = runBlocking {
         fun id() = java.util.UUID.randomUUID().toString()
         val origin = ResearchMeasurementOrigin(1836, "abcdef0", id())

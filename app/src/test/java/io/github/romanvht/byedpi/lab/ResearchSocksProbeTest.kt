@@ -169,6 +169,64 @@ class ResearchSocksProbeTest {
         assertEquals(mapOf(4 to 11), mixed.replyCodes)
     }
 
+    @Test fun aTimedOutConnectOnAnIndependentlyBoundMixedSeriesStaysDiagnosticOnly() = runBlocking {
+        val profile = ResearchProfile.quick.copy(timeoutSeconds = 1)
+        val stalled = ResearchResource("http://stalled.fixture.test/", "core")
+        val working = ResearchResource("http://working.fixture.test/", "core")
+        val consumed = java.util.concurrent.CompletableFuture<Unit>()
+        val timeout = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
+            server.soTimeout = 4000
+            thread(isDaemon = true) {
+                try {
+                    server.accept().use { socket ->
+                        socket.soTimeout = 4000
+                        val input = DataInputStream(socket.getInputStream())
+                        check(ByteArray(3).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0)))
+                        socket.getOutputStream().write(byteArrayOf(5, 0))
+                        check(ByteArray(4).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0, 3)))
+                        val length = input.readUnsignedByte()
+                        input.readFully(ByteArray(length + 2))
+                        check(input.read() == -1)
+                    }
+                    consumed.complete(Unit)
+                } catch (issue: Throwable) {
+                    consumed.completeExceptionally(issue)
+                }
+            }
+            ResearchProbeClient(server.localPort) { System.nanoTime() / 1_000_000L }.measure(listOf(stalled), profile).single()
+        }
+        consumed.get(5, TimeUnit.SECONDS)
+        assertEquals(ResearchPathStage.SOCKS_CONNECT, timeout.pathStage)
+        assertEquals(ProbeFailure.SOCKS, timeout.failure)
+        assertNull(timeout.socksReplyCode)
+        val success = exchange("core", "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nbody")
+            .copy(url = working.url, plannedOrdinal = 2, deadlineMs = 1000)
+        fun id() = java.util.UUID.randomUUID().toString()
+        val task = ResearchWorkerTask(id(), id(), id(), id())
+        val origin = ResearchMeasurementOrigin(1840, "a".repeat(40), id())
+        val targets = listOf(stalled, working)
+        val plan = ResearchPlan(false, "", 42, targets, emptyList(), profile, 90, 60, 200,
+            "fixture", 22L, emptyList(), emptyMap(), "fixture.test")
+        val report = ResearchReport(task.runId, 0, plan, controlMode = ResearchControlMode.STANDARD)
+        val trail = ResearchStandardControlTrail(ResearchControlEndpoint.ANDROID.contractSha256, 12, 14,
+            ResearchStandardObservation(id(), 10, null), ResearchStandardObservation(id(), 11, 0),
+            ResearchStandardObservation(id(), 15, null), ResearchStandardObservation(id(), 16, 0))
+        val raw = ResearchMeasurement("configuration", null, 0, ResearchPhase.CONTROL, profile,
+            listOf(timeout, success), "fixture", 321, targets, ADAPTIVE_SCORING_VERSION, task, origin)
+        val bound = raw.copy(routeReceipt = ResearchRouteReceipt(task, origin, 22L, id(), raw.appliedStrategyHash(), standard = trail))
+        assertTrue(bound.batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
+        assertEquals(List(2) { EvidenceOutcome.INVALID }, bound.evidenceOutcomes(report))
+        assertNull(report.assessment(bound).networkRating)
+        assertFalse(raw.batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
+        assertFalse(bound.copy(probes = listOf(timeout, success.copy(plannedOrdinal = 1)))
+            .batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
+        assertFalse(bound.copy(probes = listOf(timeout.copy(pathStage = ResearchPathStage.SOCKS_GREETING), success))
+            .batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
+        assertFalse(bound.copy(probes = listOf(timeout, timeout.copy(url = working.url, plannedOrdinal = 2)))
+            .batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
+        assertFalse(bound.copy(engine = "stale").batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
+    }
+
     private suspend fun exchange(kind: String, response: String, expected: ResearchControlResponse? = null): ResearchProbe {
         val transcript = java.util.concurrent.CompletableFuture<Pair<String, String>>()
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->

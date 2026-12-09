@@ -42,7 +42,7 @@ internal fun ResearchMeasurement.appliedStrategyHash(): String = appliedStrategy
 internal fun appliedStrategyHash(command: String, engine: String): String =
     knowledgeDigest("${command.length}:$command${engine.length}:$engine")
 
-internal fun ResearchMeasurement.routeEvidence(report: ResearchReport): ResearchRouteReceipt? = routeReceipt?.takeIf { receipt ->
+private fun ResearchMeasurement.boundRouteReceipt(report: ResearchReport): ResearchRouteReceipt? = routeReceipt?.takeIf { receipt ->
     val task: ResearchWorkerTask? = receipt.task
     val source: ResearchMeasurementOrigin? = receipt.origin
     val commit: String? = source?.commit
@@ -51,8 +51,27 @@ internal fun ResearchMeasurement.routeEvidence(report: ResearchReport): Research
         receipt.networkHandle == report.plan.networkHandle && receipt.networkHandle != 0L && activePid > 0 &&
         source.buildCode > 0 && commit?.matches(Regex("[a-f0-9]{7,40}")) == true &&
         listOf(source.contextId, receipt.evidenceId, task.taskId, task.attemptId, task.workerInstanceId).all(::isResearchUuid) &&
-        receipt.controlScope()?.let { scope -> report.controlMode == null || report.controlMode == scope.mode } == true &&
-        probes.all { it.plannedOrdinal != null && it.socksReplyCode != null }
+        receipt.controlScope()?.let { scope -> report.controlMode == null || report.controlMode == scope.mode } == true
+}
+
+internal fun ResearchMeasurement.routeEvidence(report: ResearchReport): ResearchRouteReceipt? =
+    boundRouteReceipt(report)?.takeIf { probes.all { it.plannedOrdinal != null && it.socksReplyCode != null } }
+
+/** Localizes a rejected attempt. Its samples remain unavailable to scoring and learning. */
+internal fun ResearchMeasurement.batchTransportIssue(report: ResearchReport, resources: List<ResearchResource>): ResearchTransportIssue? {
+    val issue = transportIssue(probes, resources.size * profile.repeats) ?: return null
+    val repliesTimedOut = issue.stage == ResearchPathStage.SOCKS_CONNECT && probes.all { probe ->
+        when (probe.failure) {
+            ProbeFailure.SOCKS -> !probe.success && probe.pathStage == ResearchPathStage.SOCKS_CONNECT && probe.socksReplyCode == null &&
+                probe.transportDetail in setOf("PROBE_DEADLINE", "SOCKET_TIMEOUT")
+            ProbeFailure.IO -> false
+            else -> probe.socksReplyCode?.let { it in 0..8 } == true && (!probe.success || probe.failure == null)
+        } && probe.elapsedMs >= 0 && probe.plannedOrdinal != null
+    }
+    val knownAttempt = issue.retryable && profile.repeats > 0 && resources.toSet().size == resources.size &&
+        repliesTimedOut && boundRouteReceipt(report) != null &&
+        hasCompleteTrialIdentity(probes.groupBy { ResearchResource(it.url, it.category) }.values, resources)
+    return issue.copy(isolatedConnectTimeout = knownAttempt)
 }
 
 internal fun ResearchMeasurement.attestedExternalRoute(report: ResearchReport): ResearchRouteReceipt? =

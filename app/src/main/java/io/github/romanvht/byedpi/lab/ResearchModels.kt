@@ -15,6 +15,7 @@ internal data class ResearchTransportIssue(
     val retryable: Boolean,
     val stageCounts: Map<String, Int> = emptyMap(),
     val replyCodes: Map<Int, Int> = emptyMap(),
+    val isolatedConnectTimeout: Boolean = false,
 ) {
     val technicalMessage get() =
         if (reason == "SOCKS_BATCH") "Isolated worker SOCKS protocol failures: $invalid/$completed probes" else reason

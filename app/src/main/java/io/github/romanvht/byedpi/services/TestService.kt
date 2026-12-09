@@ -450,7 +450,7 @@ class TestService : Service() {
                 },
                 recoverTransport = { fault ->
                     if (!stoppedCleanly) throw ResearchBatchFault(fault.copy(stage = ResearchPathStage.CLEANUP,
-                        reason = "WORKER_STOP_UNVERIFIED", retryable = false))
+                        reason = "WORKER_STOP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false))
                     mutableResearch.value = research.value.copy(recovering = true)
                     localControlAt = null
                     recordDiagnostic(DiagnosticKind.RECOVERY, DiagnosticCategory.ENGINE,
@@ -675,12 +675,11 @@ class TestService : Service() {
                                 }
                             }
                             if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
-                            val fault = transportIssue(probes, planned)
-                            if (fault != null) throw ResearchBatchFault(fault)
                             val measurement = ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
                                 probes, engine, applied.processId, expectedResources = resources,
                                 scoringVersion = ADAPTIVE_SCORING_VERSION, workerTask = workerTask, origin = measurementOrigin,
                                 routeReceipt = receipt, observedAtMs = System.currentTimeMillis())
+                            measurement.batchTransportIssue(configured, resources)?.let { throw ResearchBatchFault(it) }
                             val evidence = measurement.evidenceOutcomes(configured)
                             if (EvidenceOutcome.INVALID in evidence || evidence.isEmpty()) {
                                 val reason = if (measurement.routeEvidence(configured) == null) "EXTERNAL_ROUTE_UNATTESTED"
@@ -704,16 +703,23 @@ class TestService : Service() {
                     } catch (fault: ResearchBatchFault) {
                         cleanupFailed = fault.suppressed.any { it is NativeWorkerUnavailable && it.code == "WORKER_CLEANUP_UNVERIFIED" }
                         if (cleanupFailed) stoppedCleanly = false
-                        if (fault.issue.retryable && !retry && !cleanupFailed) pendingRetries.add(task)
-                        latestIssue = fault.issue
-                        val stats = fault.issue
+                        val stats = if (cleanupFailed) fault.issue.copy(stage = ResearchPathStage.CLEANUP,
+                            reason = "WORKER_CLEANUP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false)
+                        else fault.issue
+                        if (stats.retryable && !retry) pendingRetries.add(task)
+                        latestIssue = stats
                         val (records, omitted) = probeEvidence()
                         recordDiagnostic(DiagnosticKind.TERMINAL, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                             stage = stats.stage.name, reason = stats.reason, planned = stats.planned, completed = stats.completed,
                             invalid = stats.completed, stageCounts = stats.stageCounts, replyCodes = stats.replyCodes,
                             httpCodes = observedProbes.mapNotNull(ResearchProbe::statusCode).groupingBy { it }.eachCount(),
                             probes = records, omittedProbeRecords = omitted,
-                            decision = if (stats.retryable && !retry) "STOP_WORKER_BEFORE_RETRY" else "STOP_RESEARCH"))
+                            decision = when {
+                                stats.retryable && !retry -> "STOP_WORKER_BEFORE_RETRY"
+                                stats.isolatedConnectTimeout -> "BATCH_EXCLUDED_AFTER_RETRY"
+                                else -> "STOP_RESEARCH"
+                            }))
+                        if (cleanupFailed) throw ResearchBatchFault(stats).also { it.addSuppressed(fault) }
                         throw fault
                     } catch (error: Exception) {
                         cleanupFailed = (error is NativeWorkerUnavailable && error.code == "WORKER_CLEANUP_UNVERIFIED") ||

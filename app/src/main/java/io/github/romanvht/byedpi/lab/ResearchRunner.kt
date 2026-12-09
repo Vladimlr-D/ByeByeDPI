@@ -131,10 +131,20 @@ internal class ResearchRunner(
                            resources: List<ResearchResource> = plan.resources): ResearchMeasurement =
             cachedResult(candidate, profile, phase, generation, resources) ?: record(candidate, profile, phase, generation, resources)
 
+        suspend fun withoutRejectedLocalBatch(measurement: suspend () -> ResearchMeasurement): ResearchMeasurement? =
+            try {
+                measurement()
+            } catch (fault: ResearchBatchFault) {
+                if (!fault.issue.isolatedConnectTimeout || recoverTransport == null) throw fault
+                null
+            }
+
         suspend fun screenGeneration(candidates: List<Candidate>, generation: Int, resources: List<ResearchResource>):
             List<Pair<Candidate, ResearchMeasurement>> {
             val phase = ResearchPhase.SCREENING
-            if (screeningWorkers <= 1) return candidates.map { it to cached(it, screen, phase, generation, resources) }
+            if (screeningWorkers <= 1) return candidates.mapNotNull { candidate ->
+                withoutRejectedLocalBatch { cached(candidate, screen, phase, generation, resources) }?.let { candidate to it }
+            }
             val results = linkedMapOf<Candidate, ResearchMeasurement>()
             val pending = candidates.filter { candidate ->
                 val exists = cachedResult(candidate, screen, phase, generation, resources)
@@ -181,12 +191,13 @@ internal class ResearchRunner(
                     val recover = recoverTransport
                     if (!error.issue.retryable || recover == null) throw error
                     recover(error.issue)
-                    results[candidate] = record(candidate, screen, phase, generation, resources, allowRetry = false)
+                    withoutRejectedLocalBatch { record(candidate, screen, phase, generation, resources, allowRetry = false) }
+                        ?.let { results[candidate] = it }
                 }
                 limit?.let { throw it }
                 if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
             }
-            return candidates.map { it to results.getValue(it) }
+            return candidates.mapNotNull { candidate -> results[candidate]?.let { candidate to it } }
         }
 
         suspend fun validate(candidate: Candidate, profile: ResearchProfile, generation: Int): List<ResearchMeasurement> {
@@ -240,7 +251,7 @@ internal class ResearchRunner(
                 checkpoint.algorithmVersion, trialAdaptiveMutation = trialAdaptiveMutation)
             val direct = Candidate(StrategyArguments.parse(""))
             val baseline = Candidate(StrategyArguments.parse(plan.baseline))
-            if (runRouteControl) record(direct, screen, ResearchPhase.CONTROL, 0, plan.resources)
+            if (runRouteControl) withoutRejectedLocalBatch { record(direct, screen, ResearchPhase.CONTROL, 0, plan.resources) }
             else cached(direct, screen, ResearchPhase.CONTROL, 0)
             if (plan.improve) {
                 val original = if (runRouteControl) record(baseline, screen, ResearchPhase.CONTROL, 0, plan.resources)
@@ -262,6 +273,7 @@ internal class ResearchRunner(
             }
             var generation = report.measurements.maxOfOrNull { it.generation }?.coerceAtLeast(1) ?: 1
             var dryGenerations = 0
+            var rejectedGenerations = 0
             while (true) {
                 currentCoroutineContext().ensureActive()
                 if (pauseRequested()) return ResearchOutcome.PAUSED
@@ -278,6 +290,12 @@ internal class ResearchRunner(
                 val ranked = screenGeneration(candidates, generation, screenResources)
                     .sortedWith(compareByDescending<Pair<Candidate, ResearchMeasurement>> { report.ranking(it.second) }
                     .thenBy { it.second.medianMs ?: Long.MAX_VALUE })
+                if (ranked.isEmpty()) {
+                    if (++rejectedGenerations == 2) throw ResearchBatchFault(checkNotNull(report.lastTransportIssue))
+                    generation++
+                    continue
+                }
+                rejectedGenerations = 0
                 if (currentMeasurementOrigin != null) {
                     val advice = report.informationGainAdvice(ranked.map { it.second }, generation)
                     if (advice != report.informationGainShadow) {
@@ -292,7 +310,7 @@ internal class ResearchRunner(
                     if (report.assessment(measured).successfulTrialRate?.let { it > 0 } != true) continue
                     val selection = plan.profile ?: ResearchProfile.balanced
                     val precheck = if (selection == screen && screenResources == plan.resources) measured
-                        else cached(candidate, selection, ResearchPhase.COMPARISON, generation)
+                        else withoutRejectedLocalBatch { cached(candidate, selection, ResearchPhase.COMPARISON, generation) } ?: continue
                     if (report.assessment(precheck).successfulTrialRate?.let { it > 0 } != true ||
                         target != null && !precheck.meetsTarget(plan) && (rank != 0 || report.confirmed.isNotEmpty())
                     ) continue
