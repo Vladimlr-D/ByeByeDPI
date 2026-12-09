@@ -92,6 +92,36 @@ class ResearchExternalControlTest {
         assertEquals(ResearchPathStage.DESTINATION_TLS, probe.pathStage)
     }
 
+    @Test fun publicControlRequiresAuthenticatedEmpty204OnBothPaths() = runBlocking {
+        val contract = contract()
+        val accepted = exchange(contract, 2, reply = { "HTTP/1.1 204 No Content\r\n\r\n" },
+            checkContract = false, socketsThroughProxy = listOf(false, true)) { client ->
+            val direct = ResearchDirectConnection { socket, _, _, remaining ->
+                socket.connect(java.net.InetSocketAddress(InetAddress.getLoopbackAddress(), directFixturePort), remaining())
+            }
+            val url = "${contract.endpoint}?probe=fixture"
+            client.measureConnectivityControl(url, 3000, direct) to client.measureConnectivityControl(url, 3000)
+        }
+        assertNotNull(ResearchStandardObservation.from(accepted.first, now(), false))
+        assertNotNull(ResearchStandardObservation.from(accepted.second, now(), true))
+        assertNull(ResearchStandardObservation.from(accepted.first, now(), true))
+        val badResponses = listOf(
+            "HTTP/1.1 302 Found\r\nLocation: https://elsewhere.test/\r\n\r\n" to "HTTP_STATUS_OUTSIDE_CONTRACT",
+            "HTTP/1.1 204 No Content\r\nContent-Length: 4\r\n\r\nbody" to "CONTROL_CONTENT_LENGTH",
+            "HTTP/1.1 204 No Content\r\n\r\nbody" to "CONTROL_TRAILING_BYTES",
+            "HTTP/1.1 204 No Content\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n" to "CONTROL_BODY_FRAMING",
+        )
+        for ((response, reason) in badResponses) {
+            val probe = exchange(contract, 1, { response }, checkContract = false) { client ->
+                client.measureConnectivityControl("${contract.endpoint}?probe=fixture", 3000)
+            }
+            assertEquals(reason, probe.transportDetail)
+            assertNull(ResearchStandardObservation.from(probe, now(), true))
+        }
+    }
+
+    private var directFixturePort = 0
+
     private fun contract(host: String = "control.fixture.test") = ResearchExternalControl.parse(
         """{"version":1,"endpoint":"https://$host/control","bytes":4,"sha256":"$bodyHash",
         "rsaSpkiHex":"${keyStore.getCertificate("fixture").publicKey.encoded.hex()}","routes":["$goodRoute","$otherRoute"]}"""
@@ -118,6 +148,8 @@ class ResearchExternalControlTest {
         count: Int,
         reply: (Map<String, String>) -> String,
         allowTlsRejection: Boolean = false,
+        checkContract: Boolean = true,
+        socketsThroughProxy: List<Boolean> = List(count) { true },
         block: suspend (ResearchProbeClient) -> T,
     ): T {
         val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keyStore, password) }
@@ -127,20 +159,23 @@ class ResearchExternalControlTest {
         val handled = CompletableFuture<Unit>()
         return ServerSocket(0, 2, InetAddress.getByName("127.0.0.1")).use { server ->
             server.soTimeout = 5_000
+            directFixturePort = server.localPort
             thread(isDaemon = true) {
                 try {
-                    repeat(count) {
+                    repeat(count) { index ->
                         server.accept().use { socket ->
                             socket.soTimeout = 4_000
-                            val input = DataInputStream(socket.getInputStream())
-                            val out = socket.getOutputStream()
-                            check(ByteArray(3).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0)))
-                            out.write(byteArrayOf(5, 0))
-                            check(ByteArray(4).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0, 3)))
-                            val host = ByteArray(input.readUnsignedByte()).also(input::readFully)
-                            check(String(host, Charsets.US_ASCII) == contract.endpoint.host)
-                            check(input.readUnsignedShort() == 443)
-                            out.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 0, 0))
+                            if (socketsThroughProxy[index]) {
+                                val input = DataInputStream(socket.getInputStream())
+                                val out = socket.getOutputStream()
+                                check(ByteArray(3).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0)))
+                                out.write(byteArrayOf(5, 0))
+                                check(ByteArray(4).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0, 3)))
+                                val host = ByteArray(input.readUnsignedByte()).also(input::readFully)
+                                check(String(host, Charsets.US_ASCII) == contract.endpoint.host)
+                                check(input.readUnsignedShort() == 443)
+                                out.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 0, 0))
+                            }
                             (serverTls.createSocket(socket, contract.endpoint.host, 443, true) as SSLSocket).use { tls ->
                                 tls.useClientMode = false
                                 try {
@@ -156,7 +191,7 @@ class ResearchExternalControlTest {
                                 val query = line.split(' ')[1].substringAfter('?').split('&').associate {
                                     it.substringBefore('=') to it.substringAfter('=')
                                 }
-                                check(query.getValue("contract") == contract.fingerprint)
+                                if (checkContract) check(query.getValue("contract") == contract.fingerprint)
                                 while (request.readLine().orEmpty().isNotEmpty()) Unit
                                 tls.outputStream.write(reply(query).toByteArray(Charsets.US_ASCII))
                             }

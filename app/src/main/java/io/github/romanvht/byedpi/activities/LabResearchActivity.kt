@@ -600,32 +600,58 @@ class LabResearchActivity : BaseActivity() {
 
     private fun showExternalControl() {
         lifecycleScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                runCatching { ResearchExternalControlSettings(this@LabResearchActivity).load() }
+            val (mode, loaded) = withContext(Dispatchers.IO) {
+                val settings = ResearchExternalControlSettings(this@LabResearchActivity)
+                settings.mode() to runCatching { settings.load() }
             }
             val contract = loaded.getOrNull()
-            val message = when {
+            val active = getString(if (mode == ResearchControlMode.STANDARD) R.string.r10_control_standard
+                else R.string.r10_control_strict)
+            val detail = when {
                 contract != null -> getString(R.string.r10_control_current, contract.endpoint.host, contract.fingerprint)
                 loaded.isFailure -> getString(R.string.r10_control_invalid)
                 else -> getString(R.string.r10_control_missing)
             }
-            AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.r10_control_title).setMessage(message)
-                .setPositiveButton(R.string.r10_control_choose) { _, _ ->
-                    openExternalControl.launch(arrayOf("application/json", "application/octet-stream"))
-                }
-                .setNeutralButton(R.string.r10_control_remove) { _, _ -> saveExternalControl(null) }
-                .setNegativeButton(android.R.string.cancel, null).show()
+            val content = android.widget.LinearLayout(this@LabResearchActivity).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(dp(20), dp(12), dp(20), dp(12))
+                addView(android.widget.TextView(context).apply {
+                    text = "$active\n\n$detail"
+                })
+            }
+            val dialog = AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.r10_control_title)
+                .setView(content).setNegativeButton(android.R.string.cancel, null).create()
+            fun option(title: Int, action: () -> Unit) {
+                content.addView(com.google.android.material.button.MaterialButton(this@LabResearchActivity).apply {
+                    setText(title)
+                    setOnClickListener {
+                        dialog.dismiss()
+                        action()
+                    }
+                })
+            }
+            if (mode != ResearchControlMode.STANDARD) option(R.string.r10_control_use_standard) {
+                updateExternalControl { selectMode(ResearchControlMode.STANDARD) }
+            }
+            if (mode != ResearchControlMode.STRICT && contract != null) option(R.string.r10_control_use_strict) {
+                updateExternalControl { selectMode(ResearchControlMode.STRICT) }
+            }
+            option(R.string.r10_control_choose) { openExternalControl.launch(arrayOf("application/json", "application/octet-stream")) }
+            if (contract != null || loaded.isFailure) option(R.string.r10_control_remove) { saveExternalControl(null) }
+            dialog.show()
         }
     }
 
-    private fun saveExternalControl(document: String?) {
+    private fun saveExternalControl(document: String?) = updateExternalControl { authorize(document) }
+
+    private fun updateExternalControl(update: ResearchExternalControlSettings.() -> Boolean) {
         if (TestService.isRunning) {
             Toast.makeText(this, R.string.ne_trial_busy, Toast.LENGTH_SHORT).show()
             return
         }
         lifecycleScope.launch {
             val saved = withContext(Dispatchers.IO) {
-                runCatching { ResearchExternalControlSettings(this@LabResearchActivity).authorize(document) }.getOrDefault(false)
+                runCatching { ResearchExternalControlSettings(this@LabResearchActivity).update() }.getOrDefault(false)
             }
             if (!saved) Toast.makeText(this@LabResearchActivity, R.string.r10_control_not_saved, Toast.LENGTH_LONG).show()
         }
@@ -709,6 +735,9 @@ class LabResearchActivity : BaseActivity() {
         if (!boundFirstReport) {
             boundFirstReport = true
             ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.REPORT_BIND)
+        }
+        if (report.controlMode == ResearchControlMode.STANDARD) {
+            status.label(getString(R.string.r10_control_standard))
         }
         val leaders = report.confirmed
         val limit = report.plan.timeLimitSeconds

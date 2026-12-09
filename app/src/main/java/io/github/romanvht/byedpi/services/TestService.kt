@@ -416,6 +416,8 @@ class TestService : Service() {
             val measurementOrigin = ResearchMeasurementOrigin(BuildConfig.VERSION_CODE,
                 BuildConfig.BENCHMARK_SOURCE_COMMIT, diagnosticContext)
             var externalControl: Result<ResearchExternalControl?> = Result.success(null)
+            var configured = initial
+            var standardEndpoint: ResearchControlEndpoint? = null
             val resourceIds = initial.plan.resources.associate { it.url to UUID.randomUUID().toString() }
             suspend fun recordDiagnostic(kind: DiagnosticKind, category: DiagnosticCategory, details: DiagnosticDetails) {
                 val id = diagnosticId ?: return
@@ -433,7 +435,9 @@ class TestService : Service() {
                 pauseRequested = { research.value.pausing },
                 runRouteControl = true,
                 currentMeasurementOrigin = measurementOrigin,
-                controlProbesPerBatch = { if (externalControl.getOrNull() != null) 2 else 0 },
+                controlProbesPerBatch = {
+                    if (configured.controlMode == ResearchControlMode.STRICT) 2 else ResearchControlEndpoint.MAX_PROBES_PER_BATCH
+                },
                 recommendInShadow = { report, baseline, profile ->
                     try {
                         memory.shadow(report, baseline, profile, System.currentTimeMillis())
@@ -546,37 +550,81 @@ class TestService : Service() {
                                     reason = local.probe.transportDetail))
                             }
                             terminalStage = ResearchPathStage.CONTEXT
-                            val contract = externalControl.getOrNull() ?: throw ResearchBatchFault(
-                                ResearchTransportIssue(terminalStage,
+                            val mode = checkNotNull(configured.controlMode)
+                            val contract = if (mode == ResearchControlMode.STRICT) {
+                                externalControl.getOrNull() ?: throw ResearchBatchFault(ResearchTransportIssue(terminalStage,
                                     if (externalControl.isFailure) "EXTERNAL_CONTROL_INVALID" else "EXTERNAL_CONTROL_NOT_CONFIGURED",
                                     0, 0, planned, retryable = false))
+                            } else null
                             val client = ResearchProbeClient(port)
                             val workerTask = ResearchWorkerTask(initial.id, candidateId, attemptId, id)
                             val engine = argv.joinToString(" ")
                             val appliedHash = appliedStrategyHash(candidate.args.original, engine)
-                            suspend fun witness(boundary: String): ResearchControlWitness {
-                                if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
-                                val deadlineMs = profile.timeoutSeconds * 1000
-                                val (proof, probe) = sharedProbeBudget.withPermit {
-                                    contract.witness(boundary, workerTask, measurementOrigin, plan.networkHandle,
-                                        appliedHash, deadlineMs, client, SystemClock::elapsedRealtime)
-                                }
+                            val deadlineMs = profile.timeoutSeconds * 1000
+                            suspend fun controlDiagnostic(label: String, probe: ResearchProbe, valid: Boolean) {
                                 if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                                 val stage = probe.pathStage ?: ResearchPathStage.CONTEXT
                                 val reason = probe.transportDetail ?: probe.failure?.name ?: "CONTROL_UNKNOWN"
                                 recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(
-                                    pid = pid, stage = stage.name, decision = "EXTERNAL_CONTROL_$boundary",
-                                    reason = reason, planned = 1, completed = 1, valid = if (proof != null) 1 else 0,
-                                    invalid = if (proof == null) 1 else 0,
-                                    probes = listOf(DiagnosticProbe("$attemptId-control-$boundary", stage.name,
-                                        probe.socksReplyCode, probe.elapsedMs, probe.statusCode, reason, deadlineMs = deadlineMs))))
-                                return proof ?: throw ResearchBatchFault(ResearchTransportIssue(stage,
-                                    "EXTERNAL_CONTROL_${boundary}_$reason", observed, observed, planned, retryable = false))
+                                    pid = pid, stage = stage.name, decision = label,
+                                    reason = reason, planned = 1, completed = 1, valid = if (valid) 1 else 0,
+                                    invalid = if (valid) 0 else 1,
+                                    probes = listOf(DiagnosticProbe("$attemptId-control-$label", stage.name,
+                                        probe.socksReplyCode, probe.elapsedMs, probe.statusCode, reason, deadlineMs = probe.deadlineMs))))
+                            }
+                            fun controlFault(label: String, probe: ResearchProbe? = null): ResearchBatchFault {
+                                val suffix = probe?.let { "_" + (it.transportDetail ?: it.failure?.name ?: "CONTROL_UNKNOWN") }.orEmpty()
+                                return ResearchBatchFault(ResearchTransportIssue(probe?.pathStage ?: ResearchPathStage.CONTEXT,
+                                    label + suffix, observed, observed, planned, retryable = false))
+                            }
+                            suspend fun witness(boundary: String): ResearchControlWitness {
+                                if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
+                                val (proof, probe) = sharedProbeBudget.withPermit {
+                                    checkNotNull(contract).witness(boundary, workerTask, measurementOrigin, plan.networkHandle,
+                                        appliedHash, deadlineMs, client, SystemClock::elapsedRealtime)
+                                }
+                                val label = "EXTERNAL_CONTROL_$boundary"
+                                controlDiagnostic(label, probe, proof != null)
+                                return proof ?: throw controlFault(label, probe)
+                            }
+                            suspend fun standardBoundary(endpoint: ResearchControlEndpoint, boundary: String):
+                                    Pair<ResearchStandardObservation, ResearchStandardObservation> {
+                                val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                                val network = manager.activeNetwork?.takeIf { it.networkHandle == plan.networkHandle }
+                                    ?: throw NetworkChanged()
+                                suspend fun observe(direct: Boolean): ResearchStandardObservation {
+                                    if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
+                                    val probe = sharedProbeBudget.withPermit {
+                                        endpoint.measure(client, minOf(deadlineMs, 4000),
+                                            if (direct) network.researchDirectConnection() else null)
+                                    }
+                                    val proof = ResearchStandardObservation.from(probe, SystemClock.elapsedRealtime(), !direct)
+                                    val path = if (direct) "DIRECT" else "WORKER"
+                                    val label = "STANDARD_CONTROL_${boundary}_${path}_${endpoint.name}"
+                                    controlDiagnostic(label, probe, proof != null)
+                                    return proof ?: throw controlFault(label, probe)
+                                }
+                                return observe(true) to observe(false)
+                            }
+                            suspend fun standardOpening(): Pair<ResearchStandardObservation, ResearchStandardObservation> {
+                                standardEndpoint?.let { return standardBoundary(it, "BEFORE") }
+                                var failure: ResearchBatchFault? = null
+                                for (endpoint in ResearchControlEndpoint.entries) {
+                                    try {
+                                        val result = standardBoundary(endpoint, "BEFORE")
+                                        standardEndpoint = endpoint
+                                        return result
+                                    } catch (fault: ResearchBatchFault) {
+                                        failure = fault
+                                    }
+                                }
+                                throw checkNotNull(failure)
                             }
                             val (probes, receipt) = supervisorScope {
                                 val exit = async { applied.awaitExit() }
                                 val measured = async {
-                                    val before = witness("BEFORE")
+                                    val signedBefore = if (contract != null) witness("BEFORE") else null
+                                    val standardBefore = if (contract == null) standardOpening() else null
                                     val batchStarted = SystemClock.elapsedRealtime()
                                     val partial = mutableListOf<ResearchProbe>()
                                     terminalStage = ResearchPathStage.DESTINATION_HTTP
@@ -596,13 +644,22 @@ class TestService : Service() {
                                     }
                                     val batchFinished = SystemClock.elapsedRealtime()
                                     terminalStage = ResearchPathStage.CONTEXT
-                                    val after = witness("AFTER")
-                                    val trail = ResearchControlTrail(contract.fingerprint, contract.response.bytes,
-                                        contract.response.sha256, batchStarted, batchFinished, before, after)
-                                    if (trail.verifiedRoute(id) == null) throw ResearchBatchFault(ResearchTransportIssue(
-                                        terminalStage, "EXTERNAL_CONTROL_ROUTE_DRIFT", observed, observed, planned, retryable = false))
-                                    samples to ResearchRouteReceipt(workerTask, measurementOrigin, plan.networkHandle,
-                                        UUID.randomUUID().toString(), appliedHash, trail)
+                                    val receipt = ResearchRouteReceipt(workerTask, measurementOrigin, plan.networkHandle,
+                                        UUID.randomUUID().toString(), appliedHash)
+                                    val evidenced = if (contract != null) {
+                                        val after = witness("AFTER")
+                                        receipt.copy(control = ResearchControlTrail(contract.fingerprint, contract.response.bytes,
+                                            contract.response.sha256, batchStarted, batchFinished, checkNotNull(signedBefore), after))
+                                    } else {
+                                        val endpoint = checkNotNull(standardEndpoint)
+                                        val (directBefore, workerBefore) = checkNotNull(standardBefore)
+                                        val (directAfter, workerAfter) = standardBoundary(endpoint, "AFTER")
+                                        receipt.copy(standard = ResearchStandardControlTrail(endpoint.contractSha256,
+                                            batchStarted, batchFinished, directBefore, workerBefore, directAfter, workerAfter))
+                                    }
+                                    if (evidenced.controlScope() == null) throw controlFault(
+                                        if (contract == null) "STANDARD_CONTROL_CONTEXT_INVALID" else "EXTERNAL_CONTROL_ROUTE_DRIFT")
+                                    samples to evidenced
                                 }
                                 try {
                                     select {
@@ -624,9 +681,9 @@ class TestService : Service() {
                                 probes, engine, applied.processId, expectedResources = resources,
                                 scoringVersion = ADAPTIVE_SCORING_VERSION, workerTask = workerTask, origin = measurementOrigin,
                                 routeReceipt = receipt, observedAtMs = System.currentTimeMillis())
-                            val evidence = measurement.evidenceOutcomes(initial)
+                            val evidence = measurement.evidenceOutcomes(configured)
                             if (EvidenceOutcome.INVALID in evidence || evidence.isEmpty()) {
-                                val reason = if (measurement.routeEvidence(initial) == null) "EXTERNAL_ROUTE_UNATTESTED"
+                                val reason = if (measurement.routeEvidence(configured) == null) "EXTERNAL_ROUTE_UNATTESTED"
                                     else "SERIES_EVIDENCE_INCOMPLETE"
                                 throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.CONTEXT, reason,
                                     probes.size, probes.size, planned, retryable = false,
@@ -636,7 +693,8 @@ class TestService : Service() {
                             val (records, omitted) = probeEvidence()
                             recordDiagnostic(DiagnosticKind.BATCH, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                                 completed = probes.size, successful = evidence.count { it == EvidenceOutcome.VALID_SUCCESS },
-                                invalid = 0, valid = probes.size, decision = "BATCH_ACCEPTED",
+                                invalid = 0, valid = probes.size,
+                                decision = if (mode == ResearchControlMode.STRICT) "BATCH_ACCEPTED" else "STANDARD_BATCH_ACCEPTED",
                                 stageCounts = probes.groupingBy { it.pathStage?.name ?: "UNKNOWN" }.eachCount(),
                                 replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount(),
                                 httpCodes = probes.mapNotNull(ResearchProbe::statusCode).groupingBy { it }.eachCount(),
@@ -697,9 +755,16 @@ class TestService : Service() {
                     }
                 }
                 ensureActive()
-                externalControl = withContext(Dispatchers.IO) {
-                    runCatching { ResearchExternalControlSettings(this@TestService).load() }
+                val (mode, contract) = withContext(Dispatchers.IO) {
+                    val settings = ResearchExternalControlSettings(this@TestService)
+                    val selected = initial.controlMode ?: if (initial.measurements.any { it.routeReceipt?.control != null }) {
+                        ResearchControlMode.STRICT
+                    } else settings.mode()
+                    selected to if (selected == ResearchControlMode.STRICT) runCatching { settings.load() }
+                        else Result.success(null)
                 }
+                externalControl = contract
+                configured = initial.copy(controlMode = mode)
                 val certified = withContext(Dispatchers.IO) {
                     WorkerIsolationStore(this@TestService).availableLevels().lastOrNull()
                 }
@@ -718,7 +783,7 @@ class TestService : Service() {
                     Log.w(TAG, "Adaptive memory unavailable at startup", error)
                     null
                 }
-                val checkpoint = initial.copy(outcome = null, issue = null, memoryEpoch = initial.memoryEpoch ?: memoryEpoch)
+                val checkpoint = configured.copy(outcome = null, issue = null, memoryEpoch = initial.memoryEpoch ?: memoryEpoch)
                 if (!store.write(checkpoint)) throw CheckpointDiscarded()
                 memoryEpoch?.let { epoch ->
                     for (design in checkpoint.measurements.mapNotNull { it.pair?.design }.distinct()) {
@@ -778,7 +843,7 @@ class TestService : Service() {
                 stopWatcher.cancel()
                 withContext(NonCancellable) {
                     stoppedCleanly = stoppedCleanly && NativeWorkerPool.cleanupConfirmed
-                    val checkpoint = runner.current ?: initial
+                    val checkpoint = runner.current ?: configured
                     val report = checkpoint.copy(outcome = outcome,
                         manualPending = checkpoint.manualPending.takeIf { initial.isManual },
                         elapsedMs = initial.elapsedMs + SystemClock.elapsedRealtime() - startedAt,

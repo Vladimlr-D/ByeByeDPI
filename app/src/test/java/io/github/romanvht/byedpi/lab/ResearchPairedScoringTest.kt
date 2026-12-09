@@ -51,6 +51,33 @@ class ResearchPairedScoringTest {
         assertEquals(listOf("-s2"), report.copy(measurements = rows).confirmed.map { it.command })
     }
 
+    @Test fun standardControlSupportsPairedResearchButNotAttestationOrLearning() {
+        val design = ResearchPairDesign("-s2", 1, 64)
+        val rows = samples(design) { baseline, _ -> !baseline }.map { row ->
+            val trail = ResearchStandardControlTrail(ResearchControlEndpoint.ANDROID.contractSha256, 12, 14,
+                ResearchStandardObservation(id(), 10, null), ResearchStandardObservation(id(), 11, 0),
+                ResearchStandardObservation(id(), 15, null), ResearchStandardObservation(id(), 16, 0))
+            row.copy(routeReceipt = checkNotNull(row.routeReceipt).copy(control = null, standard = trail))
+        }
+        val standard = report.copy(measurements = rows, controlMode = ResearchControlMode.STANDARD)
+        assertEquals(PairedVerdict.IMPROVED, standard.evaluatePairs(design, rows).verdict)
+        assertEquals(listOf("-s2"), standard.confirmed.map { it.command })
+        assertNull(rows.first().attestedExternalRoute(standard))
+        assertNull(standard.pairedKnowledge(design))
+        assertNull(rows.first().routeEvidence(standard.copy(controlMode = ResearchControlMode.STRICT)))
+
+        val row = rows.first()
+        val receipt = checkNotNull(row.routeReceipt)
+        val trail = checkNotNull(receipt.standard)
+        val changed = row.copy(routeReceipt = receipt.copy(standard = trail.copy(
+            endpointFingerprint = ResearchControlEndpoint.CLOUDFLARE.contractSha256)))
+        assertEquals(PairedVerdict.INSUFFICIENT_EVIDENCE, standard.evaluatePairs(design, listOf(changed) + rows.drop(1)).verdict)
+        assertNull(row.copy(routeReceipt = receipt.copy(standard =
+            trail.copy(directAfter = trail.directAfter.copy(elapsedMs = 5015)))).routeEvidence(standard))
+        assertNull(row.copy(routeReceipt = receipt.copy(standard =
+            trail.copy(workerAfter = trail.directAfter))).routeEvidence(standard))
+    }
+
     @Test fun memoryAgingUsesTheObservationTimeInsteadOfCheckpointRewriteTime() {
         val design = ResearchPairDesign("-s2", 1, 64)
         val rows = samples(design) { baseline, _ -> !baseline }.mapIndexed { index, row ->

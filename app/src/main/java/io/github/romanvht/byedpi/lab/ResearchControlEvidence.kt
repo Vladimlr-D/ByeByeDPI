@@ -14,16 +14,25 @@ internal data class ResearchControlWitness(
     val payloadSha256: String,
 )
 
-internal data class ResearchControlScope(val route: String, val contract: String)
+internal data class ResearchControlScope(
+    val route: String,
+    val contract: String,
+    val mode: ResearchControlMode = ResearchControlMode.STRICT,
+)
 
-internal fun ResearchRouteReceipt.controlScope(): ResearchControlScope? = control?.let { trail ->
-    trail.verifiedRoute(task.workerInstanceId)?.let { ResearchControlScope(it, trail.contractSha256) }
+internal fun ResearchRouteReceipt.controlScope(): ResearchControlScope? {
+    val signed = control
+    val local = standard
+    return when {
+        signed != null && local == null -> signed.verifiedRoute(task.workerInstanceId)
+            ?.let { ResearchControlScope(it, signed.contractSha256) }
+        signed == null && local != null -> local.verifiedScope(networkHandle, origin.contextId)
+        else -> null
+    }
 }
 
-internal fun ResearchRouteReceipt.controlIds(): List<String> {
-    val trail = requireNotNull(control)
-    return listOf(evidenceId, trail.before.id, trail.after.id)
-}
+internal fun ResearchRouteReceipt.controlIds(): List<String> = listOf(evidenceId) +
+    if (control != null) listOf(control.before.id, control.after.id) else checkNotNull(standard).controlIds()
 
 /** Before and after observations collected by an independent route verifier. */
 internal data class ResearchControlTrail(

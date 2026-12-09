@@ -28,10 +28,21 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** Definition from a trusted control catalog, separate from ordinary user-entered probe targets. */
-internal data class ResearchControlResponse(val bytes: Int, val sha256: String) {
+internal data class ResearchControlResponse(val bytes: Int, val sha256: String, val status: Int = 200) {
     init {
-        require(bytes in 1..64 * 1024 && sha256.matches(Regex("[a-f0-9]{64}")))
+        require(sha256.matches(Regex("[a-f0-9]{64}")))
+        require(status == 200 && bytes in 1..64 * 1024 ||
+            status == 204 && bytes == 0 && sha256 == EMPTY_BODY_SHA256)
     }
+
+    companion object {
+        const val EMPTY_BODY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        val connectivity = ResearchControlResponse(0, EMPTY_BODY_SHA256, 204)
+    }
+}
+
+internal fun interface ResearchDirectConnection {
+    fun connect(socket: Socket, host: String, port: Int, remainingMs: () -> Int)
 }
 
 internal class ResearchProbeClient(
@@ -83,19 +94,29 @@ internal class ResearchProbeClient(
             .copy(deadlineMs = deadlineMs)
     }
 
+    suspend fun measureConnectivityControl(url: String, deadlineMs: Int,
+                                           direct: ResearchDirectConnection? = null): ResearchProbe {
+        val target = URI(url)
+        require(target.scheme == "https" && target.userInfo == null && target.fragment == null &&
+            target.host != null && deadlineMs in 1..60_000)
+        return probe(ResearchResource(url, "core"), deadlineMs, ResearchControlResponse.connectivity, direct = direct)
+            .copy(deadlineMs = deadlineMs)
+    }
+
     private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse? = null,
                               numericLoopback: Boolean = false,
-                              checkAttestation: ((String) -> Boolean)? = null): ResearchProbe {
+                              checkAttestation: ((String) -> Boolean)? = null,
+                              direct: ResearchDirectConnection? = null): ResearchProbe {
         val started = now()
         val progress = ProbeProgress()
         val sampled = withTimeoutOrNull(timeoutMs.toLong()) {
-            probe(resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation)
+            probe(resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct)
         }
         if (sampled?.success == true && sampled.elapsedMs > timeoutMs)
             return sampled.copy(success = false, failure = ProbeFailure.TIMEOUT, transportDetail = "PROBE_DEADLINE")
         return sampled ?: ResearchProbe(resource.url, resource.category, now() - started, false,
             failure = when (progress.stage) {
-                ResearchPathStage.DESTINATION_TLS, ResearchPathStage.DESTINATION_HTTP -> ProbeFailure.TIMEOUT
+                ResearchPathStage.DESTINATION_TLS, ResearchPathStage.DESTINATION_HTTP, ResearchPathStage.CONTEXT -> ProbeFailure.TIMEOUT
                 else -> ProbeFailure.SOCKS
             }, bytes = progress.bytes, pathStage = progress.stage, socksReplyCode = progress.reply, transportDetail = "PROBE_DEADLINE")
     }
@@ -108,14 +129,15 @@ internal class ResearchProbeClient(
 
     private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse?, started: Long,
                               progress: ProbeProgress, numericLoopback: Boolean,
-                              checkAttestation: ((String) -> Boolean)?): ResearchProbe = suspendCancellableCoroutine { continuation ->
+                              checkAttestation: ((String) -> Boolean)?,
+                              direct: ResearchDirectConnection?): ResearchProbe = suspendCancellableCoroutine { continuation ->
             val owner = ProbeSocket()
             continuation.invokeOnCancellation { owner.cancel() }
             CoroutineScope(continuation.context).launch(Dispatchers.IO) {
                 val socket = Socket()
                 if (!owner.acquire(socket)) return@launch
                 try {
-                    continuation.resume(probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation))
+                    continuation.resume(probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct))
                 } catch (exception: Exception) {
                     if (continuation.isActive) continuation.resumeWithException(exception)
                 } finally {
@@ -126,64 +148,71 @@ internal class ResearchProbeClient(
 
     private fun probe(socket: Socket, resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse?,
                       started: Long, progress: ProbeProgress, numericLoopback: Boolean,
-                      checkAttestation: ((String) -> Boolean)?): ResearchProbe {
+                      checkAttestation: ((String) -> Boolean)?, direct: ResearchDirectConnection?): ResearchProbe {
         var stage = ProbeFailure.SOCKS
         var tls: SSLSocket? = null
         fun elapsed() = now() - started
         fun fail(reason: ProbeFailure, code: Int? = null, detail: String? = null) =
             ResearchProbe(resource.url, resource.category, elapsed(), false, code, reason, progress.bytes, progress.stage, progress.reply,
                 transportDetail = detail)
-        fun timeout(target: Socket) {
+        fun remainingMs(): Int {
             val remaining = timeoutMs - elapsed()
             if (remaining <= 0) throw SocketTimeoutException()
-            target.soTimeout = remaining.toInt()
+            return remaining.toInt()
+        }
+        fun timeout(target: Socket) {
+            target.soTimeout = remainingMs()
         }
         try {
             val url = URI(resource.url)
             val host = checkNotNull(url.host)
             val https = url.scheme.equals("https", true)
             val targetPort = if (url.port >= 0) url.port else if (https) 443 else 80
-            val connectBudget = timeoutMs - elapsed()
-            if (connectBudget <= 0) throw SocketTimeoutException()
-            socket.connect(InetSocketAddress(listenerHost, port), connectBudget.toInt())
-            progress.stage = ResearchPathStage.SOCKS_GREETING
-            timeout(socket)
-            val output = socket.getOutputStream()
-            val input = DataInputStream(socket.getInputStream())
-            output.write(byteArrayOf(5, 1, 0))
-            if (input.readUnsignedByte() != 5 || input.readUnsignedByte() != 0) {
-                return fail(ProbeFailure.SOCKS, detail = "INVALID_GREETING")
+            if (direct != null) {
+                stage = ProbeFailure.CONNECT
+                progress.stage = ResearchPathStage.CONTEXT
+                direct.connect(socket, host, targetPort, ::remainingMs)
+            } else {
+                socket.connect(InetSocketAddress(listenerHost, port), remainingMs())
+                progress.stage = ResearchPathStage.SOCKS_GREETING
+                timeout(socket)
+                val output = socket.getOutputStream()
+                val input = DataInputStream(socket.getInputStream())
+                output.write(byteArrayOf(5, 1, 0))
+                if (input.readUnsignedByte() != 5 || input.readUnsignedByte() != 0) {
+                    return fail(ProbeFailure.SOCKS, detail = "INVALID_GREETING")
+                }
+                progress.stage = ResearchPathStage.SOCKS_CONNECT
+                val hostBytes = host.removeSurrounding("[", "]").toByteArray(Charsets.US_ASCII)
+                require(hostBytes.size in 1..255)
+                // The pinned core expects the full CONNECT frame in its first read.
+                val address = if (numericLoopback) byteArrayOf(1, 127, 0, 0, 1)
+                    else byteArrayOf(3, hostBytes.size.toByte()) + hostBytes
+                output.write(byteArrayOf(5, 1, 0) + address + byteArrayOf((targetPort ushr 8).toByte(), targetPort.toByte()))
+                timeout(socket)
+                if (input.readUnsignedByte() != 5) return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_REPLY")
+                val reply = input.readUnsignedByte()
+                progress.reply = reply
+                if (reply !in 0..8 || input.readUnsignedByte() != 0) return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_REPLY")
+                val size = when (input.readUnsignedByte()) {
+                    1 -> 4
+                    3 -> input.readUnsignedByte().takeIf { it > 0 }
+                    4 -> 16
+                    else -> null
+                } ?: return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_ADDRESS_TYPE")
+                input.readFully(ByteArray(size + 2))
+                if (reply != 0) return fail(ProbeFailure.CONNECT, detail = when (reply) {
+                    1 -> "PROXY_GENERAL_FAILURE"
+                    2 -> "PROXY_RULE_DENIED"
+                    3 -> "DESTINATION_NETWORK_UNREACHABLE"
+                    // The pinned core uses REP=4 for resolution failures, timeouts and EHOSTUNREACH.
+                    4 -> "DESTINATION_HOST_UNREACHABLE"
+                    5 -> "DESTINATION_REFUSED"
+                    6 -> "DESTINATION_TTL_EXPIRED"
+                    7 -> "PROXY_COMMAND_UNSUPPORTED"
+                    else -> "PROXY_ADDRESS_TYPE_UNSUPPORTED"
+                })
             }
-            progress.stage = ResearchPathStage.SOCKS_CONNECT
-            val hostBytes = host.removeSurrounding("[", "]").toByteArray(Charsets.US_ASCII)
-            require(hostBytes.size in 1..255)
-            // The pinned core expects the full CONNECT frame in its first read.
-            val address = if (numericLoopback) byteArrayOf(1, 127, 0, 0, 1)
-                else byteArrayOf(3, hostBytes.size.toByte()) + hostBytes
-            output.write(byteArrayOf(5, 1, 0) + address + byteArrayOf((targetPort ushr 8).toByte(), targetPort.toByte()))
-            timeout(socket)
-            if (input.readUnsignedByte() != 5) return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_REPLY")
-            val reply = input.readUnsignedByte()
-            progress.reply = reply
-            if (reply !in 0..8 || input.readUnsignedByte() != 0) return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_REPLY")
-            val size = when (input.readUnsignedByte()) {
-                1 -> 4
-                3 -> input.readUnsignedByte().takeIf { it > 0 }
-                4 -> 16
-                else -> null
-            } ?: return fail(ProbeFailure.SOCKS, detail = "INVALID_CONNECT_ADDRESS_TYPE")
-            input.readFully(ByteArray(size + 2))
-            if (reply != 0) return fail(ProbeFailure.CONNECT, detail = when (reply) {
-                1 -> "PROXY_GENERAL_FAILURE"
-                2 -> "PROXY_RULE_DENIED"
-                3 -> "DESTINATION_NETWORK_UNREACHABLE"
-                // The pinned core uses REP=4 for resolution failures, timeouts and EHOSTUNREACH.
-                4 -> "DESTINATION_HOST_UNREACHABLE"
-                5 -> "DESTINATION_REFUSED"
-                6 -> "DESTINATION_TTL_EXPIRED"
-                7 -> "PROXY_COMMAND_UNSUPPORTED"
-                else -> "PROXY_ADDRESS_TYPE_UNSUPPORTED"
-            })
             val tunnel = if (https) {
                 stage = ProbeFailure.TLS
                 progress.stage = ResearchPathStage.DESTINATION_TLS
@@ -224,7 +253,7 @@ internal class ResearchProbeClient(
                 throw IOException("HTTP header too large")
             }
             val status = parseHttpStatus(line()) ?: return fail(ProbeFailure.RESPONSE, detail = "HTTP_STATUS_LINE_INVALID")
-            if (status != 200 && (expected != null || status != 206)) {
+            if (if (expected != null) status != expected.status else status != 200 && status != 206) {
                 return fail(ProbeFailure.HTTP_STATUS, status, "HTTP_STATUS_OUTSIDE_CONTRACT")
             }
             var contentType: String? = null
@@ -265,7 +294,8 @@ internal class ResearchProbeClient(
                 }
             }
             if (expected != null) {
-                if (contentLength == null) return fail(ProbeFailure.RESPONSE, status, "CONTROL_CONTENT_LENGTH")
+                if (expected.status == 200 && contentLength == null)
+                    return fail(ProbeFailure.RESPONSE, status, "CONTROL_CONTENT_LENGTH")
                 val digest = MessageDigest.getInstance("SHA-256")
                 val buffer = ByteArray(minOf(4096, expected.bytes))
                 var remaining = expected.bytes

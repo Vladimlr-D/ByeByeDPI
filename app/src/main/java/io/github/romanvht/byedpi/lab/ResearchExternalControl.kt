@@ -119,8 +119,20 @@ internal class ResearchExternalControlSettings(context: Context) {
 
     fun load(): ResearchExternalControl? = prefs.getString("authorized_contract", null)?.let(ResearchExternalControl::parse)
 
+    fun mode(): ResearchControlMode = when (prefs.getString("control_mode", null)) {
+        ResearchControlMode.STANDARD.name -> ResearchControlMode.STANDARD
+        ResearchControlMode.STRICT.name -> ResearchControlMode.STRICT
+        else -> if (prefs.contains("authorized_contract")) ResearchControlMode.STRICT else ResearchControlMode.STANDARD
+    }
+
+    fun selectMode(mode: ResearchControlMode): Boolean {
+        if (mode == ResearchControlMode.STRICT && load() == null) return false
+        return prefs.edit().putString("control_mode", mode.name).commit()
+    }
+
     fun authorize(document: String?): Boolean {
         document?.let(ResearchExternalControl::parse)
-        return prefs.edit().putString("authorized_contract", document).commit()
+        val mode = if (document == null) ResearchControlMode.STANDARD else ResearchControlMode.STRICT
+        return prefs.edit().putString("authorized_contract", document).putString("control_mode", mode.name).commit()
     }
 }

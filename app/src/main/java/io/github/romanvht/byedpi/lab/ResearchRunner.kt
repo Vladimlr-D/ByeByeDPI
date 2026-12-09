@@ -313,7 +313,8 @@ internal class ResearchRunner(
                         floor < 100.0 && floor <= target + 3
                     val finalProfile = if (needsExploration) ResearchProfile.exploratory else advanced
                     val finalResults = if (needsExploration) validate(candidate, finalProfile, generation) else validations
-                    if (finalResults.size < 2 || finalResults.any { !it.meetsTarget(plan) }) continue
+                    if (finalResults.size < 2 || finalResults.any { !it.meetsTarget(plan) } ||
+                        currentMeasurementOrigin != null && !report.matchesControlPair(finalResults.takeLast(2))) continue
                     if (!plan.improve) return ResearchOutcome.TARGET
                     val comparison = cached(baseline, finalProfile, ResearchPhase.COMPARISON, generation)
                     if (!modern && finalResults.minOf { it.score } > comparison.score) return ResearchOutcome.TARGET

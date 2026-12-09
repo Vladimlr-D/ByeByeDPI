@@ -252,7 +252,8 @@ class TestActivity : BaseActivity() {
         prefs.edit().putString("r3_manual_commands", commands.text.toString())
             .putStringSet("r3_manual_lists", picked.toSet()).putString("r3_manual_profile", gson.toJson(profile)).apply()
         val plan = ResearchPlan(false, "", 0, resources, selected.map(DomainList::name), profile, 100,
-            1_800, (count * 2).coerceAtMost(12_000).toInt(), network.label, network.handle,
+            1_800, (count * 2).coerceAtMost(12_000).toInt() +
+                input.size * ResearchControlEndpoint.MAX_PROBES_PER_BATCH, network.label, network.handle,
             emptyList(), DomainListUtils.hostListReferences(lists), profile.sni,
             context = ResearchContext(null, null, null, network.carrierCode, selected.map(DomainList::id),
                 YOUTUBE_CATALOG_VERSION.takeIf { selected.any { list -> list.id == "youtube_universal" && list.isBuiltIn && !list.isModified } }),
@@ -288,6 +289,8 @@ class TestActivity : BaseActivity() {
             }
         }
         ui.add(resultBox, ui.label(getText(status), bold = true))
+        if (report.controlMode == ResearchControlMode.STANDARD)
+            ui.add(resultBox, ui.label(getText(R.string.r10_control_standard), 13, R.color.lab_muted), 4)
         ui.add(resultBox, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 2)
         report.lastTransportIssue?.takeIf { report.outcome == ResearchOutcome.INFRASTRUCTURE }?.let { fault ->
             val text = when (fault.reason) {

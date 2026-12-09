@@ -91,7 +91,7 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
             pair.all { row -> row.evidenceOutcomes(this).let { it.isNotEmpty() && EvidenceOutcome.INVALID !in it } } &&
             receipts.mapNotNull { it?.task?.attemptId }.let { it.toSet().size == 2 && it.none(seenAttempts::contains) } &&
             receipts.mapNotNull { it?.task?.workerInstanceId }.let { it.toSet().size == 2 && it.none(seenWorkers::contains) } &&
-            controls.toSet().size == 6 && controls.none(seenControl::contains)
+            controls.toSet().size == controls.size && controls.none(seenControl::contains)
         if (!valid) {
             excluded++
             continue

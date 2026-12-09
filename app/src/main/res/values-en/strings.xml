@@ -242,4 +242,8 @@
     <string name="file_picker_unavailable">The device has no system file picker. Grant the app file access to continue.</string>
     <string name="grant_access">Grant access</string>
     <string name="storage_access_not_granted">File access was not granted</string>
+    <string name="r10_control_standard">Standard control. Results are scoped to this research run. Learning and external route verification require strict control.</string>
+    <string name="r10_control_strict">Strict control with signed route receipts.</string>
+    <string name="r10_control_use_standard">Use standard control</string>
+    <string name="r10_control_use_strict">Use strict control</string>
 </resources>

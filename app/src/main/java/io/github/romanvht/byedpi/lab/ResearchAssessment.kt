@@ -51,8 +51,21 @@ internal fun ResearchMeasurement.routeEvidence(report: ResearchReport): Research
         receipt.networkHandle == report.plan.networkHandle && receipt.networkHandle != 0L && activePid > 0 &&
         source.buildCode > 0 && commit?.matches(Regex("[a-f0-9]{7,40}")) == true &&
         listOf(source.contextId, receipt.evidenceId, task.taskId, task.attemptId, task.workerInstanceId).all(::isResearchUuid) &&
-        receipt.control?.verifiedRoute(task.workerInstanceId) != null &&
+        receipt.controlScope()?.let { scope -> report.controlMode == null || report.controlMode == scope.mode } == true &&
         probes.all { it.plannedOrdinal != null && it.socksReplyCode != null }
+}
+
+internal fun ResearchMeasurement.attestedExternalRoute(report: ResearchReport): ResearchRouteReceipt? =
+    routeEvidence(report)?.takeIf { it.controlScope()?.mode == ResearchControlMode.STRICT }
+
+internal fun ResearchReport.matchesControlPair(rows: List<ResearchMeasurement>): Boolean {
+    if (rows.size < 2) return false
+    val proofs = rows.map { it.routeEvidence(this) ?: return false }
+    val scopes = proofs.map { it.controlScope() }
+    val evidence = proofs.flatMap(ResearchRouteReceipt::controlIds)
+    return scopes.distinct().size == 1 && proofs.map { it.task.attemptId }.distinct().size == rows.size &&
+        proofs.map { it.task.workerInstanceId }.distinct().size == rows.size &&
+        evidence.distinct().size == evidence.size
 }
 
 internal fun ResearchMeasurement.evidenceOutcomes(report: ResearchReport): List<EvidenceOutcome> {

@@ -44,7 +44,7 @@ internal data class PairedKnowledgeSummary(val comparisons: Int, val gains: Int,
 private val scopeJson = Gson()
 
 internal fun ResearchReport.knowledgeScope(row: ResearchMeasurement, profile: ResearchProfile = row.profile): String? {
-    val scope = row.routeEvidence(this)?.controlScope() ?: return null
+    val scope = row.attestedExternalRoute(this)?.controlScope() ?: return null
     val origin = row.origin ?: return null
     if (row.scoringVersion != ADAPTIVE_SCORING_VERSION) return null
     val baseline = runCatching { StrategyArguments.parse(plan.baseline).key() }.getOrNull() ?: return null
@@ -68,7 +68,7 @@ internal fun ResearchReport.pairedKnowledge(design: ResearchPairDesign): PairedK
     val candidate = runCatching { StrategyArguments.parse(design.candidate) }.getOrNull() ?: return null
     val baseline = runCatching { StrategyArguments.parse(plan.baseline) }.getOrNull() ?: return null
     val seen = rows.flatMap { row ->
-        val proof = row.routeEvidence(this) ?: return null
+        val proof = row.attestedExternalRoute(this) ?: return null
         listOf("attempt/${proof.task.attemptId}") + proof.controlIds().map { "control/$it" }
     }
     if (seen.distinct().size != seen.size) return null

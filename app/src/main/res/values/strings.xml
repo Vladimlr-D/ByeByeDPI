@@ -242,4 +242,8 @@
     <string name="file_picker_unavailable">На устройстве отсутствует системный выбор файлов. Для продолжения предоставьте приложению доступ к файлам.</string>
     <string name="grant_access">Предоставить доступ</string>
     <string name="storage_access_not_granted">Доступ к файлам не предоставлен</string>
+    <string name="r10_control_standard">Стандартный контроль. Результаты относятся к этому исследованию. Для обучения и подтверждения внешнего маршрута нужен строгий контроль.</string>
+    <string name="r10_control_strict">Строгий контроль с подписанными квитанциями маршрута.</string>
+    <string name="r10_control_use_standard">Включить стандартный контроль</string>
+    <string name="r10_control_use_strict">Включить строгий контроль</string>
 </resources>

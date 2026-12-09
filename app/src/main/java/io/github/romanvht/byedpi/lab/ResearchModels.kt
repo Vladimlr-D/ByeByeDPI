@@ -140,7 +140,7 @@ internal data class ResearchWorkerTask(val runId: String, val taskId: String, va
 
 internal data class ResearchMeasurementOrigin(val buildCode: Int, val commit: String, val contextId: String)
 
-/** Issued by a trusted external route check for this worker and attempt. A SOCKS preflight cannot issue it. */
+/** Binds batch observations to their worker, network and applied strategy. */
 internal data class ResearchRouteReceipt(
     val task: ResearchWorkerTask,
     val origin: ResearchMeasurementOrigin,
@@ -148,6 +148,7 @@ internal data class ResearchRouteReceipt(
     val evidenceId: String,
     val appliedStrategySha256: String,
     val control: ResearchControlTrail? = null,
+    val standard: ResearchStandardControlTrail? = null,
 )
 
 internal data class ResearchMeasurement(
@@ -208,6 +209,7 @@ internal data class ResearchReport(
     val memoryEpoch: String? = null,
     val memoryShadow: MemoryShadow? = null,
     val informationGainShadow: InformationGainAdvice? = null,
+    val controlMode: ResearchControlMode? = null,
 ) {
     fun assessment(measurement: ResearchMeasurement): ResearchAssessment {
         val expected = measurement.expectedResources ?: if (
@@ -249,6 +251,7 @@ internal data class ResearchReport(
         val pair = attempts.takeLast(2)
         val identities = pair.mapNotNull(ResearchMeasurement::workerTask)
         if (identities.any { it.runId != id } || identities.map { it.attemptId }.distinct().size != identities.size) return false
+        if (pair.any { it.origin != null } && !matchesControlPair(pair)) return false
         if (!plan.improve || algorithmVersion < CONFIRMED_IMPROVEMENT_ALGORITHM) return true
         val entry = attempts.last()
         val baseline = measurements.lastOrNull {
