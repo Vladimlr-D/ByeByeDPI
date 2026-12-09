@@ -1,11 +1,12 @@
 package io.github.romanvht.byedpi.lab
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal class ResearchRunner(
@@ -24,6 +25,7 @@ internal class ResearchRunner(
         private set
 
     private class Finished(val reason: ResearchOutcome) : RuntimeException()
+    private data class ScreeningAttempt(val candidate: Candidate, val isRetry: Boolean = false)
 
     suspend fun run(checkpoint: ResearchReport, screeningWorkers: Int = 1,
                     currentScreeningLimit: () -> Int = { screeningWorkers }): ResearchReport {
@@ -146,55 +148,75 @@ internal class ResearchRunner(
                 withoutRejectedLocalBatch { cached(candidate, screen, phase, generation, resources) }?.let { candidate to it }
             }
             val results = linkedMapOf<Candidate, ResearchMeasurement>()
-            val pending = candidates.filter { candidate ->
-                val exists = cachedResult(candidate, screen, phase, generation, resources)
-                if (exists != null) results[candidate] = exists
-                exists == null
+            val pending = ArrayDeque<ScreeningAttempt>()
+            for (candidate in candidates) {
+                val existing = cachedResult(candidate, screen, phase, generation, resources)
+                if (existing == null) pending.addLast(ScreeningAttempt(candidate)) else results[candidate] = existing
             }
-            var offset = 0
-            while (offset < pending.size) {
-                val permitted = currentScreeningLimit().coerceAtMost(screeningWorkers)
-                if (permitted < 1) throw Finished(ResearchOutcome.PAUSED)
-                val window = pending.subList(offset, (offset + permitted).coerceAtMost(pending.size))
-                offset += window.size
-                val reserved = mutableListOf<Candidate>()
-                var limit: Finished? = null
-                for (candidate in window) {
-                    try {
-                        reserveBatch(screen, resources)
-                        reserved.add(candidate)
-                    } catch (stop: Finished) {
-                        limit = stop
-                        break
-                    }
-                }
-                val measured = coroutineScope {
-                    reserved.map { candidate -> async {
-                        try {
-                            Result.success(measure(candidate, screen, phase, generation, resources))
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            Result.failure(error)
+            coroutineScope {
+                val running = linkedMapOf<ScreeningAttempt, Deferred<Result<ResearchMeasurement>>>()
+                var stop: Finished? = null
+                var failure: Throwable? = null
+                while (pending.isNotEmpty() || running.isNotEmpty()) {
+                    if (pending.isNotEmpty() && stop == null && failure == null) {
+                        val permitted = currentScreeningLimit().coerceAtMost(screeningWorkers)
+                        if (permitted < 1) stop = Finished(ResearchOutcome.PAUSED)
+                        while (stop == null && pending.isNotEmpty() && running.size < permitted) {
+                            val attempt = pending.removeFirst()
+                            try {
+                                reserveBatch(screen, resources)
+                            } catch (limit: Finished) {
+                                stop = limit
+                                break
+                            }
+                            running[attempt] = async {
+                                try {
+                                    Result.success(measure(attempt.candidate, screen, phase, generation, resources))
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    Result.failure(error)
+                                }
+                            }
                         }
-                    } }.awaitAll()
-                }
-                // This coroutine is the only checkpoint writer. Workers never publish results.
-                for ((candidate, outcome) in reserved.zip(measured)) {
-                    val sample = outcome.getOrNull() ?: continue
-                    results[candidate] = commit(candidate, screen, phase, generation, resources, sample)
-                }
-                for ((candidate, outcome) in reserved.zip(measured)) {
-                    val error = outcome.exceptionOrNull() ?: continue
-                    if (error !is ResearchBatchFault) throw error
+                    }
+                    if (running.isEmpty()) break
+                    // Each available slot can claim the next task. The scheduler alone writes checkpoints.
+                    val (attempt, response) = select<Pair<ScreeningAttempt, Result<ResearchMeasurement>>> {
+                        running.forEach { (attempt, deferred) -> deferred.onAwait { attempt to it } }
+                    }
+                    running.remove(attempt)
+                    val sample = response.getOrNull()
+                    if (sample != null) {
+                        results[attempt.candidate] = commit(attempt.candidate, screen, phase, generation, resources, sample)
+                        continue
+                    }
+                    val error = checkNotNull(response.exceptionOrNull())
+                    if (error !is ResearchBatchFault) {
+                        if (failure == null) failure = error
+                        continue
+                    }
                     checkpointFault(error)
                     val recover = recoverTransport
-                    if (!error.issue.retryable || recover == null) throw error
-                    recover(error.issue)
-                    withoutRejectedLocalBatch { record(candidate, screen, phase, generation, resources, allowRetry = false) }
-                        ?.let { results[candidate] = it }
+                    when {
+                        !attempt.isRetry && error.issue.retryable && recover != null -> {
+                            if (failure == null && stop == null) {
+                                try {
+                                    recover(error.issue)
+                                    pending.addFirst(attempt.copy(isRetry = true))
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (recoveryFailure: Exception) {
+                                    failure = recoveryFailure
+                                }
+                            }
+                        }
+                        attempt.isRetry && error.issue.isolatedConnectTimeout && recover != null -> Unit
+                        else -> if (failure == null) failure = error
+                    }
                 }
-                limit?.let { throw it }
+                failure?.let { throw it }
+                stop?.let { throw it }
                 if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
             }
             return candidates.mapNotNull { candidate -> results[candidate]?.let { candidate to it } }

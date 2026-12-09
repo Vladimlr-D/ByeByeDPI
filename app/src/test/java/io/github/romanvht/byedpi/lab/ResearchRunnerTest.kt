@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -18,6 +19,7 @@ class ResearchRunnerTest {
 
     @Test fun concurrentScreeningCommitsIndependentSuccessBeforeReportingWorkerFailure() = runBlocking {
         val bothStarted = CompletableDeferred<Unit>()
+        val faultRecorded = CompletableDeferred<Unit>()
         val entered = mutableListOf<String>()
         val checkpoints = mutableListOf<ResearchReport>()
         val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
@@ -29,18 +31,53 @@ class ResearchRunnerTest {
                     throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.SOCKS_CONNECT,
                         "CONTROLLED_FAILURE", 1, 1, 1, false))
                 }
+                faultRecorded.await()
             }
             ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
                 resources.map { ResearchProbe(it.url, it.category, 3, true) }, "applied", 100,
                 workerTask = ResearchWorkerTask("run", candidate.args.original, "attempt-${entered.size}-$phase", "slot"))
-        }, { checkpoints.add(it) })
-        val stopped = runCatching { runner.run(report(), screeningWorkers = 2) }.exceptionOrNull()
+        }, {
+            checkpoints.add(it)
+            if (it.lastTransportIssue?.reason == "CONTROLLED_FAILURE") faultRecorded.complete(Unit)
+        })
+        val stopped = withTimeout(3_000) { runCatching { runner.run(report(), screeningWorkers = 2) }.exceptionOrNull() }
         assertTrue(stopped is ResearchBatchFault)
         assertEquals(2, entered.distinct().size)
         val last = checkpoints.last()
         assertEquals(entered.last(), last.measurements.single { it.phase == ResearchPhase.SCREENING }.command)
         assertEquals("CONTROLLED_FAILURE", last.lastTransportIssue?.reason)
         assertEquals(3, last.reservedProbes)
+    }
+
+    @Test fun aFreeWorkerCanStartTheNextTaskWhileAnotherWorkerIsStillBusy() = runBlocking {
+        val thirdStarted = CompletableDeferred<Unit>()
+        val order = mutableListOf<String>()
+        var started = 0
+        var inFlight = 0
+        var peak = 0
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.SCREENING) {
+                val slot = ++started
+                peak = maxOf(peak, ++inFlight)
+                order += "start:$slot"
+                try {
+                    if (slot == 1) thirdStarted.await()
+                    if (slot == 3) thirdStarted.complete(Unit)
+                } finally {
+                    order += "end:$slot"
+                    inFlight--
+                }
+            }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.map { ResearchProbe(it.url, it.category, 3, true) }, "fixture", 321)
+        }, save = {})
+        val result = withTimeout(3_000) { runner.run(report(), screeningWorkers = 2) }
+        assertEquals(2, peak)
+        assertTrue(order.indexOf("start:3") < order.indexOf("end:1"))
+        assertEquals(0, inFlight)
+        val screened = result.measurements.filter { it.phase == ResearchPhase.SCREENING }
+        assertEquals(screened.size, screened.map(ResearchMeasurement::command).distinct().size)
+        assertEquals(ResearchOutcome.TARGET, result.outcome)
     }
 
     @Test fun duplicateWorkerAttemptCannotProduceAnotherAcceptedMeasurement() = runBlocking {
@@ -81,6 +118,24 @@ class ResearchRunnerTest {
             assertEquals(result.probesUsed + 8, result.reservedProbes)
             assertEquals("SOCKS_BATCH", result.lastTransportIssue?.reason)
         }
+    }
+
+    @Test fun anUnlimitedRunStopsAfterTwoGenerationsWithoutAnyUsableBatch() = runBlocking {
+        val screeningGenerations = mutableSetOf<Int>()
+        val initial = report().copy(plan = plan.copy(stopRules = ResearchStopRules(null, null)))
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.SCREENING) {
+                screeningGenerations.add(generation)
+                throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.SOCKS_CONNECT,
+                    "SOCKS_BATCH", 2, 1, 2, true, isolatedConnectTimeout = true))
+            }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.map { ResearchProbe(it.url, it.category, 3, true) }, "fixture", 321)
+        }, save = {}, recoverTransport = {})
+        val failure = withTimeout(3_000) { runCatching { runner.run(initial, screeningWorkers = 2) }.exceptionOrNull() }
+        assertTrue(failure is ResearchBatchFault)
+        assertEquals(setOf(1, 2), screeningGenerations)
+        assertTrue(checkNotNull(runner.current).measurements.all { it.phase == ResearchPhase.CONTROL })
     }
 
     @Test fun unattestedHttpSuccessIsDiagnosticOnlyInAutomaticAndManualRuns() = runBlocking {
