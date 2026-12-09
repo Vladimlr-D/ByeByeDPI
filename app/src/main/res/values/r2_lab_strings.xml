@@ -17,6 +17,11 @@
     <string name="r2_metric_contract">Цель — доля успешных проб в каждой категории. Телеметрия стороннего приложения недоступна.</string>
     <string name="r2_network">Сеть: %1$s</string>
     <string name="r2_no_confirmed">Подтверждённых кандидатов пока нет</string>
+    <string name="r10_preliminary_candidates">Предварительный топ · один сопоставимый скрининг</string>
+    <string name="r10_confirmed_candidate">Подтверждённая стратегия</string>
+    <string name="r10_preliminary_candidate">Предварительная оценка без независимого подтверждения</string>
+    <string name="r10_candidate_coverage">Ресурсы: %1$d из %2$d · повторов: %3$d</string>
+    <string name="r10_candidate_recheck">Открыть для повторной проверки</string>
     <string name="r2_paused">На паузе</string>
     <string name="r2_probe_budget">Бюджет проб</string>
     <string name="r2_profile_auto">Автоматический профиль</string>

@@ -168,6 +168,28 @@ class ResearchAssessmentTest {
         assertEquals(1, assessment.successfulProbes)
     }
 
+    @Test fun preliminaryBoardKeepsTenComparableUniqueStrategiesAndLeavesTheJournalUntouched() {
+        val fastProbe = probe("a", "core", true, 10)
+        val targets = listOf(ResearchResource(fastProbe.url, fastProbe.category))
+        val initial = ResearchReport("run", 0, ResearchPlan(false, "", 1, targets, emptyList(), null, 90, 60, 200,
+            "test", 11, emptyList(), emptyMap(), "example.org"))
+        val screening = measure(fastProbe, fastProbe.copy(success = false)).copy(phase = ResearchPhase.SCREENING,
+            scoringVersion = ADAPTIVE_SCORING_VERSION, command = "-s1")
+        assertEquals(listOf(screening), initial.copy(measurements = listOf(screening)).preliminaryCandidates(10))
+        val ranked = (1..13).map { index -> screening.copy(command = "-s$index",
+            probes = List(2) { fastProbe.copy(elapsedMs = index * 10L) }) }
+        val alias = ranked.first().copy(command = "-s 1")
+        val invalid = ranked.first().copy(command = "-s25", probes = listOf(fastProbe,
+            fastProbe.copy(success = false, failure = ProbeFailure.SOCKS)))
+        val rows = initial.copy(measurements = ranked + alias + invalid)
+        val top = rows.preliminaryCandidates(10)
+        assertEquals((1..10).map { "-s$it" }, top.map(ResearchMeasurement::presentationStrategyKey))
+        assertEquals(15, rows.measurements.size)
+        assertTrue(rows.confirmed.isEmpty())
+        val differentProfile = ranked.first().copy(command = "-s26", profile = screening.profile.copy(timeoutSeconds = 12))
+        assertEquals(listOf(differentProfile), rows.copy(measurements = rows.measurements + differentProfile).preliminaryCandidates(10))
+    }
+
     private fun measure(vararg probes: ResearchProbe) =
         ResearchMeasurement("-s6+s", null, 1, ResearchPhase.VALIDATION, ResearchProfile.balanced.copy(repeats = 2),
             probes.toList(), "test", 1)

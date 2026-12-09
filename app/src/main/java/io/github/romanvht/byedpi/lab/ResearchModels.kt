@@ -266,6 +266,25 @@ internal data class ResearchReport(
 
     val isManual: Boolean get() = plan.manualCommands != null
 
+    /** One comparable screening cohort, scoped to the latest usable observation. */
+    fun preliminaryCandidates(limit: Int, excluded: Set<String> = emptySet()): List<ResearchMeasurement> {
+        require(limit in 0..10)
+        if (limit == 0) return emptyList()
+        val latest = measurements.lastOrNull { it.phase == ResearchPhase.SCREENING && ranking(it).isFinite() }
+            ?: return emptyList()
+        val scope = latest.routeEvidence(this)?.controlScope()
+        val resources = latest.expectedResources ?: plan.resources
+        return measurements.asSequence().filter {
+            it.phase == ResearchPhase.SCREENING && it.origin == latest.origin && it.profile == latest.profile &&
+                it.scoringVersion == latest.scoringVersion && (it.expectedResources ?: plan.resources) == resources &&
+                it.routeEvidence(this)?.controlScope() == scope
+        }.map { it to ranking(it) }.filter { (_, score) -> score.isFinite() }
+            .sortedWith(compareByDescending<Pair<ResearchMeasurement, Double>> { it.second }
+                .thenBy { it.first.medianMs ?: Long.MAX_VALUE }.thenBy { it.first.command })
+            .map { it.first to it.first.presentationStrategyKey() }.filter { (_, key) -> key !in excluded }
+            .distinctBy { (_, key) -> key }.take(limit).map { (measurement, _) -> measurement }.toList()
+    }
+
     val confirmed: List<ResearchMeasurement> get() {
         val paired = if (plan.improve) measurements.filter { it.pair?.isValid() == true }
             .groupBy { checkNotNull(it.pair).design }.mapNotNull { (design, rows) ->
@@ -296,6 +315,9 @@ internal data class ResearchReport(
         const val CURRENT_ALGORITHM = CONFIRMED_IMPROVEMENT_ALGORITHM
     }
 }
+
+internal fun ResearchMeasurement.presentationStrategyKey(): String =
+    runCatching { StrategyArguments.parse(command).key() }.getOrDefault(command)
 
 internal data class ResearchStatus(
     val report: ResearchReport? = null,

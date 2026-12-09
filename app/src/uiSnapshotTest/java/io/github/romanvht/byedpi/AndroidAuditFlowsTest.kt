@@ -21,7 +21,11 @@ import io.github.romanvht.byedpi.services.appStatus
 import io.github.romanvht.byedpi.utility.HistoryUtils
 import io.github.romanvht.byedpi.activities.SettingsActivity
 import io.github.romanvht.byedpi.lab.ResearchOutcome
+import io.github.romanvht.byedpi.lab.ResearchMeasurement
+import io.github.romanvht.byedpi.lab.ResearchPhase
 import io.github.romanvht.byedpi.lab.ResearchPlan
+import io.github.romanvht.byedpi.lab.ResearchProbe
+import io.github.romanvht.byedpi.lab.ResearchResource
 import io.github.romanvht.byedpi.lab.ResearchPreferences
 import io.github.romanvht.byedpi.lab.ResearchReport
 import io.github.romanvht.byedpi.lab.ResearchStore
@@ -343,6 +347,39 @@ class AndroidAuditFlowsTest {
             }
         }
         assertEquals(original, file.readText())
+    }
+
+    @Test fun labShowsFirstProvisionalStrategyAndRetestOpensWithoutStarting() {
+        val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
+        val previous = flow.value
+        val app = RuntimeEnvironment.getApplication()
+        val resource = ResearchResource("https://fixture.invalid/", "core")
+        val screened = ResearchMeasurement("-s2", null, 1, ResearchPhase.SCREENING, ResearchProfile.quick,
+            listOf(ResearchProbe(resource.url, resource.category, 9L, false)), "fixture", 0)
+        val initial = report(System.currentTimeMillis(), false, ResearchOutcome.STOPPED)
+        val saved = initial.copy(plan = initial.plan.copy(resources = listOf(resource)), measurements = listOf(screened))
+        try {
+            runBlocking { ResearchStore(app).write(saved) }
+            flow.value = ResearchStatus(report = saved)
+            Robolectric.buildActivity(LabResearchActivity::class.java).setup().use { screen ->
+                val activity = screen.get()
+                fun label(resourceId: Int): TextView? = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                    .firstOrNull { it.text.toString() == activity.getString(resourceId) }
+                awaitUi { label(R.string.r10_preliminary_candidate) != null }
+                assertNull(label(R.string.r10_confirmed_candidate))
+                assertTrue(checkNotNull(label(R.string.r10_candidate_recheck)).performClick())
+                val intent = shadowOf(activity).nextStartedActivity
+                assertEquals(TestActivity::class.java.name, intent.component?.className)
+                assertEquals(screened.command, intent.getStringExtra(TestActivity.EXTRA_COMMAND_DRAFT))
+                Robolectric.buildActivity(TestActivity::class.java, intent).setup().use { manual ->
+                    assertTrue(descendants(manual.get().window.decorView).filterIsInstance<EditText>()
+                        .any { it.text.toString() == screened.command })
+                    assertFalse(TestService.isRunning)
+                }
+            }
+        } finally {
+            flow.value = previous
+        }
     }
 
     @Test fun startupDoesNotCrashOrRestoreDraftThroughMalformedResetMarker() = runBlocking {

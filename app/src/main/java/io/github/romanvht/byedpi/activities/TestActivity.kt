@@ -41,6 +41,9 @@ import java.util.Date
 import java.util.UUID
 
 class TestActivity : BaseActivity() {
+    internal companion object {
+        const val EXTRA_COMMAND_DRAFT = "netevolve.test.commandDraft"
+    }
     private val ui by lazy { R2Ui(this) }
     private val store by lazy { ResearchStore(this) }
     private val prefs by lazy { getPreferences() }
@@ -107,6 +110,7 @@ class TestActivity : BaseActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             typeface = Typeface.MONOSPACE
             setText(savedInstanceState?.getString("commands")
+                ?: intent.getStringExtra(EXTRA_COMMAND_DRAFT)
                 ?: prefs.getString("r3_manual_commands", null)
                 ?: prefs.getCmdArgs())
         }

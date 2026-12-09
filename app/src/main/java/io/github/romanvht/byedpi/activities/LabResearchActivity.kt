@@ -889,20 +889,37 @@ class LabResearchActivity : BaseActivity() {
         status.button(R.string.r5_research_reset) { confirmReset(report) }
             .isEnabled = !value.resetting && (!value.running || TestService.research.value.report?.id == report.id)
         ui.add(status, ui.label(getText(R.string.r2_best_candidates), 14, bold = true), 8)
-        if (leaders.isEmpty()) status.label(getString(R.string.r2_no_confirmed))
-        for (leader in leaders.take(3)) {
-            ui.add(status, ui.panel(padding = 10).apply {
-                label(getString(R.string.r2_leader, leader.successes, leader.total, report.assessment(leader).successfulTrialRate ?: leader.score))
-                label(assessmentLabel(leader, report))
-                label(leader.command)
-                pair { left, right ->
-                    left.button(R.string.r2_copy) { copy(leader.command) }
-                    right.button(R.string.r2_save_strategy) {
-                        startActivity(StrategyLibraryActivity.saveIntent(this@LabResearchActivity, leader.command))
-                    }
-                }
-            }, 6)
+        val confirmed = leaders.distinctBy(ResearchMeasurement::presentationStrategyKey).take(10)
+        val preliminaryTop = report.preliminaryCandidates(10 - confirmed.size, confirmed.map(ResearchMeasurement::presentationStrategyKey).toSet())
+        if (confirmed.isEmpty()) status.label(getString(R.string.r2_no_confirmed))
+        confirmed.forEach { displayCandidate(report, it, isConfirmed = true) }
+        if (preliminaryTop.isNotEmpty()) status.label(getString(R.string.r10_preliminary_candidates))
+        preliminaryTop.forEach { displayCandidate(report, it, isConfirmed = false) }
+    }
+
+    private fun displayCandidate(report: ResearchReport, candidate: ResearchMeasurement, isConfirmed: Boolean) {
+        val assessment = report.assessment(candidate)
+        val measuredRate = assessment.successfulTrialRate ?: return
+        val eligibleResources = report.plan.resources.count { resource ->
+            (candidate.scoringVersion ?: 0) < 3 || !resource.category.isOptionalResearchCategory()
         }
+        ui.add(status, ui.panel(padding = 10).apply {
+            label(getString(if (isConfirmed) R.string.r10_confirmed_candidate else R.string.r10_preliminary_candidate))
+            label(getString(R.string.r2_leader, assessment.successfulProbes, assessment.totalProbes, measuredRate))
+            label(getString(R.string.r10_candidate_coverage, assessment.resourceCount, eligibleResources, candidate.profile.repeats))
+            label(assessmentLabel(candidate, report))
+            label(candidate.command)
+            pair { left, right ->
+                left.button(R.string.r2_copy) { copy(candidate.command) }
+                right.button(R.string.r2_save_strategy) {
+                    startActivity(StrategyLibraryActivity.saveIntent(this@LabResearchActivity, candidate.command))
+                }
+            }
+            button(R.string.r10_candidate_recheck) {
+                startActivity(Intent(this@LabResearchActivity, TestActivity::class.java)
+                    .putExtra(TestActivity.EXTRA_COMMAND_DRAFT, candidate.command))
+            }
+        }, 6)
     }
 
     private fun progressMetric(label: Int, value: String): View = ui.panel(padding = 7).apply {

@@ -1,4 +1,4 @@
-"""Negative controls for the existing R10 completion check, without acceptance evidence."""
+"""Negative controls for the R10 completion check, without acceptance evidence."""
 
 import importlib.util
 import json
@@ -49,6 +49,31 @@ class UiLayoutGateTest(unittest.TestCase):
         self.all_checks["DEVICE_LIFECYCLE"].update(status="N/A", reason="unit-input")
         with self.assertRaisesRegex(ValueError, "N/A requires"):
             self.evaluate(self.all_checks)
+
+
+class ReconstructionGateTest(unittest.TestCase):
+    def setUp(self):
+        rows = completion.read_table("R9_ACCEPTANCE.tsv", completion.REGISTER_FIELDS, "ID")
+        self.master = {key: row for key, row in rows.items() if row["Set"].startswith("MASTER_")}
+        self.historical = {key: row for key, row in rows.items() if key not in self.master}
+
+    def test_completed_implementation_does_not_close_the_task_without_evidence(self):
+        for key, row in self.master.items():
+            if key.startswith("01-"):
+                row.update(implementationStatus="COMPLETE", evidenceStatus="PASS")
+        self.master["01-C07"]["evidenceStatus"] = "BLOCKED"
+        summary = completion.reconstruction(self.master, self.historical)
+        self.assertTrue(summary["functionalReadinessGate"]["closed"])
+        task = summary["tasks"]["01"]
+        self.assertEqual((24, 24, 23), (task["total"], task["complete"], task["accepted"]))
+        self.assertFalse(task["closed"])
+
+    def test_criteria_and_historical_mapping_cannot_silently_disappear(self):
+        with self.assertRaisesRegex(ValueError, "historical row"):
+            completion.reconstruction(self.master, dict(list(self.historical.items())[1:]))
+        del self.master["01-A02"]
+        with self.assertRaisesRegex(ValueError, "criterion IDs"):
+            completion.reconstruction(self.master, self.historical)
 
 
 if __name__ == "__main__":
