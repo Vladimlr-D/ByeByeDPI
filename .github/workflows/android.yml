@@ -18,7 +18,9 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: Validate NetEvolve R9 register
-        run: python3 scripts/check-r9-completion.py --validate
+        run: |
+          python3 scripts/check-r9-completion.py --validate
+          python3 -B scripts/test_r10_ui_gate.py
       - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
         with:
           distribution: temurin
