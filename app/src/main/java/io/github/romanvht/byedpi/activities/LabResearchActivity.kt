@@ -676,6 +676,10 @@ class LabResearchActivity : BaseActivity() {
     }
 
     // Conflate telemetry; keep the existing view hierarchy for status-only changes.
+    private fun sameLibraryPresentation(first: StrategyLibraryBackup?, second: StrategyLibraryBackup?): Boolean =
+        first == second || first?.strategies.orEmpty().none { it.isPermanent } &&
+            second?.strategies.orEmpty().none { it.isPermanent }
+
     private fun renderStatus(value: ResearchStatus) {
         pendingRender = value
         if (renderJob?.isActive == true) return
@@ -694,7 +698,8 @@ class LabResearchActivity : BaseActivity() {
                     old.memoryShadow == report.memoryShadow &&
                     previous.running == next.running && previous.stopping == next.stopping &&
                     previous.pausing == next.pausing && previous.resetting == next.resetting &&
-                    presentedLibrary === library) {
+                    sameLibraryPresentation(presentedLibrary, library)) {
+                    presentedLibrary = library
                     lastRenderedStatus = next
                     updateLiveLabels(next)
                 } else {
@@ -704,7 +709,14 @@ class LabResearchActivity : BaseActivity() {
                     val newer = pendingRender
                     // A different run or terminal state must not be overwritten by a late projection.
                     if (newer != null && (newer.report?.id != report?.id || newer.running != next.running)) continue
-                    presentedLibrary = library
+                    // A library read may finish while Default computes the first projection.
+                    // Never overwrite the newly loaded library with an older presentation.
+                    val currentLibrary = librarySnapshot
+                    if (!sameLibraryPresentation(library, currentLibrary)) {
+                        if (pendingRender == null) pendingRender = next
+                        continue
+                    }
+                    presentedLibrary = currentLibrary
                     renderFullStatus(next, presentation)
                 }
             }
@@ -986,9 +998,8 @@ class LabResearchActivity : BaseActivity() {
         val updated = withContext(Dispatchers.IO) { runCatching { library.snapshot() }.getOrNull() }
         librarySnapshot = updated
         // An empty library loaded after the first frame cannot change any saved marker.
-        if (previous == updated || previous?.strategies.orEmpty().none { it.isPermanent } &&
-            updated?.strategies.orEmpty().none { it.isPermanent }) {
-            if (presentedLibrary === previous) presentedLibrary = updated
+        if (sameLibraryPresentation(previous, updated)) {
+            if (sameLibraryPresentation(presentedLibrary, previous)) presentedLibrary = updated
             return
         }
         (pendingRender ?: lastRenderedStatus)?.let(::renderStatus)

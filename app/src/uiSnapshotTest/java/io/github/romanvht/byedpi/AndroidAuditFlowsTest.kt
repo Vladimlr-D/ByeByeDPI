@@ -89,8 +89,8 @@ class AndroidAuditFlowsTest {
                         .firstOrNull { it.text.toString() == activity.getString(R.string.r4_pause) }
                     awaitUi { pause() != null }
                     awaitUi {
-                        ReflectionHelpers.getField<Any?>(activity, "librarySnapshot") != null &&
-                            ReflectionHelpers.getField<Any?>(activity, "presentedLibrary") != null
+                        val loaded = ReflectionHelpers.getField<Any?>(activity, "librarySnapshot")
+                        loaded != null && ReflectionHelpers.getField<Any?>(activity, "presentedLibrary") === loaded
                     }
                     val button = checkNotNull(pause())
                     flow.value = flow.value.copy(activeWorkers = 1, liveElapsedMs = 22_000L)
