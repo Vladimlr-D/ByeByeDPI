@@ -53,3 +53,6 @@ CI 48588390038 again blocked by Maven Central HTTP 429. Next commit changes only
 
 
 1846 issued from 79cb30c (CI 48589463993, 206/206 host tests), signed permanent key matching 1845; hashes and verification in R9_PROGRESS. Next versionCode >=1847. Huawei check: both modes, fixed8 actual admission, initial useful result latency, Leader Focus and collapse/expand, folder auto-save known profile and duplicate, disabled option and unknown network fallback. No destructive migration without verified backup. Independent next technical work: strict Memory startup/replay/write, preflight lifecycle and throughput, preserving hard safety/evidence. Current acceptance statuses unchanged pending physical proof.
+
+
+1847 WIP: убраны из тела экрана «Продолжить»/«Сброс исследования», сохранены в overflow. Проверить обе формы и текущие тесты. Продолжить новый запрос владельца: единый адаптивный контроль и локальные гипотезы Memory с отдельным уровнем доверия; никакой подмены подписанного evidence и активного challenger без Evolution Gate. 1846 остаётся последней выданной APK.

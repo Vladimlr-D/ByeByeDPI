@@ -79,6 +79,8 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var panel: LinearLayout
     private lateinit var form: LinearLayout
     private lateinit var status: LinearLayout
+    private lateinit var resumeAction: android.view.MenuItem
+    private lateinit var resetAction: android.view.MenuItem
     private lateinit var rankingPanel: LinearLayout
     private var rankingRunId: String? = null
     private var rankingReport: ResearchReport? = null
@@ -160,6 +162,23 @@ class LabResearchActivity : BaseActivity() {
             setNavigationIcon(R.drawable.ic_close)
             setNavigationContentDescription(android.R.string.cancel)
             setNavigationOnClickListener { finish() }
+            resumeAction = menu.add(android.view.Menu.NONE, R.id.lab_research_resume, 0, R.string.r2_resume).apply {
+                setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_NEVER)
+                isVisible = false
+                setOnMenuItemClickListener {
+                    lastRenderedStatus?.takeIf { !it.running && !it.resetting }?.report
+                        ?.takeIf { it.canResume }?.let(::resumeResearch)
+                    true
+                }
+            }
+            resetAction = menu.add(android.view.Menu.NONE, R.id.lab_research_reset, 1, R.string.r5_research_reset).apply {
+                setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_NEVER)
+                isVisible = false
+                setOnMenuItemClickListener {
+                    lastRenderedStatus?.takeIf { !it.resetting }?.report?.let(::confirmReset)
+                    true
+                }
+            }
         }
         panel = findViewById(R.id.lab_content)
         dependencyPanel = column().also(panel::addView)
@@ -662,6 +681,10 @@ class LabResearchActivity : BaseActivity() {
         status.removeAllViews()
         form.isVisible = !value.running
         val report = value.report
+        resumeAction.isVisible = report?.canResume == true && !value.running
+        resumeAction.isEnabled = !value.resetting
+        resetAction.isVisible = report != null
+        resetAction.isEnabled = !value.resetting && (!value.running || TestService.research.value.report?.id == report?.id)
         if (report == null) {
             rankingPanel.removeAllViews()
             rankingPanel.isVisible = false
@@ -789,22 +812,19 @@ class LabResearchActivity : BaseActivity() {
                     }
                 }, 6)
             } else if (!report.issue.isNullOrBlank()) status.label(report.issue)
-            if (report.canResume) {
-                status.button(R.string.r2_resume) {
-                    lifecycleScope.launch {
-                        if (readHistory(currentOnly = true)?.any { it.id == report.id } == true) {
-                            TestService.startResearch(this@LabResearchActivity, report).message?.let {
-                                Toast.makeText(this@LabResearchActivity, it, Toast.LENGTH_LONG).show()
-                            }
-                        }
-                        renderDependencies()
-                    }
+        }
+        renderRanking(report, leaders)
+    }
+
+    private fun resumeResearch(report: ResearchReport) {
+        lifecycleScope.launch {
+            if (readHistory(currentOnly = true)?.any { it.id == report.id } == true) {
+                TestService.startResearch(this@LabResearchActivity, report).message?.let {
+                    Toast.makeText(this@LabResearchActivity, it, Toast.LENGTH_LONG).show()
                 }
             }
+            renderDependencies()
         }
-        status.button(R.string.r5_research_reset) { confirmReset(report) }
-            .isEnabled = !value.resetting && (!value.running || TestService.research.value.report?.id == report.id)
-        renderRanking(report, leaders)
     }
 
     /** Preserve unchanged row views and expansion state; no fabricated placeholders. */

@@ -339,8 +339,11 @@ class AndroidAuditFlowsTest {
                     awaitUi { descendants(screen.get().window.decorView).filterIsInstance<TextView>().any {
                         it.text.toString() == fault
                     } }
-                    assertEquals(!unknownStage, descendants(view.window.decorView).filterIsInstance<TextView>().any {
-                        it.text.toString() == view.getString(R.string.r2_resume)
+                    val actions = view.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar).menu
+                    assertEquals(!unknownStage, actions.findItem(R.id.lab_research_resume).isVisible)
+                    assertTrue(actions.findItem(R.id.lab_research_reset).isVisible)
+                    assertFalse(descendants(view.window.decorView).filterIsInstance<TextView>().any {
+                        it.text.toString() in setOf(view.getString(R.string.r2_resume), view.getString(R.string.r5_research_reset))
                     })
                     assertEquals(1, descendants(view.window.decorView).filterIsInstance<TextView>().count {
                         it.text.toString() == view.getString(R.string.r7_diagnostic_details)
@@ -457,7 +460,10 @@ class AndroidAuditFlowsTest {
                 assertTrue(File(marker.parentFile, "${checkpoint.id}.json").isFile)
                 marker.writeText("""{"through":1,"discarded":null}""")
                 assertTrue(checkNotNull(label(R.string.r8_retry)).performClick())
-                awaitUi { label(R.string.r2_resume) != null }
+                val actions = screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar).menu
+                awaitUi { actions.findItem(R.id.lab_research_resume).isVisible }
+                assertNull(label(R.string.r2_resume))
+                assertNull(label(R.string.r5_research_reset))
                 assertTrue(checkNotNull(label(R.string.r3_start_create)).isEnabled)
                 assertFalse(TestService.isRunning)
             }
