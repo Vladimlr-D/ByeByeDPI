@@ -75,6 +75,20 @@ class DiagnosticSessionsTest {
         assertEquals(listOf(fresh.sessionId), window.rows.map { it.sessionId })
         assertTrue(window.omitted.isEmpty())
         assertEquals(1, window.rows.single().events.size)
+        val newRun = reopened.begin(DiagnosticOrigin.RESEARCH)
+        reopened.close(newRun.sessionId)
+        val selected = reopened.recentForExport(byteLimit = FullDiagnostics.SESSION_BYTES)
+        val bytes = ByteArrayOutputStream()
+        FullDiagnostics.write(bytes, currentBuild, fresh.startSnapshot, ResearchStatus(), selected.rows,
+            0, 1000, 100, 2048, 4096, historyClearedAtMs = reopened.historyClearedAt())
+        val exported = unzip(bytes.toByteArray())
+        val timeline = exported.getValue("timeline.jsonl").decodeToString()
+        assertTrue(timeline.contains(newRun.sessionId))
+        for (old in listOf(app, research, benchmark)) assertFalse(timeline.contains(old.sessionId))
+        assertFalse("reliability/legacy-journal.txt" in exported)
+        val manifest = JsonParser.parseString(exported.getValue("manifest.json").decodeToString()).asJsonObject
+        assertEquals(io.github.romanvht.byedpi.benchmark.benchmarkUtc(checkNotNull(reopened.historyClearedAt())),
+            manifest.get("historyClearedAtUtc").asString)
     }
 
     @Test fun failedRolloverCommitLeavesTheCurrentSessionWritable() {

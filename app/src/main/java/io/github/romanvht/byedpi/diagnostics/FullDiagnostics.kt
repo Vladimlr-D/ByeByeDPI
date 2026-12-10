@@ -55,7 +55,8 @@ internal object FullDiagnostics {
             if (runId == null) readSources(context, clearedAt) else emptyMap(),
             if (runId == null) ReliabilityRuntime.evidence(context).snapshot()
                 .filter { clearedAt == null || it.timestampMs >= clearedAt } else emptyList(),
-            omittedSessions, baseline, RecoveryMode.enabled(context), journalStatus, writer, runId, excludedEvents)
+            omittedSessions, baseline, RecoveryMode.enabled(context), journalStatus, writer, runId, excludedEvents,
+            historyClearedAtMs = clearedAt)
     }
 
     fun write(target: OutputStream, build: DiagnosticBuild, device: DiagnosticSnapshot, state: ResearchStatus,
@@ -64,7 +65,8 @@ internal object FullDiagnostics {
               capturedSources: Map<String, Source> = emptyMap(), crashes: List<CrashCapsule> = emptyList(),
               omittedDetails: List<OmittedDiagnosticSession> = emptyList(), baseline: DiagnosticArchiveBaseline? = null,
               safeStartup: Boolean? = null, journalStatus: String? = null, writer: DiagnosticWriterStatus? = null,
-              scopedRunId: String? = null, excludedEvents: Map<String, Int> = emptyMap()) {
+              scopedRunId: String? = null, excludedEvents: Map<String, Int> = emptyMap(),
+              historyClearedAtMs: Long? = null) {
         val reportId = UUID.randomUUID().toString()
         val captured = benchmarkUtc(capturedAt)
         val entries = linkedMapOf<String, ByteArray>()
@@ -84,6 +86,9 @@ internal object FullDiagnostics {
         json("reliability/journal-coverage.json", mapOf(
             "storeStatus" to journalStatus,
             "capturedAtUtc" to captured,
+            "historyClearedAtUtc" to historyClearedAtMs?.let(::benchmarkUtc),
+            "legacyJournalStatus" to if (historyClearedAtMs != null) "EXCLUDED_AFTER_USER_CLEAR"
+                else if (safeLegacyJournal.isNotEmpty()) "UNATTRIBUTED_HISTORICAL_BUFFER" else "NOT_INCLUDED",
             "scope" to if (scopedRunId == null) "SELECTED_SESSION_FILES" else "SELECTED_RUN_ID",
             "sessionFileBudgetBytes" to SESSION_BYTES,
             "writer" to writer?.let { mapOf("scope" to "CURRENT_PROCESS", "segmentId" to it.segmentId,
@@ -166,6 +171,7 @@ internal object FullDiagnostics {
             appendLine("Report $reportId · $captured · Build ${build.versionCode}")
             appendLine("Exported ${exportedEvents.size} events from ${sessions.size} sessions. Sessions omitted or unreadable: $omittedSessions.")
             if (omissions.isNotEmpty()) appendLine("Omissions by reason: $omissions. For byte-budget omissions, open Diagnostic Sessions and export the selected session or its linked run.")
+            if (historyClearedAtMs != null) appendLine("History reset at ${benchmarkUtc(historyClearedAtMs)}. Unattributed legacy logcat is excluded; current configuration and memory aggregates are not historical sessions.")
             if (scopedRunId != null) appendLine("Scoped to run $scopedRunId. Unreadable files may belong to other runs.")
             if (baseline != null) appendLine("Compared event and crash identities with full report ${baseline.reportId}. Other source snapshots are current.")
             appendLine("Event loss reported by selected sessions: ${sessions.sumOf { it.omittedEvents }}.")
@@ -179,7 +185,8 @@ internal object FullDiagnostics {
                 scopedRunId != null -> "RUN"
                 baseline == null -> "FULL"
                 else -> "DIFFERENTIAL"
-            }, "scopedRunId" to scopedRunId, "baseReportId" to baseline?.reportId,
+            }, "historyClearedAtUtc" to historyClearedAtMs?.let(::benchmarkUtc),
+            "scopedRunId" to scopedRunId, "baseReportId" to baseline?.reportId,
             "baseMatch" to if (baseline == null) null else "EXACT_EVENT_ID_AND_PAYLOAD",
             "matchingEventsOmitted" to (timeline.size - exportedEvents.size),
             "matchingCrashesOmitted" to (crashes.size - exportedCrashes.size),
