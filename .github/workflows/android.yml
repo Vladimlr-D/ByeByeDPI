@@ -12,6 +12,9 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      # Documented Google Cloud mirror of the same Maven Central repository.
+      NETEVOLVE_CI_MAVEN_MIRROR: google
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
@@ -25,6 +28,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21.0.9' # Match the patch version independently of the LTS build suffix.
+          cache: gradle
       - name: Install Android toolchain
         run: |
           set -e

@@ -132,7 +132,10 @@ tasks.preBuild {
 
 if (snapshotTests) {
     tasks.withType<Test>().configureEach {
-        systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+        systemProperty("robolectric.dependency.repo.url",
+            if (System.getenv("NETEVOLVE_CI_MAVEN_MIRROR") == "google")
+                "https://maven-central.storage-download.googleapis.com/maven2/"
+            else "https://repo.maven.apache.org/maven2")
         systemProperty("netevolve.snapshot.dir", layout.buildDirectory.dir("round2-snapshots").get().asFile.path)
         providers.gradleProperty("netevolveRobolectricSdk").orNull?.let {
             systemProperty("robolectric.offline", "true")

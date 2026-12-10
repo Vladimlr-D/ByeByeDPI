@@ -47,3 +47,6 @@ CI на 687e897 (48571468498/48571485069) успешно завершил Gradle
 
 
 1846 first run HTTP429, retry 205/206 (overbroad worker-control test prefix); fixed assertion to specifically detect legacy worker controls. New strings aligned default RU / values-en. Continue full CI and signing on newest SHA, not prior 2c3b472. Physical NOT_RUN.
+
+
+CI 48588390038 again blocked by Maven Central HTTP 429. Next commit changes only CI repository endpoint to documented Google-hosted Central mirror and enables Gradle cache. Check new run; if external access still fails, record exact blocker and stop repeated runs. Continue from 1846, no APK issued yet. Preserve full test and signing gates.
