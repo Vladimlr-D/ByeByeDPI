@@ -354,8 +354,8 @@ class LabDashboardActivity : BaseActivity() {
 
         val rings = ui.row()
         val analytics = { startActivity(Intent(this, ConnectionAnalyticsActivity::class.java)); Unit }
-        ui.equal(rings, metric(R.string.audit_repeatability_short) { repeatabilityMetric = it }.also { ui.clickable(it, analytics) })
-        val response = metric(R.string.r2_availability, onRing = { responseMetric = it })
+        ui.equal(rings, metric(R.string.r10_http_repeatability) { repeatabilityMetric = it }.also { ui.clickable(it, analytics) })
+        val response = metric(R.string.r10_http_availability, onRing = { responseMetric = it })
         responseColumn = response
         ui.clickable(response, analytics)
         ui.equal(rings, response, 4)
@@ -664,7 +664,7 @@ class LabDashboardActivity : BaseActivity() {
         latencyMetric?.setMeasurement(latency)
         latencyColumn?.contentDescription = getString(R.string.r2_metric_result, getString(R.string.r2_latency), latency)
         val availability = metrics?.availability?.let { percent.format(it / 100) } ?: empty
-        responseColumn?.contentDescription = getString(R.string.r2_metric_result, getString(R.string.r2_availability), availability)
+        responseColumn?.contentDescription = getString(R.string.r2_metric_result, getString(R.string.r10_http_availability), availability)
     }
 
     private fun renderResearchStatus(snapshot: TestState, research: ResearchStatus) {

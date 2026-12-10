@@ -92,8 +92,11 @@
     <string name="r10_history_busy">Сначала завершите активное исследование или бенчмарк.</string>
     <string name="r10_clear_diagnostic_history_hint">Удалить все локальные диагностические сессии и записи об авариях? Будет создана новая сессия. Старые системные журналы, результаты DNS и списков разрешений не попадут в новый полный отчёт. Стратегии, настройки и память N.A.E. сохранятся. Действие необратимо.</string>
     <string name="r10_clear_benchmark_history_hint">Удалить все результаты, отчёты и выбранный эталон сравнения бенчмарка? Библиотека тестов, настройки и стратегии сохранятся. Диагностические сессии очищаются отдельно. Действие необратимо.</string>
-    <string name="r10_monitor_notification">Стабильность %1$s · доступность %2$s · задержка %3$s · замеры %4$d/%5$d</string>
+    <string name="r10_monitor_notification">HTTP: повторяемость %1$s · доступность %2$s · время пробы %3$s · замеры %4$d/%5$d</string>
     <string name="r10_monitor_window">Замеры %1$d/%2$d · ресурсы %3$d/%4$d · окно %5$s</string>
     <string name="r10_monitor_archive_interval">Интервал сохранения истории мониторинга</string>
     <string name="r10_http_observation_summary">HTTP-статус получен: %1$d/%2$d · вне контракта: %3$d · без HTTP-статуса: %4$d. Это не оценка функций приложения.</string>
+    <string name="r10_http_repeatability">Повторяемость HTTP</string>
+    <string name="r10_http_availability">Доступность HTTP</string>
+    <string name="r10_monitor_http_history">HTTP-ответы: доступность %1$s · повторяемость %2$s · P50 пробы %3$s мс. Не оценка функций.</string>
 </resources>

@@ -31,6 +31,12 @@ class ResearchAssessmentTest {
         assertEquals(24, observation.withoutHttpStatus)
         assertEquals(36, observation.httpStatusCounts[404])
         assertEquals(280L, observation.httpStatusLatencyP50Ms)
+        assertEquals(21, observation.resourcesWithAnyStatus)
+        assertEquals(21, observation.resourcesWithAllStatuses)
+        assertEquals(100.0 * 21 / 29, observation.resourceAvailability, 0.0001)
+        assertEquals("image-endpoint", ResearchResource("https://i.ytimg.com", "custom").observedEndpointRole())
+        assertEquals("video-endpoint", ResearchResource("https://rr1.example.googlevideo.com", "custom").observedEndpointRole())
+        assertEquals("other-endpoint", ResearchResource("https://googlevideo.com.example.org", "video").observedEndpointRole())
         assertNull(measurement.copy(probes = rows.dropLast(1)).assessment().endpointObservations)
         val invalid = rows.toMutableList().apply { this[0] = this[0].copy(success = false, failure = ProbeFailure.SOCKS) }
         assertNull(measurement.copy(probes = invalid).assessment().endpointObservations)

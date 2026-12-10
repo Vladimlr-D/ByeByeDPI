@@ -141,15 +141,20 @@ internal object MonitorVisibility {
     }
 }
 
+/** V3 means observed HTTP status, not V4 contract success or app functionality. */
+internal const val HTTP_OBSERVATION_MONITOR_VERSION = 3
+
 @Keep
 internal data class LiveMonitorReading(
     val capturedAt: Long, val capturedElapsed: Long, val workerPid: Int,
     val networkHandle: Long, val foreground: Boolean, val validSamples: Int, val samples: Int,
     val targetCount: Int, val totalTargets: Int,
     val stability: Double?, val availability: Double?, val latencyMs: Long?,
+    val metricVersion: Int = HTTP_OBSERVATION_MONITOR_VERSION,
 ) {
     fun isFresh(now: Long): Boolean =
-        now - capturedElapsed in 0..(if (foreground) 3_500L else 15_000L)
+        metricVersion == HTTP_OBSERVATION_MONITOR_VERSION &&
+            now - capturedElapsed in 0..(if (foreground) 3_500L else 15_000L)
     fun notificationText(context: Context): String {
         fun percent(value: Double?) = value?.let(::localizedResearchPercent) ?: "—"
         return context.getString(R.string.r10_monitor_notification, percent(stability), percent(availability),
@@ -187,10 +192,9 @@ internal fun liveMonitorSample(probes: List<ResearchProbe>, targets: List<Resear
     if (!usableMonitorBatch(probes, targets.size * 2, validated)) return null
     val groups = probes.groupBy { ResearchResource(it.url, it.category) }
     if (groups.keys != targets.toSet() || groups.values.any { it.size != 2 }) return null
-    val stable = groups.values.count { group -> group.all(ResearchProbe::success) }
-    val available = groups.values.count { group -> group.any(ResearchProbe::success) }
-    val delays = probes.filter(ResearchProbe::success).map { it.elapsedMs }
-    return LiveMonitorSample(stable * 100.0 / targets.size, available * 100.0 / targets.size,
+    val observed = endpointObservations(probes) ?: return null
+    val delays = probes.filter { it.endpointObservationKind() == EndpointObservationKind.HTTP_STATUS }.map { it.elapsedMs }
+    return LiveMonitorSample(observed.resourceRepeatability, observed.resourceAvailability,
         delays.takeIf { it.isNotEmpty() }?.average())
 }
 
@@ -234,7 +238,7 @@ internal suspend fun monitorLiveConnection(
     val strategy = MessageDigest.getInstance("SHA-256")
         .digest(configuration.args.joinToString("\u0000").toByteArray())
         .joinToString("") { "%02x".format(it) }
-    val profile = ResearchProfile("monitor-live-v2", 0, 1, 4, 1)
+    val profile = ResearchProfile("monitor-live-v3", 0, 1, 4, 1)
     val client = ResearchProbeClient(configuration.port, host)
     val window = LiveMonitorWindow()
     var lastNetwork: Long? = null
@@ -293,7 +297,7 @@ internal suspend fun monitorLiveConnection(
                         nextArchive = 0L
                     }
                     val probes = if (targets.isEmpty()) emptyList() else coroutineScope {
-                        // Two independent, concurrent observations per target fit one short sampling interval.
+                        // Two concurrent observations per target; these are not independent functional blocks.
                         // No overlapping rounds and at most eight requests per round.
                         val first = async { client.measure(targets, profile) }
                         val second = async { client.measure(targets, profile) }
@@ -391,5 +395,6 @@ internal fun monitorResources(ids: Set<String>?, available: List<DomainList>): L
 }
 
 internal fun usableMonitorBatch(probes: List<ResearchProbe>, expected: Int, validated: Boolean): Boolean =
-    expected > 0 && probes.size == expected && probes.none { it.failure == ProbeFailure.SOCKS } &&
-        (validated || probes.any(ResearchProbe::success))
+    expected > 0 && probes.size == expected &&
+        probes.none { it.endpointObservationKind() == EndpointObservationKind.INVALID } &&
+        (validated || probes.any { it.endpointObservationKind() == EndpointObservationKind.HTTP_STATUS })

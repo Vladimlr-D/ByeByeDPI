@@ -43,9 +43,11 @@ class ConnectionMonitorTest {
     @Test fun sampleDistinguishesAvailabilityFromRepeatabilityAndRejectsBrokenTransport() {
         val a = ResearchResource("https://a.example", "web")
         val b = ResearchResource("https://b.example", "web")
-        val good = ResearchProbe(a.url, a.category, 100L, true)
-        val bad = good.copy(url = b.url, success = false, failure = ProbeFailure.TLS)
-        val sample = checkNotNull(liveMonitorSample(listOf(good, good, bad, bad.copy(success = true, failure = null)),
+        val good = ResearchProbe(a.url, a.category, 100L, true, statusCode = 200,
+            pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0)
+        val bad = good.copy(url = b.url, success = false, statusCode = null, failure = ProbeFailure.TLS,
+            pathStage = ResearchPathStage.DESTINATION_TLS)
+        val sample = checkNotNull(liveMonitorSample(listOf(good, good, bad, bad.copy(success = true, failure = null, statusCode = 200, pathStage = ResearchPathStage.DESTINATION_HTTP)),
             listOf(a,b), true))
         assertEquals(50.0, sample.stability, 0.001)
         assertEquals(100.0, sample.availability, 0.001)
@@ -68,9 +70,28 @@ class ConnectionMonitorTest {
         assertTrue(monitorTraceAfterClear(rows, 160L).isEmpty())
     }
 
+    @Test fun statusOutsideContractContributesOnlyToHttpMonitorAndMatchesSharedObservation() {
+        val target = ResearchResource("https://i.ytimg.com", "custom")
+        val response = ResearchProbe(target.url, target.category, 100L, false, statusCode = 404,
+            failure = ProbeFailure.HTTP_STATUS, pathStage = ResearchPathStage.DESTINATION_HTTP,
+            socksReplyCode = 0, transportDetail = "HTTP_STATUS_OUTSIDE_CONTRACT")
+        val probes = listOf(response, response)
+        val sample = checkNotNull(liveMonitorSample(probes, listOf(target), false))
+        val shared = checkNotNull(endpointObservations(probes))
+        assertEquals(shared.resourceAvailability, sample.availability, 0.0001)
+        assertEquals(shared.resourceRepeatability, sample.stability, 0.0001)
+        assertEquals(100.0, sample.stability, 0.0001)
+        val row = ResearchMeasurement("", null, 0, ResearchPhase.CONTROL, ResearchProfile.quick.copy(repeats = 2),
+            probes, "fixture", 1, expectedResources = listOf(target))
+        assertEquals(0.0, row.assessment().stability!!, 0.0001)
+        assertNull(liveMonitorSample(probes.map { it.copy(pathStage = ResearchPathStage.CONTEXT) }, listOf(target), true))
+    }
+
     @Test fun invalidBatchesCannotProduceZeroMetrics() {
-        val unreachable = ResearchProbe("https://example.org", "web", 2, false, failure = ProbeFailure.TLS)
-        val good = unreachable.copy(success = true, failure = null)
+        val unreachable = ResearchProbe("https://example.org", "web", 2, false, failure = ProbeFailure.TLS,
+            pathStage = ResearchPathStage.DESTINATION_TLS, socksReplyCode = 0)
+        val good = unreachable.copy(success = true, failure = null, statusCode = 200,
+            pathStage = ResearchPathStage.DESTINATION_HTTP)
         val infrastructure = unreachable.copy(failure = ProbeFailure.SOCKS)
         assertFalse(usableMonitorBatch(listOf(unreachable, unreachable), 2, validated = false))
         assertFalse(usableMonitorBatch(listOf(good, infrastructure), 2, validated = true))

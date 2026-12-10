@@ -119,6 +119,10 @@ class ConnectionAnalyticsActivity : BaseActivity() {
                         val percent = NumberFormat.getPercentInstance()
                         fun label(value: Double?) = value?.let { percent.format(it / 100) } ?: "—"
                         ui.add(results, ui.label("${newest.network} · ${DateFormat.getDateTimeInstance().format(Date(newest.capturedAt))}"))
+                        val observed = info.endpointObservations
+                        ui.add(results, ui.label(getString(R.string.r10_monitor_http_history,
+                            label(observed?.resourceAvailability), label(observed?.resourceRepeatability),
+                            observed?.httpStatusLatencyP50Ms?.toString() ?: "—"), 13), 5)
                         ui.add(results, ui.label(getString(R.string.r3_monitor_statistics, label(info.availability),
                             label(info.stability), info.latencyP50Ms?.toString() ?: "—", info.latencyP95Ms?.toString() ?: "—")), 5)
                         if (info.latencyP95LowConfidence) ui.add(results,
@@ -127,10 +131,13 @@ class ConnectionAnalyticsActivity : BaseActivity() {
                             newest.measured.total, newest.measured.successes), 13), 5)
                         val sameWorker = cycles.filter { it.workerPid == newest.workerPid && it.networkHandle == newest.networkHandle &&
                             it.network == newest.network && it.strategyFingerprint == newest.strategyFingerprint &&
-                            it.catalogIds == newest.catalogIds }.asReversed()
-                        val trend = sameWorker.mapNotNull { it.measured.assessment().availability?.toFloat()?.div(100) }
+                            it.catalogIds == newest.catalogIds &&
+                            it.measured.profile == newest.measured.profile &&
+                            it.measured.expectedResources == newest.measured.expectedResources }.asReversed()
+                        val trend = sameWorker.mapNotNull { it.measured.assessment().endpointObservations
+                            ?.resourceAvailability?.toFloat()?.div(100) }
                         if (trend.size >= 2) {
-                            ui.add(results, ui.label(getText(R.string.r2_availability), 12, R.color.lab_muted), 7)
+                            ui.add(results, ui.label(getText(R.string.r10_http_availability), 12, R.color.lab_muted), 7)
                             results.addView(R2TrendView(this@ConnectionAnalyticsActivity, trend),
                                 LinearLayout.LayoutParams(-1, ui.dp(85)))
                         }

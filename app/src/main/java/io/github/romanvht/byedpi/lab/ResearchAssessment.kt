@@ -107,6 +107,42 @@ internal fun ResearchMeasurement.evidenceOutcomes(report: ResearchReport): List<
  * In particular, V4 stops at the status line for an unexpected status. Do not claim
  * a verified payload or an application operation from these observations.
  */
+internal enum class EndpointObservationKind { HTTP_STATUS, NO_HTTP_STATUS, INVALID }
+
+/** Raw observation only. The caller must enforce the batch/context Evidence Gate. */
+internal fun ResearchProbe.endpointObservationKind(): EndpointObservationKind = when {
+    elapsedMs < 0 || success && failure != null ||
+        failure in setOf(ProbeFailure.SOCKS, ProbeFailure.IO) ||
+        pathStage in setOf(ResearchPathStage.UNKNOWN, ResearchPathStage.CONTEXT, ResearchPathStage.WORKER_START,
+            ResearchPathStage.LISTENER_TCP, ResearchPathStage.SOCKS_GREETING, ResearchPathStage.CLEANUP) ||
+        pathStage == null -> EndpointObservationKind.INVALID
+    pathStage == ResearchPathStage.DESTINATION_HTTP &&
+        socksReplyCode == 0 && statusCode?.let { it in 200..599 } == true &&
+        failure != ProbeFailure.CERTIFICATE -> EndpointObservationKind.HTTP_STATUS
+    else -> EndpointObservationKind.NO_HTTP_STATUS
+}
+
+internal data class EndpointRoleObservations(
+    val role: String,
+    val resources: Int,
+    val httpStatusesObserved: Int,
+    val totalProbes: Int,
+)
+
+/** Roles describe intended endpoint family, never a successful app operation.
+ * Independent of editable list ID, and deliberately does not alter V4 scoring. */
+internal fun ResearchResource.observedEndpointRole(): String {
+    val host = runCatching { java.net.URI(url).host?.lowercase(java.util.Locale.ROOT) }.getOrNull()
+    return when {
+        host == "googlevideo.com" || host?.endsWith(".googlevideo.com") == true -> "video-endpoint"
+        host in setOf("i.ytimg.com", "i9.ytimg.com", "yt3.ggpht.com", "yt4.ggpht.com", "yt3.googleusercontent.com") -> "image-endpoint"
+        host in setOf("youtubei.googleapis.com", "jnn-pa.googleapis.com", "signaler-pa.youtube.com",
+            "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be") -> "core-endpoint"
+        host in setOf("returnyoutubedislikeapi.com", "sponsor.ajay.app", "dearrow-thumb.ajay.app") -> "extension-endpoint"
+        else -> "other-endpoint"
+    }
+}
+
 internal data class EndpointObservations(
     val totalProbes: Int,
     val httpStatusesObserved: Int,
@@ -114,18 +150,32 @@ internal data class EndpointObservations(
     val withoutHttpStatus: Int,
     val httpStatusCounts: Map<Int, Int>,
     val httpStatusLatencyP50Ms: Long?,
-)
+    val resourceCount: Int,
+    val resourcesWithAnyStatus: Int,
+    val resourcesWithAllStatuses: Int,
+    val roles: List<EndpointRoleObservations>,
+) {
+    val responseRate: Double get() = httpStatusesObserved * 100.0 / totalProbes
+    val resourceAvailability: Double get() = resourcesWithAnyStatus * 100.0 / resourceCount
+    val resourceRepeatability: Double get() = resourcesWithAllStatuses * 100.0 / resourceCount
+}
 
 internal fun endpointObservations(probes: List<ResearchProbe>): EndpointObservations? {
-    if (probes.isEmpty() || probes.none { it.pathStage != null }) return null
-    val responded = probes.filter { it.pathStage == ResearchPathStage.DESTINATION_HTTP &&
-        it.statusCode?.let { code -> code in 200..599 } == true && it.elapsedMs >= 0 }
+    if (probes.isEmpty() || probes.any { it.endpointObservationKind() == EndpointObservationKind.INVALID }) return null
+    fun observed(probe: ResearchProbe) = probe.endpointObservationKind() == EndpointObservationKind.HTTP_STATUS
+    val responded = probes.filter(::observed)
     val durations = responded.map { it.elapsedMs }.sorted()
+    val resources = probes.groupBy { ResearchResource(it.url, it.category) }
+    val roles = resources.entries.groupBy { it.key.observedEndpointRole() }.toSortedMap().map { (role, entries) ->
+        EndpointRoleObservations(role, entries.size, entries.sumOf { entry -> entry.value.count(::observed) },
+            entries.sumOf { it.value.size })
+    }
     return EndpointObservations(probes.size, responded.size,
         responded.count { it.failure == ProbeFailure.HTTP_STATUS &&
             it.transportDetail == "HTTP_STATUS_OUTSIDE_CONTRACT" },
         probes.size - responded.size, responded.mapNotNull { it.statusCode }.groupingBy { it }.eachCount().toSortedMap(),
-        durations.getOrNull((durations.size + 1) / 2 - 1))
+        durations.getOrNull((durations.size + 1) / 2 - 1), resources.size,
+        resources.values.count { it.any(::observed) }, resources.values.count { it.all(::observed) }, roles)
 }
 
 internal data class ResearchAssessment(
