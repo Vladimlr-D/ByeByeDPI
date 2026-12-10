@@ -80,6 +80,11 @@ class AndroidAuditFlowsTest {
                 fun pause() = descendants(activity.window.decorView).filterIsInstance<TextView>()
                     .firstOrNull { it.text.toString() == activity.getString(R.string.r4_pause) }
                 awaitUi { pause() != null }
+                // Let any initial library load finish before measuring telemetry-only updates.
+                awaitUi {
+                    ReflectionHelpers.getField<Any?>(activity, "librarySnapshot") != null &&
+                        ReflectionHelpers.getField<Any?>(activity, "presentedLibrary") != null
+                }
                 val button = checkNotNull(pause())
                 flow.value = flow.value.copy(activeWorkers = 1, liveElapsedMs = 22_000L)
                 awaitUi { descendants(activity.window.decorView).filterIsInstance<TextView>().any {

@@ -79,6 +79,7 @@ import io.github.romanvht.byedpi.utility.getSelectedApps
 import io.github.romanvht.byedpi.utility.mode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 class LabDashboardActivity : BaseActivity() {
@@ -103,6 +104,37 @@ class LabDashboardActivity : BaseActivity() {
     private var latencyMetric: R2MetricRing? = null
     private var latencyColumn: View? = null
     private var researchPanel: LinearLayout? = null
+    private var dashboardRenderJob: Job? = null
+    private var pendingDashboard: Pair<TestState, ResearchStatus>? = null
+    private var renderedDashboard: ResearchStatus? = null
+
+    private data class DashboardResearchProjection(
+        val weakest: Double?, val checked: Int, val probes: Int,
+        val trend: List<Float>,
+        val confirmed: List<Pair<io.github.romanvht.byedpi.lab.ResearchMeasurement, Double?>>,
+    )
+
+    private fun projectResearch(report: io.github.romanvht.byedpi.lab.ResearchReport): DashboardResearchProjection {
+        val confirmed = report.confirmed
+        val pending = mutableMapOf<Triple<String, Int, ResearchProfile>, Double>()
+        val trend = mutableListOf<Float>()
+        var highScore = 0.0
+        for (measurement in report.measurements.filter {
+            it.phase == ResearchPhase.VALIDATION && it.profile == report.comparisonProfile
+        }) {
+            val rating = report.assessment(measurement).networkRating ?: continue
+            val key = Triple(measurement.command, measurement.generation, measurement.profile)
+            val preceding = pending.remove(key)
+            if (preceding == null) pending[key] = rating
+            else {
+                highScore = maxOf(highScore, minOf(preceding, rating))
+                trend += (highScore / 100.0).toFloat()
+            }
+        }
+        return DashboardResearchProjection(confirmed.firstOrNull()?.weakestCategoryReachability(),
+            report.candidatesChecked, report.probesUsed, trend,
+            confirmed.take(3).map { it to report.assessment(it).networkRating })
+    }
     private val networkManager by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -178,7 +210,7 @@ class LabDashboardActivity : BaseActivity() {
                 launch {
                     TestService.restoreResearch(this@LabDashboardActivity)
                     TestService.research.collect { research ->
-                        renderMetrics(TestService.state.value, research)
+                        renderResearchStatus(TestService.state.value, research)
                     }
                 }
                 launch { appStatusState.collect { renderConnection(); renderMetrics(TestService.state.value) } }
@@ -243,6 +275,10 @@ class LabDashboardActivity : BaseActivity() {
         responseColumn = null
         latencyMetric = null
         latencyColumn = null
+        dashboardRenderJob?.cancel()
+        dashboardRenderJob = null
+        pendingDashboard = null
+        renderedDashboard = null
         researchPanel = null
         content.removeAllViews()
         val dnsHost = findViewById<View>(R.id.r2_embedded_tab)
@@ -611,6 +647,7 @@ class LabDashboardActivity : BaseActivity() {
     }
 
     private fun renderLiveMetrics() {
+        if (monitoringLine == null) return
         val running = appStatus.first == AppStatus.Running
         val metrics = monitorReading?.takeIf { running && it.isFresh(android.os.SystemClock.elapsedRealtime()) }
         monitoringLine?.text = if (metrics == null) getString(R.string.r3_monitor_waiting)
@@ -632,11 +669,37 @@ class LabDashboardActivity : BaseActivity() {
 
     private fun renderResearchStatus(snapshot: TestState, research: ResearchStatus) {
         val target = researchPanel ?: return
+        pendingDashboard = snapshot to research
+        if (dashboardRenderJob?.isActive == true) return
+        dashboardRenderJob = lifecycleScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            while (true) {
+                val (next, status) = pendingDashboard ?: break
+                pendingDashboard = null
+                if (researchPanel !== target) break
+                val report = status.report
+                val previous = renderedDashboard
+                if (report != null && (!next.isRunning || status.running)) {
+                    if (previous?.report?.id == report.id && previous.report.measurements === report.measurements &&
+                        previous.report.outcome == report.outcome && previous.running == status.running &&
+                        previous.stopping == status.stopping && previous.pausing == status.pausing &&
+                        previous.generation == status.generation && previous.phase == status.phase) continue
+                    val projection = withContext(Dispatchers.Default) { projectResearch(report) }
+                    if (researchPanel !== target) break
+                    val newer = pendingDashboard?.second
+                    if (newer != null && (newer.report?.id != report.id || newer.running != status.running)) continue
+                    target.removeAllViews()
+                    ui.add(target, researchCard(status, projection))
+                    renderedDashboard = status
+                } else {
+                    renderedDashboard = null
+                    renderLegacyResearchStatus(target, next)
+                }
+            }
+        }.also { it.start() }
+    }
+
+    private fun renderLegacyResearchStatus(target: LinearLayout, snapshot: TestState) {
         target.removeAllViews()
-        if (research.report != null && (!snapshot.isRunning || research.running)) {
-            ui.add(target, researchCard(research))
-            return
-        }
         val state = when {
             snapshot.isStopping -> R.string.r2_stopping
             snapshot.isRunning -> R.string.r2_running
@@ -660,7 +723,7 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(target, card)
     }
 
-    private fun researchCard(research: ResearchStatus): View {
+    private fun researchCard(research: ResearchStatus, projection: DashboardResearchProjection): View {
         val report = checkNotNull(research.report)
         val card = ui.panel(padding = 10, emphasized = research.running)
         val mode = if (report.plan.improve) R.string.ne_improve else R.string.ne_create
@@ -685,9 +748,8 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(card, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 3)
         if (report.controlMode == ResearchControlMode.STANDARD)
             ui.add(card, ui.label(getText(R.string.r10_control_standard), 12, R.color.lab_muted), 3)
-        val best = report.confirmed.firstOrNull()
-        val elapsedSeconds = report.elapsedMs.coerceAtLeast(0) / 1000
-        val bestText = best?.weakestCategoryReachability()?.let { java.text.NumberFormat.getPercentInstance().format(it / 100.0) }
+        val elapsedSeconds = maxOf(report.elapsedMs, research.liveElapsedMs ?: 0L).coerceAtLeast(0) / 1000
+        val bestText = projection.weakest?.let { java.text.NumberFormat.getPercentInstance().format(it / 100.0) }
             ?: getString(R.string.r2_metric_empty)
         val targetText = report.plan.targetStability?.let(::localizedResearchPercent)
             ?: getString(R.string.r4_maximum_stability)
@@ -696,7 +758,7 @@ class LabDashboardActivity : BaseActivity() {
             gravity = Gravity.TOP
             ui.equal(this, researchMetric(getText(R.string.audit_weakest_category), bestText))
             ui.equal(this, researchMetric(getText(R.string.r2_goal), targetText), 4)
-            ui.equal(this, researchMetric(getText(R.string.r2_checked_candidates), report.candidatesChecked.toString()), 4)
+            ui.equal(this, researchMetric(getText(R.string.r2_checked_candidates), projection.checked.toString()), 4)
             ui.equal(this, researchMetric(getText(R.string.r2_elapsed), duration), 4)
         }
         ui.add(card, stat, 8)
@@ -716,7 +778,7 @@ class LabDashboardActivity : BaseActivity() {
             ui.add(card, ui.label(elapsedProgress.contentDescription, 12, R.color.lab_muted), 7)
             ui.add(card, elapsedProgress, 4)
         }
-        ui.add(card, ui.label(getString(R.string.r2_generation_probes, research.generation, report.probesUsed),
+        ui.add(card, ui.label(getString(R.string.r2_generation_probes, research.generation, projection.probes),
             12, R.color.lab_muted), 7)
         research.phase?.let { phase ->
             val stage = when (phase) {
@@ -734,30 +796,14 @@ class LabDashboardActivity : BaseActivity() {
                 ellipsize = TextUtils.TruncateAt.END
             }, 4)
         }
-        val pending = mutableMapOf<Triple<String, Int, ResearchProfile>, Double>()
-        val confirmedTrend = mutableListOf<Float>()
-        var highScore = 0.0
-        for (measurement in report.measurements.filter {
-            it.phase == ResearchPhase.VALIDATION && it.profile == report.comparisonProfile
-        }) {
-            val rating = report.assessment(measurement).networkRating ?: continue
-            val key = Triple(measurement.command, measurement.generation, measurement.profile)
-            val preceding = pending.remove(key)
-            if (preceding == null) {
-                pending[key] = rating
-                continue
-            }
-            highScore = maxOf(highScore, minOf(preceding, rating))
-            confirmedTrend += (highScore / 100.0).toFloat()
-        }
+        val confirmedTrend = projection.trend
         if (confirmedTrend.size >= 2) {
             ui.add(card, ui.label(getText(R.string.r2_confirmed_trend), 12, R.color.lab_muted), 8)
             card.addView(R2TrendView(this, confirmedTrend), LinearLayout.LayoutParams(-1, ui.dp(52)))
         }
-        if (report.confirmed.isNotEmpty()) {
+        if (projection.confirmed.isNotEmpty()) {
             ui.add(card, ui.label(getText(R.string.r2_best_candidates), 14, bold = true), 8)
-            for (measurement in report.confirmed.take(3)) {
-                val rating = report.assessment(measurement).networkRating
+            for ((measurement, rating) in projection.confirmed) {
                 val score = rating?.let {
                     getString(R.string.audit_network_rating, java.text.NumberFormat.getNumberInstance().apply {
                         maximumFractionDigits = 1

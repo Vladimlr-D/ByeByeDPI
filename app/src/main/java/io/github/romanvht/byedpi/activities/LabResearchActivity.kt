@@ -616,29 +616,6 @@ class LabResearchActivity : BaseActivity() {
         return getText(text)
     }
 
-    private fun workerPolicyLabel(
-        policy: ResearchWorkerPolicy = workerPolicy(),
-        status: ResearchStatus? = null,
-    ): String {
-        if (!policy.validRequest) return getString(R.string.r9_workers_invalid)
-        val mode = getString(if (policy == ResearchWorkerPolicy.laboratory) R.string.r10_workers_fixed_pool
-            else if (policy.fixed) R.string.r10_workers_manual else R.string.r10_workers_automatic)
-        val limits = productionWorkerLimits(this, certifiedWorkerLevel)
-        val admission = policy.admission(limits)
-        val admitted = status?.admittedWorkers ?: admission.count
-        val label = getString(R.string.r7_worker_policy, mode, policy.requested, admitted, status?.activeWorkers ?: 0)
-        val context = getString(R.string.r9_worker_limits, limits.capability, limits.certified, limits.runtime, limits.route)
-        val state = getString(R.string.r10_workers_state, limits.hardLimit, status?.readyWorkers ?: 0, status?.busyWorkers ?: 0)
-        val reason = workerReason(status?.workerAdmissionReason ?: admission.blocker ?: admission.notice)
-        val phase = when {
-            status?.phase == ResearchPhase.VALIDATION -> getText(R.string.r10_workers_final)
-            status?.preflighting == true -> getText(R.string.r7_research_preflight)
-            status?.recovering == true -> getText(R.string.r7_research_recovery)
-            else -> ""
-        }
-        return listOf(label, context, state, reason, phase).filter(CharSequence::isNotBlank).joinToString("\n")
-    }
-
     private fun showExternalControl() {
         lifecycleScope.launch {
             val (mode, loaded) = withContext(Dispatchers.IO) {
@@ -729,7 +706,6 @@ class LabResearchActivity : BaseActivity() {
                     if (newer != null && (newer.report?.id != report?.id || newer.running != next.running)) continue
                     presentedLibrary = library
                     renderFullStatus(next, presentation)
-                    if (next.running) kotlinx.coroutines.delay(300)
                 }
             }
         }.also { it.start() }
@@ -942,7 +918,7 @@ class LabResearchActivity : BaseActivity() {
         }
         if (position > 0) ui.add(status, table, 6)
         if (oldScroll > 0) scroll.doOnPreDraw {
-            if (lastRenderedStatus === value) scroll.scrollTo(0, oldScroll)
+            if (lastRenderedStatus?.report?.id == value.report?.id) scroll.scrollTo(0, oldScroll)
         }
     }
 
@@ -1006,7 +982,15 @@ class LabResearchActivity : BaseActivity() {
     }
 
     private suspend fun refreshLibrarySnapshot() {
-        librarySnapshot = withContext(Dispatchers.IO) { runCatching { library.snapshot() }.getOrNull() }
+        val previous = librarySnapshot
+        val updated = withContext(Dispatchers.IO) { runCatching { library.snapshot() }.getOrNull() }
+        librarySnapshot = updated
+        // An empty library loaded after the first frame cannot change any saved marker.
+        if (previous == updated || previous?.strategies.orEmpty().none { it.isPermanent } &&
+            updated?.strategies.orEmpty().none { it.isPermanent }) {
+            if (presentedLibrary === previous) presentedLibrary = updated
+            return
+        }
         (pendingRender ?: lastRenderedStatus)?.let(::renderStatus)
     }
 
