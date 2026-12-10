@@ -65,6 +65,25 @@ internal fun researchStartBlocker(plan: ResearchPlan, busy: Boolean, network: Re
     else -> null
 }
 
+/** Race a completed, attested batch against the exit signal of its own worker. */
+internal suspend fun <T> measureUntilWorkerExit(
+    awaitExitSignal: suspend () -> Unit,
+    exitFault: () -> ResearchBatchFault,
+    measure: suspend () -> T,
+): T = supervisorScope {
+    val exit = async { awaitExitSignal() }
+    val measured = async { measure() }
+    try {
+        select {
+            exit.onAwait { throw exitFault() }
+            measured.onAwait { it }
+        }
+    } finally {
+        exit.cancel()
+        measured.cancel()
+    }
+}
+
 class TestService : Service() {
 
     companion object {
@@ -662,61 +681,52 @@ class TestService : Service() {
                                     }
                                 }, ::controlDiagnostic)
                             }
-                            val (probes, receipt) = supervisorScope {
-                                val exit = async { applied.awaitExit() }
-                                val measured = async {
-                                    val signedBefore = if (contract != null) witness("BEFORE") else null
-                                    val standardBefore = if (contract == null) {
-                                        readStandardOpening(standardEndpoint) { standardBoundary(it, "BEFORE") }
-                                            .also { standardEndpoint = it.endpoint }
-                                    } else null
-                                    val batchStarted = SystemClock.elapsedRealtime()
-                                    val partial = mutableListOf<ResearchProbe>()
-                                    terminalStage = ResearchPathStage.DESTINATION_HTTP
-                                    val samples = client.measure(resources, profile,
-                                        sharedPermits = sharedProbeBudget.takeIf { admission.count > 1 }) { probe ->
-                                        observed++
-                                        observedProbes.add(probe)
-                                        if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
-                                        if (phase == ResearchPhase.MANUAL) {
-                                            partial.add(probe)
-                                            val progress = ResearchMeasurement(candidate.args.original, null, generation, phase,
-                                                profile, partial.toList(), engine, applied.processId,
-                                                expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION,
-                                                origin = measurementOrigin)
-                                            mutableResearch.value = research.value.copy(manualProgress = progress)
-                                        }
+                            val (probes, receipt) = measureUntilWorkerExit(
+                                awaitExitSignal = applied::awaitExitSignal,
+                                exitFault = {
+                                    ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.WORKER_START,
+                                        "WORKER_EXITED_DURING_MEASUREMENT", observed, observed, planned, retryable = true))
+                                },
+                            ) {
+                                val signedBefore = if (contract != null) witness("BEFORE") else null
+                                val standardBefore = if (contract == null) {
+                                    readStandardOpening(standardEndpoint) { standardBoundary(it, "BEFORE") }
+                                        .also { standardEndpoint = it.endpoint }
+                                } else null
+                                val batchStarted = SystemClock.elapsedRealtime()
+                                val partial = mutableListOf<ResearchProbe>()
+                                terminalStage = ResearchPathStage.DESTINATION_HTTP
+                                val samples = client.measure(resources, profile,
+                                    sharedPermits = sharedProbeBudget.takeIf { admission.count > 1 }) { probe ->
+                                    observed++
+                                    observedProbes.add(probe)
+                                    if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
+                                    if (phase == ResearchPhase.MANUAL) {
+                                        partial.add(probe)
+                                        val progress = ResearchMeasurement(candidate.args.original, null, generation, phase,
+                                            profile, partial.toList(), engine, applied.processId,
+                                            expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION,
+                                            origin = measurementOrigin)
+                                        mutableResearch.value = research.value.copy(manualProgress = progress)
                                     }
-                                    val batchFinished = SystemClock.elapsedRealtime()
-                                    terminalStage = ResearchPathStage.CONTEXT
-                                    val receipt = ResearchRouteReceipt(workerTask, measurementOrigin, plan.networkHandle,
-                                        UUID.randomUUID().toString(), appliedHash)
-                                    val evidenced = if (contract != null) {
-                                        val after = witness("AFTER")
-                                        receipt.copy(control = ResearchControlTrail(contract.fingerprint, contract.response.bytes,
-                                            contract.response.sha256, batchStarted, batchFinished, checkNotNull(signedBefore), after))
-                                    } else {
-                                        val (endpoint, directBefore, workerBefore) = checkNotNull(standardBefore)
-                                        val (directAfter, workerAfter) = standardBoundary(endpoint, "AFTER")
-                                        receipt.copy(standard = ResearchStandardControlTrail(endpoint.contractSha256,
-                                            batchStarted, batchFinished, directBefore, workerBefore, directAfter, workerAfter))
-                                    }
-                                    if (evidenced.controlScope() == null) throw controlFault(
-                                        if (contract == null) "STANDARD_CONTROL_CONTEXT_INVALID" else "EXTERNAL_CONTROL_ROUTE_DRIFT")
-                                    samples to evidenced
                                 }
-                                try {
-                                    select {
-                                        exit.onAwait {
-                                            throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.WORKER_START,
-                                                "WORKER_EXITED_DURING_MEASUREMENT", observed, observed, planned, retryable = true))
-                                        }
-                                        measured.onAwait { it }
-                                    }
-                                } finally {
-                                    exit.cancel()
-                                    measured.cancel()
+                                val batchFinished = SystemClock.elapsedRealtime()
+                                terminalStage = ResearchPathStage.CONTEXT
+                                val receipt = ResearchRouteReceipt(workerTask, measurementOrigin, plan.networkHandle,
+                                    UUID.randomUUID().toString(), appliedHash)
+                                val evidenced = if (contract != null) {
+                                    val after = witness("AFTER")
+                                    receipt.copy(control = ResearchControlTrail(contract.fingerprint, contract.response.bytes,
+                                        contract.response.sha256, batchStarted, batchFinished, checkNotNull(signedBefore), after))
+                                } else {
+                                    val (endpoint, directBefore, workerBefore) = checkNotNull(standardBefore)
+                                    val (directAfter, workerAfter) = standardBoundary(endpoint, "AFTER")
+                                    receipt.copy(standard = ResearchStandardControlTrail(endpoint.contractSha256,
+                                        batchStarted, batchFinished, directBefore, workerBefore, directAfter, workerAfter))
                                 }
+                                if (evidenced.controlScope() == null) throw controlFault(
+                                    if (contract == null) "STANDARD_CONTROL_CONTEXT_INVALID" else "EXTERNAL_CONTROL_ROUTE_DRIFT")
+                                samples to evidenced
                             }
                             if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                             val measurement = ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
