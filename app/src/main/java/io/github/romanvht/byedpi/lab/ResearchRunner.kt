@@ -309,7 +309,9 @@ internal class ResearchRunner(
             }
             // Until Learning Progress is independently validated, saved recommendations cannot steer production.
             val search = AdaptiveSearch(if (currentMeasurementOrigin == null) plan else plan.copy(priorCommands = null),
-                checkpoint.algorithmVersion, trialAdaptiveMutation = trialAdaptiveMutation)
+                checkpoint.algorithmVersion, trialAdaptiveMutation = trialAdaptiveMutation,
+                creationSlots = screeningWorkers.takeIf { adaptive && !plan.improve &&
+                    checkpoint.algorithmVersion >= ResearchReport.CREATION_POOL_ALGORITHM })
             val direct = Candidate(StrategyArguments.parse(""))
             val baseline = Candidate(StrategyArguments.parse(plan.baseline))
             // Adaptive screening has its own real loopback proof. Do not spend a full
@@ -352,8 +354,10 @@ internal class ResearchRunner(
                 dryGenerations = 0
                 val screenResources = if (staged) screeningResources(plan.resources, plan.seed, generation) else plan.resources
                 val ranked = screenGeneration(candidates, generation, screenResources)
-                    .sortedWith(compareByDescending<Pair<Candidate, ResearchMeasurement>> { report.ranking(it.second) }
-                    .thenBy { it.second.medianMs ?: Long.MAX_VALUE })
+                    .map { it to report.assessment(it.second) }
+                    .sortedWith(compareByDescending<Pair<Pair<Candidate, ResearchMeasurement>, ResearchAssessment>> {
+                        if (modern) it.second.networkRating ?: Double.NEGATIVE_INFINITY else it.first.second.score
+                    }.thenBy { it.second.latencyP50Ms ?: Long.MAX_VALUE }).map { it.first }
                 if (ranked.isEmpty()) {
                     if (++rejectedGenerations == 2) throw ResearchBatchFault(checkNotNull(report.lastTransportIssue))
                     generation++

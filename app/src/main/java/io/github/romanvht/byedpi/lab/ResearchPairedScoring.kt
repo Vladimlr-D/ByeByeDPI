@@ -67,6 +67,7 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
     var commonProfile: ResearchProfile? = null
     var commonGeneration: Int? = null
     var commonControl: ResearchControlScope? = null
+    var commonScoring: Int? = null
     var excluded = 0
     for ((slot, pair) in blocks) {
         val receipts = pair.map { it.routeEvidence(this) }
@@ -75,6 +76,7 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
         val origin = pair.firstOrNull()?.origin
         val profile = pair.firstOrNull()?.profile
         val generation = pair.firstOrNull()?.generation
+        val scoring = pair.firstOrNull()?.scoringVersion
         val baselineFirst = design.baselineFirst(slot)
         val valid = slot in 1..design.plannedBlocks && pair.size == 2 && mandatory.isNotEmpty() &&
             pair[0].pair?.baseline == baselineFirst && pair[1].pair?.baseline == !baselineFirst &&
@@ -82,9 +84,10 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
             scopes.size == 2 && scopes[0] == scopes[1] && (commonControl == null || commonControl == scopes[0]) &&
             (commonOrigin == null || commonOrigin == origin) && (commonProfile == null || commonProfile == profile) &&
             (commonGeneration == null || commonGeneration == generation) &&
+            scoring.isSupportedAdaptiveScoring() && (commonScoring == null || commonScoring == scoring) &&
             pair.all { row ->
                 row.origin == origin && row.profile == profile && row.generation == generation &&
-                    row.scoringVersion == ADAPTIVE_SCORING_VERSION &&
+                    row.scoringVersion == scoring &&
                     row.phase == ResearchPhase.VALIDATION && row.expectedResources == plan.resources &&
                     row.command == (if (row.pair?.baseline == true) plan.baseline.trim() else design.candidate)
             } &&
@@ -100,6 +103,7 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
         commonProfile = profile
         commonGeneration = generation
         commonControl = scopes.first()
+        commonScoring = scoring
         seenControl.addAll(controls)
         for (proof in receipts.filterNotNull()) {
             seenAttempts.add(proof.task.attemptId)

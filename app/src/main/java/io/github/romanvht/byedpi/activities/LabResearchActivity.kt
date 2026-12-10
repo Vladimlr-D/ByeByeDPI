@@ -1178,6 +1178,11 @@ class LabResearchActivity : BaseActivity() {
                 append(" · ")
                 append(getString(R.string.r5_latency_p95, it))
             }
+            if (measurement.scoringVersion == ADAPTIVE_SCORING_VERSION) {
+                appendLine()
+                val mandatory = report.plan.resources.count { !it.category.isOptionalResearchCategory() }
+                append(getString(R.string.r10_scoring_v5_evidence, result.resourceCount, mandatory, measurement.profile.repeats))
+            }
             if (result.latencyP95LowConfidence) {
                 appendLine()
                 append(getString(R.string.r5_p95_sample, result.successfulProbes))

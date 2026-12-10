@@ -161,7 +161,8 @@ internal fun strategyKnowledge(
     sequence: Int,
     timestamp: Long,
 ): StrategyKnowledge? {
-    if (measurement.scoringVersion != ADAPTIVE_SCORING_VERSION || measurement.expectedResources == null) return null
+    val scoring = measurement.scoringVersion ?: return null
+    if (!scoring.isSupportedAdaptiveScoring() || measurement.expectedResources == null) return null
     if (measurement.command.isBlank()) return null
     val score = report.assessment(measurement)
     if (score.validity != MeasurementValidity.VALID) return null
@@ -176,7 +177,7 @@ internal fun strategyKnowledge(
         ?.takeIf { it in factory } ?: "mixed"
     return StrategyKnowledge(
         knowledgeDigest("${report.id}:$sequence"), source, knowledgeDigest(measurement.command),
-        report.engineVersion, ADAPTIVE_SCORING_VERSION, measurement.phase.name, transport, catalog,
+        report.engineVersion, scoring, measurement.phase.name, transport, catalog,
         measurement.profile.repeats, score.resourceCount, score.reachedResources, score.consistentlyReached,
         score.successfulProbes, score.totalProbes, score.latencyP50Ms, score.latencyP95Ms, timestamp,
     ).takeIf(StrategyKnowledge::isValid)

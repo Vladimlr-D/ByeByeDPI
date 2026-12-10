@@ -28,7 +28,9 @@ internal data class ResearchExpert(
     }
 }
 
-internal const val ADAPTIVE_SCORING_VERSION = 4
+internal const val LEGACY_ADAPTIVE_SCORING_VERSION = 4
+internal const val ADAPTIVE_SCORING_VERSION = 5
+internal fun Int?.isSupportedAdaptiveScoring(): Boolean = this == LEGACY_ADAPTIVE_SCORING_VERSION || this == ADAPTIVE_SCORING_VERSION
 
 internal fun ResearchMeasurement.scoredProbes(): List<ResearchProbe> = if ((scoringVersion ?: 0) >= 3) {
     probes.filterNot { it.category.isOptionalResearchCategory() }
@@ -118,6 +120,7 @@ internal data class ResearchAssessment(
     val latencyP95LowConfidence: Boolean = latencyP95Ms != null && successfulProbes < 20,
     val optionalServiceProbes: Int = 0,
     val successfulOptionalServiceProbes: Int = 0,
+    val categoryScores: List<CategoryScoreV5> = emptyList(),
 ) {
     val availability: Double? get() =
         if (validity == MeasurementValidity.VALID) reachedResources * 100.0 / resourceCount else null
@@ -173,9 +176,11 @@ internal fun ResearchMeasurement.assessment(
     val stability = stable * 100.0 / resources.size
     val weighted = (availability * policy.availabilityWeight + stability * policy.repeatabilityWeight +
         latency * policy.latencyWeight) / 100.0
+    val categories = if (scoringVersion == ADAPTIVE_SCORING_VERSION) scoreCategoriesV5(resources, policy) else emptyList()
+    val rating = if (categories.isNotEmpty()) ratingV5(categories) else minOf(weakest, weighted)
     return ResearchAssessment(validity, resources.size, reached, stable, durations.size, core.size,
-        p50, p95, receivedBytes, minOf(weakest, weighted), weakest, optionalServiceProbes = optionalCount,
-        successfulOptionalServiceProbes = optionalSuccess)
+        p50, p95, receivedBytes, rating, weakest, optionalServiceProbes = optionalCount,
+        successfulOptionalServiceProbes = optionalSuccess, categoryScores = categories)
 }
 
 private fun ResearchMeasurement.hasCompleteTrialIdentity(series: Collection<List<ResearchProbe>>,

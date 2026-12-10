@@ -27,7 +27,7 @@ internal data class LocalHypothesis(
 private val localScopeJson = Gson()
 
 private fun ResearchReport.localProof(row: ResearchMeasurement): ResearchRouteReceipt? {
-    if (controlMode != ResearchControlMode.ADAPTIVE || row.scoringVersion != ADAPTIVE_SCORING_VERSION ||
+    if (controlMode != ResearchControlMode.ADAPTIVE || !row.scoringVersion.isSupportedAdaptiveScoring() ||
         row.expectedResources == null || row.observedAtMs?.let { it > 0 } != true ||
         row.phase !in setOf(ResearchPhase.SCREENING, ResearchPhase.COMPARISON, ResearchPhase.VALIDATION)) return null
     val proof = row.routeEvidence(this) ?: return null
@@ -49,7 +49,7 @@ internal fun ResearchReport.localKnowledgeScope(row: ResearchMeasurement): Strin
     return knowledgeDigest(localScopeJson.toJson(listOf(
         "local-hypothesis-v1", identity, plan.networkLabel, context?.carrierCode, context?.targetPackage,
         context?.selectedListIds, context?.youtubeCatalogVersion, plan.improve, engineVersion, algorithmVersion,
-        ADAPTIVE_SCORING_VERSION, StrategyArguments.LANGUAGE_VERSION, baseline, plan.resources,
+        row.scoringVersion, StrategyArguments.LANGUAGE_VERSION, baseline, plan.resources,
         plan.hostLists.toSortedMap(), plan.profile, plan.sni, plan.expert,
     )))
 }

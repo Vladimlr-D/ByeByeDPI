@@ -8,6 +8,7 @@ internal class AdaptiveSearch(
     private val plan: ResearchPlan,
     private val algorithmVersion: Int = ResearchReport.CURRENT_ALGORITHM,
     private val trialAdaptiveMutation: Boolean = false,
+    private val creationSlots: Int? = null,
 ) {
     private val expert = plan.expert ?: ResearchExpert()
     private val modern = algorithmVersion >= ResearchReport.MULTIFACTOR_ALGORITHM
@@ -35,13 +36,21 @@ internal class AdaptiveSearch(
                 if (parsed != null && parsed.blockedFlags.isEmpty()) add(parsed, null)
             }
         }
-        val screens = measured.filter {
-            it.phase == ResearchPhase.SCREENING && assess(it).validity == MeasurementValidity.VALID
-        }
+        val assessed = measured.asSequence().filter { it.phase == ResearchPhase.SCREENING }
+            .map { it to assess(it) }.filter { it.second.validity == MeasurementValidity.VALID }.toList()
+        val screens = assessed.map { it.first }
         val widenMutation = trialAdaptiveMutation && researchSearchPlateau(screens, assess)
-        val parents = screens.sortedWith(compareByDescending<ResearchMeasurement> {
-            if (modern) assess(it).networkRating ?: 0.0 else it.score
-        }.thenBy { it.medianMs ?: Long.MAX_VALUE }).take(expert.parentCount)
+        // Different resource subsets are not directly comparable. Select parents
+        // from the latest complete usable cohort for the production creation pool.
+        val latest = assessed.maxByOrNull { it.first.generation }?.first
+        val comparable = if (creationSlots != null && !plan.improve && latest != null)
+            assessed.filter { it.first.generation == latest.generation &&
+                it.first.profile == latest.profile && it.first.expectedResources == latest.expectedResources &&
+                it.first.scoringVersion == latest.scoringVersion && it.first.origin == latest.origin }
+        else assessed
+        val parents = comparable.sortedWith(compareByDescending<Pair<ResearchMeasurement, ResearchAssessment>> {
+            if (modern) it.second.networkRating ?: 0.0 else it.first.score
+        }.thenBy { it.second.latencyP50Ms ?: Long.MAX_VALUE }).take(expert.parentCount).map { it.first }
         for ((rank, parent) in parents.shuffled(random).withIndex()) {
             val parsed = StrategyArguments.parse(parent.command)
             val ordinaryOperation = (index + rank) % 5
@@ -64,7 +73,19 @@ internal class AdaptiveSearch(
             )
             probes.shuffled(random).forEach { add(StrategyArguments.parse(it), null) }
         }
-        val slots = expert.generationSize ?: if (index == 1) 6 else 5
+        val slots = expert.generationSize ?: creationSlots?.takeIf { !plan.improve } ?: if (index == 1) 6 else 5
+        // Fill a production creation generation from bounded existing operators,
+        // never pad with duplicate or invalid candidates.
+        if (creationSlots != null && !plan.improve && candidates.size < slots) {
+            for (seed in candidates.toList()) {
+                for (operation in 0..4) {
+                    seed.args.variations(random, operation, expert.fixedFlags, !modern)
+                        .take(4).forEach { add(it, seed.args.original) }
+                    if (candidates.size >= slots) break
+                }
+                if (candidates.size >= slots) break
+            }
+        }
         if (algorithmVersion < 3) return candidates.take(slots)
 
         // Keep room for exploration even when the strongest parents produce enough variants.
