@@ -59,34 +59,28 @@ import java.util.UUID
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidAuditFlowsTest {
-    @Test fun workerDialogShowsAllCountsAndPersistsManualAndAutomaticChoices() {
+    @Test fun laboratoryHidesWorkerChoiceAndKeepsControlSettingsInBothModes() {
         val context = RuntimeEnvironment.getApplication()
-        val key = "r7_workers_create"
-        val preferences = context.getPreferences()
-        preferences.edit().putString(key, "manual-4").commit()
-        Robolectric.buildActivity(LabResearchActivity::class.java).setup().use { controller ->
-            val activity = controller.get()
-            val menu = descendants(activity.window.decorView).filterIsInstance<TextView>().first {
-                it.isClickable && it.text.toString().startsWith(activity.getString(R.string.r10_workers_manual))
+        for (improve in listOf(false, true)) {
+            val key = if (improve) "r7_workers_improve" else "r7_workers_create"
+            context.getPreferences().edit().putString(key, "manual-4").commit()
+            val intent = Intent(context, LabResearchActivity::class.java).putExtra("improve", improve)
+            Robolectric.buildActivity(LabResearchActivity::class.java, intent).setup().use { controller ->
+                val activity = controller.get()
+                fun texts() = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                assertFalse(texts().any {
+                    it.isClickable && (it.text.toString().startsWith(activity.getString(R.string.r10_workers_manual)) ||
+                        it.text.toString().startsWith(activity.getString(R.string.r10_workers_automatic)) ||
+                        it.text.toString() == activity.getString(R.string.r4_workers))
+                })
+                val advanced = texts().first { it.text.toString() == activity.getString(R.string.r3_professional) }
+                val clickable = generateSequence<View>(advanced) { it.parent as? View }.first { it.isClickable }
+                assertTrue(clickable.performClick())
+                assertTrue(texts().any { it.text.toString() == activity.getString(R.string.r10_control_title) && it.isShown })
+                assertEquals("manual-4", context.getPreferences().getString(key, null))
+                assertEquals(8, report(1L, improve, null).plan.executionWorkerPolicy.requested)
+                assertFalse(TestService.isRunning)
             }
-            assertTrue(menu.performClick())
-            var dialog = ShadowDialog.getLatestDialog() as AlertDialog
-            fun option(text: CharSequence): TextView =
-                descendants(dialog.window!!.decorView).filterIsInstance<TextView>().single { it.text == text }
-            assertTrue(option("4").isSelected)
-            for (count in 1..8) assertTrue(option(count.toString()).isShown)
-            assertTrue(option("7").performClick())
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals("manual-7", preferences.getString(key, null))
-            assertTrue(menu.performClick())
-            dialog = ShadowDialog.getLatestDialog() as AlertDialog
-            assertTrue(option(activity.getText(R.string.r10_workers_automatic)).performClick())
-            assertTrue(option("5").performClick())
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals("auto-5", preferences.getString(key, null))
-            assertFalse(TestService.isRunning)
         }
     }
 
@@ -367,6 +361,8 @@ class AndroidAuditFlowsTest {
                     .firstOrNull { it.text.toString() == activity.getString(resourceId) }
                 awaitUi { label(R.string.r10_preliminary_candidate) != null }
                 assertNull(label(R.string.r10_confirmed_candidate))
+                val leader = activity.window.decorView.findViewWithTag<View>("lab-ranked-leader")
+                assertNotNull(leader)
                 assertTrue(checkNotNull(label(R.string.r10_candidate_recheck)).performClick())
                 val intent = shadowOf(activity).nextStartedActivity
                 assertEquals(TestActivity::class.java.name, intent.component?.className)

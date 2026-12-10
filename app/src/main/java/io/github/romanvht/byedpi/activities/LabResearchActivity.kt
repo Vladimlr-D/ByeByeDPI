@@ -79,6 +79,15 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var panel: LinearLayout
     private lateinit var form: LinearLayout
     private lateinit var status: LinearLayout
+    private lateinit var rankingPanel: LinearLayout
+    private var rankingRunId: String? = null
+    private var rankingReport: ResearchReport? = null
+    private data class RankedRow(val key: String, val rank: Int, val confirmed: Boolean,
+        val featured: Boolean, val command: String, val score: String, val details: String,
+        val trials: String, val coverage: String, val latency: String)
+    private data class RankedView(val row: RankedRow, val view: View)
+    private val rankingViews = linkedMapOf<String, RankedView>()
+    private val expandedRankingKeys = mutableSetOf<String>()
     private lateinit var dependencyPanel: LinearLayout
     private lateinit var startButton: MaterialButton
     private lateinit var networkButton: MaterialButton
@@ -159,6 +168,10 @@ class LabResearchActivity : BaseActivity() {
             contentDescription = getString(R.string.r2_research_title)
         }.also { ui.add(panel, it, 4) }
         status = column().also(panel::addView)
+        rankingPanel = column().also(panel::addView).apply {
+            isVisible = false
+            tag = "lab-leader-focus"
+        }
         form = column().also(panel::addView)
         val prefs = getPreferences()
         chosenProfile = savedInstanceState?.getString("profile")
@@ -650,6 +663,12 @@ class LabResearchActivity : BaseActivity() {
         form.isVisible = !value.running
         val report = value.report
         if (report == null) {
+            rankingPanel.removeAllViews()
+            rankingPanel.isVisible = false
+            rankingViews.clear()
+            expandedRankingKeys.clear()
+            rankingRunId = null
+            rankingReport = null
             if (value.running) status.label(getString(R.string.r2_research_active))
             return
         }
@@ -785,39 +804,129 @@ class LabResearchActivity : BaseActivity() {
         }
         status.button(R.string.r5_research_reset) { confirmReset(report) }
             .isEnabled = !value.resetting && (!value.running || TestService.research.value.report?.id == report.id)
-        ui.add(status, ui.label(getText(R.string.r2_best_candidates), 14, bold = true), 8)
-        val confirmed = leaders.distinctBy(ResearchMeasurement::presentationStrategyKey).take(10)
-        val preliminaryTop = report.preliminaryCandidates(10 - confirmed.size, confirmed.map(ResearchMeasurement::presentationStrategyKey).toSet())
-        if (confirmed.isEmpty()) status.label(getString(R.string.r2_no_confirmed))
-        confirmed.forEach { displayCandidate(report, it, isConfirmed = true) }
-        if (preliminaryTop.isNotEmpty()) status.label(getString(R.string.r10_preliminary_candidates))
-        preliminaryTop.forEach { displayCandidate(report, it, isConfirmed = false) }
+        renderRanking(report, leaders)
     }
 
-    private fun displayCandidate(report: ResearchReport, candidate: ResearchMeasurement, isConfirmed: Boolean) {
-        val assessment = report.assessment(candidate)
-        val measuredRate = assessment.successfulTrialRate ?: return
-        val eligibleResources = report.plan.resources.count { resource ->
-            (candidate.scoringVersion ?: 0) < 3 || !resource.category.isOptionalResearchCategory()
+    /** Preserve unchanged row views and expansion state; no fabricated placeholders. */
+    private fun renderRanking(report: ResearchReport, leaders: List<ResearchMeasurement>) {
+        if (rankingReport === report) return
+        val newRun = rankingRunId != report.id
+        if (newRun) {
+            rankingPanel.removeAllViews()
+            rankingViews.clear()
+            expandedRankingKeys.clear()
+            rankingRunId = report.id
         }
-        ui.add(status, ui.panel(padding = 10).apply {
-            label(getString(if (isConfirmed) R.string.r10_confirmed_candidate else R.string.r10_preliminary_candidate))
-            label(getString(R.string.r2_leader, assessment.successfulProbes, assessment.totalProbes, measuredRate))
-            label(getString(R.string.r10_candidate_coverage, assessment.resourceCount, eligibleResources, candidate.profile.repeats))
-            label(assessmentLabel(candidate, report))
-            label(candidate.command)
-            pair { left, right ->
-                left.button(R.string.r2_copy) { copy(candidate.command) }
-                right.button(R.string.r2_save_strategy) {
-                    saveRankedStrategy(report, candidate.command)
+        rankingReport = report
+        val confirmed = leaders.distinctBy(ResearchMeasurement::presentationStrategyKey).take(10)
+        val preliminary = report.preliminaryCandidates(10 - confirmed.size,
+            confirmed.map(ResearchMeasurement::presentationStrategyKey).toSet())
+        val rows = (confirmed.map { it to true } + preliminary.map { it to false }).mapNotNull { (candidate, proven) ->
+            val assessment = report.assessment(candidate)
+            val measuredRate = assessment.successfulTrialRate ?: return@mapNotNull null
+            val eligibleResources = report.plan.resources.count { resource ->
+                (candidate.scoringVersion ?: 0) < 3 || !resource.category.isOptionalResearchCategory()
+            }
+            RankedRow(candidate.presentationStrategyKey(), 0, proven, false, candidate.command,
+                assessment.stability?.let(::localizedResearchPercent) ?: "—",
+                assessmentLabel(candidate, report),
+                getString(R.string.r2_leader, assessment.successfulProbes, assessment.totalProbes, measuredRate),
+                getString(R.string.r10_candidate_coverage, assessment.resourceCount, eligibleResources, candidate.profile.repeats),
+                assessment.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: "—")
+        }.mapIndexed { index, row -> row.copy(rank = index + 1, featured = index == 0) }
+        val wanted = rows.mapTo(mutableSetOf()) { it.key }
+        (rankingViews.keys - wanted).forEach { key ->
+            rankingViews.remove(key)?.let { rankingPanel.removeView(it.view) }
+            expandedRankingKeys.remove(key)
+        }
+        val desired = mutableListOf<View>()
+        // Keep section labels separate from the ranked cards.
+        fun heading(tag: String, title: Int): View =
+            (rankingPanel.findViewWithTag<TextView>(tag) ?: ui.label(getText(title), 14, bold = true).apply {
+                this.tag = tag
+            })
+        desired.add(heading("rank-title", R.string.r2_best_candidates))
+        if (confirmed.isEmpty()) desired.add(heading("rank-no-confirmed", R.string.r2_no_confirmed))
+        rows.forEachIndexed { index, row ->
+            if (!row.confirmed && (index == 0 || rows[index - 1].confirmed)) {
+                desired.add(heading("rank-preliminary", R.string.r10_preliminary_candidates))
+            }
+            val old = rankingViews[row.key]
+            val entry = if (old?.row == row) old else {
+                val view = createRankedCard(report, row)
+                old?.let { rankingPanel.removeView(it.view) }
+                RankedView(row, view).also { rankingViews[row.key] = it }
+            }
+            desired.add(entry.view)
+        }
+        for (index in rankingPanel.childCount - 1 downTo 0) {
+            if (rankingPanel.getChildAt(index) !in desired) rankingPanel.removeViewAt(index)
+        }
+        desired.forEachIndexed { index, view ->
+            if (rankingPanel.getChildAt(index) !== view) {
+                if (view.parent === rankingPanel) rankingPanel.removeView(view)
+                rankingPanel.addView(view, index, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+            }
+        }
+        rankingPanel.isVisible = true
+    }
+
+    private fun createRankedCard(report: ResearchReport, row: RankedRow): View =
+        ui.panel(padding = if (row.featured) 12 else 9, emphasized = row.featured && row.confirmed).apply {
+            tag = if (row.featured) "lab-ranked-leader" else "lab-ranked-row"
+            val evidence = getText(if (row.confirmed) R.string.r10_confirmed_candidate else R.string.r10_preliminary_candidate)
+            val head = ui.row()
+            val words = ui.column()
+            ui.add(words, ui.label(getString(R.string.r10_rank_position, row.rank), 13, R.color.lab_muted, true))
+            ui.add(words, ui.label(evidence, 12, R.color.lab_muted))
+            if (!row.featured) ui.add(words, ui.label(row.command, 13).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, 3)
+            head.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+            head.addView(ui.column().apply {
+                ui.add(this, ui.label(row.score, if (row.featured) 28 else 20,
+                    if (row.confirmed) R.color.lab_success else R.color.lab_accent, true))
+                ui.add(this, ui.label(getText(R.string.r10_rank_stability), 11, R.color.lab_muted))
+            })
+            ui.add(this, head)
+            val detail = ui.column().apply {
+                ui.add(this, ui.label(row.trials, 13), 5)
+                ui.add(this, ui.label(row.coverage, 12, R.color.lab_muted), 3)
+                ui.add(this, ui.label(getString(R.string.r10_rank_latency, row.latency), 12, R.color.lab_muted), 3)
+                ui.add(this, ui.label(row.details, 12, R.color.lab_muted), 3)
+                ui.add(this, ui.label(row.command, 14).apply {
+                    typeface = android.graphics.Typeface.MONOSPACE
+                    setTextIsSelectable(true)
+                }, 6)
+                pair { left, right ->
+                    left.button(R.string.r2_copy) { copy(row.command) }
+                    right.button(R.string.r2_save_strategy) { saveRankedStrategy(report, row.command) }
+                }
+                button(R.string.r10_candidate_recheck) {
+                    startActivity(Intent(this@LabResearchActivity, TestActivity::class.java)
+                        .putExtra(TestActivity.EXTRA_COMMAND_DRAFT, row.command))
                 }
             }
-            button(R.string.r10_candidate_recheck) {
-                startActivity(Intent(this@LabResearchActivity, TestActivity::class.java)
-                    .putExtra(TestActivity.EXTRA_COMMAND_DRAFT, candidate.command))
+            if (!row.featured) {
+                detail.isVisible = row.key in expandedRankingKeys
+                val disclosure = ui.label(if (detail.isVisible) "−" else "+", 22, R.color.lab_accent, true)
+                head.addView(disclosure, LinearLayout.LayoutParams(dp(32), -2).apply { marginStart = dp(5) })
+                ui.clickable(head) {
+                    val open = !detail.isVisible
+                    if (open) expandedRankingKeys.add(row.key) else expandedRankingKeys.remove(row.key)
+                    detail.animate().cancel()
+                    detail.alpha = 1f
+                    detail.isVisible = open
+                    disclosure.text = if (open) "−" else "+"
+                    if (open && operationMotionEnabled()) {
+                        detail.alpha = 0f
+                        detail.animate().alpha(1f).setDuration(160L).start()
+                    }
+                }
             }
-        }, 6)
-    }
+            ui.add(this, detail, 4)
+        }
 
     private val pendingStrategySaves = mutableSetOf<Pair<String, String>>()
 
