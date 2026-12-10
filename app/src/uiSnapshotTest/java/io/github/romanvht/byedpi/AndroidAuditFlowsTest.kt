@@ -277,6 +277,28 @@ class AndroidAuditFlowsTest {
         assertFalse(File(context.filesDir, "research_v2/${first.id}.json").exists())
     }
 
+    @Test fun staleResetCannotHideANewerDurableCheckpointInEitherMode() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val store = ResearchStore(context)
+        for (improve in listOf(false, true)) {
+            val time = System.currentTimeMillis()
+            val old = report(time, improve, ResearchOutcome.STOPPED)
+            val newer = report(time + 1, improve, ResearchOutcome.STOPPED)
+            assertTrue(store.write(old))
+            assertTrue(store.write(newer))
+            val marker = File(context.filesDir, "research_v2/" + if (improve) "reset-improve" else "reset-create")
+            val before = marker.takeIf(File::exists)?.readText()
+            assertFalse(store.resetCurrent(old))
+            assertEquals(before, marker.takeIf(File::exists)?.readText())
+            assertEquals(newer.id, store.history(improve, currentOnly = true).first().id)
+            assertEquals(setOf(old.id, newer.id), store.history(improve).map { it.id }.toSet())
+            assertTrue(store.resetCurrent(newer))
+            assertTrue(store.history(improve, currentOnly = true).isEmpty())
+            assertEquals(old.id, store.history(improve).single().id)
+            assertFalse(store.resetCurrent(old))
+        }
+    }
+
     @Test fun malformedReportCannotReplaceAValidCheckpointAndIsKeptUnchanged() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val store = ResearchStore(context)

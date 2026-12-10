@@ -214,7 +214,9 @@ class TestService : Service() {
                         ?: return@withContext false
                     val current = stopped.report?.takeIf { it.id == requested.id } ?: requested
                     if (stopped.report?.id == current.id && !stopped.stopConfirmed) return@withContext false
-                    ResearchStore(context.applicationContext).resetCurrent(current)
+                    val ownsCurrent = stopped.report?.id == current.id && !stopped.restoredFromDisk
+                    if (!ResearchStore(context.applicationContext).resetCurrent(current,
+                            requireCurrentOnDisk = !ownsCurrent)) return@withContext false
                     mutableResearch.value = if (stopped.report?.id == current.id) {
                         ResearchStatus(lastResetId = current.id)
                     } else stopped.copy(resetting = false, lastResetId = current.id)
