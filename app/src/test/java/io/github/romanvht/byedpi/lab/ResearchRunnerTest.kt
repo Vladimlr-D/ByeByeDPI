@@ -1,5 +1,7 @@
 package io.github.romanvht.byedpi.lab
 
+import io.github.romanvht.byedpi.services.measureUntilWorkerExit
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -723,6 +725,79 @@ class ResearchRunnerTest {
             assertEquals(1, result.measurements.count { it.phase == ResearchPhase.SCREENING })
             assertEquals(2, result.reservedProbes)
         }
+    }
+
+    @Test fun workerExitCancelsIncompleteMeasurementAndProducesLocalRetryableFault() = runBlocking {
+        val measuring = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val fault = withTimeout(3_000) {
+            runCatching {
+                measureUntilWorkerExit(
+                    awaitExitSignal = { measuring.await() },
+                    exitFault = { ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.WORKER_START,
+                        "WORKER_EXITED_DURING_MEASUREMENT", 1, 1, 4, retryable = true)) },
+                ) {
+                    measuring.complete(Unit)
+                    try { awaitCancellation() } finally { cancelled.complete(Unit) }
+                }
+            }.exceptionOrNull()
+        }
+        assertTrue(fault is ResearchBatchFault)
+        val issue = (fault as ResearchBatchFault).issue
+        assertTrue(issue.localBatchFailure)
+        assertTrue(issue.workerExited)
+        assertEquals(1, issue.invalid)
+        assertTrue(cancelled.isCompleted)
+    }
+
+    @Test fun completedMeasurementCancelsItsExitWatcher() = runBlocking {
+        val watching = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val result = withTimeout(3_000) {
+            measureUntilWorkerExit(
+                awaitExitSignal = {
+                    watching.complete(Unit)
+                    try { awaitCancellation() } finally { cancelled.complete(Unit) }
+                },
+                exitFault = { error("Live worker must not be classified as exited") },
+            ) {
+                watching.await()
+                42
+            }
+        }
+        assertEquals(42, result)
+        assertTrue(cancelled.isCompleted)
+    }
+
+    @Test fun cancellationOfMeasurementOwnerDoesNotBecomeWorkerFailure() = runBlocking {
+        val watching = CompletableDeferred<Unit>()
+        val measuring = CompletableDeferred<Unit>()
+        val watcherStopped = CompletableDeferred<Unit>()
+        val measurementStopped = CompletableDeferred<Unit>()
+        var exitClassifications = 0
+        withTimeout(3_000) {
+            val owner = launch {
+                measureUntilWorkerExit(
+                    awaitExitSignal = {
+                        watching.complete(Unit)
+                        try { awaitCancellation() } finally { watcherStopped.complete(Unit) }
+                    },
+                    exitFault = {
+                        exitClassifications++
+                        error("Owner cancellation is not a worker exit")
+                    },
+                ) {
+                    measuring.complete(Unit)
+                    try { awaitCancellation() } finally { measurementStopped.complete(Unit) }
+                }
+            }
+            watching.await()
+            measuring.await()
+            owner.cancelAndJoin()
+        }
+        assertEquals(0, exitClassifications)
+        assertTrue(watcherStopped.isCompleted)
+        assertTrue(measurementStopped.isCompleted)
     }
 
     private fun report() = ResearchReport("run", 0, plan)
