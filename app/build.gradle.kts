@@ -21,7 +21,7 @@ android {
         minSdk = 21
         //noinspection OldTargetApi
         targetSdk = 34
-        versionCode = 1843
+        versionCode = 1844
         versionName = "1.8.2-netevolve-r10"
 
         val sourceCommit = providers.gradleProperty("netevolveSourceCommit").orNull

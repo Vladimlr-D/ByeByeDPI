@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
         with:
           distribution: temurin
-          java-version: '21.0.9+10'
+          java-version: '21.0.9' # Match the patch version independently of the LTS build suffix.
       - name: Install Android toolchain
         run: |
           export ANDROID_USER_HOME="$RUNNER_TEMP/byedpi-lab-android"
@@ -32,12 +32,33 @@ jobs:
           echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
       - name: Build debug and unsigned release
-        run: ./gradlew --no-daemon -PnetevolveUiSnapshots :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
+        run: |
+          java -version
+          ./gradlew --no-daemon -PnetevolveSourceCommit="$(git rev-parse HEAD)" -PnetevolveUiSnapshots :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
       - name: Check APK package, version and signature
         run: python3 scripts/check-r9-apk.py app/build/outputs/apk/debug/app-universal-debug.apk "$ANDROID_HOME/build-tools/35.0.0"
+      - name: Determine whether APK is safe to deliver as an update
+        id: delivery
+        run: |
+          apk=app/build/outputs/apk/debug/app-universal-debug.apk
+          sha256sum "$apk"
+          if python3 scripts/check-r9-apk.py "$apk" "$ANDROID_HOME/build-tools/35.0.0" --delivery; then
+            echo "compatible=true" >> "$GITHUB_OUTPUT"
+            echo "APK matches the existing distribution certificate." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "compatible=false" >> "$GITHUB_OUTPUT"
+            echo "CI-only APK: not verified as an update of the distributed app. Do not install over the existing app." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.delivery.outputs.compatible == 'true'
         with:
-          name: ByeByeDPI-Lab-debug
+          name: NetEvolve-compatible-update
+          path: app/build/outputs/apk/debug/app-universal-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.delivery.outputs.compatible == 'false'
+        with:
+          name: NetEvolve-CI-only-debug
           path: app/build/outputs/apk/debug/app-universal-debug.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
