@@ -29,7 +29,7 @@ class ResearchAdaptiveControlTest {
         for (phase in ResearchPhase.entries) {
             val screening = phase == ResearchPhase.SCREENING
             assertEquals(screening, ResearchControlMode.ADAPTIVE.usesLocalScreening(phase))
-            assertEquals(if (screening) 0 else 6, ResearchControlMode.ADAPTIVE.controlProbeReserve(phase))
+            assertEquals(if (screening) 0 else 7, ResearchControlMode.ADAPTIVE.controlProbeReserve(phase))
             assertEquals(6, ResearchControlMode.STANDARD.controlProbeReserve(phase))
             assertEquals(2, ResearchControlMode.STRICT.controlProbeReserve(phase))
         }
@@ -98,5 +98,48 @@ class ResearchAdaptiveControlTest {
         assertEquals(ResearchOutcome.PAUSED, result.outcome)
         assertEquals(1, result.reservedProbes)
     }
+
+
+    @Test fun onlyAbsentTransientLocalExchangeCanBeRetried() {
+        val probe = ResearchProbe("http://127.0.0.1/", "core", 100, false, failure = ProbeFailure.SOCKS,
+            pathStage = ResearchPathStage.SOCKS_GREETING, transportDetail = "SOCKET_TIMEOUT")
+        val missing = LocalSocksResult(probe, false, null, null)
+        assertTrue(checkNotNull(missing.preflightIssue(true)).localBatchFailure)
+        assertFalse(checkNotNull(missing.preflightIssue(false)).retryable)
+        assertFalse(checkNotNull(missing.copy(endpointRxBytes = 17).preflightIssue(true)).retryable)
+        assertFalse(checkNotNull(missing.copy(probe = probe.copy(transportDetail = "INVALID_GREETING")).preflightIssue(true)).retryable)
+        assertFalse(checkNotNull(missing.copy(probe = probe.copy(socksReplyCode = 1)).preflightIssue(true)).retryable)
+        assertNull(missing.copy(matched = true, probe = probe.copy(success = true, failure = null)).preflightIssue(true))
+    }
+
+    @Test fun closingDirectRetryIsBoundedAndNeverReplacesProof() = runBlocking {
+        val failed = ResearchProbe("https://control.fixture/", "core", 10, false,
+            failure = ProbeFailure.CONNECT, pathStage = ResearchPathStage.CONTEXT, transportDetail = "IO_ERROR")
+        val passed = failed.copy(success = true, failure = null, statusCode = 204, transportDetail = "CONTROL_BODY_VERIFIED")
+        val calls = mutableListOf<Boolean>()
+        val labels = mutableListOf<String>()
+        val proof = readStandardBoundary(ResearchControlEndpoint.ANDROID, "AFTER", 1, 1, { 200L },
+            { direct ->
+                calls += direct
+                if (calls.size == 1) failed else passed.copy(socksReplyCode = if (direct) null else 0)
+            }, { label, _, _ -> labels += label }, retryClosingDirect = true)
+        assertEquals(listOf(true, true, false), calls)
+        assertEquals(3, labels.distinct().size)
+        assertNull(proof.first.socksReplyCode)
+        assertEquals(0, proof.second.socksReplyCode)
+        for ((boundary, error, enabled, expectedCalls) in listOf(
+            RetryCase("AFTER", failed, true, 2),
+            RetryCase("BEFORE", failed, true, 1),
+            RetryCase("AFTER", failed.copy(failure = ProbeFailure.CERTIFICATE), true, 1),
+            RetryCase("AFTER", failed, false, 1))) {
+            var count = 0
+            val result = runCatching { readStandardBoundary(ResearchControlEndpoint.ANDROID, boundary, 1, 1,
+                { 200L }, { count++; error }, { _, _, _ -> }, retryClosingDirect = enabled) }
+            assertTrue(result.exceptionOrNull() is ResearchBatchFault)
+            assertEquals(expectedCalls, count)
+        }
+    }
+
+    private data class RetryCase(val boundary: String, val probe: ResearchProbe, val enabled: Boolean, val attempts: Int)
 
 }

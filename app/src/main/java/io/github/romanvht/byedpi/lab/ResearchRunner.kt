@@ -165,7 +165,7 @@ internal class ResearchRunner(
                            resources: List<ResearchResource> = plan.resources): ResearchMeasurement =
             cachedResult(candidate, profile, phase, generation, resources) ?: record(candidate, profile, phase, generation, resources)
 
-        suspend fun withoutRejectedLocalBatch(measurement: suspend () -> ResearchMeasurement): ResearchMeasurement? =
+        suspend fun <T> withoutRejectedLocalBatch(measurement: suspend () -> T): T? =
             try {
                 measurement()
             } catch (fault: ResearchBatchFault) {
@@ -382,11 +382,11 @@ internal class ResearchRunner(
                         target != null && !precheck.meetsTarget(plan) && (rank != 0 || report.confirmed.isNotEmpty())
                     ) continue
                     if (plan.improve && currentMeasurementOrigin != null) {
-                        val paired = confirmPaired(candidate, baseline, advanced, generation) ?: continue
+                        val paired = withoutRejectedLocalBatch { confirmPaired(candidate, baseline, advanced, generation) } ?: continue
                         if (target != null && paired.all { it.meetsTarget(plan) }) return ResearchOutcome.TARGET
                         continue
                     }
-                    val validations = validate(candidate, advanced, generation)
+                    val validations = withoutRejectedLocalBatch { validate(candidate, advanced, generation) } ?: continue
                     if (validations.size < 2) continue
                     if (verifyImprovement && plan.improve) {
                         val original = cached(baseline, advanced, ResearchPhase.COMPARISON, generation)
@@ -398,7 +398,9 @@ internal class ResearchRunner(
                     val needsExploration = modern && plan.profile == null && floor != null &&
                         floor < 100.0 && floor <= target + 3
                     val finalProfile = if (needsExploration) ResearchProfile.exploratory else advanced
-                    val finalResults = if (needsExploration) validate(candidate, finalProfile, generation) else validations
+                    val finalResults = if (needsExploration)
+                        withoutRejectedLocalBatch { validate(candidate, finalProfile, generation) } ?: continue
+                    else validations
                     if (finalResults.size < 2 || finalResults.any { !it.meetsTarget(plan) } ||
                         currentMeasurementOrigin != null && !report.matchesControlPair(finalResults.takeLast(2))) continue
                     if (!plan.improve) return ResearchOutcome.TARGET

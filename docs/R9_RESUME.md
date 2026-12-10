@@ -77,3 +77,6 @@ CI 48588390038 again blocked by Maven Central HTTP 429. Next commit changes only
 
 
 Field evidence for 1846 preserved in R9_PROGRESS (5909ec9). Current working branch netevolve/r10-v5-shared-1848; application candidate SHA 39c77c3900c0605865ff761a9e0bc4b8856fc26f, CI 48601247899. Latest 1846 run never reached candidate screening due sequential CONTROL batches; eight-worker local isolation passed quickly. No need to repeat old build tests. Next complete 1848 CI, sign and deliver; physical compare startup and throughput on same network/profile, then address local candidate failure and bounded closing control recovery with evidence. HTTP 400/404 requires resource-level attribution before changing contracts. No raw owner archive in repo. 
+
+
+1848 verified and issued (39c77c3, 224/224 tests, hashes in R9_PROGRESS). 1849 candidate adds bounded local-preflight failure isolation, candidate-scoped validation failure, same-endpoint adaptive closing direct retry within unchanged 5s validity and updated reservation. Next verify CI exact 1849 revision, fix regressions, sign APK; physical test 1848/1849 startup, throughput, both modes, reset/clear. Keep hard isolation and paired evidence, no active steering. Resource contract and validation throughput analysis pending.

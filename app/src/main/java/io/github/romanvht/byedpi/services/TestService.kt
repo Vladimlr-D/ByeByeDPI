@@ -602,9 +602,12 @@ class TestService : Service() {
                             if (preflight) {
                                 terminalStage = ResearchPathStage.LISTENER_TCP
                                 val local = localSocksProbe(port)
-                                if (!local.matched || !local.probe.success) {
-                                    throw ResearchBatchFault(ResearchTransportIssue(local.probe.pathStage ?: terminalStage,
-                                        "LOCAL_CONTROL_FAILED", 1, 1, 1, retryable = false))
+                                val localIssue = local.preflightIssue(configured.controlMode == ResearchControlMode.ADAPTIVE && policy.fixed)
+                                if (localIssue != null) {
+                                        recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(pid = pid,
+                                            stage = localIssue.stage.name, planned = 1, completed = 1, invalid = 1, valid = 0,
+                                            decision = "LOCAL_SOCKS_REJECTED", reason = local.probe.transportDetail ?: localIssue.reason))
+                                    throw ResearchBatchFault(localIssue)
                                 }
                                 localControlAt = SystemClock.elapsedRealtime()
                                 if (lightweight) screeningLocal = local to checkNotNull(localControlAt)
@@ -650,7 +653,8 @@ class TestService : Service() {
                                 controlDiagnostic(label, probe, proof != null)
                                 return proof ?: throw controlFault(label, probe)
                             }
-                            suspend fun standardBoundary(endpoint: ResearchControlEndpoint, boundary: String):
+                            suspend fun standardBoundary(endpoint: ResearchControlEndpoint, boundary: String,
+                                                         closingStarted: Long? = null):
                                     Pair<ResearchStandardObservation, ResearchStandardObservation> {
                                 val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
                                 val network = manager.activeNetwork?.takeIf { it.networkHandle == plan.networkHandle }
@@ -658,10 +662,15 @@ class TestService : Service() {
                                 return readStandardBoundary(endpoint, boundary, observed, planned, SystemClock::elapsedRealtime, { direct ->
                                     if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                                     sharedProbeBudget.withPermit {
-                                        endpoint.measure(client, minOf(deadlineMs, 4000),
+                                        if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
+                                        val remaining = closingStarted?.let {
+                                            STANDARD_CONTROL_MAX_AGE_MS - (SystemClock.elapsedRealtime() - it)
+                                        } ?: 4000L
+                                        if (remaining <= 0L) throw controlFault("STANDARD_CONTROL_AFTER_WINDOW_EXPIRED")
+                                        endpoint.measure(client, minOf(deadlineMs.toLong(), 4000L, remaining).toInt(),
                                             if (direct) network.researchDirectConnection() else null)
                                     }
-                                }, ::controlDiagnostic)
+                                }, ::controlDiagnostic, retryClosingDirect = closingStarted != null)
                             }
                             val (probes, receipt) = supervisorScope {
                                 val exit = async { applied.awaitExit() }
@@ -706,7 +715,8 @@ class TestService : Service() {
                                             contract.response.sha256, batchStarted, batchFinished, checkNotNull(signedBefore), after))
                                     } else {
                                         val (endpoint, directBefore, workerBefore) = checkNotNull(standardBefore)
-                                        val (directAfter, workerAfter) = standardBoundary(endpoint, "AFTER")
+                                        val (directAfter, workerAfter) = standardBoundary(endpoint, "AFTER",
+                                            batchFinished.takeIf { mode == ResearchControlMode.ADAPTIVE })
                                         receipt.copy(standard = ResearchStandardControlTrail(endpoint.contractSha256,
                                             batchStarted, batchFinished, directBefore, workerBefore, directAfter, workerAfter))
                                     }

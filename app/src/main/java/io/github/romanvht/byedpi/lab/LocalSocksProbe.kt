@@ -21,6 +21,23 @@ internal data class LocalSocksResult(
     val endpointTxBytes: Int?,
 )
 
+/**
+ * Retry only an absent transport exchange on an already isolated adaptive worker.
+ * A contradictory nonce, malformed protocol, HTTP/body mismatch, or unproved
+ * isolation is not a transient fault. No result or score may be derived from it.
+ */
+internal fun LocalSocksResult.preflightIssue(adaptiveIsolated: Boolean): ResearchTransportIssue? {
+    if (matched && probe.success) return null
+    val stage = probe.pathStage ?: ResearchPathStage.LISTENER_TCP
+    val isolated = adaptiveIsolated && !matched && !probe.success &&
+        endpointRxBytes == null && endpointTxBytes == null &&
+        probe.failure == ProbeFailure.SOCKS && probe.socksReplyCode == null &&
+        stage in setOf(ResearchPathStage.LISTENER_TCP, ResearchPathStage.SOCKS_GREETING, ResearchPathStage.SOCKS_CONNECT) &&
+        probe.transportDetail in setOf("PROBE_DEADLINE", "SOCKET_TIMEOUT", "IO_ERROR")
+    return ResearchTransportIssue(stage, "LOCAL_CONTROL_FAILED", 1, 1, 1,
+        retryable = isolated, isolatedLocalPreflight = isolated)
+}
+
 internal suspend fun localSocksProbe(port: Int, numericLoopback: Boolean = false,
                                      beforeResponse: suspend () -> Unit = {}): LocalSocksResult {
     val endpoint = withContext(Dispatchers.IO + NonCancellable) {

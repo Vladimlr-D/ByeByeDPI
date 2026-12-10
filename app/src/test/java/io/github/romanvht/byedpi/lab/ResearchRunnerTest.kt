@@ -133,6 +133,29 @@ class ResearchRunnerTest {
         }
     }
 
+    @Test fun adaptiveFinalistLocalFailureDoesNotDiscardOtherCandidates() = runBlocking {
+        var affected: String? = null
+        var retries = 0
+        val initial = report().copy(controlMode = ResearchControlMode.ADAPTIVE,
+            plan = plan.copy(maxProbes = 100, expert = ResearchExpert(finalistCount = 2)))
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.VALIDATION) {
+                if (affected == null) affected = candidate.args.original
+                if (candidate.args.original == affected) throw ResearchBatchFault(
+                    ResearchTransportIssue(ResearchPathStage.LISTENER_TCP, "LOCAL_CONTROL_FAILED",
+                        1, 1, 1, true, isolatedLocalPreflight = true))
+            }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, true) } },
+                "fixture", 321)
+        }, save = {}, recoverTransport = { retries++ })
+        val result = withTimeout(3_000) { runner.run(initial, screeningWorkers = 2) }
+        assertEquals(1, retries)
+        assertEquals(ResearchOutcome.TARGET, result.outcome)
+        assertTrue(result.measurements.none { it.phase == ResearchPhase.VALIDATION && it.command == affected })
+        assertTrue(result.measurements.any { it.phase == ResearchPhase.VALIDATION })
+    }
+
     @Test fun anUnlimitedRunStopsAfterTwoGenerationsWithoutAnyUsableBatch() = runBlocking {
         val screeningGenerations = mutableSetOf<Int>()
         val initial = report().copy(plan = plan.copy(stopRules = ResearchStopRules(null, null)))

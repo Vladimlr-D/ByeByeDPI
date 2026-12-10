@@ -15,6 +15,7 @@ internal fun ResearchControlMode.usesLocalScreening(phase: ResearchPhase): Boole
 internal fun ResearchControlMode.controlProbeReserve(phase: ResearchPhase): Int = when {
     usesLocalScreening(phase) -> 0
     this == ResearchControlMode.STRICT -> 2
+    this == ResearchControlMode.ADAPTIVE -> ResearchControlEndpoint.MAX_PROBES_PER_BATCH + 1
     else -> ResearchControlEndpoint.MAX_PROBES_PER_BATCH
 }
 
@@ -58,6 +59,14 @@ internal data class ResearchStandardObservation(
     }
 }
 
+internal const val STANDARD_CONTROL_MAX_AGE_MS = 5_000L
+
+/** Only a transport interruption, never a TLS/certificate or response-contract failure. */
+internal fun ResearchProbe.canRetryClosingDirect(): Boolean =
+    !success && failure in setOf(ProbeFailure.CONNECT, ProbeFailure.IO, ProbeFailure.TIMEOUT) &&
+        socksReplyCode == null && statusCode == null &&
+        transportDetail in setOf("IO_ERROR", "SOCKET_TIMEOUT", "PROBE_DEADLINE", "UNEXPECTED_EOF")
+
 /** A worker fault is local only after the direct control at the same boundary has passed. */
 internal suspend fun readStandardBoundary(
     endpoint: ResearchControlEndpoint,
@@ -67,13 +76,21 @@ internal suspend fun readStandardBoundary(
     now: () -> Long,
     measure: suspend (direct: Boolean) -> ResearchProbe,
     diagnostic: suspend (label: String, probe: ResearchProbe, valid: Boolean) -> Unit,
+    retryClosingDirect: Boolean = false,
 ): Pair<ResearchStandardObservation, ResearchStandardObservation> {
     suspend fun observe(direct: Boolean): ResearchStandardObservation {
-        val probe = measure(direct)
-        val proof = ResearchStandardObservation.from(probe, now(), !direct)
+        var probe = measure(direct)
+        var proof = ResearchStandardObservation.from(probe, now(), !direct)
         val path = if (direct) "DIRECT" else "WORKER"
         val label = "STANDARD_CONTROL_${boundary}_${path}_${endpoint.name}"
         diagnostic(label, probe, proof != null)
+        if (proof == null && direct && boundary == "AFTER" && retryClosingDirect && probe.canRetryClosingDirect()) {
+            // The caller caps each request to the original boundary window and
+            // checks the same Android network. Never switch endpoints here.
+            probe = measure(true)
+            proof = ResearchStandardObservation.from(probe, now(), false)
+            diagnostic("${label}_RETRY", probe, proof != null)
+        }
         if (proof != null) return proof
         val stage = probe.pathStage ?: ResearchPathStage.CONTEXT
         val reason = probe.transportDetail ?: probe.failure?.name ?: "CONTROL_UNKNOWN"
@@ -139,16 +156,12 @@ internal data class ResearchStandardControlTrail(
             listOf(openingWorker, closingWorker).any { it.socksReplyCode != 0 }) return null
         val before = listOf(openingDirect, openingWorker)
         val after = listOf(closingDirect, closingWorker)
-        if (before.any { it.elapsedMs !in (batchStartedMs - MAX_CONTROL_AGE_MS).coerceAtLeast(0)..batchStartedMs } ||
-            after.any { it.elapsedMs < batchFinishedMs || it.elapsedMs - batchFinishedMs > MAX_CONTROL_AGE_MS }) return null
+        if (before.any { it.elapsedMs !in (batchStartedMs - STANDARD_CONTROL_MAX_AGE_MS).coerceAtLeast(0)..batchStartedMs } ||
+            after.any { it.elapsedMs < batchFinishedMs || it.elapsedMs - batchFinishedMs > STANDARD_CONTROL_MAX_AGE_MS }) return null
         val ids = (before + after).map { it.id }
         if (ids.distinct().size != ids.size || !ids.all(::isResearchUuid)) return null
         return ResearchControlScope(knowledgeDigest("android-network:$networkHandle:$contextId"),
             endpoint.contractSha256, ResearchControlMode.STANDARD)
     }
 
-    private companion object {
-        // Each opening/closing boundary can contain two sequential probes with separate deadlines.
-        const val MAX_CONTROL_AGE_MS = 5_000L
-    }
 }
