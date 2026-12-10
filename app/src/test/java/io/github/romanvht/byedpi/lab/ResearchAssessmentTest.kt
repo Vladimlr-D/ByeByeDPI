@@ -4,6 +4,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ResearchAssessmentTest {
+    @Test fun statusObservationsAreNotPromotedToFunctionalOrContractSuccess() {
+        // Reproduces counts from field report 645e0e3b without importing user URLs.
+        val statuses = listOf(200, 301, 301, 302, 303, 405) + List(12) { 404 } + List(3) { 400 }
+        val rows = (statuses.mapIndexed { index, status ->
+            List(3) {
+                val ok = status == 200
+                ResearchProbe("https://r$index.example.org/", "web", 280, ok, statusCode = status,
+                    failure = if (ok) null else ProbeFailure.HTTP_STATUS,
+                    pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0,
+                    transportDetail = if (ok) "HTTP_SAMPLE_VERIFIED" else "HTTP_STATUS_OUTSIDE_CONTRACT")
+            }
+        } + (21..28).map { index ->
+            List(3) { ResearchProbe("https://r$index.example.org/", "web", 5000, false,
+                failure = ProbeFailure.TIMEOUT, pathStage = ResearchPathStage.DESTINATION_TLS, socksReplyCode = 0) }
+        }).flatten()
+        val measurement = measure(*rows.toTypedArray()).copy(profile = ResearchProfile.balanced)
+        val result = measurement.assessment()
+        assertEquals(MeasurementValidity.VALID, result.validity)
+        assertEquals(3, result.successfulProbes)
+        assertEquals(100.0 / 29.0, result.stability!!, 0.00001)
+        val observation = checkNotNull(result.endpointObservations)
+        assertEquals(87, observation.totalProbes)
+        assertEquals(63, observation.httpStatusesObserved)
+        assertEquals(60, observation.outsideRequestContract)
+        assertEquals(24, observation.withoutHttpStatus)
+        assertEquals(36, observation.httpStatusCounts[404])
+        assertEquals(280L, observation.httpStatusLatencyP50Ms)
+        assertNull(measurement.copy(probes = rows.dropLast(1)).assessment().endpointObservations)
+        val invalid = rows.toMutableList().apply { this[0] = this[0].copy(success = false, failure = ProbeFailure.SOCKS) }
+        assertNull(measurement.copy(probes = invalid).assessment().endpointObservations)
+    }
+
     @Test fun comparisonRequiresTheSameResourcesAndRejectsResourceRegression() {
         val a = probe("a", "core", true, 1000)
         val b = probe("b", "core", true, 1000)

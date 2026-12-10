@@ -95,4 +95,5 @@
     <string name="r10_monitor_notification">Stability %1$s · availability %2$s · latency %3$s · samples %4$d/%5$d</string>
     <string name="r10_monitor_window">Samples %1$d/%2$d · resources %3$d/%4$d · window %5$s</string>
     <string name="r10_monitor_archive_interval">Monitoring history archive interval</string>
+    <string name="r10_http_observation_summary">HTTP status observed: %1$d/%2$d · outside contract: %3$d · no HTTP status: %4$d. This is not an app functionality score.</string>
 </resources>

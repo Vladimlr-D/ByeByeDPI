@@ -95,4 +95,5 @@
     <string name="r10_monitor_notification">Стабильность %1$s · доступность %2$s · задержка %3$s · замеры %4$d/%5$d</string>
     <string name="r10_monitor_window">Замеры %1$d/%2$d · ресурсы %3$d/%4$d · окно %5$s</string>
     <string name="r10_monitor_archive_interval">Интервал сохранения истории мониторинга</string>
+    <string name="r10_http_observation_summary">HTTP-статус получен: %1$d/%2$d · вне контракта: %3$d · без HTTP-статуса: %4$d. Это не оценка функций приложения.</string>
 </resources>

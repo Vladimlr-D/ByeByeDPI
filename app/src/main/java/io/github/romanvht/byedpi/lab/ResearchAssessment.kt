@@ -102,6 +102,32 @@ internal fun ResearchMeasurement.evidenceOutcomes(report: ResearchReport): List<
     }
 }
 
+/**
+ * HTTP status-line observations are transport diagnostics, not functional successes.
+ * In particular, V4 stops at the status line for an unexpected status. Do not claim
+ * a verified payload or an application operation from these observations.
+ */
+internal data class EndpointObservations(
+    val totalProbes: Int,
+    val httpStatusesObserved: Int,
+    val outsideRequestContract: Int,
+    val withoutHttpStatus: Int,
+    val httpStatusCounts: Map<Int, Int>,
+    val httpStatusLatencyP50Ms: Long?,
+)
+
+internal fun endpointObservations(probes: List<ResearchProbe>): EndpointObservations? {
+    if (probes.isEmpty() || probes.none { it.pathStage != null }) return null
+    val responded = probes.filter { it.pathStage == ResearchPathStage.DESTINATION_HTTP &&
+        it.statusCode?.let { code -> code in 200..599 } == true && it.elapsedMs >= 0 }
+    val durations = responded.map { it.elapsedMs }.sorted()
+    return EndpointObservations(probes.size, responded.size,
+        responded.count { it.failure == ProbeFailure.HTTP_STATUS &&
+            it.transportDetail == "HTTP_STATUS_OUTSIDE_CONTRACT" },
+        probes.size - responded.size, responded.mapNotNull { it.statusCode }.groupingBy { it }.eachCount().toSortedMap(),
+        durations.getOrNull((durations.size + 1) / 2 - 1))
+}
+
 internal data class ResearchAssessment(
     val validity: MeasurementValidity,
     val resourceCount: Int,
@@ -117,6 +143,7 @@ internal data class ResearchAssessment(
     val latencyP95LowConfidence: Boolean = latencyP95Ms != null && successfulProbes < 20,
     val optionalServiceProbes: Int = 0,
     val successfulOptionalServiceProbes: Int = 0,
+    val endpointObservations: EndpointObservations? = null,
 ) {
     val availability: Double? get() =
         if (validity == MeasurementValidity.VALID) reachedResources * 100.0 / resourceCount else null
@@ -174,7 +201,7 @@ internal fun ResearchMeasurement.assessment(
         latency * policy.latencyWeight) / 100.0
     return ResearchAssessment(validity, resources.size, reached, stable, durations.size, core.size,
         p50, p95, receivedBytes, minOf(weakest, weighted), weakest, optionalServiceProbes = optionalCount,
-        successfulOptionalServiceProbes = optionalSuccess)
+        successfulOptionalServiceProbes = optionalSuccess, endpointObservations = endpointObservations(probes))
 }
 
 private fun ResearchMeasurement.hasCompleteTrialIdentity(series: Collection<List<ResearchProbe>>,

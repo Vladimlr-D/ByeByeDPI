@@ -1310,6 +1310,11 @@ class LabResearchActivity : BaseActivity() {
                 appendLine()
                 append(getString(R.string.r5_p95_sample, result.successfulProbes))
             }
+            result.endpointObservations?.let { observed ->
+                appendLine()
+                append(getString(R.string.r10_http_observation_summary, observed.httpStatusesObserved,
+                    observed.totalProbes, observed.outsideRequestContract, observed.withoutHttpStatus))
+            }
         }
     }
 

@@ -331,6 +331,11 @@ class TestActivity : BaseActivity() {
                 val stability = assessment.stability?.let(::localizedResearchPercent).orEmpty()
                 val availability = assessment.availability?.let(::localizedResearchPercent).orEmpty()
                 ui.add(card, ui.label(getString(R.string.r5_manual_scoring, stability, availability), 12, R.color.lab_muted), 2)
+                assessment.endpointObservations?.let { observed ->
+                    ui.add(card, ui.label(getString(R.string.r10_http_observation_summary,
+                        observed.httpStatusesObserved, observed.totalProbes, observed.outsideRequestContract,
+                        observed.withoutHttpStatus), 12, R.color.lab_muted), 2)
+                }
                 val p50 = assessment.latencyP50Ms
                 val p95 = assessment.latencyP95Ms
                 if (p50 != null && p95 != null) {
