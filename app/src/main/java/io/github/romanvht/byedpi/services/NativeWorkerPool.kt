@@ -61,7 +61,8 @@ internal object NativeWorkerPool {
         if (cleanupUnverified) throw NativeWorkerUnavailable("WORKER_CLEANUP_UNVERIFIED")
     }
 
-    internal data class Running(val id: String, val port: Int, val configuration: Configuration, val native: NativeEngine) {
+    internal data class Running(val id: String, val port: Int, val configuration: Configuration, val native: NativeEngine,
+                                val slotNumber: Int) {
         val pid get() = native.processId
     }
 
@@ -118,7 +119,7 @@ internal object NativeWorkerPool {
                     busy = true
                     busyCount++
                     onState(activePids.size, busyCount)
-                    action(Running(UUID.randomUUID().toString(), available, config, native))
+                    action(Running(UUID.randomUUID().toString(), available, config, native, index + 1))
                 } catch (failure: Throwable) {
                     primary = failure
                     throw failure

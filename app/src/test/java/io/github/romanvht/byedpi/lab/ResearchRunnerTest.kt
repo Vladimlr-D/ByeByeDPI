@@ -861,6 +861,33 @@ class ResearchRunnerTest {
         assertTrue(result.measurements.none { it.phase == ResearchPhase.VALIDATION && it.command == first })
     }
 
+    @Test fun creationUsesStratifiedInitialControlButImprovementKeepsFullBaseline() = runBlocking {
+        val targets = (1..10).map { ResearchResource("https://example.org/$it", "web") }
+        for (improve in listOf(false, true)) {
+            val initial = report().copy(plan = plan.copy(resources = targets, improve = improve,
+                baseline = if (improve) "-s5" else "", stopRules = ResearchStopRules(900, null)))
+            val control = mutableListOf<List<ResearchResource>>()
+            val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+                if (phase == ResearchPhase.SCREENING) throw CancellationException("Controlled end")
+                if (phase == ResearchPhase.CONTROL) control.add(resources)
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                    resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, true) } },
+                    "fixture", 100)
+            }, save = {}, runRouteControl = true)
+            assertTrue(runCatching { runner.run(initial) }.exceptionOrNull() is CancellationException)
+            assertEquals(if (improve) listOf(targets, targets) else listOf(screeningResources(targets, initial.plan.seed, 0)), control)
+        }
+    }
+
+    @Test fun simultaneousPeerMeasurementTakesPrecedenceOverRouteCheck() {
+        val before = ResearchWorkerProgress("a", 1, ResearchPhase.SCREENING, ResearchWorkerStage.BEFORE, 0, 4, 0L)
+        val measuring = before.copy(attemptId = "b", slot = 2, stage = ResearchWorkerStage.MEASURING)
+        assertTrue(listOf(before).onlyCheckingRoute())
+        assertFalse(listOf(before, measuring).onlyCheckingRoute())
+        assertFalse(listOf(measuring).onlyCheckingRoute())
+        assertFalse(listOf(before.copy(stage = ResearchWorkerStage.CLEANUP)).onlyCheckingRoute())
+    }
+
     private fun report() = ResearchReport("run", 0, plan)
 
     private fun runner(

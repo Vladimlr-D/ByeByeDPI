@@ -384,6 +384,7 @@ class TestService : Service() {
                 failed = true
             } finally {
                 stopWatcher.cancel()
+                telemetryTicker.cancel()
                 withContext(NonCancellable) {
                     mutableState.value = state.value.copy(isStopping = true)
                     settings?.let { options ->
@@ -436,6 +437,23 @@ class TestService : Service() {
             var localControlAt: Long? = null
             lateinit var lease: NativeWorkerPool.Lease
             val activeWorkers = linkedMapOf<String, Int>()
+            val progressByAttempt = linkedMapOf<String, ResearchWorkerProgress>()
+            var lastProgressPublished = 0L
+            fun publishWorkerProgress(force: Boolean = true) {
+                val now = SystemClock.elapsedRealtime()
+                if (!force && now - lastProgressPublished < 250L) return
+                lastProgressPublished = now
+                val rows = progressByAttempt.values.sortedWith(compareBy<ResearchWorkerProgress> { it.slot ?: Int.MAX_VALUE }
+                    .thenBy { it.attemptId })
+                mutableResearch.value = research.value.copy(workerProgress = rows, workerStatusAtMs = now,
+                    liveElapsedMs = initial.elapsedMs + now - startedAt, preflighting = rows.onlyCheckingRoute())
+            }
+            val telemetryTicker = launch {
+                while (isActive) {
+                    delay(1_000L)
+                    if (progressByAttempt.isNotEmpty()) publishWorkerProgress()
+                }
+            }
             val pendingRetries = mutableSetOf<String>()
             fun requireWorkerResources() {
                 val resources = workerResources(this@TestService)
@@ -558,6 +576,14 @@ class TestService : Service() {
                     var pid: Int? = null
                     var cleanupFailed = false
                     var observed = 0
+                    var workerSlot: Int? = null
+                    fun updateProgress(stage: ResearchWorkerStage, force: Boolean = true) {
+                        val previous = progressByAttempt[attemptId]
+                        val now = SystemClock.elapsedRealtime()
+                        progressByAttempt[attemptId] = ResearchWorkerProgress(attemptId, workerSlot, phase, stage,
+                            observed, planned, if (previous?.stage == stage) previous.stageStartedMs else now)
+                        publishWorkerProgress(force)
+                    }
                     val observedProbes = mutableListOf<ResearchProbe>()
                     fun probeEvidence(): Pair<List<DiagnosticProbe>, Int> {
                         val indexed = observedProbes.withIndex()
@@ -583,7 +609,8 @@ class TestService : Service() {
                     var details = DiagnosticDetails(candidateId = candidateId, attemptId = attemptId,
                         phase = phase.name, planned = planned, retry = if (retry) 1 else 0)
                     mutableResearch.value = research.value.copy(phase = phase, candidate = candidate.args.original,
-                        generation = generation, manualProgress = null, preflighting = preflight)
+                        generation = generation, manualProgress = null)
+                    updateProgress(ResearchWorkerStage.STARTING)
                     val plan = initial.plan
                     try {
                         requireWorkerResources()
@@ -595,6 +622,9 @@ class TestService : Service() {
                             }
                             Configuration(argv, "127.0.0.1", port)
                         }) { worker ->
+                            workerSlot = worker.slotNumber
+                            updateProgress(if (preflight) ResearchWorkerStage.LOCAL_CONTROL else ResearchWorkerStage.BEFORE)
+                            try {
                             val port = worker.port
                             val argv = worker.configuration.args
                             val applied = worker.native
@@ -692,18 +722,21 @@ class TestService : Service() {
                                         "WORKER_EXITED_DURING_MEASUREMENT", observed, observed, planned, retryable = true))
                                 },
                             ) {
+                                updateProgress(ResearchWorkerStage.BEFORE)
                                 val signedBefore = if (contract != null) witness("BEFORE") else null
                                 val standardBefore = if (contract == null) {
                                     readStandardOpening(standardEndpoint) { standardBoundary(it, "BEFORE") }
                                         .also { standardEndpoint = it.endpoint }
                                 } else null
                                 val batchStarted = SystemClock.elapsedRealtime()
+                                updateProgress(ResearchWorkerStage.MEASURING)
                                 val partial = mutableListOf<ResearchProbe>()
                                 terminalStage = ResearchPathStage.DESTINATION_HTTP
                                 val samples = client.measure(resources, profile,
                                     sharedPermits = sharedProbeBudget.takeIf { admission.count > 1 }) { probe ->
                                     observed++
                                     observedProbes.add(probe)
+                                    updateProgress(ResearchWorkerStage.MEASURING, force = observed == planned)
                                     if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                                     if (phase == ResearchPhase.MANUAL) {
                                         partial.add(probe)
@@ -715,6 +748,7 @@ class TestService : Service() {
                                     }
                                 }
                                 val batchFinished = SystemClock.elapsedRealtime()
+                                updateProgress(ResearchWorkerStage.AFTER)
                                 terminalStage = ResearchPathStage.CONTEXT
                                 val receipt = ResearchRouteReceipt(workerTask, measurementOrigin, plan.networkHandle,
                                     UUID.randomUUID().toString(), appliedHash)
@@ -757,6 +791,9 @@ class TestService : Service() {
                                 httpCodes = probes.mapNotNull(ResearchProbe::statusCode).groupingBy { it }.eachCount(),
                                 probes = records, omittedProbeRecords = omitted))
                             measurement
+                            } finally {
+                                updateProgress(ResearchWorkerStage.CLEANUP)
+                            }
                         }
                     } catch (fault: ResearchBatchFault) {
                         cleanupFailed = fault.suppressed.any { it is NativeWorkerUnavailable && it.code == "WORKER_CLEANUP_UNVERIFIED" }
@@ -810,8 +847,10 @@ class TestService : Service() {
                         workerId?.let(activeWorkers::remove)
                         recordDiagnostic(DiagnosticKind.CLEANUP, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                             stage = ResearchPathStage.CLEANUP.name, workerStopped = !cleanupFailed))
+                        progressByAttempt.remove(attemptId)
                         mutableResearch.value = research.value.copy(workerPid = activeWorkers.values.firstOrNull(),
-                            recovering = recoveringWorkers > 0, preflighting = false)
+                            recovering = recoveringWorkers > 0)
+                        publishWorkerProgress()
                     }
                 },
             )

@@ -768,7 +768,7 @@ class LabResearchActivity : BaseActivity() {
         val leaders = report.confirmed
         val limit = report.plan.timeLimitSeconds
         val target = report.plan.targetStability
-        val time = android.text.format.DateUtils.formatElapsedTime(report.elapsedMs / 1000)
+        val time = android.text.format.DateUtils.formatElapsedTime(maxOf(report.elapsedMs, value.liveElapsedMs ?: 0L) / 1000)
         val mode = getText(if (report.plan.improve) R.string.ne_improve else R.string.ne_create)
         val phase = value.phase?.let(::phaseLabel)
         val generation = value.generation.takeIf { it > 0 }
@@ -782,6 +782,7 @@ class LabResearchActivity : BaseActivity() {
         val state = when {
             value.stopping -> R.string.r2_stopping
             value.pausing -> R.string.r4_pausing
+            value.workerProgress.any { it.stage == ResearchWorkerStage.MEASURING } -> R.string.r2_running
             value.recovering -> R.string.r7_research_recovery
             value.preflighting -> R.string.r7_research_preflight
             value.running -> R.string.r2_running
@@ -820,12 +821,15 @@ class LabResearchActivity : BaseActivity() {
                 }
                 ui.add(this, ui.label(getString(R.string.r10_lab_screening_value, pending,
                     preliminary?.let { report.assessment(it).resourceCount } ?: 0, eligible), 12, R.color.lab_muted), 2)
-                if (baseline != null) ui.add(this, ui.label(getString(R.string.r10_lab_baseline_value, original), 12, R.color.lab_muted), 2)
+                if (baseline != null) ui.add(this, ui.label(getString(R.string.r10_lab_baseline_value, original,
+                    report.assessment(baseline).resourceCount, report.plan.resources.count { resource ->
+                        (baseline.scoringVersion ?: 0) < 3 || !resource.category.isOptionalResearchCategory()
+                    }), 12, R.color.lab_muted), 2)
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
         }, 4)
         if (limit != null) ui.add(header, LinearProgressIndicator(this).apply {
             max = limit
-            progress = (report.elapsedMs / 1000L).toInt().coerceIn(0, max)
+            progress = (maxOf(report.elapsedMs, value.liveElapsedMs ?: 0L) / 1000L).toInt().coerceIn(0, max)
             contentDescription = getString(R.string.r2_duration)
         }, 6)
         ui.add(status, header, 6)
@@ -871,6 +875,8 @@ class LabResearchActivity : BaseActivity() {
                 val worker = when {
                     value.stopping -> getText(R.string.r2_stopping)
                     value.pausing -> getText(R.string.r4_pausing)
+                    value.workerProgress.any { it.stage == ResearchWorkerStage.MEASURING } ->
+                        getString(R.string.r10_feedback_workers_busy, value.busyWorkers, value.readyWorkers)
                     value.recovering -> getText(R.string.r7_research_recovery)
                     value.preflighting -> getText(R.string.r7_research_preflight)
                     value.busyWorkers > 0 -> getString(R.string.r10_feedback_workers_busy, value.busyWorkers, value.readyWorkers)
@@ -883,6 +889,31 @@ class LabResearchActivity : BaseActivity() {
                         renderOperationProgress(true, 0, null)
                     }, 3)
                 }
+                val observedAt = value.workerStatusAtMs
+                value.workerProgress.forEach { attempt ->
+                    val stage = getText(when (attempt.stage) {
+                        ResearchWorkerStage.STARTING -> R.string.r10_worker_stage_starting
+                        ResearchWorkerStage.LOCAL_CONTROL -> R.string.r10_worker_stage_local
+                        ResearchWorkerStage.BEFORE -> R.string.r10_worker_stage_before
+                        ResearchWorkerStage.MEASURING -> R.string.r10_worker_stage_measuring
+                        ResearchWorkerStage.AFTER -> R.string.r10_worker_stage_after
+                        ResearchWorkerStage.CLEANUP -> R.string.r10_worker_stage_cleanup
+                    })
+                    val elapsed = observedAt?.let { ((it - attempt.stageStartedMs).coerceAtLeast(0L) / 1000L).toInt() } ?: 0
+                    ui.add(this, ui.row().apply {
+                        ui.equal(this, ui.label(attempt.slot?.let { "W$it" } ?: "—", 12, bold = true))
+                        ui.equal(this, ui.label(stage, 12, R.color.lab_muted), 4)
+                        ui.equal(this, ui.label("${attempt.completed}/${attempt.planned}", 12), 4)
+                        ui.equal(this, ui.label(getString(R.string.r10_worker_stage_seconds, elapsed), 12), 4)
+                    }, 4)
+                    if (attempt.stage == ResearchWorkerStage.MEASURING) ui.add(this,
+                        LinearProgressIndicator(this@LabResearchActivity).apply {
+                            max = attempt.planned.coerceAtLeast(1)
+                            progress = attempt.completed.coerceIn(0, max)
+                        }, 2)
+                }
+                if (value.recovering && value.workerProgress.any { it.stage == ResearchWorkerStage.MEASURING })
+                    ui.add(this, ui.label(getText(R.string.r7_research_recovery), 12, R.color.lab_muted), 4)
                 value.candidate?.takeIf(String::isNotBlank)?.let { ui.add(this, ui.label(it, 12), 4) }
             }, 6)
         }

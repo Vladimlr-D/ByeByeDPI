@@ -323,6 +323,24 @@ internal data class ResearchReport(
 internal fun ResearchMeasurement.presentationStrategyKey(): String =
     runCatching { StrategyArguments.parse(command).key() }.getOrDefault(command)
 
+internal enum class ResearchWorkerStage {
+    STARTING, LOCAL_CONTROL, BEFORE, MEASURING, AFTER, CLEANUP;
+    val isControl get() = this == LOCAL_CONTROL || this == BEFORE || this == AFTER
+}
+
+internal data class ResearchWorkerProgress(
+    val attemptId: String,
+    val slot: Int?,
+    val phase: ResearchPhase,
+    val stage: ResearchWorkerStage,
+    val completed: Int,
+    val planned: Int,
+    val stageStartedMs: Long,
+)
+
+internal fun List<ResearchWorkerProgress>.onlyCheckingRoute(): Boolean =
+    any { it.stage.isControl } && none { it.stage == ResearchWorkerStage.MEASURING }
+
 internal data class ResearchStatus(
     val report: ResearchReport? = null,
     val running: Boolean = false,
@@ -344,6 +362,9 @@ internal data class ResearchStatus(
     val busyWorkers: Int = 0,
     val admittedWorkers: Int? = null,
     val workerAdmissionReason: String? = null,
+    val workerProgress: List<ResearchWorkerProgress> = emptyList(),
+    val workerStatusAtMs: Long? = null,
+    val liveElapsedMs: Long? = null,
 )
 
 internal val ResearchReport.canResume: Boolean get() = when (outcome) {

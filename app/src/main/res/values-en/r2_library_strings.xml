@@ -69,7 +69,7 @@
     <string name="r10_lab_screening_stability">Preliminary stability (screening)</string>
     <string name="r10_lab_confirmed_value">Confirmed: %1$s</string>
     <string name="r10_lab_screening_value">Screening: %1$s · resources %2$d/%3$d</string>
-    <string name="r10_lab_baseline_value">Baseline: %1$s</string>
+    <string name="r10_lab_baseline_value">Baseline: %1$s · resources %2$d/%3$d</string>
     <string name="r10_lab_column_stability">Stability</string>
     <string name="r10_lab_column_resources">Resources</string>
     <string name="r10_lab_latency_ms">%1$d ms</string>
@@ -77,4 +77,11 @@
     <string name="r10_lab_save_library">Save to library</string>
     <string name="r10_lab_saved">Strategy saved to library</string>
     <string name="r10_lab_save_failed">Could not save strategy</string>
+    <string name="r10_worker_stage_starting">Starting</string>
+    <string name="r10_worker_stage_local">Local check</string>
+    <string name="r10_worker_stage_before">Before control</string>
+    <string name="r10_worker_stage_measuring">Measuring</string>
+    <string name="r10_worker_stage_after">After control</string>
+    <string name="r10_worker_stage_cleanup">Cleanup</string>
+    <string name="r10_worker_stage_seconds">%1$d s</string>
 </resources>
