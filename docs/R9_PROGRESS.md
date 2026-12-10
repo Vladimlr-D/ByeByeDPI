@@ -305,3 +305,6 @@ Unified adaptive lab, local SCREENING PRELIMINARY and full finalist verification
 
 
 1847 CI 48597022576 SUCCESS; artifact 16430505309 available, not issued/signed here. 1848 WIP · Adaptive Scoring v5 and N.A.E. 8: category-balanced utility, partial repeat reliability, fixed latency anchors P50/P95, soft weakest cap; separate coverage and repeats, unchanged strict stop/paired gates. Historical v4 and scope identity preserved. Creation pool defaults to actual eight admitted slots on new adaptive reports; bounded unique fill and cached comparison, latest comparable cohort parents. Four new JVM cases. Engineering weights/anchors chosen as initial defaults pending calibration. No proof of speedup or active learning steering. Next UI stop/reset and bulk history clear; full CI required.
+
+
+1848 WIP · user explicitly requires parity of creation and improvement. Shared v5 utility, adaptive controls, comparable parent cohort, default admitted-slot generation size and bounded unique fill now apply to BOTH non-manual adaptive workflows. Improvement keeps baseline-descended search and independent paired validation. Added improvement-pool regression test. Stop/Reset-only UI and diagnostic clear commits are ancestors. Original candidate branch update_ref failed with generic connector error; preserving commit chain separately. Full CI pending.

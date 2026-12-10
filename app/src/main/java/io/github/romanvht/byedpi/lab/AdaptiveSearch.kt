@@ -28,7 +28,7 @@ internal class AdaptiveSearch(
         seen.add(baseline.key())
         val candidates = mutableListOf<Candidate>()
         fun add(args: StrategyArguments, ancestor: String?) {
-            if (seen.add(args.key())) candidates.add(Candidate(args, ancestor))
+            if (args.blockedFlags.isEmpty() && seen.add(args.key())) candidates.add(Candidate(args, ancestor))
         }
         if (index == 1 && !plan.improve) {
             for (known in plan.priorCommands.orEmpty().take(2)) {
@@ -41,9 +41,9 @@ internal class AdaptiveSearch(
         val screens = assessed.map { it.first }
         val widenMutation = trialAdaptiveMutation && researchSearchPlateau(screens, assess)
         // Different resource subsets are not directly comparable. Select parents
-        // from the latest complete usable cohort for the production creation pool.
+        // from the latest comparable usable cohort for both production workflows.
         val latest = assessed.maxByOrNull { it.first.generation }?.first
-        val comparable = if (creationSlots != null && !plan.improve && latest != null)
+        val comparable = if (creationSlots != null && latest != null)
             assessed.filter { it.first.generation == latest.generation &&
                 it.first.profile == latest.profile && it.first.expectedResources == latest.expectedResources &&
                 it.first.scoringVersion == latest.scoringVersion && it.first.origin == latest.origin }
@@ -73,10 +73,10 @@ internal class AdaptiveSearch(
             )
             probes.shuffled(random).forEach { add(StrategyArguments.parse(it), null) }
         }
-        val slots = expert.generationSize ?: creationSlots?.takeIf { !plan.improve } ?: if (index == 1) 6 else 5
-        // Fill a production creation generation from bounded existing operators,
+        val slots = expert.generationSize ?: creationSlots ?: if (index == 1) 6 else 5
+        // Fill a production generation from bounded existing operators in both workflows,
         // never pad with duplicate or invalid candidates.
-        if (creationSlots != null && !plan.improve && candidates.size < slots) {
+        if (creationSlots != null && candidates.size < slots) {
             for (seed in candidates.toList()) {
                 for (operation in 0..4) {
                     seed.args.variations(random, operation, expert.fixedFlags, !modern)

@@ -49,4 +49,17 @@ class AdaptiveScoringV5Test {
         assertEquals(8, candidates.map { it.args.key() }.distinct().size)
         assertTrue(candidates.all { it.args.blockedFlags.isEmpty() })
     }
+
+    @Test fun improvementPoolFillsEightSlotsWithoutReplacingOriginalOrUsingUnrelatedTemplates() {
+        val plan = ResearchPlan(true, "-s6+s -d1", 42L, emptyList(), emptyList(), null, 90, 60, 200,
+            "fixture", 22L, listOf("-q99+s"), emptyMap(), "fixture.test")
+        val baseline = StrategyArguments.parse(plan.baseline)
+        val candidates = AdaptiveSearch(plan, ResearchReport.CREATION_POOL_ALGORITHM, creationSlots = 8)
+            .generation(1, emptyList())
+        assertEquals(8, candidates.size)
+        assertEquals(8, candidates.map { it.args.key() }.distinct().size)
+        assertTrue(candidates.all { it.args.blockedFlags.isEmpty() && it.args.key() != baseline.key() })
+        assertTrue(candidates.all { it.parent != null })
+    }
+
 }

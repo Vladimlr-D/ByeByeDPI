@@ -310,7 +310,7 @@ internal class ResearchRunner(
             // Until Learning Progress is independently validated, saved recommendations cannot steer production.
             val search = AdaptiveSearch(if (currentMeasurementOrigin == null) plan else plan.copy(priorCommands = null),
                 checkpoint.algorithmVersion, trialAdaptiveMutation = trialAdaptiveMutation,
-                creationSlots = screeningWorkers.takeIf { adaptive && !plan.improve &&
+                creationSlots = screeningWorkers.takeIf { adaptive &&
                     checkpoint.algorithmVersion >= ResearchReport.CREATION_POOL_ALGORITHM })
             val direct = Candidate(StrategyArguments.parse(""))
             val baseline = Candidate(StrategyArguments.parse(plan.baseline))

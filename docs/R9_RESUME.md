@@ -68,3 +68,6 @@ CI 48588390038 again blocked by Maven Central HTTP 429. Next commit changes only
 
 
 1848 WIP: v5 utility and creation pool algorithm8 saved, 1847 CI successful but not distributed. Next stop/reset only, diagnostic and benchmark bulk cleanup, verify tests including old v4 and algorithm fixtures, reserve 1848 (previousDistributed remains 1846 until actual delivery). No physical acceleration claim. Scoring contract: updates/NE-R10-001/Adaptive_Scoring_v5.md.
+
+
+1848 WIP: shared changes MUST apply to creation and improvement, not only creation; documented in AGENTS. Both now share v5 and generation pool capacity. Do not remove paired improvement proof. Continue from newest descendant of 80be00f, not original candidate branch; update_ref connector error observed. Complete benchmark history cleanup and CI. 
