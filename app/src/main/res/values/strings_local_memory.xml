@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r10_local_hypothesis_recheck">Локальная гипотеза для повторной проверки</string>
+    <string name="r10_local_memory_summary">Локальные наблюдения L1: %1$d · перепроверенные L2: %2$d</string>
+    <string name="r10_local_memory_export_notice">Локальные гипотезы хранятся отдельно и пока не включаются в экспорт .nek.</string>
+</resources>

@@ -231,6 +231,8 @@ internal data class ResearchReport(
     val memoryShadow: MemoryShadow? = null,
     val informationGainShadow: InformationGainAdvice? = null,
     val controlMode: ResearchControlMode? = null,
+    // Historical rows preceding the first adaptive segment must not be enrolled retroactively.
+    val adaptiveFromSequence: Int? = null,
 ) {
     fun assessment(measurement: ResearchMeasurement): ResearchAssessment {
         val expected = measurement.expectedResources ?: if (

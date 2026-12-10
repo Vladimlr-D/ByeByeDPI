@@ -59,3 +59,6 @@ CI 48588390038 again blocked by Maven Central HTTP 429. Next commit changes only
 
 
 1847 WIP adaptive foundation committed: new unified ADAPTIVE mode, lightweight local-only SCREENING with explicit PRELIMINARY, full public HTTPS checks for finalists, legacy receipts preserved, two UI actions relocated to toolbar. Next implement separate local hypothesis Memory L1/L2 and nonblocking persistence, then reserve 1847, full CI, sign and deliver. No production steering or L3 without independent gate.
+
+
+1847 WIP: separate local hypothesis model/DB projection schema4 and local shadow query added; integrate service's nonblocking epoch binding and conflated writer from durable checkpoints next. No active challenger, no L3 from local evidence. UI removal/adaptive control earlier commits retained. CI pending.

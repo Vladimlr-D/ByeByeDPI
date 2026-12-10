@@ -682,7 +682,8 @@ class LabResearchActivity : BaseActivity() {
             val detail = when (recommendation.reason) {
                 ShadowReason.RECHECK_GAIN -> R.string.r10_shadow_gain
                 ShadowReason.RECHECK_REGRESSION -> R.string.r10_shadow_regression
-                ShadowReason.REVALIDATE -> R.string.r10_shadow_revalidate
+                ShadowReason.REVALIDATE -> if (report.controlMode == ResearchControlMode.ADAPTIVE)
+                    R.string.r10_local_hypothesis_recheck else R.string.r10_shadow_revalidate
                 ShadowReason.CROSS_NETWORK_HYPOTHESIS -> R.string.r10_shadow_cross_network
                 ShadowReason.NO_MATCHED_EVIDENCE, ShadowReason.NO_CONFIRMED_ROUTE -> R.string.r10_shadow_no_matches
             }

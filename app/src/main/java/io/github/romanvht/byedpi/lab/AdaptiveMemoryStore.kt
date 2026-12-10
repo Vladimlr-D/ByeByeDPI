@@ -8,6 +8,8 @@ import android.os.CancellationSignal
 import androidx.annotation.Keep
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -82,6 +84,66 @@ internal class AdaptiveMemoryStore private constructor(
         }
     }
 
+    /**
+     * A durable journal is the source of truth. Cursor and rows advance in the same bounded
+     * transaction, so cancellation/replay cannot duplicate observations or resurrect a cleared epoch.
+     */
+    suspend fun ingestLocal(report: ResearchReport, epoch: String): Boolean {
+        val start = report.adaptiveFromSequence ?: return false
+        if (report.controlMode != ResearchControlMode.ADAPTIVE || report.memoryEpoch != epoch ||
+            !isResearchUuid(report.id) || start !in 0..report.measurements.size) return false
+        var next = useDatabase { db -> if (source(db) == epoch) localCursor(db, report.id, start) else null } ?: return false
+        while (next < report.measurements.size) {
+            currentCoroutineContext().ensureActive()
+            if (next < start) return false
+            val end = minOf(next.toLong() + 32, report.measurements.size.toLong()).toInt()
+            val records = (next until end).flatMap(report::localHypothesesAt)
+            val committed = useDatabase { db ->
+                if (source(db) != epoch) return@useDatabase null
+                db.transaction {
+                    val actual = localCursor(db, report.id, start)
+                    if (actual != next) return@transaction actual
+                    for (record in records) {
+                        val inserted = db.insertWithOnConflict("local_hypotheses", null, ContentValues().apply {
+                            put("id", record.id)
+                            put("run_id", record.runId)
+                            put("scope", record.scope)
+                            put("candidate_key", record.candidateKey)
+                            put("level", record.level)
+                            put("positive", if (record.positive) 1 else 0)
+                            put("verdict", record.pairedDecision?.verdict?.name.orEmpty())
+                            put("captured_at", record.capturedAt)
+                            put("data", gson.toJson(record))
+                        }, SQLiteDatabase.CONFLICT_IGNORE)
+                        if (inserted < 0) check(db.rawQuery("SELECT 1 FROM local_hypotheses WHERE id=?",
+                            arrayOf(record.id)).use { it.moveToFirst() })
+                    }
+                    check(db.insertWithOnConflict("local_ingestion", null, ContentValues().apply {
+                        put("run_id", report.id)
+                        put("next_sequence", end)
+                    }, SQLiteDatabase.CONFLICT_REPLACE) >= 0)
+                    end
+                }
+            } ?: return false
+            if (committed <= next) return false
+            next = committed
+        }
+        return true
+    }
+
+    private fun localCursor(db: SQLiteDatabase, runId: String, start: Int): Int =
+        db.rawQuery("SELECT next_sequence FROM local_ingestion WHERE run_id=?", arrayOf(runId)).use {
+            if (it.moveToFirst()) it.getInt(0) else start
+        }
+
+    suspend fun localSummary(): LocalMemorySummary = useDatabase { db ->
+        db.rawQuery("SELECT count(CASE WHEN level=1 THEN 1 END), count(CASE WHEN level=2 THEN 1 END) FROM local_hypotheses",
+            null).use {
+            check(it.moveToFirst())
+            LocalMemorySummary(it.getInt(0), it.getInt(1))
+        }
+    }
+
     suspend fun pairedSummary(): PairedKnowledgeSummary = useDatabase { db ->
         db.rawQuery("""SELECT count(*), coalesce(sum(verdict='IMPROVED'), 0),
             coalesce(sum(verdict='DEGRADED'), 0) FROM paired_knowledge""", null).use {
@@ -110,7 +172,8 @@ internal class AdaptiveMemoryStore private constructor(
      */
     suspend fun shadowForResearch(report: ResearchReport, control: ResearchMeasurement, profile: ResearchProfile,
                                   now: Long): MemoryShadow? {
-        val scope = report.knowledgeScope(control, profile)
+        val local = report.controlMode == ResearchControlMode.ADAPTIVE
+        val scope = (if (local) report.localKnowledgeScope(control) else report.knowledgeScope(control, profile))
             ?: return MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_CONFIRMED_ROUTE)
         val epoch = report.memoryEpoch ?: return null
         return withContext(Dispatchers.IO) {
@@ -123,7 +186,8 @@ internal class AdaptiveMemoryStore private constructor(
                         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
                             signal.throwIfCanceled()
                             if (db.version != SCHEMA || source(db, signal) != epoch) null
-                            else shadowQuery(db, report, control, profile, now, scope, signal)
+                            else (if (local) localShadowQuery(db, report, now, scope, signal)
+                                else shadowQuery(db, report, control, profile, now, scope, signal))
                                 .takeIf { source(db, signal) == epoch }
                         }
                     continuation.resume(advice)
@@ -133,6 +197,21 @@ internal class AdaptiveMemoryStore private constructor(
             }
         }
     }
+
+    private fun localShadowQuery(db: SQLiteDatabase, report: ResearchReport, now: Long,
+                                 scope: String, signal: CancellationSignal?): MemoryShadow =
+        db.rawQuery("""SELECT candidate_key,
+            max(CASE WHEN positive=1 THEN level ELSE 0 END) AS strongest,
+            count(DISTINCT CASE WHEN positive=1 THEN run_id END) AS independent_runs
+            FROM local_hypotheses WHERE scope=? AND run_id<>? AND captured_at BETWEEN ? AND ?
+            GROUP BY candidate_key
+            HAVING strongest>0 AND sum(CASE WHEN verdict='DEGRADED' THEN 1 ELSE 0 END)=0
+            ORDER BY strongest DESC, independent_runs DESC, candidate_key LIMIT 1""",
+            arrayOf(scope, report.id, (now - SHADOW_MAX_AGE_MS).toString(), now.toString()), signal).use { rows ->
+            if (!rows.moveToFirst()) MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_MATCHED_EVIDENCE)
+            else MemoryShadow(if (rows.getInt(1) == 2) KnowledgeLevel.L2 else KnowledgeLevel.L1,
+                ShadowReason.REVALIDATE, rows.getString(0), rows.getInt(2))
+        }
 
     private fun shadowQuery(db: SQLiteDatabase, report: ResearchReport, control: ResearchMeasurement,
                             profile: ResearchProfile, now: Long, scope: String, signal: CancellationSignal?): MemoryShadow {
@@ -333,6 +412,8 @@ internal class AdaptiveMemoryStore private constructor(
             db.delete("import_log", null, null)
             db.delete("paired_claims", null, null)
             db.delete("paired_knowledge", null, null)
+            db.delete("local_hypotheses", null, null)
+            db.delete("local_ingestion", null, null)
             db.delete("memory_identity", null, null)
             db.insertOrThrow("memory_identity", null, ContentValues().apply { put("source", UUID.randomUUID().toString()) })
         }
@@ -355,7 +436,7 @@ internal class AdaptiveMemoryStore private constructor(
     }
 
     internal companion object {
-        private const val SCHEMA = 3
+        private const val SCHEMA = 4
         private const val SHADOW_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
         private val lock = Any()
 
@@ -399,6 +480,7 @@ internal class AdaptiveMemoryStore private constructor(
             db.execSQL("CREATE TABLE import_log (package_id TEXT NOT NULL, time INTEGER NOT NULL, added INTEGER NOT NULL)")
             db.insertOrThrow("memory_identity", null, ContentValues().apply { put("source", UUID.randomUUID().toString()) })
             createPairedTables(db)
+            createLocalTables(db)
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -411,7 +493,16 @@ internal class AdaptiveMemoryStore private constructor(
                     db.execSQL("ALTER TABLE $table ADD COLUMN route_evidence TEXT")
                 }
             }
-            createPairedTables(db)
+            if (oldVersion < 3) createPairedTables(db)
+            if (oldVersion < 4) createLocalTables(db)
+        }
+
+        private fun createLocalTables(db: SQLiteDatabase) {
+            db.execSQL("""CREATE TABLE local_hypotheses (id TEXT PRIMARY KEY NOT NULL, run_id TEXT NOT NULL,
+                scope TEXT NOT NULL, candidate_key TEXT NOT NULL, level INTEGER NOT NULL CHECK(level IN (1,2)),
+                positive INTEGER NOT NULL, verdict TEXT NOT NULL, captured_at INTEGER NOT NULL, data TEXT NOT NULL)""")
+            db.execSQL("CREATE INDEX local_hypotheses_scope ON local_hypotheses(scope, captured_at)")
+            db.execSQL("CREATE TABLE local_ingestion (run_id TEXT PRIMARY KEY NOT NULL, next_sequence INTEGER NOT NULL)")
         }
 
         private fun createPairedTables(db: SQLiteDatabase) {
