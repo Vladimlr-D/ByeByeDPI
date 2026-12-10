@@ -397,7 +397,7 @@ internal fun ResearchStatus.forInactiveLaboratory(saved: ResearchReport?): Resea
 
 /** Reject stale same-mode reset requests before the store advances its reset marker. */
 internal fun ResearchStatus.canResetLaboratory(requested: ResearchReport): Boolean {
-    if (requested.isManual || resetting || running && report?.id != requested.id) return false
+    if (requested.isManual || requested.id == lastResetId || resetting || running && report?.id != requested.id) return false
     val current = report
     return current == null || current.isManual || current.plan.improve != requested.plan.improve ||
         current.id == requested.id
@@ -406,8 +406,16 @@ internal fun ResearchStatus.canResetLaboratory(requested: ResearchReport): Boole
 /** A stopped laboratory may resume only its own recoverable, safely stopped report. */
 internal fun ResearchStatus.canResumeLaboratory(improve: Boolean): Boolean =
     !running && !stopping && !resetting && !pausing && !recovering && !preflighting && stopConfirmed &&
-        report?.let { !it.isManual && it.plan.improve == improve && it.canResume &&
+        report?.let { it.id != lastResetId && !it.isManual && it.plan.improve == improve && it.canResume &&
             it.lastWorkerStopConfirmed != false } == true
+
+/** Revalidate a durable checkpoint against the authoritative controller immediately before admission. */
+internal fun ResearchStatus.canResumeSavedLaboratory(saved: ResearchReport): Boolean {
+    if (!canResetLaboratory(saved)) return false
+    val current = report?.takeIf { !it.isManual && it.plan.improve == saved.plan.improve }
+    if (current != null && !canResumeLaboratory(saved.plan.improve)) return false
+    return forInactiveLaboratory(saved).canResumeLaboratory(saved.plan.improve)
+}
 
 internal fun ResearchReport.isExpired(now: Long, retentionDays: Int): Boolean =
     retentionDays > 0 && !canResume && now - (updatedAt ?: createdAt) >= retentionDays * 86_400_000L

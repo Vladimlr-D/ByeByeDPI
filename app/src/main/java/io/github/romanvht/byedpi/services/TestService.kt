@@ -137,6 +137,12 @@ class TestService : Service() {
             }
         }
 
+        /** Admission of a saved run is checked again at the owner boundary, not just in the UI. */
+        internal fun resumeResearch(context: Context, saved: ResearchReport): ResearchStartResult {
+            if (!research.value.canResumeSavedLaboratory(saved)) return ResearchStartResult.BUSY
+            return startResearch(context, saved)
+        }
+
         internal suspend fun restoreResearch(context: Context) {
             if (isRunning || research.value.report != null) return
             val store = ResearchStore(context.applicationContext)

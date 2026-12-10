@@ -111,4 +111,23 @@ class LaboratoryPresentationPolicyTest {
         }
     }
 
+    @Test fun savedResumeRequiresCurrentOwnerAndDurableCheckpointToAgree() {
+        for (improve in listOf(false, true)) {
+            val saved = ResearchReport("saved", 0L, plan(improve, ResearchWorkerPolicy.laboratory),
+                outcome = ResearchOutcome.STOPPED)
+            val state = ResearchStatus(saved)
+            assertTrue(state.canResumeSavedLaboratory(saved))
+            assertTrue(ResearchStatus().canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(stopConfirmed = false).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(recovering = true).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(report = saved.copy(outcome = ResearchOutcome.TARGET)).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(report = saved.copy(id = "new")).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(lastResetId = saved.id).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(lastResetId = saved.id).canResetLaboratory(saved))
+            assertFalse(state.canResumeSavedLaboratory(saved.copy(lastWorkerStopConfirmed = false)))
+            assertTrue(ResearchStatus(saved.copy(id = "other", plan = plan(!improve, null)))
+                .canResumeSavedLaboratory(saved))
+        }
+    }
+
 }

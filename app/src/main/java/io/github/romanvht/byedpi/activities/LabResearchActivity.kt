@@ -888,6 +888,7 @@ class LabResearchActivity : BaseActivity() {
         if (preparing || TestService.isRunning ||
             lastRenderedStatus?.takeIf { it.report?.id == report.id }?.canResumeLaboratory(improve) != true) return
         val before = TestService.research.value
+        if (!before.canResumeSavedLaboratory(report)) return
         preparing = true
         // Refresh controls immediately; the guard also prevents concurrent start/reset taps.
         lastRenderedStatus?.let { current ->
@@ -902,12 +903,12 @@ class LabResearchActivity : BaseActivity() {
                     Toast.makeText(this@LabResearchActivity, R.string.r10_research_start_busy, Toast.LENGTH_SHORT).show()
                     return@launch
                 }
-                if (saved?.id != report.id || !ResearchStatus(saved).canResumeLaboratory(improve)) {
+                if (saved?.id != report.id || !before.canResumeSavedLaboratory(saved)) {
                     Toast.makeText(this@LabResearchActivity, R.string.r2_resume_unavailable, Toast.LENGTH_LONG).show()
                     refreshCurrentCheckpoint()
                     return@launch
                 }
-                TestService.startResearch(this@LabResearchActivity, saved).message?.let {
+                TestService.resumeResearch(this@LabResearchActivity, saved).message?.let {
                     Toast.makeText(this@LabResearchActivity, it, Toast.LENGTH_LONG).show()
                 }
             } finally {

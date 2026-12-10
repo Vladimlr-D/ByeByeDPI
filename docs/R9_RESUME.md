@@ -91,3 +91,5 @@ Field evidence for 1846 preserved in R9_PROGRESS (5909ec9). Current working bran
 ### R10 · lifecycle guard checkpoint
 
 Working candidate `netevolve/r10-1850-lifecycle-guard`, based on `3d34a79c3df76c230998809a8026812ec6af94d5` (1850 CI 48608719089 success). New WIP preserves stopConfirmed/recovery/preflight in both lab views and rejects stale same-mode reset before mutation. Verify exact HEAD Android Lab, then regression of stale dialog, rotation, Stop/Resume/Reset on Huawei. No new APK issued here. MASTER_01 unchanged. `netevolve/chat-r10` is divergent; reconcile its qualified V5/benchmark work separately, no automatic merge. The next available technical priority remains common scorer qualification and resource-contract/throughput analysis, with both modes kept in parity. No active challenger without proof.
+
+Follow-up: guard resume at the TestService boundary and after disk load, not only when drawing controls; check lastResetId and current same-mode identity/outcome. Verify CI for the latest branch SHA; 48610922202 covers initial guard only. No new delivery or criterion promotion.
