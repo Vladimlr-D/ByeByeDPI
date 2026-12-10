@@ -32,6 +32,19 @@ class BenchmarkProtocolTest {
     private fun runner(library: BenchmarkTestLibrary = BenchmarkTestLibrary(::asset)) =
         BenchmarkRunner(library, { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
 
+    @Test fun exactObjectLoopbackNeedsAndroidAdapterAndReservesThreeProbes() = runBlocking {
+        val scenario = BenchmarkRegistry.builtIn("full", ::asset)
+        val step = scenario.scenario.steps.single { it.action == BenchmarkCapability.EXACT_OBJECT_LOOPBACK.id }
+        assertEquals(3, BenchmarkCapability.EXACT_OBJECT_LOOPBACK.probeLimit)
+        assertTrue(scenario.scenario.budgets.maxProbes >= 3)
+        val result = runner().run(scenario, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl(),
+            selected = setOf(step.id))
+        val row = result.results.single { it.stepId == step.id }
+        assertEquals(Verdict.BLOCKED, row.status)
+        assertEquals("ANDROID_WORKER_REQUIRED", row.reasonCode)
+        assertTrue(row.assertions.isEmpty())
+    }
+
     @Test fun functionalV5BenchmarkUsesCanonicalMathAndNeverClaimsLiveEvidence() = runBlocking {
         val scenario = BenchmarkRegistry.builtIn("standard", ::asset)
         val step = scenario.scenario.steps.single { it.action == BenchmarkCapability.FUNCTIONAL_SCORING.id }

@@ -21,8 +21,17 @@ internal data class LocalSocksResult(
     val endpointTxBytes: Int?,
 )
 
+internal enum class LocalExactObjectFixture { GENUINE, WRONG_BODY, NOT_FOUND }
+
 internal suspend fun localSocksProbe(port: Int, numericLoopback: Boolean = false,
+                                     exactFixture: LocalExactObjectFixture? = null,
                                      beforeResponse: suspend () -> Unit = {}): LocalSocksResult {
+    require(exactFixture == null || !numericLoopback)
+    val payload = when (exactFixture) {
+        LocalExactObjectFixture.WRONG_BODY -> localReply.decodeToString().removeSuffix("body").plus("fake").toByteArray(Charsets.US_ASCII)
+        LocalExactObjectFixture.NOT_FOUND -> "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(Charsets.US_ASCII)
+        else -> localReply
+    }
     val endpoint = withContext(Dispatchers.IO + NonCancellable) {
         ServerSocket().apply { bind(InetSocketAddress(LOOPBACK, 0), 1); soTimeout = 5_000 }
     }
@@ -46,19 +55,27 @@ internal suspend fun localSocksProbe(port: Int, numericLoopback: Boolean = false
                             request.endsWith("\r\n\r\n")
                         if (matched) {
                             beforeResponse()
-                            socket.getOutputStream().write(localReply)
+                            socket.getOutputStream().write(payload)
                         }
-                        Triple(matched, request.length, if (matched) localReply.size else 0)
+                        Triple(matched, request.length, if (matched) payload.size else 0)
                     }
                 } catch (_: java.io.IOException) {
                     Triple(false, null, null)
                 }
             }
             val sampled = try {
-                ResearchProbeClient(port).measureControl("http://$LOOPBACK:${endpoint.localPort}$path",
-                    // SHA-256 of the fixed four-byte body in the endpoint contract.
-                    ResearchControlResponse(4, "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5"), 3000,
-                    numericLoopback)
+                val url = "http://$LOOPBACK:${endpoint.localPort}$path"
+                val hash = "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5"
+                val client = ResearchProbeClient(port)
+                if (exactFixture == null) client.measureControl(url, ResearchControlResponse(4, hash), 3000, numericLoopback)
+                else {
+                    val resource = ResearchResource(url, "fixture")
+                    val now = System.currentTimeMillis()
+                    val exact = ExactHttpObjectContract("local-exact-fixture", 1, "object-transfer",
+                        resource, 4, hash, now, now + 60_000L)
+                    // Exercise the common batch adapter, with ordinary target permits.
+                    client.measure(listOf(resource), ResearchProfile.quick, exactObjects = mapOf(resource to exact)).single()
+                }
             } finally {
                 accepted.cancel()
                 withContext(Dispatchers.IO + NonCancellable) { endpoint.close() }

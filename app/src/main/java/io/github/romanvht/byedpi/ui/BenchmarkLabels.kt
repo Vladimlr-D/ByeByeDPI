@@ -37,6 +37,7 @@ internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step
             "IMPROVE" -> R.string.r10_benchmark_research_improve
             else -> R.string.r8_bt04
         }
+        BenchmarkCapability.EXACT_OBJECT_LOOPBACK -> R.string.r10_benchmark_exact_object
         BenchmarkCapability.ROUTE -> R.string.r10_benchmark_route
         BenchmarkCapability.MONITOR -> R.string.r10_benchmark_monitor
         BenchmarkCapability.MORPHE -> R.string.r10_benchmark_morphe

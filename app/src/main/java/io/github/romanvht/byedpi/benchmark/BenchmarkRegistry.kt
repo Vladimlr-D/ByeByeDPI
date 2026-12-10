@@ -106,6 +106,9 @@ internal enum class BenchmarkCapability(
         listOf("engine.research-loopback.v2"), listOf("01-A04", "01-A06", "01-A12"),
         mapOf("mode" to BenchmarkParam.Choice(ResearchLoopbackMode.entries.map { it.name })),
         prerequisites = listOf("android-native-pool", "vpn-and-research-idle", "local-loopback")),
+    EXACT_OBJECT_LOOPBACK("engine.verify_exact_object_loopback", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
+        listOf("engine.exact-object-loopback.v1"), listOf("01-A09"),
+        prerequisites = listOf("android-native-pool", "vpn-and-research-idle", "local-loopback")),
     ROUTE("monitor.verify_route", EvidenceLevel.LIVE, SafetyClass.LIVE_READ_ONLY,
         emptyList(), listOf("R5-SCORE-CONTROL"),
         mapOf("profileId" to BenchmarkParam.Choice(listOf("selected-strategy"))), reason = "VERIFIED_ACTIVE_ROUTE_REQUIRED",
@@ -130,6 +133,7 @@ internal enum class BenchmarkCapability(
         LISTENER -> 1
         WORKER_ISOLATION, MANUAL_WORKER_ISOLATION -> 16
         RESEARCH_LOOPBACK -> RESEARCH_LOOPBACK_PROBE_LIMIT
+        EXACT_OBJECT_LOOPBACK -> 3
         else -> 0
     }
     val trafficLimit get() = probeLimit * 8192
@@ -153,7 +157,7 @@ internal enum class BenchmarkCapability(
 }
 
 internal object BenchmarkRegistry {
-    const val VERSION = "1.13.0"
+    const val VERSION = "1.14.0"
 
     fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
 
@@ -181,7 +185,8 @@ internal object BenchmarkRegistry {
             "quick", "custom" -> smoke.scenario.steps
             "standard" -> offline
             "full" -> offline + regression.scenario.steps.filter { it.action == BenchmarkCapability.LISTENER.id }
-                .map { it.copy(id = "listener", dependsOn = listOf("isolation")) }
+                .map { it.copy(id = "listener", dependsOn = listOf("isolation")) } +
+                step("exact-object-loopback", BenchmarkCapability.EXACT_OBJECT_LOOPBACK, listOf("isolation"))
             "regression" -> regression.scenario.steps +
                 listOf(step("memory", BenchmarkCapability.MEMORY, listOf("T001")), step("parser", BenchmarkCapability.PARSER),
                     step("functional-v5", BenchmarkCapability.FUNCTIONAL_SCORING))
@@ -191,7 +196,11 @@ internal object BenchmarkRegistry {
         }
         val original = smoke.scenario.copy(
             scenarioId = "r6-builtin-$profile-v1",
-            revision = if (profile in setOf("standard", "full", "regression")) 2 else smoke.scenario.revision,
+            revision = when (profile) {
+                "full" -> 3
+                "standard", "regression" -> 2
+                else -> smoke.scenario.revision
+            },
             name = profile, profile = profile,
             budgets = BenchmarkBudgets(if (profile == "load") 3600 else 240,
                 steps.sumOf { find(it.action)?.probeLimit ?: 0 }, steps.sumOf { find(it.action)?.trafficLimit ?: 0 },

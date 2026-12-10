@@ -102,4 +102,5 @@
     <string name="r10_benchmark_functional_v5">V5: functional scoring (controlled fixture)</string>
     <string name="r10_http_probe_time">HTTP probe time</string>
     <string name="r10_functional_quality_unknown">App functionality: not measured. The V4 rating describes GET contract results only.</string>
+    <string name="r10_benchmark_exact_object">V5: exact object through native transport</string>
 </resources>

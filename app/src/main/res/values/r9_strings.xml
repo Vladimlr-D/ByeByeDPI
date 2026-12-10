@@ -102,4 +102,5 @@
     <string name="r10_benchmark_functional_v5">V5: функциональная оценка (контрольный сценарий)</string>
     <string name="r10_http_probe_time">Время HTTP-пробы</string>
     <string name="r10_functional_quality_unknown">Функциональное качество приложения: не измерено. Рейтинг V4 отражает только результат GET-контракта.</string>
+    <string name="r10_benchmark_exact_object">V5: проверка точного объекта через нативный тракт</string>
 </resources>
