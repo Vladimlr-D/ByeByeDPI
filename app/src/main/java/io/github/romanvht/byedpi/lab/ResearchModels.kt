@@ -141,6 +141,10 @@ internal data class ResearchProbe(
     val repeatOrdinal: Int? = null,
     val deadlineMs: Int? = null,
     val transportDetail: String? = null,
+    // Set by the explicit exact-object adapter, never inferred from HTTP status.
+    val objectContractFingerprint: String? = null,
+    val verifiedBodySha256: String? = null,
+    val verifiedBodyBytes: Int? = null,
 )
 
 internal data class ResearchWorkerTask(val runId: String, val taskId: String, val attemptId: String, val workerInstanceId: String)

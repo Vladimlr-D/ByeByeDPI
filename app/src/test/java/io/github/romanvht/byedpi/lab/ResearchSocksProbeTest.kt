@@ -306,7 +306,31 @@ class ResearchSocksProbeTest {
         assertFalse(bound.copy(engine = "stale").batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
     }
 
-    private suspend fun exchange(kind: String, response: String, expected: ResearchControlResponse? = null): ResearchProbe {
+    @Test fun exactObjectAdapterBindsContractAndDoesNotAcceptWrongBodyOrStatus() = runBlocking {
+        val contract = ExactHttpObjectContract("fixture-object", 1, "object-transfer",
+            ResearchResource("http://127.0.0.1/maps?q=1", "fixture"), 4,
+            "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5", 1, 1000)
+        val header = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n"
+        val good = exchange("fixture", header + "body", exact = contract)
+        assertTrue(good.success)
+        assertEquals(contract.fingerprint(), good.objectContractFingerprint)
+        assertEquals(contract.sha256, good.verifiedBodySha256)
+        assertEquals(4, good.verifiedBodyBytes)
+        val wrongBody = exchange("fixture", header + "fake", exact = contract)
+        assertFalse(wrongBody.success)
+        assertEquals("CONTROL_BODY_HASH", wrongBody.transportDetail)
+        assertEquals(contract.fingerprint(), wrongBody.objectContractFingerprint)
+        assertNull(wrongBody.verifiedBodySha256)
+        val missing = exchange("fixture", "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n", exact = contract)
+        assertFalse(missing.success)
+        assertEquals(404, missing.statusCode)
+        assertNull(missing.verifiedBodySha256)
+        assertFalse(contract.copy(resource = ResearchResource("http://example.org/maps", "fixture")).isValidAt(50))
+        assertFalse(contract.isValidAt(1000))
+    }
+
+    private suspend fun exchange(kind: String, response: String, expected: ResearchControlResponse? = null,
+                                 exact: ExactHttpObjectContract? = null): ResearchProbe {
         val transcript = java.util.concurrent.CompletableFuture<Pair<String, String>>()
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
             server.soTimeout = 4000
@@ -326,8 +350,10 @@ class ResearchSocksProbeTest {
                 }
             }
             val client = ResearchProbeClient(server.localPort) { System.nanoTime() / 1_000_000L }
-            val host = if (expected == null) "example.org" else "127.0.0.1"
-            val result = if (expected == null) {
+            val host = if (expected == null && exact == null) "example.org" else "127.0.0.1"
+            val result = if (exact != null) {
+                client.measureExactObject(exact, 3000, wallMs = 50)
+            } else if (expected == null) {
                 client.measure(listOf(ResearchResource("http://$host/maps?q=1", kind)), ResearchProfile.quick).single()
             } else {
                 client.measureControl("http://$host/maps?q=1", expected, 3000)

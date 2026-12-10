@@ -119,14 +119,27 @@ internal class ResearchProbeClient(
             .copy(deadlineMs = deadlineMs)
     }
 
+    /**
+     * Target lane, not route-control lane. A successful transfer proves this
+     * exact object only, not playback, app startup or a confirmed functional score.
+     * Scheduling and qualification against a fresh independent reference are separate.
+     */
+    suspend fun measureExactObject(contract: ExactHttpObjectContract, timeoutMs: Int,
+                                   wallMs: Long = System.currentTimeMillis()): ResearchProbe {
+        require(contract.isValidAt(wallMs) && timeoutMs in 1..60_000)
+        return probe(contract.resource, timeoutMs, contract.response, exactTarget = true)
+            .copy(deadlineMs = timeoutMs, objectContractFingerprint = contract.fingerprint())
+    }
+
     private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse? = null,
                               numericLoopback: Boolean = false,
                               checkAttestation: ((String) -> Boolean)? = null,
-                              direct: ResearchDirectConnection? = null): ResearchProbe = withContext(Dispatchers.IO) {
+                              direct: ResearchDirectConnection? = null,
+                              exactTarget: Boolean = false): ResearchProbe = withContext(Dispatchers.IO) {
         val started = now()
         val progress = ProbeProgress()
         val sampled = withTimeoutOrNull(timeoutMs.toLong()) {
-            probe(resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct)
+            probe(resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct, exactTarget)
         }
         if (sampled?.success == true && sampled.elapsedMs > timeoutMs)
             return@withContext sampled.copy(success = false, failure = ProbeFailure.TIMEOUT, transportDetail = "PROBE_DEADLINE")
@@ -146,9 +159,9 @@ internal class ResearchProbeClient(
     private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse?, started: Long,
                               progress: ProbeProgress, numericLoopback: Boolean,
                               checkAttestation: ((String) -> Boolean)?,
-                              direct: ResearchDirectConnection?): ResearchProbe = suspendCancellableCoroutine { continuation ->
+                              direct: ResearchDirectConnection?, exactTarget: Boolean): ResearchProbe = suspendCancellableCoroutine { continuation ->
             val owner = ProbeSocket()
-            val executor = if (expected == null) targetExecutor else controlExecutor
+            val executor = if (expected == null || exactTarget) targetExecutor else controlExecutor
             val task = FutureTask<Unit> {
                 if (!continuation.isActive) return@FutureTask
                 try {
@@ -357,7 +370,8 @@ internal class ResearchProbeClient(
                 }
                 return ResearchProbe(resource.url, resource.category, elapsed(), true, status, bytes = progress.bytes,
                     pathStage = progress.stage, socksReplyCode = progress.reply,
-                    transportDetail = if (checkAttestation == null) "CONTROL_BODY_VERIFIED" else "CONTROL_WITNESS_VERIFIED")
+                    transportDetail = if (checkAttestation == null) "CONTROL_BODY_VERIFIED" else "CONTROL_WITNESS_VERIFIED",
+                    verifiedBodySha256 = hash, verifiedBodyBytes = expected.bytes)
             }
             if (resource.category == "images" && contentType?.startsWith("image/") != true) {
                 return fail(ProbeFailure.RESPONSE, status, "HTTP_CONTENT_TYPE")
