@@ -130,6 +130,31 @@ internal class DiagnosticSessions(
         return begin(DiagnosticOrigin.APP)
     }
 
+    /** Explicit full-history reset. Never delete an operation still owned by this process. */
+    @Synchronized fun clearHistory(): DiagnosticSession {
+        check(history().none { it.origin != DiagnosticOrigin.APP && it.closedAt == null && it.ownerSegment == owner }) {
+            "DIAGNOSTIC_OPERATION_ACTIVE"
+        }
+        val fresh = rotateApp(current(), DiagnosticLevel.NORMAL, "ROLLOVER")
+        writeAtomic(File(directory, "history-cleared-at"), wall().toString().toByteArray())
+        val old = directory.listFiles() ?: throw IOException("Diagnostic journal unavailable")
+        for (file in old) {
+            if (file.name == "${fresh.sessionId}.json") continue
+            if (file.name.endsWith(".json") || file.name.endsWith(".json.pending")) {
+                if (!file.deleteRecursively()) throw IOException("Diagnostic history deletion incomplete")
+            }
+        }
+        writeFailures.clear()
+        lastWriteFailureUtc = null
+        return fresh
+    }
+
+    @Synchronized fun historyClearedAt(): Long? {
+        val marker = File(directory, "history-cleared-at")
+        if (!marker.exists()) return null
+        return marker.readText().trim().toLong().also { require(it >= 0L) }
+    }
+
     @Synchronized fun openNew(level: DiagnosticLevel = DiagnosticLevel.NORMAL): DiagnosticSession {
         return rotateApp(current(), level, "ROLLOVER")
     }

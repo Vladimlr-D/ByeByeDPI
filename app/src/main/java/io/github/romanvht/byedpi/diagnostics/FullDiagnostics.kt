@@ -36,17 +36,25 @@ internal object FullDiagnostics {
 
     fun write(context: Context, target: OutputStream, baseline: DiagnosticArchiveBaseline? = null, runId: String? = null) {
         require(runId == null || baseline == null)
-        val (sessions, omittedSessions, journalStatus, writer, excludedEvents) =
-            DiagnosticRuntime.get(context).recentForExport(byteLimit = SESSION_BYTES, runId = runId)
+        val journal = DiagnosticRuntime.get(context)
+        val (window, clearedAt) = synchronized(journal) {
+            journal.recentForExport(byteLimit = SESSION_BYTES, runId = runId) to journal.historyClearedAt()
+        }
+        val (sessions, omittedSessions, journalStatus, writer, excludedEvents) = window
         val runtime = Runtime.getRuntime()
         if (runId != null) require(sessions.isNotEmpty()) { "Requested run has no readable diagnostic sessions" }
-        val state = TestService.research.value.let { if (runId == null || it.report?.id == runId) it else ResearchStatus() }
+        val sessionRunIds = sessions.mapNotNull { it.relatedRunId }.toSet()
+        val state = TestService.research.value.let {
+            if ((runId == null || it.report?.id == runId) &&
+                (clearedAt == null || it.report?.id in sessionRunIds)) it else ResearchStatus()
+        }
         write(target, DiagnosticRuntime.build(), DiagnosticRuntime.snapshot(context), state,
             sessions, omittedSessions.size, System.currentTimeMillis(), Process.myPid(), runtime.totalMemory() - runtime.freeMemory(),
-            context.filesDir.usableSpace, if (runId == null) DiagnosticExport.journal() else "",
-            if (runId == null) systemExits(context) else null,
-            if (runId == null) readSources(context) else emptyMap(),
-            if (runId == null) ReliabilityRuntime.evidence(context).snapshot() else emptyList(),
+            context.filesDir.usableSpace, if (runId == null && clearedAt == null) DiagnosticExport.journal() else "",
+            if (runId == null) systemExits(context, clearedAt) else null,
+            if (runId == null) readSources(context, clearedAt) else emptyMap(),
+            if (runId == null) ReliabilityRuntime.evidence(context).snapshot()
+                .filter { clearedAt == null || it.timestampMs >= clearedAt } else emptyList(),
             omittedSessions, baseline, RecoveryMode.enabled(context), journalStatus, writer, runId, excludedEvents)
     }
 
@@ -192,11 +200,12 @@ internal object FullDiagnostics {
 
     private fun isUuid(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
 
-    private fun readSources(context: Context): Map<String, Source> {
+    private fun readSources(context: Context, clearedAt: Long?): Map<String, Source> {
         val memory = capture("memory/summary.json") { AdaptiveMemoryStore(context).readExistingEvidenceSummary() }
         val dns = capture("dns/summary.json") {
-            val current = DnsRunEvidence.current
-            val stored = readJson(context, DNS_BENCHMARK_HISTORY_FILE, Array<DnsBenchmarkRun>::class.java)?.take(3)?.map { run ->
+            val current = DnsRunEvidence.current?.takeIf { clearedAt == null || it.startedAtMs >= clearedAt }
+            val stored = readJson(context, DNS_BENCHMARK_HISTORY_FILE, Array<DnsBenchmarkRun>::class.java)
+                ?.filter { clearedAt == null || it.timestamp >= clearedAt }?.take(3)?.takeIf { it.isNotEmpty() }?.map { run ->
                 val summary = DnsSummary.measured(run.observations)
                 val execution = if (run.status == DnsRunStatus.RUNNING) {
                     if (current?.startedAtMs == run.timestamp) current.execution.name else "UNCLOSED_CHECKPOINT_UNKNOWN"
@@ -208,7 +217,8 @@ internal object FullDiagnostics {
             if (current == null && stored == null) null else mapOf("inProcess" to current, "persisted" to stored)
         }
         val allowlist = capture("allowlist/summary.json") {
-            readJson(context, LAST_ALLOWLIST_FILE, DiagnosticRun::class.java)?.let { run ->
+            readJson(context, LAST_ALLOWLIST_FILE, DiagnosticRun::class.java)
+                ?.takeIf { clearedAt == null || it.startedAt >= clearedAt }?.let { run ->
                 mapOf("startedAtUtc" to benchmarkUtc(run.startedAt), "execution" to run.exit,
                     "verdict" to classifyAllowlist(run), "classifierVersion" to run.classifierVersion,
                     "presetVersion" to run.presetVersion, "expected" to run.expectedCount,
@@ -232,18 +242,19 @@ internal object FullDiagnostics {
         return file.bufferedReader(Charsets.UTF_8).use { benchmarkJson.fromJson(it, type) }
     }
 
-    private fun systemExits(context: Context): Map<String, Any> {
+    private fun systemExits(context: Context, clearedAt: Long?): Map<String, Any> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return mapOf("status" to "ANDROID_API_BELOW_30")
         return try {
-            mapOf("status" to "ANDROID_HISTORY", "buildAttribution" to "PER_RECORD_IF_PROCESS_SUMMARY_AVAILABLE", "records" to readSystemExits(context))
+            mapOf("status" to "ANDROID_HISTORY", "buildAttribution" to "PER_RECORD_IF_PROCESS_SUMMARY_AVAILABLE", "records" to readSystemExits(context, clearedAt))
         } catch (_: RuntimeException) {
             mapOf("status" to "ANDROID_HISTORY_UNAVAILABLE")
         }
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun readSystemExits(context: Context): List<Map<String, Any?>> =
+    private fun readSystemExits(context: Context, clearedAt: Long?): List<Map<String, Any?>> =
         context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(context.packageName, 0, 20)
+            .filter { clearedAt == null || it.timestamp >= clearedAt }
             .map { exit -> mapOf("pid" to exit.pid, "reasonCode" to exit.reason, "statusCode" to exit.status,
                 "timestampUtc" to benchmarkUtc(exit.timestamp), "pssKiB" to exit.pss.takeIf { it > 0L },
                 "processRole" to ReliabilityRuntime.processRole(context.packageName, exit.processName),

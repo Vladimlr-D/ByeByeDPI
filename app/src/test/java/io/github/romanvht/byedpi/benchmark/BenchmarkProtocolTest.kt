@@ -141,6 +141,22 @@ class BenchmarkProtocolTest {
         assertTrue(runCatching { BenchmarkScenarioCodec.decode(invalidUtf8.inputStream()) }.exceptionOrNull() is ScenarioRejected)
     }
 
+    @Test fun clearingRunHistoryPreservesSavedTestScenariosAndAllowsNewRuns() = runBlocking {
+        val root = folder.newFolder()
+        val disk = BenchmarkDisk(root)
+        val input = fixture()
+        disk.saveScenario(input)
+        val first = runner().run(input, build, disk, BenchmarkControl())
+        assertEquals(first.runId, disk.history().single().runId)
+        disk.clearHistory()
+        assertTrue(disk.history().isEmpty())
+        assertEquals(listOf(input.hash), disk.savedScenarios().map { it.hash })
+        assertFalse(root.resolve("runs").resolve(first.runId).exists())
+        val second = runner().run(input, build, disk, BenchmarkControl())
+        assertEquals(second.runId, disk.history().single().runId)
+        assertNotEquals(first.runId, second.runId)
+    }
+
     @Test fun smokeRunsProductionFunctionsAndExportsIndependentRecomputableEvidence() = runBlocking {
         val disk = BenchmarkDisk(folder.newFolder())
         val input = fixture()

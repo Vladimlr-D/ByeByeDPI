@@ -228,7 +228,7 @@ class AppBenchmarkActivity : BaseActivity() {
             if (maxReport < BenchmarkRunner.requiredReportBytes(scenario.steps.size)) {
                 ui.add(plan, ui.label(getText(R.string.r6_low_report), 12, R.color.r2_danger), 4)
             }
-            ui.add(plan, button(R.string.r6_start, primary = true, enabled = !state.running) {
+            ui.add(plan, button(R.string.r6_start, primary = true, enabled = !state.running && !state.clearingHistory) {
                 if (scenario.profile == "load") {
                     AlertDialog.Builder(this).setTitle(R.string.r6_load).setMessage(R.string.r6_load_consent)
                         .setNegativeButton(android.R.string.cancel, null)
@@ -301,9 +301,18 @@ class AppBenchmarkActivity : BaseActivity() {
                     .setPositiveButton(android.R.string.ok, null).show()
             }
         }, 8)
-        ui.add(right, button(R.string.r6_history, enabled = state.history.isNotEmpty() && !state.running) {
+        ui.add(right, button(R.string.r6_history, enabled = state.history.isNotEmpty() && !state.running && !state.clearingHistory) {
             history(state.history)
         }, 8)
+        ui.add(right, button(R.string.r10_clear_benchmark_history, enabled = !state.running && !state.clearingHistory) {
+            AlertDialog.Builder(this@AppBenchmarkActivity).setTitle(R.string.r10_clear_benchmark_history)
+                .setMessage(R.string.r10_clear_benchmark_history_hint)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.r10_clear_history) { _, _ ->
+                    model.pendingFile = null
+                    benchmark.clearHistory()
+                }.show()
+        }, 4)
 
         workspace.post {
             scenarioScroll.scrollTo(0, scenarioOffset)
@@ -532,6 +541,8 @@ class AppBenchmarkActivity : BaseActivity() {
         "LOW_STORAGE" -> getString(R.string.r6_low_storage)
         "REPORT_BUDGET_TOO_SMALL" -> getString(R.string.r6_low_report)
         "HISTORY_QUOTA" -> getString(R.string.r6_history_full)
+        "HISTORY_CLEARED" -> getString(R.string.r10_history_cleared)
+        "DELETE_UNAVAILABLE" -> getString(R.string.r10_history_clear_failed)
         "SCENARIO_LIBRARY_FULL" -> getString(R.string.r8_benchmark_full)
         "ANDROID_BACKGROUND_UNAVAILABLE" -> getString(R.string.r6_background_unavailable)
         else -> code

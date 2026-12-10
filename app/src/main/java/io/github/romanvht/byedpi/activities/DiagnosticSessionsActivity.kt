@@ -164,6 +164,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
         }, 4)
         ui.add(this, button(R.string.r8_full_diagnostics) { fullDocument.launch("NetEvolve_Full_Diagnostics.zip") }, 4)
         ui.add(this, button(R.string.r9_delta_export) { chooseBaseline.launch(arrayOf("application/zip", "application/octet-stream")) }, 4)
+        ui.add(this, button(R.string.r10_clear_diagnostic_history) { confirmClearHistory() }, 4)
         ui.add(this, button(R.string.r9_verify_worker_isolation) {
             startActivity(android.content.Intent(this@DiagnosticSessionsActivity, AppBenchmarkActivity::class.java)
                 .putExtra(AppBenchmarkActivity.EXTRA_BT14, true))
@@ -173,6 +174,29 @@ class DiagnosticSessionsActivity : BaseActivity() {
                 startActivity(android.content.Intent(this@DiagnosticSessionsActivity, ToolsDetailsActivity::class.java))
             }, 4)
         }
+    }
+
+    private fun confirmClearHistory() {
+        fun busy() = io.github.romanvht.byedpi.services.TestService.isRunning ||
+            io.github.romanvht.byedpi.benchmark.BenchmarkApp.get(application).state.value.running
+        if (busy()) { toast(R.string.r10_history_busy); return }
+        AlertDialog.Builder(this).setTitle(R.string.r10_clear_diagnostic_history)
+            .setMessage(R.string.r10_clear_diagnostic_history_hint)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.r10_clear_history) { _, _ ->
+                if (busy()) { toast(R.string.r10_history_busy); return@setPositiveButton }
+                work {
+                    withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                        journal.clearHistory()
+                        ReliabilityRuntime.evidence(this@DiagnosticSessionsActivity).clearHistory()
+                    }
+                    exportState.session = null
+                    exportState.baseline = null
+                    exportState.runId = null
+                    toast(R.string.r10_history_cleared)
+                    refresh()
+                }
+            }.show()
     }
 
     private fun saveDiagnostics(destination: Uri, baseline: DiagnosticArchiveBaseline?, runId: String? = null) = work {

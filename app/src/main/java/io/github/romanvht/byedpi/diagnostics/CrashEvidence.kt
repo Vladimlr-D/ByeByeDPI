@@ -39,6 +39,17 @@ internal class CrashEvidence(private val directory: File) {
         }
     }
 
+    /** Called only on explicit user request, outside the fatal writer path. */
+    fun clearHistory() {
+        if (!directory.exists()) return
+        val entries = directory.listFiles() ?: throw IOException("Crash history unavailable")
+        for (file in entries) {
+            if ((file.extension == "json" || file.extension == "pending") && isCrashId(file.nameWithoutExtension)) {
+                if (!file.delete() && file.exists()) throw IOException("Crash history deletion incomplete")
+            }
+        }
+    }
+
     fun snapshot(): List<CrashCapsule> = files().sortedByDescending(File::lastModified).take(MAX_CAPSULES).mapNotNull { file ->
         if (file.length() !in 1..MAX_BYTES.toLong()) return@mapNotNull null
         try {

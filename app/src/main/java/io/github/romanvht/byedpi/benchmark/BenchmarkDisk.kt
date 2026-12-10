@@ -76,6 +76,11 @@ internal class BenchmarkDisk(private val directory: File) {
         }.sortedByDescending(BenchmarkSnapshot::startedAtUtc)
     }
 
+    /** Run results only; the scenario library remains intact. */
+    suspend fun clearHistory() = withContext(Dispatchers.IO) {
+        if (runs.exists()) check(runs.deleteRecursively()) { "DELETE_UNAVAILABLE" }
+    }
+
     suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) {
         val folder = runDirectory(id)
         if (folder.exists()) folder.deleteRecursively() else false

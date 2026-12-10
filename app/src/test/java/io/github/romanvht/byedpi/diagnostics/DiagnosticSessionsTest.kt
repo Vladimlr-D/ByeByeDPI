@@ -55,6 +55,28 @@ class DiagnosticSessionsTest {
     private fun store(build: DiagnosticBuild = currentBuild, owner: String = "operator") =
         DiagnosticSessions(folder.root, build, { now }, { ++now }, { DiagnosticSnapshot("wifi", "VPN", false, false) }, owner)
 
+    @Test fun explicitFullClearRemovesAllOriginsAndStartsNewExportWindow() {
+        val journal = store()
+        val app = journal.current()
+        val research = journal.begin(DiagnosticOrigin.RESEARCH)
+        val benchmark = journal.begin(DiagnosticOrigin.BENCHMARK)
+        assertThrows(IllegalStateException::class.java) { journal.clearHistory() }
+        journal.close(research.sessionId)
+        journal.close(benchmark.sessionId)
+        val fresh = journal.clearHistory()
+        assertNotEquals(app.sessionId, fresh.sessionId)
+        assertEquals(listOf(fresh.sessionId), journal.history().map { it.sessionId })
+        assertFalse(journal.append(app.sessionId, DiagnosticCategory.GENERAL, DiagnosticKind.USER_MARKER, DiagnosticDetails()))
+        assertNotNull(journal.historyClearedAt())
+        val reopened = store()
+        assertEquals(fresh.sessionId, reopened.current().sessionId)
+        assertEquals(journal.historyClearedAt(), reopened.historyClearedAt())
+        val window = reopened.recentForExport(byteLimit = FullDiagnostics.SESSION_BYTES)
+        assertEquals(listOf(fresh.sessionId), window.rows.map { it.sessionId })
+        assertTrue(window.omitted.isEmpty())
+        assertEquals(1, window.rows.single().events.size)
+    }
+
     @Test fun failedRolloverCommitLeavesTheCurrentSessionWritable() {
         val journal = store()
         val previous = journal.current()

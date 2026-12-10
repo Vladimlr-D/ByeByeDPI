@@ -84,4 +84,12 @@
     <string name="r10_factor_measurement">Однофакторное сравнение: −%1$s, позиция %2$d</string>
     <string name="r10_factor_simplification">Кандидат на упрощение: удаление −%1$s, позиция %2$d</string>
     <string name="r10_factor_interaction">Наблюдаемый контраст −%1$s и −%2$s от %3$.1f до %4$.1f п. п.</string>
+    <string name="r10_clear_diagnostic_history">Очистить всю историю диагностики</string>
+    <string name="r10_clear_benchmark_history">Очистить всю историю бенчмарка</string>
+    <string name="r10_clear_history">Очистить</string>
+    <string name="r10_history_cleared">История очищена</string>
+    <string name="r10_history_clear_failed">Не удалось полностью очистить историю</string>
+    <string name="r10_history_busy">Сначала завершите активное исследование или бенчмарк.</string>
+    <string name="r10_clear_diagnostic_history_hint">Удалить все локальные диагностические сессии и записи об авариях? Будет создана новая сессия. Старые системные журналы, результаты DNS и списков разрешений не попадут в новый полный отчёт. Стратегии, настройки и память N.A.E. сохранятся. Действие необратимо.</string>
+    <string name="r10_clear_benchmark_history_hint">Удалить все результаты, отчёты и выбранный эталон сравнения бенчмарка? Библиотека тестов, настройки и стратегии сохранятся. Диагностические сессии очищаются отдельно. Действие необратимо.</string>
 </resources>

@@ -84,4 +84,12 @@
     <string name="r10_factor_measurement">Single-factor comparison: −%1$s, position %2$d</string>
     <string name="r10_factor_simplification">Simplification candidate: remove −%1$s, position %2$d</string>
     <string name="r10_factor_interaction">Observed contrast for −%1$s and −%2$s: [%3$.1f, %4$.1f] pp</string>
+    <string name="r10_clear_diagnostic_history">Clear all diagnostic history</string>
+    <string name="r10_clear_benchmark_history">Clear all benchmark history</string>
+    <string name="r10_clear_history">Clear</string>
+    <string name="r10_history_cleared">History cleared</string>
+    <string name="r10_history_clear_failed">Could not fully clear history</string>
+    <string name="r10_history_busy">Finish the active research or benchmark first.</string>
+    <string name="r10_clear_diagnostic_history_hint">Delete all local diagnostic sessions and crash records? A new session will be created. Older system logs, DNS and allowlist results will be excluded from new full reports. Strategies, settings and N.A.E. memory are preserved. This cannot be undone.</string>
+    <string name="r10_clear_benchmark_history_hint">Delete all benchmark results, reports and the selected comparison baseline? The test library, settings and strategies are preserved. Diagnostic sessions can be cleared separately. This cannot be undone.</string>
 </resources>
