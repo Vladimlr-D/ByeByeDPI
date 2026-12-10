@@ -21,6 +21,7 @@ internal class ResearchRunner(
     private val trialAdaptiveMutation: Boolean = false,
     private val recommendInShadow: (suspend (ResearchReport, ResearchMeasurement, ResearchProfile) -> MemoryShadow?)? = null,
     private val shadowContextCurrent: (ResearchReport) -> Boolean = { true },
+    private val prepareCheckpoint: suspend (ResearchReport) -> ResearchReport = { it },
 ) {
     var current: ResearchReport? = null
         private set
@@ -51,6 +52,12 @@ internal class ResearchRunner(
             currentMeasurementOrigin == null || measurement.origin == currentMeasurementOrigin &&
                 measurement.routeEvidence(report) != null && measurement.scoringVersion == ADAPTIVE_SCORING_VERSION
 
+        suspend fun persist() {
+            report = prepareCheckpoint(report)
+            current = report
+            save(report)
+        }
+
         suspend fun reserveBatch(profile: ResearchProfile, resources: List<ResearchResource>, phase: ResearchPhase, batches: Int = 1) {
                 currentCoroutineContext().ensureActive()
                 if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
@@ -68,14 +75,12 @@ internal class ResearchRunner(
                 report = report.copy(reservedProbes = reserved.toInt(),
                     reservedHttpBytes = report.reservedHttpBytes + reservation,
                     elapsedMs = initialElapsed + now() - started)
-                current = report
-                save(report)
+                persist()
         }
 
         suspend fun checkpointFault(fault: ResearchBatchFault) {
                 report = report.copy(lastTransportIssue = fault.issue, elapsedMs = initialElapsed + now() - started)
-                current = report
-                save(report)
+                persist()
         }
 
         suspend fun mergeReadyShadow() {
@@ -111,10 +116,9 @@ internal class ResearchRunner(
             }
             report = report.copy(measurements = report.measurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
             mergeReadyShadow()
-            current = report
-            save(report)
+            persist()
             if (phase == ResearchPhase.SCREENING) {
-                if (adaptive && !adaptiveShadowStarted) {
+                if (adaptive && !adaptiveShadowStarted && report.memoryEpoch != null) {
                     adaptiveShadowStarted = true
                     recommendInShadow?.let { recommend ->
                         val snapshot = report
@@ -323,8 +327,7 @@ internal class ResearchRunner(
                         original.total, 0, plan.resources.size * screen.repeats, false)
                     val fault = ResearchBatchFault(issue)
                     report = report.copy(lastTransportIssue = issue)
-                    current = report
-                    save(report)
+                    persist()
                     throw fault
                 }
                 recommendInShadow?.let { recommend ->
@@ -361,8 +364,7 @@ internal class ResearchRunner(
                     val advice = report.informationGainAdvice(ranked.map { it.second }, generation)
                     if (advice != report.informationGainShadow) {
                         report = report.copy(informationGainShadow = advice)
-                        current = report
-                        save(report)
+                        persist()
                     }
                 }
                 // A zero score is a legitimate resource result; keep exploring once infrastructure is established.
@@ -412,10 +414,9 @@ internal class ResearchRunner(
         } finally {
             shadow.cancel()
         }
-        report.copy(outcome = outcome, elapsedMs = initialElapsed + now() - started).also {
-            current = it
-            save(it)
-        }
+        report = report.copy(outcome = outcome, elapsedMs = initialElapsed + now() - started)
+        persist()
+        report
     }
 }
 

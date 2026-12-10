@@ -62,3 +62,6 @@ CI 48588390038 again blocked by Maven Central HTTP 429. Next commit changes only
 
 
 1847 WIP: separate local hypothesis model/DB projection schema4 and local shadow query added; integrate service's nonblocking epoch binding and conflated writer from durable checkpoints next. No active challenger, no L3 from local evidence. UI removal/adaptive control earlier commits retained. CI pending.
+
+
+1847 candidate integrated: adaptive mode for both lab workflows, no startup full target baseline batch, lightweight actual local control; L1/L2 local hypotheses schema4 and deferred ingestion, local shadow after first screening. Toolbar overflow replaces Continue/Reset body buttons. Next verify CI exact source, correct failures, sign universal APK with existing migration key, record hash/test counts; physical Huawei and Evolution Gate pending. Active steering disabled. Local .nek export excluded. If interrupted writer, next same-epoch bound journal replay; do not enroll old unbound history. No APK 1847 issued yet.

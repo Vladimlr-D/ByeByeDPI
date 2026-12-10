@@ -66,9 +66,9 @@ internal fun researchStartBlocker(plan: ResearchPlan, busy: Boolean, network: Re
 }
 
 /**
- * Standard research cannot contribute strictly attested knowledge. Do not open the
- * optional database (or adopt an epoch) in this mode. A strict resumed run may
- * bind only to its original epoch; an unbound nonempty journal cannot adopt one.
+ * Legacy standard research does not open Memory. Strict/adaptive segments bind only
+ * to the current original epoch, or a fresh segment with no eligible observations.
+ * Historical unbound measurements cannot be enrolled retroactively.
  */
 internal suspend fun resolveResearchMemoryEpoch(
     mode: ResearchControlMode,
@@ -76,7 +76,7 @@ internal suspend fun resolveResearchMemoryEpoch(
     hasMeasurements: Boolean,
     loadEpoch: suspend () -> String,
 ): String? {
-    if (mode != ResearchControlMode.STRICT) return null
+    if (mode == ResearchControlMode.STANDARD) return null
     val activeEpoch = loadEpoch()
     return activeEpoch.takeIf {
         checkpointEpoch == it || (checkpointEpoch == null && !hasMeasurements)
@@ -446,6 +446,9 @@ class TestService : Service() {
             val diagnostics = DiagnosticRuntime.get(this@TestService)
             var diagnosticId: String? = null
             var memoryEpoch: String? = null
+            var pendingMemoryEpoch: Deferred<String?>? = null
+            val localMemoryQueue = kotlinx.coroutines.channels.Channel<ResearchReport>(kotlinx.coroutines.channels.Channel.CONFLATED)
+            var localMemoryWriter: Job? = null
             var discarded = false
             val diagnosticContext = UUID.randomUUID().toString()
             val measurementOrigin = ResearchMeasurementOrigin(BuildConfig.VERSION_CODE,
@@ -461,6 +464,15 @@ class TestService : Service() {
                         .onFailure { Log.w(TAG, "Research diagnostic checkpoint unavailable", it) }
                 }
             }
+            suspend fun attachReadyMemoryEpoch(checkpoint: ResearchReport): ResearchReport {
+                if (checkpoint.controlMode != ResearchControlMode.ADAPTIVE) return checkpoint
+                val pending = pendingMemoryEpoch
+                if (pending?.isCompleted == true) {
+                    pendingMemoryEpoch = null
+                    memoryEpoch = if (pending.isCancelled) null else pending.await()
+                }
+                return checkpoint.copy(memoryEpoch = initial.memoryEpoch ?: memoryEpoch)
+            }
             val stopWatcher = launch {
                 research.first { it.stopping }
                 owner.cancel()
@@ -470,6 +482,7 @@ class TestService : Service() {
                 pauseRequested = { research.value.pausing },
                 runRouteControl = true,
                 currentMeasurementOrigin = measurementOrigin,
+                prepareCheckpoint = ::attachReadyMemoryEpoch,
                 controlProbesPerBatch = { phase ->
                     checkNotNull(configured.controlMode).controlProbeReserve(phase)
                 },
@@ -507,7 +520,10 @@ class TestService : Service() {
                     if (!store.write(checkpoint)) throw CheckpointDiscarded()
                     mutableResearch.value = research.value.copy(report = checkpoint, manualProgress = null)
                     val epoch = memoryEpoch
-                    while (epoch != null && recorded < checkpoint.measurements.size) {
+                    if (checkpoint.controlMode == ResearchControlMode.ADAPTIVE && epoch != null) {
+                        localMemoryQueue.trySend(checkpoint)
+                    }
+                    while (checkpoint.controlMode == ResearchControlMode.STRICT && epoch != null && recorded < checkpoint.measurements.size) {
                         val index = recorded++
                         val measurement = checkpoint.measurements[index]
                         if (measurement.workerTask?.runId != checkpoint.id) continue
@@ -824,25 +840,56 @@ class TestService : Service() {
                         else Result.success(null)
                 }
                 externalControl = contract
-                configured = initial.copy(controlMode = mode)
+                configured = initial.copy(controlMode = mode,
+                    adaptiveFromSequence = if (mode == ResearchControlMode.ADAPTIVE)
+                        initial.adaptiveFromSequence ?: initial.measurements.size else initial.adaptiveFromSequence)
                 val certified = withContext(Dispatchers.IO) {
                     WorkerIsolationStore(this@TestService).availableLevels().lastOrNull()
                 }
                 admission = policy.admission(productionWorkerLimits(this@TestService, certified ?: 0))
                 mutableResearch.value = research.value.copy(admittedWorkers = admission.count, workerAdmissionReason = admission.blocker ?: admission.notice)
                 if (!admission.allowed) throw NativeWorkerUnavailable(admission.blocker.orEmpty())
-                memoryEpoch = try {
-                    resolveResearchMemoryEpoch(mode, initial.memoryEpoch, initial.measurements.isNotEmpty(), memory::epoch)
+                suspend fun loadMemoryEpoch(hasEligibleMeasurements: Boolean): String? = try {
+                    resolveResearchMemoryEpoch(mode, initial.memoryEpoch, hasEligibleMeasurements, memory::epoch)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     Log.w(TAG, "Adaptive memory unavailable at startup", error)
                     null
                 }
-                val checkpoint = configured.copy(outcome = null, issue = null, memoryEpoch = initial.memoryEpoch ?: memoryEpoch)
+                if (mode == ResearchControlMode.ADAPTIVE) {
+                    val hasLocalRows = initial.adaptiveFromSequence?.let { it < initial.measurements.size } == true
+                    // No DB wait before worker admission or the first screening result.
+                    pendingMemoryEpoch = async(Dispatchers.IO) { loadMemoryEpoch(hasLocalRows) }
+                    localMemoryWriter = launch(Dispatchers.IO) {
+                        var replayed = false
+                        for (snapshot in localMemoryQueue) {
+                            val epoch = snapshot.memoryEpoch ?: continue
+                            try {
+                                if (!memory.ingestLocal(snapshot, epoch)) continue
+                                if (!replayed) {
+                                    replayed = true
+                                    // Only previously bound, durable adaptive journals are replayable.
+                                    for (past in store.history(null, activeId = initial.id)) {
+                                        ensureActive()
+                                        if (past.id != initial.id && past.memoryEpoch == epoch &&
+                                            past.controlMode == ResearchControlMode.ADAPTIVE) memory.ingestLocal(past, epoch)
+                                    }
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                Log.w(TAG, "Local hypothesis ingestion failed; journal remains replayable", error)
+                            }
+                        }
+                    }
+                } else memoryEpoch = loadMemoryEpoch(initial.measurements.isNotEmpty())
+                val checkpoint = attachReadyMemoryEpoch(configured.copy(outcome = null, issue = null,
+                    memoryEpoch = initial.memoryEpoch ?: memoryEpoch))
                 if (!store.write(checkpoint)) throw CheckpointDiscarded()
                 configured = checkpoint
-                memoryEpoch?.let { epoch ->
+                if (mode == ResearchControlMode.ADAPTIVE && memoryEpoch != null) localMemoryQueue.trySend(checkpoint)
+                memoryEpoch?.takeIf { mode == ResearchControlMode.STRICT }?.let { epoch ->
                     for (design in checkpoint.measurements.mapNotNull { it.pair?.design }.distinct()) {
                         try {
                             memory.recordComparison(checkpoint, design, epoch)
@@ -899,7 +946,7 @@ class TestService : Service() {
                 stopWatcher.cancel()
                 withContext(NonCancellable) {
                     stoppedCleanly = stoppedCleanly && NativeWorkerPool.cleanupConfirmed
-                    val checkpoint = runner.current ?: configured
+                    val checkpoint = attachReadyMemoryEpoch(runner.current ?: configured)
                     val report = checkpoint.copy(outcome = outcome,
                         manualPending = checkpoint.manualPending.takeIf { initial.isManual },
                         elapsedMs = initial.elapsedMs + SystemClock.elapsedRealtime() - startedAt,
@@ -911,6 +958,13 @@ class TestService : Service() {
                         Log.e(TAG, "Checkpoint save failed", error)
                         false
                     }
+                    if (persisted && report.controlMode == ResearchControlMode.ADAPTIVE && memoryEpoch != null)
+                        localMemoryQueue.trySend(report)
+                    localMemoryQueue.close()
+                    // Do not wait indefinitely for optional storage after stopping the native workers.
+                    withTimeoutOrNull(500L) { localMemoryWriter?.join() }
+                    localMemoryWriter?.cancel()
+                    pendingMemoryEpoch?.cancel()
                     recordDiagnostic(DiagnosticKind.CHECKPOINT, DiagnosticCategory.ENGINE,
                         DiagnosticDetails(decision = outcome.name, checkpointSaved = persisted, workerStopped = stoppedCleanly,
                             completed = report.probesUsed))

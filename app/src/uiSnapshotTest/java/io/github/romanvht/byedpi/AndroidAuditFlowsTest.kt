@@ -704,6 +704,37 @@ class AndroidAuditFlowsTest {
         assertFalse(reopened.rollback())
     }
 
+    @Test fun localHypothesisIngestionIsIdempotentSeparateAndEpochBound() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val file = File(app.noBackupFilesDir, "benchmark-v1/runs/${UUID.randomUUID()}/scratch/test-adaptive-memory.db")
+        check(file.parentFile!!.mkdirs())
+        val memory = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore.benchmark(app, file)
+        val fixture = io.github.romanvht.byedpi.lab.LocalKnowledgeFixture
+        val epoch = memory.epoch()
+        val initial = fixture.report(epoch = epoch)
+        val origin = fixture.origin()
+        val screen = fixture.row(initial, origin, ResearchPhase.SCREENING)
+        val first = fixture.row(initial, origin, ResearchPhase.VALIDATION)
+        val second = fixture.row(initial, origin, ResearchPhase.VALIDATION)
+        val report = initial.copy(measurements = listOf(screen, first, second))
+        assertTrue(memory.ingestLocal(report, epoch))
+        assertTrue(memory.ingestLocal(report, epoch))
+        assertEquals(3, memory.localSummary().observations)
+        assertEquals(1, memory.localSummary().revalidated)
+        assertEquals(0, memory.summary().observations)
+        assertEquals(io.github.romanvht.byedpi.lab.MemoryWriteResult.ROUTE_UNVERIFIED,
+            memory.record(screen, report, 0, epoch))
+        val next = fixture.report(epoch = epoch)
+        val nextScreen = fixture.row(next, fixture.origin(), ResearchPhase.SCREENING)
+        val advice = memory.shadowForResearch(next.copy(measurements = listOf(nextScreen)), nextScreen, ResearchProfile.quick, 1001L)
+        assertEquals(io.github.romanvht.byedpi.lab.KnowledgeLevel.L2, advice?.level)
+        assertEquals(1, advice?.independentRuns)
+        memory.clear()
+        assertFalse(memory.ingestLocal(report, epoch))
+        assertEquals(0, memory.localSummary().observations)
+        assertEquals(0, memory.localSummary().revalidated)
+    }
+
     @Test fun conflictingKnowledgeIdentityCannotChangeMemoryInMergeOrReplace() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val memory = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore(context)

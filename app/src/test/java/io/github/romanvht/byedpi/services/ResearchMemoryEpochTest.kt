@@ -26,4 +26,12 @@ class ResearchMemoryEpochTest {
         assertNull(resolveResearchMemoryEpoch(ResearchControlMode.STRICT, null, true) { "active" })
         assertNull(resolveResearchMemoryEpoch(ResearchControlMode.STRICT, "old", false) { "active" })
     }
+
+    @Test fun adaptiveBindsFreshOrOriginalEpochButNeverUnboundHistory() = runBlocking {
+        assertEquals("active", resolveResearchMemoryEpoch(ResearchControlMode.ADAPTIVE, null, false) { "active" })
+        assertEquals("active", resolveResearchMemoryEpoch(ResearchControlMode.ADAPTIVE, "active", true) { "active" })
+        assertNull(resolveResearchMemoryEpoch(ResearchControlMode.ADAPTIVE, null, true) { "active" })
+        assertNull(resolveResearchMemoryEpoch(ResearchControlMode.ADAPTIVE, "old", true) { "active" })
+    }
+
 }

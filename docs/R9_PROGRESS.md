@@ -297,3 +297,8 @@ CI 48571468498 и 48571485069 на 687e897: PASS Java, SDK, Gradle unit/UI snaps
 
 
 1847 WIP · separate local hypothesis projection: schema 4 migration retains all old signed records; bounded atomic journal cursor and dedup, local L1 observations and L2 independent full revalidation/paired comparisons only, no L3 or promotion to signed evidence. Unknown Wi-Fi remains run-local; known frozen operator identity and compatible research scope can provide L1/L2 recheck advice in shadow only. Local counts visible in Memory and .nek exclusion disclosed. Clear removes local tables/cursor and advances epoch. Four new pure tests added. Next integrate asynchronous journal ingestion and epoch binding in service, then CI and package. Not yet compiled or accepted.
+
+
+### 1847 candidate · adaptive lab and local Memory integration
+
+Unified adaptive lab, local SCREENING PRELIMINARY and full finalist verification; compact UI actions in overflow. Epoch is now loaded asynchronously for adaptive research, attached by the single checkpoint owner before durable save. A conflated IO writer consumes only durable bound snapshots, transactional local cursor in chunks of 32; replay bound same-epoch prior journals, no legacy unbound replay. Optional writer drain limited to 500 ms after worker cleanup; cancellation leaves durable replayable history. Legacy strict/manual paths preserved; new lab no dedicated stand. Added runner first-screen test, epoch tests, Robolectric local ingest/dedup/clear/shadow test; full CI required. Local L1/L2 remains shadow advice, not active production steering. Local .nek export not yet supported; physical throughput/Huawei not measured. versionCode 1847 reserved, no issued APK until CI/signing checks PASS.

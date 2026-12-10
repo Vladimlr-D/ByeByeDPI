@@ -1,5 +1,6 @@
 package io.github.romanvht.byedpi.lab
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.UUID
@@ -73,4 +74,29 @@ class ResearchAdaptiveControlTest {
             full.evidenceOutcomes(report.copy(controlMode = ResearchControlMode.STANDARD)))
         assertNull(measured.copy(routeReceipt = receipt.copy(standard = standard)).routeEvidence(report))
     }
+
+    @Test fun adaptiveStartsWithScreeningNotAnUpfrontResourceControlBatch() = runBlocking {
+        var screened = false
+        val phases = mutableListOf<ResearchPhase>()
+        val runner = ResearchRunner(
+            now = { 0L },
+            measure = { candidate, profile, phase, generation, resources ->
+                phases.add(phase)
+                val probes = resources.flatMap { resource -> List(profile.repeats) {
+                    ResearchProbe(resource.url, resource.category, 1, true)
+                } }
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                    probes, "fixture", 0)
+            },
+            save = { checkpoint -> screened = checkpoint.measurements.isNotEmpty() },
+            pauseRequested = { screened },
+            runRouteControl = true,
+            controlProbesPerBatch = ResearchControlMode.ADAPTIVE::controlProbeReserve,
+        )
+        val result = runner.run(report)
+        assertEquals(listOf(ResearchPhase.SCREENING), phases)
+        assertEquals(ResearchOutcome.PAUSED, result.outcome)
+        assertEquals(1, result.reservedProbes)
+    }
+
 }
