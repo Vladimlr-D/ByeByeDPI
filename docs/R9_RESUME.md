@@ -40,3 +40,15 @@ A06/A05 · инициативная оптимизация: удалена от�
 ### R10 · обработка выхода исполнителя
 
 A07 · инициативное исправление 1845: NativeEngine.awaitExit() бросал исключение до вызова select.onAwait; добавлен отдельный awaitExitSignal для рабочего ResearchRunner, общий measureUntilWorkerExit отменяет незавершённую серию и её watcher структурированно, передаёт WORKER_EXITED_DURING_MEASUREMENT существующему bounded retry после cleanup, без изменения legacy/VPN. Три JVM-сценария (выход/успех/cancel) добавлены в 95c7ebd. CI b155eed / 48525707412 success, единый scheduler 1–8 подтверждён хостом. Новый CI 48527188782: validate success, сборка/регрессия ещё выполняются. Физический отказ worker и ресурсный успех не подтверждены. APK 1845 не доставлена: CI debug не гарантирует совпадения distributed signer, требуется --delivery. MASTER_01: 0/24 COMPLETE, 0/24 PASS, 24 PARTIAL.
+
+### R10 · совместимая доставка APK 1845
+
+1845 · безопасная доставка: CI b155eed / 48525707412 подтвердил package/version 1845 и обычную debug-подпись d5472709ce3c470def58669bf638e99dbc89d1dbd004fe9f1819943837548f47, несовместимую с distributed signer 09d5e2bbbd0b4b70686ba03d0b4fede03c5c79cd4313c7e7b848e20e4fbc82d4. Добавлен scripts/sign-r10-apk.py: подпись уже собранного APK существующим ключом только в доверенной среде, проверка версии/пакета/встроенного SHA, zipalign, обязательный --delivery и публикация без перезаписи; пять fixture-тестов в CI. Не создаёт ключ и не передаёт пароль аргументом. Оригинальный keystore недоступен в текущей среде, поэтому реальная доставка остаётся BLOCKED. Проверки native-exit CI 48527188782 и 48527453831 на момент записи выполняются. Для доставки после успешной сборки использовать прежнюю среду Codex и существующий ключ. Статусы MASTER_01 не повышаются.
+
+Команда в доверенной среде:
+
+```sh
+python3 scripts/sign-r10-apk.py <CI_APK> "$ANDROID_HOME/build-tools/35.0.0" --keystore <EXISTING_KEYSTORE> --alias <EXISTING_ALIAS> --source-commit <FULL_BUILD_SHA> --output NetEvolve-R10-1845-debug.apk
+```
+
+Пароли вводятся средствами apksigner либо через защищённые переменные окружения NETEVOLVE_KEYSTORE_PASSWORD и NETEVOLVE_KEY_PASSWORD. Не переносить keystore или пароли в Git и чат.
