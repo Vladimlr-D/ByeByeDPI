@@ -1,12 +1,9 @@
 package io.github.romanvht.byedpi.lab
 
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -19,6 +16,11 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.security.MessageDigest
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.FutureTask
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -51,6 +53,18 @@ internal class ResearchProbeClient(
     private val tlsFactory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
     private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {
+    private companion object {
+        // Blocking Android DNS/TLS can ignore coroutine cancellation. Keep such calls
+        // bounded even after their caller has received a deadline. Reserve capacity
+        // for boundary controls independently of target-resource traffic.
+        fun executor(threads: Int, name: String) = ThreadPoolExecutor(
+            threads, threads, 30L, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(threads),
+            { runnable -> Thread(runnable, name).apply { isDaemon = true } },
+        ).apply { allowCoreThreadTimeOut(true) }
+        val targetExecutor = executor(16, "netevolve-target-probe")
+        val controlExecutor = executor(8, "netevolve-control-probe")
+    }
+
     private val byteRange = Regex("bytes 0-([0-9]{1,4})/([0-9]{1,19}|\\*)")
 
     suspend fun measure(
@@ -132,17 +146,34 @@ internal class ResearchProbeClient(
                               checkAttestation: ((String) -> Boolean)?,
                               direct: ResearchDirectConnection?): ResearchProbe = suspendCancellableCoroutine { continuation ->
             val owner = ProbeSocket()
-            continuation.invokeOnCancellation { owner.cancel() }
-            CoroutineScope(continuation.context).launch(Dispatchers.IO) {
-                val socket = Socket()
-                if (!owner.acquire(socket)) return@launch
+            val executor = if (expected == null) targetExecutor else controlExecutor
+            val task = FutureTask<Unit> {
+                if (!continuation.isActive) return@FutureTask
                 try {
-                    continuation.resume(probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct))
+                    val socket = Socket()
+                    if (!owner.acquire(socket)) return@FutureTask
+                    val result = try {
+                        probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct)
+                    } finally {
+                        owner.release(socket)
+                    }
+                    if (continuation.isActive) continuation.resume(result)
                 } catch (exception: Exception) {
                     if (continuation.isActive) continuation.resumeWithException(exception)
-                } finally {
-                    owner.release(socket)
                 }
+            }
+            continuation.invokeOnCancellation {
+                owner.cancel()
+                task.cancel(true)
+                executor.remove(task)
+            }
+            try {
+                if (continuation.isActive) executor.execute(task)
+                if (task.isCancelled) executor.remove(task)
+            } catch (_: RejectedExecutionException) {
+                if (continuation.isActive) continuation.resume(ResearchProbe(resource.url, resource.category,
+                    now() - started, false, failure = ProbeFailure.SOCKS,
+                    pathStage = ResearchPathStage.CONTEXT, transportDetail = "PROBE_EXECUTOR_BUSY"))
             }
         }
 

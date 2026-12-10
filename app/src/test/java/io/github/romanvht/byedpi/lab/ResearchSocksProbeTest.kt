@@ -41,9 +41,45 @@ class ResearchSocksProbeTest {
         assertFalse(missingDirect.issue.localBatchFailure)
         assertEquals("STANDARD_CONTROL_BEFORE_DIRECT_ANDROID_TLS", missingDirect.issue.reason)
         assertEquals("STANDARD_CONTROL_BEFORE_DIRECT_ANDROID", calls.last())
+        val directDeadline = valid.copy(success = false, statusCode = null, failure = ProbeFailure.TIMEOUT,
+            pathStage = ResearchPathStage.CONTEXT, transportDetail = "PROBE_DEADLINE")
+        val transient = runCatching { boundary(android, "BEFORE", directDeadline, valid.copy(socksReplyCode = 0)) }
+            .exceptionOrNull() as ResearchBatchFault
+        assertTrue(transient.issue.retryable)
+        assertFalse(transient.issue.localBatchFailure)
         val certificate = runCatching { boundary(android, "BEFORE", valid, tls.copy(failure = ProbeFailure.CERTIFICATE, socksReplyCode = 0)) }
             .exceptionOrNull() as ResearchBatchFault
         assertFalse(certificate.issue.retryable)
+    }
+
+    @Test fun blockingDirectResolverCannotExtendCoroutineDeadline() = runBlocking {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val finished = java.util.concurrent.CountDownLatch(1)
+        val client = ResearchProbeClient(1) { System.nanoTime() / 1_000_000L }
+        try {
+            val started = System.nanoTime()
+            val result = client.measureConnectivityControl("https://fixture.invalid/", 250,
+                ResearchDirectConnection { _, _, _, remaining ->
+                    entered.countDown()
+                    try {
+                        // Model DNS that does not honor interruption or socket close.
+                        while (release.count > 0) {
+                            try { release.await() } catch (_: InterruptedException) { }
+                        }
+                        remaining()
+                    } finally { finished.countDown() }
+                })
+            assertEquals(0L, entered.count)
+            assertFalse(result.success)
+            assertEquals("PROBE_DEADLINE", result.transportDetail)
+            assertEquals(ResearchPathStage.CONTEXT, result.pathStage)
+            assertTrue("Deadline must not wait for resolver", System.nanoTime() - started < 2_000_000_000L)
+            assertEquals(1L, finished.count)
+        } finally {
+            release.countDown()
+            assertTrue(finished.await(3, TimeUnit.SECONDS))
+        }
     }
 
     @Test fun matchedLoopbackDeadlinesKeepRequestAndContentContractConstant() = runBlocking {

@@ -74,8 +74,12 @@ internal suspend fun readStandardBoundary(
                 probe.failure == ProbeFailure.TIMEOUT && reason in setOf("PROBE_DEADLINE", "SOCKET_TIMEOUT"))
             else -> false
         }
+        // A transient failure of the direct reference is not attributable to the
+        // strategy. Retry the whole attempt once, but stop if the reference still fails.
+        val transientDirect = direct && (probe.failure in setOf(ProbeFailure.TIMEOUT, ProbeFailure.CONNECT, ProbeFailure.DNS) &&
+            reason in setOf("PROBE_DEADLINE", "SOCKET_TIMEOUT") || reason == "PROBE_EXECUTOR_BUSY")
         throw ResearchBatchFault(ResearchTransportIssue(stage, "${label}_$reason", completed, completed, planned,
-            retryable = local, isolatedStandardControl = local))
+            retryable = local || transientDirect, isolatedStandardControl = local))
     }
     return observe(true) to observe(false)
 }

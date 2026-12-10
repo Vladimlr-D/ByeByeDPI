@@ -465,6 +465,9 @@ class TestService : Service() {
                 if (resources.hardLimit < needed) throw NativeWorkerUnavailable(resources.reason ?: "WORKER_HARD_LIMIT")
             }
             val sharedProbeBudget = Semaphore(initial.plan.profile?.parallelism?.coerceIn(1, 16) ?: ResearchProfile.quick.parallelism)
+            // One reserved control lane per admitted slot; control evidence must not
+            // wait behind target-resource probes from other workers.
+            val controlProbeBudget = Semaphore(8)
             val diagnostics = DiagnosticRuntime.get(this@TestService)
             var diagnosticId: String? = null
             var memoryEpoch: String? = initial.memoryEpoch
@@ -701,7 +704,7 @@ class TestService : Service() {
                             }
                             suspend fun witness(boundary: String): ResearchControlWitness {
                                 if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
-                                val (proof, probe) = sharedProbeBudget.withPermit {
+                                val (proof, probe) = controlProbeBudget.withPermit {
                                     checkNotNull(contract).witness(boundary, workerTask, measurementOrigin, plan.networkHandle,
                                         appliedHash, deadlineMs, client, SystemClock::elapsedRealtime)
                                 }
@@ -716,7 +719,7 @@ class TestService : Service() {
                                     ?: throw NetworkChanged()
                                 return readStandardBoundary(endpoint, boundary, observed, planned, SystemClock::elapsedRealtime, { direct ->
                                     if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
-                                    sharedProbeBudget.withPermit {
+                                    controlProbeBudget.withPermit {
                                         endpoint.measure(client, minOf(deadlineMs, 4000),
                                             if (direct) network.researchDirectConnection() else null)
                                     }
