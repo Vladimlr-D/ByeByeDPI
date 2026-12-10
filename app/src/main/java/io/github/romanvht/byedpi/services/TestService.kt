@@ -201,8 +201,7 @@ class TestService : Service() {
         internal suspend fun resetResearch(context: Context, requested: ResearchReport): Boolean =
             withContext(Dispatchers.Main.immediate + NonCancellable) {
                 val previous = research.value
-                if (requested.isManual || previous.resetting ||
-                    previous.running && previous.report?.id != requested.id) return@withContext false
+                if (!previous.canResetLaboratory(requested)) return@withContext false
                 mutableResearch.value = previous.copy(resetting = true, stopping = previous.running)
                 try {
                     val stopped = withTimeoutOrNull(12_000) { research.first { !it.running } }

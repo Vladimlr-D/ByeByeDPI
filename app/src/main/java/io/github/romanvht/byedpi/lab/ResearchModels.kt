@@ -389,9 +389,23 @@ internal val ResearchReport.canResume: Boolean get() = when (outcome) {
     else -> false
 }
 
+/** Display an inactive mode without inventing global readiness or copying another mode's phase. */
+internal fun ResearchStatus.forInactiveLaboratory(saved: ResearchReport?): ResearchStatus =
+    ResearchStatus(report = saved?.takeUnless { it.id == lastResetId }, running = running,
+        stopping = stopping, pausing = pausing, resetting = resetting, lastResetId = lastResetId,
+        stopConfirmed = stopConfirmed, recovering = recovering, preflighting = preflighting)
+
+/** Reject stale same-mode reset requests before the store advances its reset marker. */
+internal fun ResearchStatus.canResetLaboratory(requested: ResearchReport): Boolean {
+    if (requested.isManual || resetting || running && report?.id != requested.id) return false
+    val current = report
+    return current == null || current.isManual || current.plan.improve != requested.plan.improve ||
+        current.id == requested.id
+}
+
 /** A stopped laboratory may resume only its own recoverable, safely stopped report. */
 internal fun ResearchStatus.canResumeLaboratory(improve: Boolean): Boolean =
-    !running && !stopping && !resetting && !pausing && stopConfirmed &&
+    !running && !stopping && !resetting && !pausing && !recovering && !preflighting && stopConfirmed &&
         report?.let { !it.isManual && it.plan.improve == improve && it.canResume &&
             it.lastWorkerStopConfirmed != false } == true
 

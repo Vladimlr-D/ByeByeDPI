@@ -282,7 +282,7 @@ class LabResearchActivity : BaseActivity() {
                         latest = state.report
                         renderStatus(state)
                     } else {
-                        renderStatus(ResearchStatus(latest, running = state.running, stopping = state.stopping, resetting = state.resetting))
+                        renderStatus(state.forInactiveLaboratory(latest))
                     }
                 }
             }
@@ -347,9 +347,11 @@ class LabResearchActivity : BaseActivity() {
         val before = TestService.research.value
         val saved = readHistory(currentOnly = true) ?: return
         if (TestService.research.value !== before || TestService.isRunning) return
-        latest = before.report?.takeIf { !it.isManual && it.plan.improve == improve }
-            ?: saved.firstOrNull()?.afterProcessRestart()
-        renderStatus(ResearchStatus(latest))
+        val current = before.report?.takeIf { !it.isManual && it.plan.improve == improve }
+        latest = current ?: saved.firstOrNull()?.afterProcessRestart()
+        // The controller owns stop confirmation. Reading disk must not replace it
+        // with the default true value of a newly constructed status.
+        renderStatus(if (current != null) before else before.forInactiveLaboratory(latest))
     }
 
     private suspend fun readHistory(currentOnly: Boolean = false): List<ResearchReport>? = try {
@@ -921,11 +923,19 @@ class LabResearchActivity : BaseActivity() {
 
     private fun confirmReset(report: ResearchReport) {
         if (preparing) return
+        val wasRunning = TestService.research.value.running
         AlertDialog.Builder(this).setTitle(R.string.r5_research_reset)
             .setMessage(R.string.r5_research_reset_confirm)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.r5_research_reset) { _, _ ->
                 lifecycleScope.launch {
+                    // The dialog may outlive its report or a new resume action.
+                    val current = TestService.research.value
+                    if (preparing || lastRenderedStatus?.report?.id != report.id ||
+                        (!wasRunning && current.running) || !current.canResetLaboratory(report)) {
+                        Toast.makeText(this@LabResearchActivity, R.string.r5_research_reset_failed, Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
                     if (!TestService.resetResearch(this@LabResearchActivity, report)) {
                         Toast.makeText(this@LabResearchActivity, R.string.r5_research_reset_failed, Toast.LENGTH_LONG).show()
                     }

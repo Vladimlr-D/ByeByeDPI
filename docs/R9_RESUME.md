@@ -86,3 +86,8 @@ Field evidence for 1846 preserved in R9_PROGRESS (5909ec9). Current working bran
 
 
 1850: restore visible Resume research button in both lab modes after Stop/recoverable interruption, no Pause. Preserve same durable Run ID and plan, existing network/evidence gates. Last distributed 1849 (CI 48604918594, 230 tests). Verify 1850 CI; universal scoring and resource-contract correction still pending, do not claim implemented. Owner parity rule applies.
+
+
+### R10 · lifecycle guard checkpoint
+
+Working candidate `netevolve/r10-1850-lifecycle-guard`, based on `3d34a79c3df76c230998809a8026812ec6af94d5` (1850 CI 48608719089 success). New WIP preserves stopConfirmed/recovery/preflight in both lab views and rejects stale same-mode reset before mutation. Verify exact HEAD Android Lab, then regression of stale dialog, rotation, Stop/Resume/Reset on Huawei. No new APK issued here. MASTER_01 unchanged. `netevolve/chat-r10` is divergent; reconcile its qualified V5/benchmark work separately, no automatic merge. The next available technical priority remains common scorer qualification and resource-contract/throughput analysis, with both modes kept in parity. No active challenger without proof.
