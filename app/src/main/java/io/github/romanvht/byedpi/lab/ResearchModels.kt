@@ -76,6 +76,8 @@ internal data class ResearchWorkerPolicy(val fixed: Boolean, val requested: Int)
     val validRequest: Boolean get() = requested in levels
 
     companion object {
+        // Production creation/improvement has one fixed pool size. Benchmarks retain 1–8.
+        val laboratory = ResearchWorkerPolicy(true, 8)
         val levels = (1..8).toList()
         val certificationLevels = listOf(1, 2, 4, 8)
 

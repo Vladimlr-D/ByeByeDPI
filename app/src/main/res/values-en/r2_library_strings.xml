@@ -84,4 +84,7 @@
     <string name="r10_worker_stage_after">After control</string>
     <string name="r10_worker_stage_cleanup">Cleanup</string>
     <string name="r10_worker_stage_seconds">%1$d s</string>
+    <string name="r10_workers_fixed_pool">Fixed pool</string>
+    <string name="r10_workers_fixed_description">The lab uses eight workers. Active tasks depend on the phase. Critical resource limits block startup.</string>
+    <string name="r10_worker_stage_waiting">Waiting</string>
 </resources>

@@ -125,8 +125,12 @@ class TestService : Service() {
 
         internal fun startResearch(context: Context, report: ResearchReport): ResearchStartResult {
             val busy = isRunning || NativeWorkerPool.occupied
-            researchStartBlocker(report.plan, busy, if (busy) null else researchNetwork(context))?.let { return it }
-            mutableResearch.value = ResearchStatus(report = report, running = true)
+            // Resume old creation/improvement checkpoints with the owner-approved fixed pool;
+            // previous samples keep their original measurement identities.
+            val scheduled = if (report.isManual) report else report.copy(
+                plan = report.plan.copy(workerPolicy = ResearchWorkerPolicy.laboratory))
+            researchStartBlocker(scheduled.plan, busy, if (busy) null else researchNetwork(context))?.let { return it }
+            mutableResearch.value = ResearchStatus(report = scheduled, running = true)
             return try {
                 ContextCompat.startForegroundService(context, Intent(context, TestService::class.java)
                     .setAction(START_ACTION).putExtra("research", true))
@@ -425,7 +429,8 @@ class TestService : Service() {
         val initial = research.value.report ?: return
         val store = ResearchStore(this)
         val memory by lazy { AdaptiveMemoryStore(applicationContext) }
-        val policy = initial.plan.workerPolicy ?: ResearchWorkerPolicy(false, 1)
+        val policy = if (initial.isManual) initial.plan.workerPolicy ?: ResearchWorkerPolicy(false, 1)
+            else ResearchWorkerPolicy.laboratory
         testJob = scope.launch(start = CoroutineStart.LAZY) {
             var admission = WorkerAdmission(0, "WORKER_ADMISSION_PENDING")
             val owner = coroutineContext.job
@@ -620,6 +625,9 @@ class TestService : Service() {
                                 DomainListUtils.resolveHostList(plan.hostLists, name)
                             }
                             Configuration(argv, "127.0.0.1", port)
+                        }, onSlot = { slot ->
+                            workerSlot = slot
+                            updateProgress(ResearchWorkerStage.STARTING)
                         }) { worker ->
                             workerSlot = worker.slotNumber
                             updateProgress(if (preflight) ResearchWorkerStage.LOCAL_CONTROL else ResearchWorkerStage.BEFORE)

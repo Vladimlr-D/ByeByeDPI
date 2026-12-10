@@ -567,9 +567,7 @@ class LabResearchActivity : BaseActivity() {
         }
     }
 
-    private val workerPreferenceKey: String get() = if (improve) "r7_workers_improve" else "r7_workers_create"
-
-    private fun workerPolicy() = ResearchWorkerPolicy.fromPreference(getPreferences().all[workerPreferenceKey])
+    private fun workerPolicy() = ResearchWorkerPolicy.laboratory
 
     private var certifiedWorkerLevel = 0
 
@@ -599,7 +597,8 @@ class LabResearchActivity : BaseActivity() {
         status: ResearchStatus? = null,
     ): String {
         if (!policy.validRequest) return getString(R.string.r9_workers_invalid)
-        val mode = getString(if (policy.fixed) R.string.r10_workers_manual else R.string.r10_workers_automatic)
+        val mode = getString(if (policy == ResearchWorkerPolicy.laboratory) R.string.r10_workers_fixed_pool
+            else if (policy.fixed) R.string.r10_workers_manual else R.string.r10_workers_automatic)
         val limits = productionWorkerLimits(this, certifiedWorkerLevel)
         val admission = policy.admission(limits)
         val admitted = status?.admittedWorkers ?: admission.count
@@ -676,66 +675,20 @@ class LabResearchActivity : BaseActivity() {
     }
 
     private fun showWorkerPolicy() {
-        var selection = workerPolicy().takeIf { it.validRequest } ?: ResearchWorkerPolicy(false, 1)
         val content = ui.column().apply { setPadding(dp(20), dp(6), dp(20), dp(6)) }
-        val modeRow = ui.row()
-        val manual = MaterialButton(this).apply { setText(R.string.r10_workers_manual) }
-        val automatic = MaterialButton(this).apply { setText(R.string.r10_workers_automatic) }
-        ui.equal(modeRow, manual)
-        ui.equal(modeRow, automatic)
-        ui.add(content, modeRow)
-        val caption = ui.label("", 14, bold = true)
-        ui.add(content, caption, 6)
-        val levels = ResearchWorkerPolicy.levels.chunked(4).flatMap { row ->
-            val buttons = ui.row()
-            val choices = row.map { level ->
-                val choice = MaterialButton(this).apply {
-                    text = level.toString()
-                    minimumWidth = 0
-                    minWidth = 0
-                }
-                ui.equal(buttons, choice)
-                level to choice
-            }
-            ui.add(content, buttons)
-            choices
-        }
-        val explanation = ui.label("", 13, R.color.lab_muted)
-        ui.add(content, explanation, 8)
+        ui.add(content, ui.label(getString(R.string.r10_workers_fixed_description), 14, bold = true))
+        ui.add(content, ui.label(workerPolicyLabel(), 13, R.color.lab_muted), 8)
         val external = MaterialButton(this).apply {
             setText(R.string.r10_control_title)
             ui.styleR3Button(this, primary = false)
         }
         ui.add(content, external, 8)
-        fun update() {
-            ui.styleR3Button(manual, selection.fixed)
-            ui.styleR3Button(automatic, !selection.fixed)
-            manual.isSelected = selection.fixed
-            automatic.isSelected = !selection.fixed
-            caption.text = getText(if (selection.fixed) R.string.r10_workers_count else R.string.r10_workers_max)
-            for ((level, button) in levels) {
-                val selected = level == selection.requested
-                button.isSelected = selected
-                ui.styleR3Button(button, selected)
-            }
-            explanation.text = workerPolicyLabel(selection)
-        }
-        manual.setOnClickListener { selection = selection.copy(fixed = true); update() }
-        automatic.setOnClickListener { selection = selection.copy(fixed = false); update() }
-        for ((level, button) in levels) button.setOnClickListener { selection = selection.copy(requested = level); update() }
-        update()
-        val view = android.widget.ScrollView(this).apply { addView(content) }
-        val dialog = AlertDialog.Builder(this).setTitle(R.string.r4_workers).setView(view)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val mode = if (selection.fixed) "manual" else "auto"
-                getPreferences().edit().putString(workerPreferenceKey, "$mode-${selection.requested}").apply()
-                workerSetup?.text = workerPolicyLabel()
-                renderStatus(TestService.research.value.takeIf { it.report?.plan?.improve == improve } ?: ResearchStatus(latest))
-            }
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.r4_workers).setView(content)
+            .setPositiveButton(android.R.string.ok, null)
             .setNeutralButton(R.string.r9_verify_worker_isolation) { _, _ ->
                 startActivity(Intent(this, AppBenchmarkActivity::class.java).putExtra(AppBenchmarkActivity.EXTRA_BT14, true)
-                    .putExtra(AppBenchmarkActivity.EXTRA_BT14_MANUAL, selection.fixed))
-            }.setNegativeButton(android.R.string.cancel, null).show()
+                    .putExtra(AppBenchmarkActivity.EXTRA_BT14_MANUAL, true))
+            }.show()
         external.setOnClickListener {
             dialog.dismiss()
             showExternalControl()
@@ -855,7 +808,8 @@ class LabResearchActivity : BaseActivity() {
             ui.equal(this, progressMetric(R.string.r4_reserve, report.reservedProbes.toString()), 6)
         }, 6)
         ui.add(status, ui.actionRow(R.drawable.baseline_settings_24, getText(R.string.r4_workers),
-            workerPolicyLabel(report.plan.workerPolicy ?: ResearchWorkerPolicy(false, 1), value)) { showWorkerPolicy() }, 6)
+            workerPolicyLabel(if (value.running) report.plan.workerPolicy ?: ResearchWorkerPolicy.laboratory
+                else ResearchWorkerPolicy.laboratory, value)) { showWorkerPolicy() }, 6)
         ui.add(status, io.github.romanvht.byedpi.ui.guideHelp(this, "research_workers"), 2)
         val trend = leaders.groupBy(ResearchMeasurement::generation).toSortedMap().values.mapNotNull { confirmed ->
             confirmed.mapNotNull { report.assessment(it).stability }.maxOrNull()
@@ -871,6 +825,7 @@ class LabResearchActivity : BaseActivity() {
         }
         if (value.running) {
             ui.add(status, ui.panel(padding = 10).apply {
+                tag = "research_worker_table"
                 ui.add(this, ui.label(getText(R.string.r4_worker_tasks), 14, bold = true))
                 val worker = when {
                     value.stopping -> getText(R.string.r2_stopping)
@@ -883,38 +838,52 @@ class LabResearchActivity : BaseActivity() {
                     value.readyWorkers > 0 -> getString(R.string.r10_feedback_workers_idle, value.readyWorkers)
                     else -> getText(R.string.r4_worker_starting)
                 }
-                ui.add(this, ui.label(worker, 13, R.color.lab_muted), 4)
-                if (value.preflighting || value.recovering || value.stopping || value.pausing) {
-                    ui.add(this, LinearProgressIndicator(this@LabResearchActivity).apply {
-                        renderOperationProgress(true, 0, null)
-                    }, 3)
-                }
+                ui.add(this, ui.label(worker, 13, R.color.lab_muted).apply {
+                    isSingleLine = true
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }, 4)
                 val observedAt = value.workerStatusAtMs
-                value.workerProgress.forEach { attempt ->
-                    val stage = getText(when (attempt.stage) {
+                val slots = value.workerProgress.filter { it.slot != null }.associateBy { it.slot }
+                // A fixed physical-slot row and progress track, even while the slot is idle.
+                for (slot in 1..8) {
+                    val attempt = slots[slot]
+                    val stage = getText(when (attempt?.stage) {
                         ResearchWorkerStage.STARTING -> R.string.r10_worker_stage_starting
                         ResearchWorkerStage.LOCAL_CONTROL -> R.string.r10_worker_stage_local
                         ResearchWorkerStage.BEFORE -> R.string.r10_worker_stage_before
                         ResearchWorkerStage.MEASURING -> R.string.r10_worker_stage_measuring
                         ResearchWorkerStage.AFTER -> R.string.r10_worker_stage_after
                         ResearchWorkerStage.CLEANUP -> R.string.r10_worker_stage_cleanup
+                        null -> R.string.r10_worker_stage_waiting
                     })
-                    val elapsed = observedAt?.let { ((it - attempt.stageStartedMs).coerceAtLeast(0L) / 1000L).toInt() } ?: 0
-                    ui.add(this, ui.row().apply {
-                        ui.equal(this, ui.label(attempt.slot?.let { "W$it" } ?: "—", 12, bold = true))
-                        ui.equal(this, ui.label(stage, 12, R.color.lab_muted), 4)
-                        ui.equal(this, ui.label("${attempt.completed}/${attempt.planned}", 12), 4)
-                        ui.equal(this, ui.label(getString(R.string.r10_worker_stage_seconds, elapsed), 12), 4)
-                    }, 4)
-                    if (attempt.stage == ResearchWorkerStage.MEASURING) ui.add(this,
-                        LinearProgressIndicator(this@LabResearchActivity).apply {
-                            max = attempt.planned.coerceAtLeast(1)
-                            progress = attempt.completed.coerceIn(0, max)
+                    val elapsed = if (attempt != null && observedAt != null)
+                        ((observedAt - attempt.stageStartedMs).coerceAtLeast(0L) / 1000L).toInt() else null
+                    ui.add(this, ui.column().apply {
+                        tag = "research_worker_$slot"
+                        ui.add(this, ui.row().apply {
+                            fun cell(text: CharSequence, bold: Boolean = false) =
+                                ui.label(text, 12, R.color.lab_text, bold).apply {
+                                    isSingleLine = true
+                                    ellipsize = android.text.TextUtils.TruncateAt.END
+                                }
+                            ui.equal(this, cell("W$slot", true))
+                            ui.equal(this, cell(stage), 4)
+                            ui.equal(this, cell(attempt?.let { "${it.completed}/${it.planned}" } ?: "—"), 4)
+                            ui.equal(this, cell(elapsed?.let { getString(R.string.r10_worker_stage_seconds, it) } ?: "—"), 4)
+                        })
+                        ui.add(this, LinearProgressIndicator(this@LabResearchActivity).apply {
+                            max = attempt?.planned?.coerceAtLeast(1) ?: 1
+                            progress = attempt?.completed?.coerceIn(0, max) ?: 0
                         }, 2)
+                    }, 4)
                 }
-                if (value.recovering && value.workerProgress.any { it.stage == ResearchWorkerStage.MEASURING })
-                    ui.add(this, ui.label(getText(R.string.r7_research_recovery), 12, R.color.lab_muted), 4)
-                value.candidate?.takeIf(String::isNotBlank)?.let { ui.add(this, ui.label(it, 12), 4) }
+                // Keep both footer lines allocated, regardless of recovery or command length.
+                ui.add(this, ui.label(if (value.recovering) getText(R.string.r7_research_recovery) else " ", 12,
+                    R.color.lab_muted).apply { isSingleLine = true }, 4)
+                ui.add(this, ui.label(value.candidate?.takeIf(String::isNotBlank) ?: " ", 12).apply {
+                    isSingleLine = true
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }, 4)
             }, 6)
         }
         if (value.running) {

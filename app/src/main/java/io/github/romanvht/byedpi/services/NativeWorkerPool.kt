@@ -75,9 +75,11 @@ internal object NativeWorkerPool {
         private val available = Channel<Int>(size).apply { repeat(size) { trySend(it) } }
         internal var active = true
 
-        suspend fun <T> runAvailable(configuration: (Int) -> Configuration, action: suspend (Running) -> T): T {
+        suspend fun <T> runAvailable(configuration: (Int) -> Configuration,
+                                     onSlot: (Int) -> Unit = {}, action: suspend (Running) -> T): T {
             val index = available.receive()
             return try {
+                onSlot(index + 1)
                 run(index, configuration, action)
             } finally {
                 available.trySend(index)

@@ -86,4 +86,7 @@
     <string name="r10_worker_stage_after">Контроль после серии</string>
     <string name="r10_worker_stage_cleanup">Очистка</string>
     <string name="r10_worker_stage_seconds">%1$d с</string>
+    <string name="r10_workers_fixed_pool">Фиксированный пул</string>
+    <string name="r10_workers_fixed_description">Лаборатория использует 8 исполнителей. Число активных задач зависит от этапа. При критических ограничениях ресурсов запуск блокируется.</string>
+    <string name="r10_worker_stage_waiting">Ожидание</string>
 </resources>
