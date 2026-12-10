@@ -8,6 +8,7 @@ internal class AdaptiveSearch(
     private val plan: ResearchPlan,
     private val algorithmVersion: Int = ResearchReport.CURRENT_ALGORITHM,
     private val trialAdaptiveMutation: Boolean = false,
+    private val minimumCandidates: Int = 1,
 ) {
     private val expert = plan.expert ?: ResearchExpert()
     private val modern = algorithmVersion >= ResearchReport.MULTIFACTOR_ALGORITHM
@@ -22,6 +23,8 @@ internal class AdaptiveSearch(
         assess: (ResearchMeasurement) -> ResearchAssessment = { it.assessment(expert) },
     ): List<Candidate> {
         val random = Random(plan.seed xor (index.toLong() * 0x517cc1b727220a95))
+        val defaultSlots = if (index == 1) 6 else 5
+        val slots = expert.generationSize ?: maxOf(defaultSlots, minimumCandidates.coerceIn(1, 8))
         val seen = measured.mapNotNull { runCatching { StrategyArguments.parse(it.command).key() }.getOrNull() }
             .toMutableSet()
         seen.add(baseline.key())
@@ -56,15 +59,22 @@ internal class AdaptiveSearch(
         } else {
             templatePool.shuffled(random).take(if (index == 1) 16 else 5).forEach { add(it, null) }
             templateCount = candidates.size
-            val offset = random.nextInt(1, 96)
-            val probes = listOf(
-                "-s$offset+s", "-d$offset+s", "-o$offset+s", "-q$offset+s",
-                "-r${offset % 32 + 1}+s -s$offset+s", "-d1 -s$offset+s",
-                "-f-${offset + 8} -t${random.nextInt(2, 12)} -s$offset+s",
-            )
-            probes.shuffled(random).forEach { add(StrategyArguments.parse(it), null) }
+            addExploration(random, ::add)
         }
-        val slots = expert.generationSize ?: if (index == 1) 6 else 5
+        // The default generation used to cap Manual 8 at 6/5 tasks. Refill only when
+        // the requested cohort exceeds that historical size, and never override explicit limits.
+        // Reuse existing operators; fixed flags and canonical dedup remain enforced.
+        if (slots > defaultSlots && candidates.size < slots) {
+            for (pass in 0 until 16) {
+                if (candidates.size >= slots) break
+                if (plan.improve) {
+                    baseline.variations(random, (index + pass) % 5, expert.fixedFlags, !modern)
+                        .forEach { add(it, baseline.original) }
+                } else {
+                    addExploration(random, ::add)
+                }
+            }
+        }
         if (algorithmVersion < 3) return candidates.take(slots)
 
         // Keep room for exploration even when the strongest parents produce enough variants.
@@ -74,6 +84,16 @@ internal class AdaptiveSearch(
         val primary = local.take(3) + templates.take(if (index == 1) 3 else 1) +
             exploratory.take(if (index == 1) 3 else 1)
         return (primary + candidates).distinct().take(slots)
+    }
+
+    private fun addExploration(random: Random, add: (StrategyArguments, String?) -> Unit) {
+        val offset = random.nextInt(1, 96)
+        val probes = listOf(
+            "-s$offset+s", "-d$offset+s", "-o$offset+s", "-q$offset+s",
+            "-r${offset % 32 + 1}+s -s$offset+s", "-d1 -s$offset+s",
+            "-f-${offset + 8} -t${random.nextInt(2, 12)} -s$offset+s",
+        )
+        probes.shuffled(random).forEach { add(StrategyArguments.parse(it), null) }
     }
 }
 

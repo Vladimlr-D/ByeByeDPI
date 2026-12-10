@@ -556,6 +556,42 @@ class ResearchRunnerTest {
         assertTrue(checkpoints.last().measurements.none { it.phase == ResearchPhase.SCREENING })
     }
 
+    @Test fun defaultGenerationCanFeedEightActualScreeningSlots() = runBlocking {
+        val initial = report().copy(plan = plan.copy(workerPolicy = ResearchWorkerPolicy(true, 8)))
+        val allStarted = CompletableDeferred<Unit>()
+        var firstGenerationStarted = 0
+        var inFlight = 0
+        var peak = 0
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.SCREENING && generation == 1) {
+                peak = maxOf(peak, ++inFlight)
+                if (++firstGenerationStarted == 8) allStarted.complete(Unit)
+                try { allStarted.await() } finally { inFlight-- }
+            }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, false) } },
+                "fixture", 100)
+        }, save = {})
+        val result = withTimeout(3_000) { runner.run(initial, screeningWorkers = 8) }
+        assertEquals(8, peak)
+        assertEquals(8, result.measurements.count { it.phase == ResearchPhase.SCREENING && it.generation == 1 })
+        assertEquals(0, inFlight)
+        assertEquals(ResearchOutcome.BUDGET, result.outcome)
+    }
+
+    @Test fun workerSizedGenerationIsReproducibleAndHonorsExplicitLimit() {
+        val sized = plan.copy(workerPolicy = ResearchWorkerPolicy(true, 8))
+        val first = AdaptiveSearch(sized, minimumCandidates = 8).generation(1, emptyList())
+        val repeated = AdaptiveSearch(sized, minimumCandidates = 8).generation(1, emptyList())
+        assertEquals(8, first.size)
+        assertEquals(first.map { it.args.key() }, repeated.map { it.args.key() })
+        assertEquals(8, first.map { it.args.key() }.distinct().size)
+        val later = AdaptiveSearch(sized, minimumCandidates = 8).generation(2, emptyList())
+        assertEquals(8, later.size)
+        val explicit = sized.copy(expert = ResearchExpert(generationSize = 3))
+        assertEquals(3, AdaptiveSearch(explicit, minimumCandidates = 8).generation(1, emptyList()).size)
+    }
+
     private fun report() = ResearchReport("run", 0, plan)
 
     private fun runner(

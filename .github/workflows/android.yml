@@ -12,6 +12,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      NETEVOLVE_CI_CENTRAL_MIRROR: 'true'
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
@@ -26,6 +28,7 @@ jobs:
           distribution: temurin
           # setup-java resolves the Temurin release with its build metadata (including the LTS suffix).
           java-version: '21.0.9'
+          cache: gradle
       - name: Install Android toolchain
         run: |
           export ANDROID_USER_HOME="$RUNNER_TEMP/byedpi-lab-android"

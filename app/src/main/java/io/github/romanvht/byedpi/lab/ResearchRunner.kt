@@ -323,7 +323,8 @@ internal class ResearchRunner(
             }
             // Until Learning Progress is independently validated, saved recommendations cannot steer production.
             val search = AdaptiveSearch(if (currentMeasurementOrigin == null) plan else plan.copy(priorCommands = null),
-                checkpoint.algorithmVersion, trialAdaptiveMutation = trialAdaptiveMutation)
+                checkpoint.algorithmVersion, trialAdaptiveMutation = trialAdaptiveMutation,
+                minimumCandidates = plan.workerPolicy?.requested ?: screeningWorkers)
             val direct = Candidate(StrategyArguments.parse(""))
             val baseline = Candidate(StrategyArguments.parse(plan.baseline))
             if (runRouteControl) withoutRejectedLocalBatch { record(direct, screen, ResearchPhase.CONTROL, 0, plan.resources) }
