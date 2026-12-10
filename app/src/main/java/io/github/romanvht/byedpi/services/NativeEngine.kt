@@ -247,8 +247,13 @@ internal class NativeEngine(
         check(!closing && !exited.isCompleted) { failure ?: "Native engine stopped during startup" }
     }
 
-    suspend fun awaitExit() {
+    /** A normal termination signal for owners that classify worker failure themselves. */
+    suspend fun awaitExitSignal() {
         exited.await()
+    }
+
+    suspend fun awaitExit() {
+        awaitExitSignal()
         throw IllegalStateException(failure ?: "Native engine process exited")
     }
 
