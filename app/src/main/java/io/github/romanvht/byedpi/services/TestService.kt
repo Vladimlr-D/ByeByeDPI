@@ -581,7 +581,7 @@ class TestService : Service() {
                         val previous = progressByAttempt[attemptId]
                         val now = SystemClock.elapsedRealtime()
                         progressByAttempt[attemptId] = ResearchWorkerProgress(attemptId, workerSlot, phase, stage,
-                            observed, planned, if (previous?.stage == stage) previous.stageStartedMs else now)
+                            observed, planned, previous?.takeIf { it.stage == stage }?.stageStartedMs ?: now)
                         publishWorkerProgress(force)
                     }
                     val observedProbes = mutableListOf<ResearchProbe>()
