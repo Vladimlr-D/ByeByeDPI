@@ -132,15 +132,15 @@ tasks.preBuild {
 
 if (snapshotTests) {
     // Resolve the exact jars declared by Robolectric 4.15.1 DefaultSdkProvider through Gradle.
-    val robolectricSdkJars = configurations.create("netevolveRobolectricSdkJars") {
-        isCanBeConsumed = false
-        isCanBeResolved = true
-        isTransitive = false
-    }
-    dependencies.add(robolectricSdkJars.name, "org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
-    dependencies.add(robolectricSdkJars.name, "org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
+    // Separate configurations prevent Gradle version conflict resolution from dropping SDK 34.
+    val sdk34 = configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    ).apply { isTransitive = false }
+    val sdk35 = configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
+    ).apply { isTransitive = false }
     tasks.register<Copy>("prepareRobolectricSdk") {
-        from(robolectricSdkJars)
+        from(sdk34, sdk35)
         into(layout.buildDirectory.dir("robolectric-sdk"))
     }
     tasks.withType<Test>().configureEach {
