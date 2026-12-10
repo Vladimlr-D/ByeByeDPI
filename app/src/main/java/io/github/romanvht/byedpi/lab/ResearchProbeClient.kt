@@ -73,18 +73,27 @@ internal class ResearchProbeClient(
         resources: List<ResearchResource>,
         profile: ResearchProfile,
         sharedPermits: Semaphore? = null,
+        exactObjects: Map<ResearchResource, ExactHttpObjectContract> = emptyMap(),
         onProbe: suspend (ResearchProbe) -> Unit = {},
     ): List<ResearchProbe> =
         coroutineScope {
+            // Only a trusted, explicit study supplies exact contracts. A generic
+            // resource list cannot silently turn into a functional test.
+            require(exactObjects.isEmpty() || profile.repeats == 1 &&
+                exactObjects.keys == resources.toSet() &&
+                exactObjects.all { (resource, contract) -> resource == contract.resource })
             val permits = Semaphore(profile.parallelism)
             resources.mapIndexed { index, resource ->
                 async {
                     List(profile.repeats) { repeat ->
                         if (repeat > 0) delay(profile.delaySeconds * 1000L)
                         val deadlineMs = profile.timeoutSeconds * 1000
+                        suspend fun sample() = exactObjects[resource]?.let {
+                            measureExactObject(it, deadlineMs)
+                        } ?: probe(resource, deadlineMs)
                         permits.withPermit {
-                            if (sharedPermits == null) probe(resource, deadlineMs)
-                            else sharedPermits.withPermit { probe(resource, deadlineMs) }
+                            if (sharedPermits == null) sample()
+                            else sharedPermits.withPermit { sample() }
                         }.copy(
                             plannedOrdinal = index * profile.repeats + repeat + 1,
                             repeatOrdinal = repeat + 1,

@@ -124,6 +124,9 @@ class TestService : Service() {
         }
 
         internal fun startResearch(context: Context, report: ResearchReport): ResearchStartResult {
+            // No production qualified-object catalog has been registered. Never
+            // execute a controlled study restored from an arbitrary checkpoint.
+            if (report.objectStudy != null) return ResearchStartResult.START_FAILED
             val busy = isRunning || NativeWorkerPool.occupied
             // Resume old creation/improvement checkpoints with the owner-approved fixed pool;
             // previous samples keep their original measurement identities.

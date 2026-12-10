@@ -41,6 +41,13 @@ internal class ResearchRunner(
                     currentScreeningLimit: () -> Int = { screeningWorkers }): ResearchReport = coroutineScope {
         require(screeningWorkers in ResearchWorkerPolicy.levels)
         val plan = checkpoint.plan
+        val study = checkpoint.objectStudy
+        if (study != null) {
+            require(runRouteControl && currentMeasurementOrigin != null &&
+                checkpoint.measurements.isEmpty() && checkpoint.reservedProbes == 0 &&
+                checkpoint.reservedHttpBytes == 0L && checkpoint.elapsedMs == 0L &&
+                study.isValidFor(plan)) { "Unqualified or resumed exact-object study" }
+        }
         val modern = checkpoint.algorithmVersion >= ResearchReport.MULTIFACTOR_ALGORITHM
         val verifyImprovement = checkpoint.algorithmVersion >= ResearchReport.CONFIRMED_IMPROVEMENT_ALGORITHM
         val expert = plan.expert ?: ResearchExpert()
@@ -151,8 +158,9 @@ internal class ResearchRunner(
         }
 
         suspend fun record(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
-                           resources: List<ResearchResource>, allowRetry: Boolean = true, pair: ResearchPairMember? = null): ResearchMeasurement {
-            if (pair == null) reserveBatch(profile, resources)
+                           resources: List<ResearchResource>, allowRetry: Boolean = true, pair: ResearchPairMember? = null,
+                           studyMember: ExactObjectStudyMember? = null, preReserved: Boolean = false): ResearchMeasurement {
+            if (pair == null && !preReserved) reserveBatch(profile, resources)
             val measured = try {
                 measure(candidate, profile, phase, generation, resources)
             } catch (fault: ResearchBatchFault) {
@@ -168,7 +176,8 @@ internal class ResearchRunner(
                     throw repeated
                 }
             }
-            val result = commit(candidate, profile, phase, generation, resources, measured.copy(pair = pair))
+            val result = commit(candidate, profile, phase, generation, resources,
+                measured.copy(pair = pair, objectStudyMember = studyMember))
             if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
             return result
         }
@@ -357,6 +366,22 @@ internal class ResearchRunner(
         val target = plan.targetStability
 
         suspend fun searchUntilDone(): ResearchOutcome {
+            if (study != null) {
+                val profile = requireNotNull(plan.profile)
+                // Use the canonical reservation, isolated measurement and checkpoint
+                // path. Do not rank, stop on a V4 target or start adaptive Memory.
+                for ((index, block) in study.blocks().withIndex()) {
+                    val resources = listOf(block.contract.resource)
+                    reserveBatch(profile, resources, batches = 3)
+                    for (role in ExactObjectStudyRole.entries) {
+                        val command = if (role == ExactObjectStudyRole.CANDIDATE) study.candidate else study.reference
+                        record(Candidate(StrategyArguments.parse(command)), profile, ResearchPhase.CONTROL,
+                            index + 1, resources, allowRetry = false, preReserved = true,
+                            studyMember = ExactObjectStudyMember(block.contract.scenarioId, block.block, role))
+                    }
+                }
+                return ResearchOutcome.MANUAL_COMPLETE
+            }
             val manual = plan.manualCommands
             if (manual != null) {
                 val profile = requireNotNull(plan.profile)

@@ -178,6 +178,7 @@ internal data class ResearchMeasurement(
     val routeReceipt: ResearchRouteReceipt? = null,
     val pair: ResearchPairMember? = null,
     val observedAtMs: Long? = null,
+    val objectStudyMember: ExactObjectStudyMember? = null,
 ) {
     val successes: Int get() = probes.count { it.success }
     val total: Int get() = probes.size
@@ -221,6 +222,8 @@ internal data class ResearchReport(
     val memoryShadow: MemoryShadow? = null,
     val informationGainShadow: InformationGainAdvice? = null,
     val controlMode: ResearchControlMode? = null,
+    // Controlled exact-object studies are separate from production V4 reports.
+    val objectStudy: ExactObjectStudyDesign? = null,
 ) {
     fun assessment(measurement: ResearchMeasurement): ResearchAssessment {
         val expected = measurement.expectedResources ?: if (
@@ -234,6 +237,7 @@ internal data class ResearchReport(
     }
 
     fun ranking(measurement: ResearchMeasurement): Double {
+        if (objectStudy != null || measurement.objectStudyMember != null) return Double.NEGATIVE_INFINITY
         val result = assessment(measurement)
         if (result.validity != MeasurementValidity.VALID) return Double.NEGATIVE_INFINITY
         return if (algorithmVersion < MULTIFACTOR_ALGORITHM) measurement.score
@@ -296,6 +300,7 @@ internal data class ResearchReport(
     }
 
     val confirmed: List<ResearchMeasurement> get() {
+        if (objectStudy != null) return emptyList()
         val paired = if (plan.improve) measurements.filter { it.pair?.isValid() == true }
             .groupBy { checkNotNull(it.pair).design }.mapNotNull { (design, rows) ->
                 if (rows.size < design.plannedBlocks * 2) null else confirmedPairedCandidate(design, rows)
@@ -373,7 +378,7 @@ internal data class ResearchStatus(
     val liveElapsedMs: Long? = null,
 )
 
-internal val ResearchReport.canResume: Boolean get() = when (outcome) {
+internal val ResearchReport.canResume: Boolean get() = objectStudy == null && when (outcome) {
     ResearchOutcome.INFRASTRUCTURE -> lastTransportIssue?.stage?.let { it != ResearchPathStage.UNKNOWN } == true &&
         lastWorkerStopConfirmed == true
     null, ResearchOutcome.STOPPED, ResearchOutcome.PAUSED, ResearchOutcome.INTERRUPTED, ResearchOutcome.NETWORK_CHANGED -> true
