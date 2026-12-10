@@ -53,6 +53,30 @@ class HistoryUtils(context: Context) {
         }
     }
 
+    var autoSaveByOperator: Boolean
+        get() = preferences.getBoolean(AUTO_SAVE_OPERATOR, true)
+        set(value) { preferences.edit { putBoolean(AUTO_SAVE_OPERATOR, value) } }
+
+    /**
+     * Call on IO. Null means use the existing manual picker, not a failed save.
+     * The folder and strategy are persisted in the same preference transaction.
+     */
+    internal fun saveResearchStrategy(operator: String?, text: String): OperatorFolderSave? {
+        val result = synchronized(lock) {
+            if (!autoSaveByOperator || operator == null) return null
+            val saved = StrategyLibraryFormat.saveForOperator(snapshot(), operator, text, System.currentTimeMillis())
+            if (!saved.alreadySaved) {
+                check(preferences.edit()
+                    .putString(FOLDER_KEY, gson.toJson(saved.snapshot.folders))
+                    .putString(HISTORY_KEY, gson.toJson(saved.snapshot.strategies))
+                    .commit()) { "Strategy library write failed" }
+            }
+            saved
+        }
+        if (!result.alreadySaved) updateShortcuts()
+        return result
+    }
+
     fun editStrategy(id: String, name: String?, description: String?, text: String, tags: List<String>?) {
         val time = System.currentTimeMillis()
         updateCommand(id) { it.withArguments(text, time).copy(name = name, description = description, tags = tags, saved = true) }
@@ -225,6 +249,7 @@ class HistoryUtils(context: Context) {
         const val HISTORY_KEY = "byedpi_command_history"
         const val FOLDER_KEY = "netevolve_strategy_folders"
         const val SELECTED_ID = "netevolve_selected_strategy_id"
+        const val AUTO_SAVE_OPERATOR = "netevolve_library_auto_save_operator"
         const val MAX_HISTORY_SIZE = 40
         val gson = Gson()
         val lock = Any()

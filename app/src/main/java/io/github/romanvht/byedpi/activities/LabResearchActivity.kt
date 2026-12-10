@@ -809,7 +809,7 @@ class LabResearchActivity : BaseActivity() {
             pair { left, right ->
                 left.button(R.string.r2_copy) { copy(candidate.command) }
                 right.button(R.string.r2_save_strategy) {
-                    startActivity(StrategyLibraryActivity.saveIntent(this@LabResearchActivity, candidate.command))
+                    saveRankedStrategy(report, candidate.command)
                 }
             }
             button(R.string.r10_candidate_recheck) {
@@ -817,6 +817,34 @@ class LabResearchActivity : BaseActivity() {
                     .putExtra(TestActivity.EXTRA_COMMAND_DRAFT, candidate.command))
             }
         }, 6)
+    }
+
+    private val pendingStrategySaves = mutableSetOf<Pair<String, String>>()
+
+    private fun saveRankedStrategy(report: ResearchReport, command: String) {
+        val key = report.id to command
+        if (!pendingStrategySaves.add(key)) return
+        val operator = report.plan.operatorFolderName()
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    HistoryUtils(this@LabResearchActivity).saveResearchStrategy(operator, command)
+                }
+                if (result == null) {
+                    startActivity(StrategyLibraryActivity.saveIntent(this@LabResearchActivity, command))
+                } else {
+                    val message = if (result.alreadySaved) R.string.r10_folder_already_saved else R.string.r10_folder_saved
+                    Toast.makeText(this@LabResearchActivity, getString(message, result.folderName), Toast.LENGTH_SHORT).show()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                android.util.Log.w("LabResearch", "Strategy save failed", failure)
+                Toast.makeText(this@LabResearchActivity, R.string.r10_folder_save_failed, Toast.LENGTH_LONG).show()
+            } finally {
+                pendingStrategySaves.remove(key)
+            }
+        }
     }
 
     private fun progressMetric(label: Int, value: String): View = ui.panel(padding = 7).apply {

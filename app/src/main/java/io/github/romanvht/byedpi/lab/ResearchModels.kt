@@ -116,6 +116,14 @@ internal data class ResearchPlan(
         if (stopRules == null) targetPercent.toDouble() else stopRules.stabilityTenths?.div(10.0)
     val timeLimitSeconds: Int? get() = if (stopRules == null) durationSeconds else stopRules.timeSeconds
 
+    /** Frozen research identity, never the active connection at save time. */
+    fun operatorFolderName(): String? {
+        val profile = context?.networkProfileName?.trim()
+        if (!profile.isNullOrEmpty() && profile.length <= 64 && profile.none(Char::isISOControl)) return profile
+        val code = context?.carrierCode?.takeIf { it.matches(Regex("[0-9]{5,6}")) }
+        return code?.let { "PLMN $it" }
+    }
+
     // Execution policy, not a rewrite of the historical frozen plan.
     // The manual tester and benchmark policy remain independent.
     val executionWorkerPolicy: ResearchWorkerPolicy get() =
