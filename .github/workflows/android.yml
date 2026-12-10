@@ -27,10 +27,27 @@ jobs:
           java-version: '21.0.9' # Match the patch version independently of the LTS build suffix.
       - name: Install Android toolchain
         run: |
+          set -e
+          export ANDROID_HOME="$RUNNER_TEMP/netevolve-android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
           export ANDROID_USER_HOME="$RUNNER_TEMP/byedpi-lab-android"
-          mkdir -p "$ANDROID_USER_HOME"
-          echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
-          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          mkdir -p "$ANDROID_HOME/cmdline-tools" "$ANDROID_USER_HOME"
+          printf '%s\n' "ANDROID_HOME=$ANDROID_HOME" "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
+          tools_zip="$RUNNER_TEMP/android-commandline-tools.zip"
+          # Official Android Developers Linux command-line tools, verified before use.
+          curl --fail --location --retry 3 --silent --show-error \
+            https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip -o "$tools_zip"
+          printf '%s  %s\n' '4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583' "$tools_zip" | sha256sum --check
+          unzip -q "$tools_zip" -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --version
+          # yes may receive SIGPIPE when sdkmanager finishes; preserve sdkmanager's exit status.
+          set +o pipefail
+          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses > "$RUNNER_TEMP/android-sdk-licenses.log"
+          set -o pipefail
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
       - name: Build debug and unsigned release
         run: |
           java -version
