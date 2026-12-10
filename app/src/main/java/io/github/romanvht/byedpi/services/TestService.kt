@@ -65,6 +65,24 @@ internal fun researchStartBlocker(plan: ResearchPlan, busy: Boolean, network: Re
     else -> null
 }
 
+/**
+ * Standard research cannot contribute strictly attested knowledge. Do not open the
+ * optional database (or adopt an epoch) in this mode. A strict resumed run may
+ * bind only to its original epoch; an unbound nonempty journal cannot adopt one.
+ */
+internal suspend fun resolveResearchMemoryEpoch(
+    mode: ResearchControlMode,
+    checkpointEpoch: String?,
+    hasMeasurements: Boolean,
+    loadEpoch: suspend () -> String,
+): String? {
+    if (mode != ResearchControlMode.STRICT) return null
+    val activeEpoch = loadEpoch()
+    return activeEpoch.takeIf {
+        checkpointEpoch == it || (checkpointEpoch == null && !hasMeasurements)
+    }
+}
+
 class TestService : Service() {
 
     companion object {
@@ -456,7 +474,9 @@ class TestService : Service() {
                 },
                 recommendInShadow = { report, baseline, profile ->
                     try {
-                        memory.shadowForResearch(report, baseline, profile, System.currentTimeMillis())
+                        if (report.controlMode == ResearchControlMode.STANDARD)
+                            MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_CONFIRMED_ROUTE)
+                        else memory.shadowForResearch(report, baseline, profile, System.currentTimeMillis())
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
@@ -465,7 +485,9 @@ class TestService : Service() {
                     }
                 },
                 shadowContextCurrent = { report ->
-                    report.id == initial.id && report.memoryEpoch != null && report.memoryEpoch == memoryEpoch &&
+                    report.id == initial.id &&
+                        (report.controlMode == ResearchControlMode.STANDARD ||
+                            (report.memoryEpoch != null && report.memoryEpoch == memoryEpoch)) &&
                         researchNetwork(this@TestService)?.matches(report.plan) == true
                 },
                 recoverTransport = { fault ->
@@ -789,12 +811,7 @@ class TestService : Service() {
                 mutableResearch.value = research.value.copy(admittedWorkers = admission.count, workerAdmissionReason = admission.blocker ?: admission.notice)
                 if (!admission.allowed) throw NativeWorkerUnavailable(admission.blocker.orEmpty())
                 memoryEpoch = try {
-                    val activeEpoch = memory.epoch()
-                    when {
-                        initial.memoryEpoch == activeEpoch -> activeEpoch
-                        initial.memoryEpoch == null && initial.measurements.isEmpty() -> activeEpoch
-                        else -> null
-                    }
+                    resolveResearchMemoryEpoch(mode, initial.memoryEpoch, initial.measurements.isNotEmpty(), memory::epoch)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {

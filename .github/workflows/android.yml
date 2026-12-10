@@ -48,6 +48,21 @@ jobs:
           yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses > "$RUNNER_TEMP/android-sdk-licenses.log"
           set -o pipefail
           "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+      - name: Package official local signing and verification tools
+        if: github.event_name == 'push'
+        run: |
+          cd "$ANDROID_HOME/build-tools/35.0.0"
+          files=(apksigner lib/apksigner.jar aapt zipalign)
+          if [ -d lib64 ]; then files+=(lib64); fi
+          tar -czf "$RUNNER_TEMP/netevolve-signing-tools.tar.gz" "${files[@]}"
+          sha256sum "$RUNNER_TEMP/netevolve-signing-tools.tar.gz"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'push'
+        with:
+          name: NetEvolve-local-signing-tools
+          path: ${{ runner.temp }}/netevolve-signing-tools.tar.gz
+          if-no-files-found: error
+          retention-days: 7
       - name: Build debug and unsigned release
         run: |
           java -version
