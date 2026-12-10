@@ -367,6 +367,10 @@ class AndroidAuditFlowsTest {
                     .firstOrNull { it.text.toString() == activity.getString(resourceId) }
                 awaitUi { label(R.string.r10_preliminary_candidate) != null }
                 assertNull(label(R.string.r10_confirmed_candidate))
+                assertFalse(checkNotNull(label(R.string.r10_candidate_recheck)).isShown)
+                val rank = descendants(activity.window.decorView).filterIsInstance<TextView>().single { it.text == "#1" }
+                assertTrue((rank.parent as View).performClick())
+                assertTrue(checkNotNull(label(R.string.r10_candidate_recheck)).isShown)
                 assertTrue(checkNotNull(label(R.string.r10_candidate_recheck)).performClick())
                 val intent = shadowOf(activity).nextStartedActivity
                 assertEquals(TestActivity::class.java.name, intent.component?.className)
@@ -378,6 +382,55 @@ class AndroidAuditFlowsTest {
                 }
             }
         } finally {
+            flow.value = previous
+        }
+    }
+
+    @Test fun labOnlySavesExplicitlySelectedCandidateIntoItsAppFolder() {
+        val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
+        val previous = flow.value
+        val app = RuntimeEnvironment.getApplication()
+        val packageId = "fixture.video.app"
+        val catalog = HistoryUtils(app)
+        val resource = ResearchResource("https://fixture.invalid/", "core")
+        val screened = listOf("-s2", "-s3").map { command ->
+            ResearchMeasurement(command, null, 1, ResearchPhase.SCREENING, ResearchProfile.quick,
+                listOf(ResearchProbe(resource.url, resource.category, 9L, true)), "fixture", 0)
+        }
+        val initial = report(System.currentTimeMillis(), false, ResearchOutcome.STOPPED)
+        val saved = initial.copy(plan = initial.plan.copy(resources = listOf(resource),
+            context = io.github.romanvht.byedpi.lab.ResearchContext(packageId, null, null, null, emptyList())),
+            measurements = screened)
+        try {
+            runBlocking { ResearchStore(app).write(saved) }
+            flow.value = ResearchStatus(report = saved)
+            Robolectric.buildActivity(LabResearchActivity::class.java).setup().use { screen ->
+                val activity = screen.get()
+                fun labels(text: String) = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                    .filter { it.text.toString() == text }.toList()
+                awaitUi { labels("#1").size == 1 }
+                assertTrue(catalog.readFolders().none { it.targetPackage == packageId })
+                assertTrue(labels(activity.getString(R.string.r10_lab_save_library)).none { it.isShown })
+                assertTrue((labels("#1").single().parent as View).performClick())
+                val save = labels(activity.getString(R.string.r10_lab_save_library)).single { it.isShown }
+                assertTrue(save.performClick())
+                awaitUi { catalog.readFolders().any { it.targetPackage == packageId } }
+                val folder = catalog.readFolders().single { it.targetPackage == packageId }
+                awaitUi { labels(activity.getString(R.string.r10_lab_already_saved)).any { it.isShown } }
+                assertEquals(listOf("-s2"), catalog.getHistory().filter { it.folderId == folder.id }.map { it.text })
+                // The second row was neither opened nor saved; a repeated save is idempotent.
+                val already = labels(activity.getString(R.string.r10_lab_already_saved)).first { it.isShown && it.isClickable }
+                assertTrue(already.performClick())
+                awaitUi { catalog.getHistory().count { it.folderId == folder.id } == 1 }
+                assertTrue(catalog.configureResearchRouting(folder.id, packageId, false))
+                assertFalse(catalog.readFolders().single { it.id == folder.id }.routeResearchSaves ?: true)
+                assertFalse(TestService.isRunning)
+            }
+        } finally {
+            catalog.readFolders().filter { it.targetPackage == packageId }.forEach { folder ->
+                catalog.getHistory().filter { it.folderId == folder.id }.forEach { it.id?.let(catalog::removeCommand) }
+                catalog.deleteFolder(folder.id)
+            }
             flow.value = previous
         }
     }
