@@ -59,40 +59,49 @@ import java.util.UUID
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidAuditFlowsTest {
-    @Test fun laboratoryHidesWorkerConfigurationButKeepsFixedEight() {
-        Robolectric.buildActivity(LabResearchActivity::class.java).setup().use { controller ->
-            val activity = controller.get()
-            val labels = descendants(activity.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }.toList()
-            assertFalse(labels.any { it.startsWith(activity.getString(R.string.r10_workers_fixed_pool)) })
-            assertEquals(8, io.github.romanvht.byedpi.lab.ResearchWorkerPolicy.laboratory.requested)
-            assertFalse(TestService.isRunning)
+    @Test fun laboratoryHidesWorkerConfigurationButKeepsFixedEightInBothModes() {
+        val context = RuntimeEnvironment.getApplication()
+        for (improve in listOf(false, true)) {
+            val intent = Intent(context, LabResearchActivity::class.java).putExtra("improve", improve)
+            Robolectric.buildActivity(LabResearchActivity::class.java, intent).setup().use { controller ->
+                val activity = controller.get()
+                val labels = descendants(activity.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                assertFalse(labels.any { it.startsWith(activity.getString(R.string.r10_workers_fixed_pool)) })
+                assertEquals(8, io.github.romanvht.byedpi.lab.ResearchWorkerPolicy.laboratory.requested)
+                assertFalse(TestService.isRunning)
+                assertTrue(labels.contains(activity.getString(if (improve) R.string.r3_start_improve else R.string.r3_start_create)))
+            }
         }
     }
 
-    @Test fun laboratoryTelemetryDoesNotRebuildTheScreenOrShowWorkerTable() {
+    @Test fun laboratoryTelemetryDoesNotRebuildTheScreenOrShowWorkerTableInBothModes() {
+        val context = RuntimeEnvironment.getApplication()
         val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
         val previous = flow.value
-        val active = report(System.currentTimeMillis(), false, null)
         try {
-            flow.value = ResearchStatus(active, running = true, activeWorkers = 8, admittedWorkers = 8)
-            Robolectric.buildActivity(LabResearchActivity::class.java).setup().use { controller ->
-                val activity = controller.get()
-                fun pause() = descendants(activity.window.decorView).filterIsInstance<TextView>()
-                    .firstOrNull { it.text.toString() == activity.getString(R.string.r4_pause) }
-                awaitUi { pause() != null }
-                // Let any initial library load finish before measuring telemetry-only updates.
-                awaitUi {
-                    ReflectionHelpers.getField<Any?>(activity, "librarySnapshot") != null &&
-                        ReflectionHelpers.getField<Any?>(activity, "presentedLibrary") != null
+            for (improve in listOf(false, true)) {
+                val active = report(System.currentTimeMillis(), improve, null)
+                flow.value = ResearchStatus(active, running = true, activeWorkers = 8, admittedWorkers = 8)
+                val intent = Intent(context, LabResearchActivity::class.java).putExtra("improve", improve)
+                Robolectric.buildActivity(LabResearchActivity::class.java, intent).setup().use { controller ->
+                    val activity = controller.get()
+                    fun pause() = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                        .firstOrNull { it.text.toString() == activity.getString(R.string.r4_pause) }
+                    awaitUi { pause() != null }
+                    awaitUi {
+                        ReflectionHelpers.getField<Any?>(activity, "librarySnapshot") != null &&
+                            ReflectionHelpers.getField<Any?>(activity, "presentedLibrary") != null
+                    }
+                    val button = checkNotNull(pause())
+                    flow.value = flow.value.copy(activeWorkers = 1, liveElapsedMs = 22_000L)
+                    val expected = android.text.format.DateUtils.formatElapsedTime(22)
+                    awaitUi { descendants(activity.window.decorView).filterIsInstance<TextView>().any {
+                        it.text.toString().contains(expected) } }
+                    assertSame(button, pause())
+                    assertNull(activity.window.decorView.findViewWithTag<View>("research_worker_table"))
+                    assertFalse(descendants(activity.window.decorView).filterIsInstance<TextView>().any {
+                        it.text.toString() == activity.getString(R.string.r4_workers) })
                 }
-                val button = checkNotNull(pause())
-                flow.value = flow.value.copy(activeWorkers = 1, liveElapsedMs = 22_000L)
-                awaitUi { descendants(activity.window.decorView).filterIsInstance<TextView>().any {
-                    it.text.toString().contains("00:22") } }
-                assertSame(button, pause())
-                assertNull(activity.window.decorView.findViewWithTag<View>("research_worker_table"))
-                assertFalse(descendants(activity.window.decorView).filterIsInstance<TextView>().any {
-                    it.text.toString() == activity.getString(R.string.r4_workers) })
             }
         } finally { flow.value = previous }
     }
