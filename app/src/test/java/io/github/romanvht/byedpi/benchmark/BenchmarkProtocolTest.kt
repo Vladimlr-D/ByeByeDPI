@@ -281,11 +281,11 @@ class BenchmarkProtocolTest {
         val control = BenchmarkControl().apply { pause() }
         val started = CompletableDeferred<Unit>()
         val paused = CompletableDeferred<Unit>()
-        val library = BenchmarkTestLibrary(::asset) {
+        val library = BenchmarkTestLibrary(::asset, verifyMemory = {
             started.complete(Unit)
             delay(100_000)
             error("Cancelled action must never publish an observation")
-        }
+        })
         val task = async {
             runner(library).run(BenchmarkScenarioCodec.decode(benchmarkJson.toJson(input).byteInputStream()),
                 build, disk, control) {
@@ -340,10 +340,10 @@ class BenchmarkProtocolTest {
     @Test fun expiredWatchdogAttemptNeverProducesAReportAssertion() = runBlocking {
         val step = BenchmarkStep("hung", BenchmarkCapability.MEMORY.id, 1, JsonObject(), 1, emptyList())
         val scenario = fixture().scenario.copy(steps = listOf(step, fixture().scenario.steps.last()))
-        val library = BenchmarkTestLibrary(::asset) {
+        val library = BenchmarkTestLibrary(::asset, verifyMemory = {
             delay(10_000)
             error("A timed-out check cannot complete")
-        }
+        })
         val result = runner(library).run(BenchmarkScenarioCodec.decode(benchmarkJson.toJson(scenario).byteInputStream()),
             build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
         assertEquals(listOf(Verdict.ABORTED, Verdict.PASS), result.results.map { it.status })

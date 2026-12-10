@@ -20,8 +20,9 @@ internal class BenchmarkTestLibrary(
     private val verifyManualWorkers: suspend (Int) -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
     private val verifyPairedMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
     private val verifyResearchModes: suspend (ResearchLoopbackMode) -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
-    private val verifyMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
     private val verifyExactObjectLoopback: suspend () -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
+    // Preserve the established trailing-lambda Memory callback contract.
+    private val verifyMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
 ) {
     suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox): Observation =
         when (capability) {
