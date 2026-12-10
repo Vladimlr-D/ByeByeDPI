@@ -83,3 +83,6 @@ Field evidence for 1846 preserved in R9_PROGRESS (5909ec9). Current working bran
 
 
 1849 CI 48603430346 compile-test failure fixed (named diagnostic argument). Added adaptive durable wave reservation (both create/improve), streamed atomic JSON and presentation summary cache; no schema/score/proof change, no bypass of budget. Verify new CI, actual 1849 APK/signing before issue. Last delivered 1848. Host/physical performance measurement pending; no claim of actual acceleration. Next resource-specific HTTP 400/404 attribution, finale throughput and memory learning gate.
+
+
+1850: restore visible Resume research button in both lab modes after Stop/recoverable interruption, no Pause. Preserve same durable Run ID and plan, existing network/evidence gates. Last distributed 1849 (CI 48604918594, 230 tests). Verify 1850 CI; universal scoring and resource-contract correction still pending, do not claim implemented. Owner parity rule applies.

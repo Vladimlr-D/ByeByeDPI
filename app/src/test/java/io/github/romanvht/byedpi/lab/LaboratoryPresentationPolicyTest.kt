@@ -58,4 +58,23 @@ class LaboratoryPresentationPolicyTest {
         assertNotSame(first, cache.summary(report))
     }
 
+
+    @Test fun resumeAppearsForBothStoppedWorkflowsButNeverForUnsafeOrCompletedReports() {
+        for (improve in listOf(false, true)) {
+            val report = ResearchReport("run", 0L, plan(improve, ResearchWorkerPolicy.laboratory),
+                outcome = ResearchOutcome.STOPPED, lastWorkerStopConfirmed = true)
+            val state = ResearchStatus(report)
+            assertTrue(state.canResumeLaboratory(improve))
+            assertFalse(state.canResumeLaboratory(!improve))
+            assertFalse(state.copy(running = true).canResumeLaboratory(improve))
+            assertFalse(state.copy(stopping = true).canResumeLaboratory(improve))
+            assertFalse(state.copy(resetting = true).canResumeLaboratory(improve))
+            assertFalse(state.copy(stopConfirmed = false).canResumeLaboratory(improve))
+            assertFalse(state.copy(report = report.copy(lastWorkerStopConfirmed = false)).canResumeLaboratory(improve))
+            assertFalse(state.copy(report = report.copy(outcome = ResearchOutcome.TARGET)).canResumeLaboratory(improve))
+            assertFalse(state.copy(report = report.copy(plan = plan(improve, null, listOf("fixture")))).canResumeLaboratory(improve))
+            assertTrue(state.copy(report = report.copy(outcome = ResearchOutcome.INTERRUPTED)).canResumeLaboratory(improve))
+        }
+    }
+
 }

@@ -45,7 +45,8 @@
     <string name="r2_research_summary">Strategies %1$d · probes %2$d · %3$d/%4$d s · target %5$d%%</string>
     <string name="r2_resource_lists">Resource lists</string>
     <string name="r2_resources_count">Lists %1$d · resources %2$d</string>
-    <string name="r2_resume">Resume</string>
+    <string name="r2_resume">Resume research</string>
+    <string name="r2_resume_unavailable">No current recoverable research checkpoint is available.</string>
     <string name="r2_resume_network">Reconnect to the original network to resume</string>
     <string name="r10_research_start_busy">Wait for the active test to finish and release its workers.</string>
     <string name="r10_research_start_workers">Check the selected worker count.</string>

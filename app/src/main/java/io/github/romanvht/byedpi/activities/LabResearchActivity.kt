@@ -691,7 +691,14 @@ class LabResearchActivity : BaseActivity() {
                     .isEnabled = !value.stopping && !value.resetting && TestService.research.value.report?.id == report.id
             }
         } else {
-            status.button(R.string.r5_research_reset) { confirmReset(report) }.isEnabled = !value.resetting
+            if (value.canResumeLaboratory(improve)) {
+                status.pair { left, right ->
+                    left.button(R.string.r2_resume) { resumeResearch(report) }.isEnabled = !preparing
+                    right.button(R.string.r5_research_reset) { confirmReset(report) }.isEnabled = !preparing
+                }
+            } else {
+                status.button(R.string.r5_research_reset) { confirmReset(report) }.isEnabled = !value.resetting
+            }
             val fault = report.lastTransportIssue?.takeIf { report.outcome == ResearchOutcome.INFRASTRUCTURE }
             if (fault != null) {
                 val stage = resources.getStringArray(R.array.r7_research_stages)[fault.stage.ordinal]
@@ -875,7 +882,45 @@ class LabResearchActivity : BaseActivity() {
         ResearchPhase.MANUAL -> R.string.r3_manual_title
     })
 
+    private fun resumeResearch(report: ResearchReport) {
+        if (preparing || TestService.isRunning ||
+            lastRenderedStatus?.takeIf { it.report?.id == report.id }?.canResumeLaboratory(improve) != true) return
+        val before = TestService.research.value
+        preparing = true
+        // Refresh controls immediately; the guard also prevents concurrent start/reset taps.
+        lastRenderedStatus?.let { current ->
+            lastRenderedStatus = null
+            renderStatus(current)
+        }
+        lifecycleScope.launch {
+            try {
+                val saved = readHistory(currentOnly = true)?.firstOrNull()?.afterProcessRestart()
+                // Resume the current durable checkpoint, not a stale UI object or an older archive.
+                if (TestService.research.value !== before || TestService.isRunning) {
+                    Toast.makeText(this@LabResearchActivity, R.string.r10_research_start_busy, Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                if (saved?.id != report.id || !ResearchStatus(saved).canResumeLaboratory(improve)) {
+                    Toast.makeText(this@LabResearchActivity, R.string.r2_resume_unavailable, Toast.LENGTH_LONG).show()
+                    refreshCurrentCheckpoint()
+                    return@launch
+                }
+                TestService.startResearch(this@LabResearchActivity, saved).message?.let {
+                    Toast.makeText(this@LabResearchActivity, it, Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                preparing = false
+                renderDependencies()
+                lastRenderedStatus?.let { current ->
+                    lastRenderedStatus = null
+                    renderStatus(current)
+                }
+            }
+        }
+    }
+
     private fun confirmReset(report: ResearchReport) {
+        if (preparing) return
         AlertDialog.Builder(this).setTitle(R.string.r5_research_reset)
             .setMessage(R.string.r5_research_reset_confirm)
             .setNegativeButton(android.R.string.cancel, null)
@@ -1224,7 +1269,8 @@ class LabResearchActivity : BaseActivity() {
         MaterialButton(this@LabResearchActivity).apply {
             setText(resource)
             isAllCaps = false
-            ui.styleR3Button(this, primary = resource == R.string.r3_start_create || resource == R.string.r3_start_improve)
+            ui.styleR3Button(this, primary = resource == R.string.r3_start_create ||
+                resource == R.string.r3_start_improve || resource == R.string.r2_resume)
             setOnClickListener { click() }
             ui.add(this@button, this, gap)
         }

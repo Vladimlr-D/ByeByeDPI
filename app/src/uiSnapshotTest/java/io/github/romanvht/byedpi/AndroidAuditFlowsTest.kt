@@ -345,7 +345,7 @@ class AndroidAuditFlowsTest {
                     assertNull(actions.findItem(R.id.lab_research_reset))
                     val labels = descendants(view.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }.toList()
                     assertTrue(view.getString(R.string.r5_research_reset) in labels)
-                    assertFalse(view.getString(R.string.r2_resume) in labels)
+                    assertEquals(!unknownStage, view.getString(R.string.r2_resume) in labels)
                     assertFalse(view.getString(R.string.r4_pause) in labels)
                     assertEquals(1, descendants(view.window.decorView).filterIsInstance<TextView>().count {
                         it.text.toString() == view.getString(R.string.r7_diagnostic_details)
@@ -437,6 +437,39 @@ class AndroidAuditFlowsTest {
         assertTrue(File(marker.parentFile, "${checkpoint.id}.json").isFile)
     }
 
+    @Test fun stoppedLaboratoryShowsResumeAndResetInBothWorkflows() {
+        val app = RuntimeEnvironment.getApplication()
+        val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
+        val previous = flow.value
+        try {
+            for (improve in listOf(false, true)) {
+                val checkpoint = report(System.currentTimeMillis(), improve, ResearchOutcome.STOPPED)
+                    .copy(lastWorkerStopConfirmed = true)
+                runBlocking { assertTrue(ResearchStore(app).write(checkpoint)) }
+                flow.value = ResearchStatus(checkpoint)
+                val intent = Intent(app, LabResearchActivity::class.java).putExtra("improve", improve)
+                Robolectric.buildActivity(LabResearchActivity::class.java, intent).setup().use { controller ->
+                    val screen = controller.get()
+                    fun label(id: Int) = descendants(screen.window.decorView).filterIsInstance<TextView>()
+                        .firstOrNull { it.text.toString() == screen.getString(id) }
+                    awaitUi { label(R.string.r2_resume)?.isEnabled == true }
+                    assertNotNull(label(R.string.r5_research_reset))
+                    assertNull(label(R.string.r4_pause))
+                    flow.value = ResearchStatus(checkpoint, running = true)
+                    awaitUi { label(R.string.test_stop) != null }
+                    assertNull(label(R.string.r2_resume))
+                    flow.value = ResearchStatus(checkpoint, stopConfirmed = false)
+                    awaitUi { label(R.string.test_stop) == null }
+                    assertNull(label(R.string.r2_resume))
+                    flow.value = ResearchStatus(checkpoint)
+                    awaitUi { label(R.string.r2_resume)?.isEnabled == true }
+                }
+            }
+        } finally {
+            flow.value = previous
+        }
+    }
+
     @Test fun creationEntryWithUnavailableCheckpointPreservesDraftAndAllowsRetry() {
         val app = RuntimeEnvironment.getApplication()
         val checkpoint = report(System.currentTimeMillis(), improve = false, null)
@@ -463,7 +496,7 @@ class AndroidAuditFlowsTest {
                 marker.writeText("""{"through":1,"discarded":null}""")
                 assertTrue(checkNotNull(label(R.string.r8_retry)).performClick())
                 awaitUi { label(R.string.r5_research_reset) != null }
-                assertNull(label(R.string.r2_resume))
+                assertNotNull(label(R.string.r2_resume))
                 assertNull(label(R.string.r4_pause))
                 assertTrue(checkNotNull(label(R.string.r3_start_create)).isEnabled)
                 assertFalse(TestService.isRunning)

@@ -389,6 +389,12 @@ internal val ResearchReport.canResume: Boolean get() = when (outcome) {
     else -> false
 }
 
+/** A stopped laboratory may resume only its own recoverable, safely stopped report. */
+internal fun ResearchStatus.canResumeLaboratory(improve: Boolean): Boolean =
+    !running && !stopping && !resetting && !pausing && stopConfirmed &&
+        report?.let { !it.isManual && it.plan.improve == improve && it.canResume &&
+            it.lastWorkerStopConfirmed != false } == true
+
 internal fun ResearchReport.isExpired(now: Long, retentionDays: Int): Boolean =
     retentionDays > 0 && !canResume && now - (updatedAt ?: createdAt) >= retentionDays * 86_400_000L
 

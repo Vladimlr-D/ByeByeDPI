@@ -45,7 +45,8 @@
     <string name="r2_research_summary">Стратегии %1$d · пробы %2$d · %3$d/%4$d с · цель %5$d%%</string>
     <string name="r2_resource_lists">Списки ресурсов</string>
     <string name="r2_resources_count">Списки %1$d · ресурсов %2$d</string>
-    <string name="r2_resume">Продолжить</string>
+    <string name="r2_resume">Продолжить исследование</string>
+    <string name="r2_resume_unavailable">Нет доступной актуальной точки для продолжения исследования.</string>
     <string name="r2_resume_network">Для продолжения восстановите исходную сеть</string>
     <string name="r10_research_start_busy">Дождитесь завершения активной проверки и освобождения исполнителей.</string>
     <string name="r10_research_start_workers">Проверьте выбранное количество исполнителей.</string>
