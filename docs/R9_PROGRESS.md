@@ -262,3 +262,7 @@ A05/A06/A07: прежний screenGeneration синхронно ожидал rec
 ### R10 · единый scheduler 1–8
 
 A06/A05 · инициативная оптимизация: удалена отдельная последовательная ветвь SCREENING; общий scheduler для N=1…8 проверяет runtime admission перед назначением, сохраняет единые reservations/recovery/checkpoint. Два JVM regression (нулевой лимит при N=1 и изменение лимита для N=1…8) добавлены в 6515df9, CI нового кода ещё не подтверждён. CI ea29fcb / 48523429057 completed success. Физические доказательства остаются открыты; COMPLETE/PASS не присваиваются.
+
+### R10 · обработка выхода исполнителя
+
+A07 · инициативное исправление 1845: NativeEngine.awaitExit() бросал исключение до вызова select.onAwait; добавлен отдельный awaitExitSignal для рабочего ResearchRunner, общий measureUntilWorkerExit отменяет незавершённую серию и её watcher структурированно, передаёт WORKER_EXITED_DURING_MEASUREMENT существующему bounded retry после cleanup, без изменения legacy/VPN. Три JVM-сценария (выход/успех/cancel) добавлены в 95c7ebd. CI b155eed / 48525707412 success, единый scheduler 1–8 подтверждён хостом. Новый CI 48527188782: validate success, сборка/регрессия ещё выполняются. Физический отказ worker и ресурсный успех не подтверждены. APK 1845 не доставлена: CI debug не гарантирует совпадения distributed signer, требуется --delivery. MASTER_01: 0/24 COMPLETE, 0/24 PASS, 24 PARTIAL.
