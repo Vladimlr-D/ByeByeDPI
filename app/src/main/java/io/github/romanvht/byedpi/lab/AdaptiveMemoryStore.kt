@@ -98,6 +98,8 @@ internal class AdaptiveMemoryStore private constructor(
         val scope = report.knowledgeScope(control, profile)
             ?: return MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_CONFIRMED_ROUTE)
         return useDatabase { db ->
+            if (report.memoryEpoch != null && source(db) != report.memoryEpoch)
+                return@useDatabase MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_MATCHED_EVIDENCE)
             val selected = db.rawQuery("""SELECT candidate_key, min(verdict), count(DISTINCT run_id)
                 FROM paired_knowledge
                 WHERE scope=? AND run_id<>? AND captured_at BETWEEN ? AND ?
@@ -150,7 +152,7 @@ internal class AdaptiveMemoryStore private constructor(
     private suspend fun insertObservation(row: ResearchMeasurement, report: ResearchReport, sequence: Int, epoch: String,
                                           proof: ResearchRouteReceipt? = null) = useDatabase { db ->
         if (source(db) != epoch) return@useDatabase MemoryWriteResult.STALE_EPOCH
-        val record = strategyKnowledge(row, report, epoch, sequence, System.currentTimeMillis())
+        val record = strategyKnowledge(row, report, epoch, sequence, row.observedAtMs ?: report.createdAt)
             ?: return@useDatabase MemoryWriteResult.SERIES_INELIGIBLE
         val values = values(record, imported = false).apply {
             proof?.let {

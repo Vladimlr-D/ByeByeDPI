@@ -405,8 +405,7 @@ class TestService : Service() {
     private fun startResearch() {
         val initial = research.value.report ?: return
         val store = ResearchStore(this)
-        val memory = AdaptiveMemoryStore(this)
-        var recorded = initial.measurements.size
+        val memory by lazy { AdaptiveMemoryStore(applicationContext) }
         val policy = initial.plan.workerPolicy ?: ResearchWorkerPolicy(false, 1)
         testJob = scope.launch(start = CoroutineStart.LAZY) {
             var admission = WorkerAdmission(0, "WORKER_ADMISSION_PENDING")
@@ -426,7 +425,11 @@ class TestService : Service() {
             val sharedProbeBudget = Semaphore(initial.plan.profile?.parallelism?.coerceIn(1, 16) ?: ResearchProfile.quick.parallelism)
             val diagnostics = DiagnosticRuntime.get(this@TestService)
             var diagnosticId: String? = null
-            var memoryEpoch: String? = null
+            var memoryEpoch: String? = initial.memoryEpoch
+            var epochRead: Deferred<Result<String>>? = null
+            var epochUnavailableLogged = false
+            var projection: MemoryProjectionSession? = null
+            var projectionBusyLogged = false
             var discarded = false
             val diagnosticContext = UUID.randomUUID().toString()
             val measurementOrigin = ResearchMeasurementOrigin(BuildConfig.VERSION_CODE,
@@ -442,6 +445,37 @@ class TestService : Service() {
                         .onFailure { Log.w(TAG, "Research diagnostic checkpoint unavailable", it) }
                 }
             }
+            suspend fun bindMemoryEpoch(checkpoint: ResearchReport): ResearchReport {
+                if (configured.controlMode != ResearchControlMode.STRICT) return checkpoint
+                if (memoryEpoch == null && initial.measurements.isEmpty() && checkpoint.measurements.isEmpty()) {
+                    val read = epochRead
+                    if (read?.isCompleted == true) {
+                        memoryEpoch = read.await().getOrNull()
+                        epochRead = null
+                    }
+                }
+                if (memoryEpoch == null && checkpoint.measurements.isNotEmpty() && !epochUnavailableLogged) {
+                    epochUnavailableLogged = true
+                    epochRead = null
+                    Log.w(TAG, "MEMORY_EPOCH_UNBOUND_JOURNAL_ONLY")
+                }
+                return checkpoint.copy(memoryEpoch = memoryEpoch)
+            }
+            fun offerProjection(checkpoint: ResearchReport) {
+                val epoch = checkpoint.memoryEpoch ?: return
+                if (checkpoint.controlMode != ResearchControlMode.STRICT || checkpoint.measurements.isEmpty()) return
+                if (projection == null) {
+                    projection = MemoryProjectionSession.start(ResearchMemoryLanes.projection, checkpoint.id, epoch,
+                        record = { row, report, index -> memory.record(row, report, index, epoch) },
+                        compare = { report, design -> memory.recordComparison(report, design, epoch) },
+                        onUnavailable = { reason -> Log.w(TAG, reason) })
+                    if (projection == null && !projectionBusyLogged) {
+                        projectionBusyLogged = true
+                        Log.w(TAG, "MEMORY_PROJECTION_BUSY_JOURNAL_RETAINED")
+                    }
+                }
+                projection?.offer(checkpoint)
+            }
             val stopWatcher = launch {
                 research.first { it.stopping }
                 owner.cancel()
@@ -455,7 +489,14 @@ class TestService : Service() {
                     if (configured.controlMode == ResearchControlMode.STRICT) 2 else ResearchControlEndpoint.MAX_PROBES_PER_BATCH
                 },
                 recommendInShadow = { report, baseline, profile ->
-                    memory.shadow(report, baseline, profile, System.currentTimeMillis())
+                    val epoch = memoryEpoch
+                    if (configured.controlMode != ResearchControlMode.STRICT) {
+                        MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_CONFIRMED_ROUTE)
+                    } else if (epoch == null) null else {
+                        ResearchMemoryLanes.read.tryStart {
+                            memory.shadow(report.copy(memoryEpoch = epoch), baseline, profile, System.currentTimeMillis())
+                        }?.await()?.getOrThrow()
+                    }
                 },
                 onShadowUnavailable = { reason -> Log.w(TAG, reason) },
                 recoverTransport = { fault ->
@@ -471,27 +512,10 @@ class TestService : Service() {
                     if (researchNetwork(this@TestService)?.matches(initial.plan) != true) throw NetworkChanged()
                 },
                 save = { checkpoint ->
-                    if (!store.write(checkpoint)) throw CheckpointDiscarded()
-                    mutableResearch.value = research.value.copy(report = checkpoint, manualProgress = null)
-                    val epoch = memoryEpoch
-                    while (epoch != null && recorded < checkpoint.measurements.size) {
-                        val index = recorded++
-                        val measurement = checkpoint.measurements[index]
-                        if (measurement.workerTask?.runId != checkpoint.id) continue
-                        try {
-                            val pair = measurement.pair
-                            if (pair == null) memory.record(measurement, checkpoint, index, epoch)
-                            else if (pair.baseline != pair.design.baselineFirst(pair.block) &&
-                                (pair.block == pair.design.plannedBlocks || pair.block == pair.design.rejectionLook)) {
-                                memory.recordComparison(checkpoint, pair.design, epoch)
-                            }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            Log.w(TAG, "Adaptive memory write failed", error)
-                            Toast.makeText(this@TestService, R.string.r5_memory_failed, Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                    val bound = bindMemoryEpoch(checkpoint)
+                    if (!store.write(bound)) throw CheckpointDiscarded()
+                    mutableResearch.value = research.value.copy(report = bound, manualProgress = null)
+                    offerProjection(bound)
                     if (!destroyed) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
                         .notify(NOTIFICATION_ID, notification())
                 },
@@ -778,32 +802,14 @@ class TestService : Service() {
                 admission = policy.admission(productionWorkerLimits(this@TestService, certified ?: 0))
                 mutableResearch.value = research.value.copy(admittedWorkers = admission.count, workerAdmissionReason = admission.blocker ?: admission.notice)
                 if (!admission.allowed) throw NativeWorkerUnavailable(admission.blocker.orEmpty())
-                memoryEpoch = try {
-                    val activeEpoch = memory.epoch()
-                    when {
-                        initial.memoryEpoch == activeEpoch -> activeEpoch
-                        initial.memoryEpoch == null && initial.measurements.isEmpty() -> activeEpoch
-                        else -> null
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    Log.w(TAG, "Adaptive memory unavailable at startup", error)
-                    null
+                // Standard measurements are never eligible for Memory. Do not even open its database.
+                // Strict runs can bind a fresh epoch only before accepting their first measurement.
+                if (mode == ResearchControlMode.STRICT && initial.memoryEpoch == null && initial.measurements.isEmpty()) {
+                    epochRead = ResearchMemoryLanes.read.tryStart { memory.epoch() }
                 }
-                val checkpoint = configured.copy(outcome = null, issue = null, memoryEpoch = initial.memoryEpoch ?: memoryEpoch)
+                val checkpoint = bindMemoryEpoch(configured.copy(outcome = null, issue = null))
                 if (!store.write(checkpoint)) throw CheckpointDiscarded()
-                memoryEpoch?.let { epoch ->
-                    for (design in checkpoint.measurements.mapNotNull { it.pair?.design }.distinct()) {
-                        try {
-                            memory.recordComparison(checkpoint, design, epoch)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            Log.w(TAG, "Adaptive memory checkpoint recovery failed", error)
-                        }
-                    }
-                }
+                offerProjection(checkpoint)
                 outcome = NativeWorkerPool.use(this@TestService, admission.count, onState = { ready, busy ->
                     mutableResearch.value = research.value.copy(readyWorkers = ready, busyWorkers = busy, activeWorkers = ready)
                 }) {
@@ -852,6 +858,7 @@ class TestService : Service() {
                     stoppedCleanly = stoppedCleanly && NativeWorkerPool.cleanupConfirmed
                     val checkpoint = runner.current ?: configured
                     val report = checkpoint.copy(outcome = outcome,
+                        memoryEpoch = memoryEpoch ?: checkpoint.memoryEpoch,
                         manualPending = checkpoint.manualPending.takeIf { initial.isManual },
                         elapsedMs = initial.elapsedMs + SystemClock.elapsedRealtime() - startedAt,
                         issue = issue, lastTransportIssue = latestIssue ?: checkpoint.lastTransportIssue,
@@ -862,6 +869,8 @@ class TestService : Service() {
                         Log.e(TAG, "Checkpoint save failed", error)
                         false
                     }
+                    if (persisted) offerProjection(report)
+                    projection?.finish()
                     recordDiagnostic(DiagnosticKind.CHECKPOINT, DiagnosticCategory.ENGINE,
                         DiagnosticDetails(decision = outcome.name, checkpointSaved = persisted, workerStopped = stoppedCleanly,
                             completed = report.probesUsed))

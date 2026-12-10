@@ -21,7 +21,7 @@ android {
         minSdk = 21
         //noinspection OldTargetApi
         targetSdk = 34
-        versionCode = 1843
+        versionCode = 1844
         versionName = "1.8.2-netevolve-r10"
 
         val sourceCommit = providers.gradleProperty("netevolveSourceCommit").orNull
@@ -131,6 +131,18 @@ tasks.preBuild {
 }
 
 if (snapshotTests) {
+    // Resolve the exact jars declared by Robolectric 4.15.1 DefaultSdkProvider through Gradle.
+    val robolectricSdkJars = configurations.create("netevolveRobolectricSdkJars") {
+        isCanBeConsumed = false
+        isCanBeResolved = true
+        isTransitive = false
+    }
+    dependencies.add(robolectricSdkJars.name, "org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    dependencies.add(robolectricSdkJars.name, "org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
+    tasks.register<Copy>("prepareRobolectricSdk") {
+        from(robolectricSdkJars)
+        into(layout.buildDirectory.dir("robolectric-sdk"))
+    }
     tasks.withType<Test>().configureEach {
         systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
         systemProperty("netevolve.snapshot.dir", layout.buildDirectory.dir("round2-snapshots").get().asFile.path)
