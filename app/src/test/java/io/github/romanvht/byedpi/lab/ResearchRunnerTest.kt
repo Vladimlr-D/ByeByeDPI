@@ -689,6 +689,42 @@ class ResearchRunnerTest {
         assertEquals(ResearchOutcome.BUDGET, result.outcome)
     }
 
+    @Test fun singleWorkerHonorsRuntimeAdmissionBeforeScreening() = runBlocking {
+        var screened = 0
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.SCREENING) screened++
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, false) } },
+                "fixture", 100)
+        }, save = {})
+        val result = runner.run(report(), screeningWorkers = 1, currentScreeningLimit = { 0 })
+        assertEquals(ResearchOutcome.PAUSED, result.outcome)
+        assertEquals(0, screened)
+        assertEquals(1, result.reservedProbes)
+        assertTrue(result.measurements.all { it.phase == ResearchPhase.CONTROL })
+    }
+
+    @Test fun runtimeAdmissionIsRecheckedBeforeEveryNewScreeningAttempt() = runBlocking {
+        for (workers in 1..8) {
+            var limit = 1
+            var screened = 0
+            val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+                if (phase == ResearchPhase.SCREENING) {
+                    screened++
+                    limit = 0
+                }
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                    resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, false) } },
+                    "fixture", 100)
+            }, save = {})
+            val result = runner.run(report(), screeningWorkers = workers, currentScreeningLimit = { limit })
+            assertEquals(ResearchOutcome.PAUSED, result.outcome)
+            assertEquals(1, screened)
+            assertEquals(1, result.measurements.count { it.phase == ResearchPhase.SCREENING })
+            assertEquals(2, result.reservedProbes)
+        }
+    }
+
     private fun report() = ResearchReport("run", 0, plan)
 
     private fun runner(
