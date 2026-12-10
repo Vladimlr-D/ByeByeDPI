@@ -50,3 +50,6 @@ CI на 687e897 (48571468498/48571485069) успешно завершил Gradle
 
 
 CI 48588390038 again blocked by Maven Central HTTP 429. Next commit changes only CI repository endpoint to documented Google-hosted Central mirror and enables Gradle cache. Check new run; if external access still fails, record exact blocker and stop repeated runs. Continue from 1846, no APK issued yet. Preserve full test and signing gates.
+
+
+1846 issued from 79cb30c (CI 48589463993, 206/206 host tests), signed permanent key matching 1845; hashes and verification in R9_PROGRESS. Next versionCode >=1847. Huawei check: both modes, fixed8 actual admission, initial useful result latency, Leader Focus and collapse/expand, folder auto-save known profile and duplicate, disabled option and unknown network fallback. No destructive migration without verified backup. Independent next technical work: strict Memory startup/replay/write, preflight lifecycle and throughput, preserving hard safety/evidence. Current acceptance statuses unchanged pending physical proof.
