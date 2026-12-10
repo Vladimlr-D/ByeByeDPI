@@ -1,6 +1,7 @@
 {
   "packageName": "io.github.romanvht.byedpi.lab",
-  "previousDistributedVersionCode": 1843,
-  "expectedVersionCode": 1844,
-  "distributedSignerSha256": "09d5e2bbbd0b4b70686ba03d0b4fede03c5c79cd4313c7e7b848e20e4fbc82d4"
+  "previousDistributedVersionCode": 1844,
+  "expectedVersionCode": 1845,
+  "distributedSignerSha256": "09d5e2bbbd0b4b70686ba03d0b4fede03c5c79cd4313c7e7b848e20e4fbc82d4",
+  "pendingMigrationSignerSha256": "871bacfa9c2573f398d073d4863f7b2c1f9cce7416ff2c2aedb16b4ebd889b8a"
 }
