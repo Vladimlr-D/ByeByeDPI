@@ -161,6 +161,8 @@ class ResearchRunnerTest {
         val localFailures = listOf(
             ResearchTransportIssue(ResearchPathStage.SOCKS_CONNECT, "SOCKS_BATCH", 2, 1, 2, true, isolatedConnectTimeout = true),
             ResearchTransportIssue(ResearchPathStage.WORKER_START, "WORKER_EXITED_DURING_MEASUREMENT", 1, 1, 2, true),
+            ResearchTransportIssue(ResearchPathStage.DESTINATION_HTTP, "LOCAL_CONTROL_FAILED", 1, 1, 1,
+                retryable = true, isolatedLocalControl = true),
             ResearchTransportIssue(ResearchPathStage.DESTINATION_TLS, "STANDARD_CONTROL_BEFORE_WORKER_ANDROID_TLS", 0, 0, 2,
                 retryable = true, isolatedStandardControl = true),
         )
@@ -590,6 +592,66 @@ class ResearchRunnerTest {
         assertEquals(8, later.size)
         val explicit = sized.copy(expert = ResearchExpert(generationSize = 3))
         assertEquals(3, AdaptiveSearch(explicit, minimumCandidates = 8).generation(1, emptyList()).size)
+    }
+
+    @Test fun localControlFailureOfOneOfEightWorkersIsBoundedAndOtherTasksContinue() = runBlocking {
+        for (retrySucceeds in listOf(true, false)) {
+            val attempts = mutableMapOf<String, Int>()
+            var affected: String? = null
+            var recoveries = 0
+            val initial = report().copy(plan = plan.copy(workerPolicy = ResearchWorkerPolicy(true, 8),
+                maxProbes = 40))
+            val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+                if (phase == ResearchPhase.SCREENING && generation == 2) {
+                    if (affected == null) affected = candidate.args.original
+                    if (candidate.args.original == affected) {
+                        val count = (attempts[checkNotNull(affected)] ?: 0) + 1
+                        attempts[checkNotNull(affected)] = count
+                        if (count == 1 || !retrySucceeds) throw ResearchBatchFault(
+                            ResearchTransportIssue(ResearchPathStage.DESTINATION_HTTP, "LOCAL_CONTROL_FAILED",
+                                1, 1, 1, retryable = true, isolatedLocalControl = true))
+                    }
+                }
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                    resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, false) } },
+                    "fixture", 100)
+            }, save = {}, recoverTransport = { recoveries++ })
+            val result = withTimeout(3_000) { runner.run(initial, screeningWorkers = 8) }
+            assertEquals(ResearchOutcome.BUDGET, result.outcome)
+            assertNotNull(affected)
+            assertEquals(2, attempts.getValue(checkNotNull(affected)))
+            assertEquals(1, recoveries)
+            assertEquals(if (retrySucceeds) 8 else 7,
+                result.measurements.count { it.phase == ResearchPhase.SCREENING && it.generation == 2 })
+            assertTrue(result.measurements.any { it.phase == ResearchPhase.SCREENING && it.generation > 2 })
+            assertEquals(if (retrySucceeds) 1 else 0, result.measurements.count {
+                it.phase == ResearchPhase.SCREENING && it.generation == 2 && it.command == affected
+            })
+        }
+    }
+
+    @Test fun persistentLocalControlFailuresStopAfterTwoEmptyGenerations() = runBlocking {
+        val generations = mutableSetOf<Int>()
+        var attempts = 0
+        var recoveries = 0
+        val initial = report().copy(plan = plan.copy(workerPolicy = ResearchWorkerPolicy(true, 8),
+            stopRules = ResearchStopRules(null, null)))
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.SCREENING) {
+                generations.add(generation)
+                attempts++
+                throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.DESTINATION_HTTP,
+                    "LOCAL_CONTROL_FAILED", 1, 1, 1, true, isolatedLocalControl = true))
+            }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.map { ResearchProbe(it.url, it.category, 3, false) }, "fixture", 100)
+        }, save = {}, recoverTransport = { recoveries++ })
+        val error = withTimeout(3_000) { runCatching { runner.run(initial, screeningWorkers = 8) }.exceptionOrNull() }
+        assertTrue(error is ResearchBatchFault)
+        assertEquals(setOf(1, 2), generations)
+        assertEquals(32, attempts)
+        assertEquals(16, recoveries)
+        assertTrue(checkNotNull(runner.current).measurements.none { it.phase == ResearchPhase.SCREENING })
     }
 
     private fun report() = ResearchReport("run", 0, plan)

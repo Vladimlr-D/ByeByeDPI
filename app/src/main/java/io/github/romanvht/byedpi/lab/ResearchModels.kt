@@ -17,11 +17,12 @@ internal data class ResearchTransportIssue(
     val replyCodes: Map<Int, Int> = emptyMap(),
     val isolatedConnectTimeout: Boolean = false,
     val isolatedStandardControl: Boolean = false,
+    val isolatedLocalControl: Boolean = false,
 ) {
     val technicalMessage get() =
         if (reason == "SOCKS_BATCH") "Isolated worker SOCKS protocol failures: $invalid/$completed probes" else reason
     val workerExited get() = stage == ResearchPathStage.WORKER_START && reason == "WORKER_EXITED_DURING_MEASUREMENT"
-    val localBatchFailure get() = retryable && (isolatedConnectTimeout || isolatedStandardControl || workerExited)
+    val localBatchFailure get() = retryable && (isolatedConnectTimeout || isolatedStandardControl || isolatedLocalControl || workerExited)
 }
 internal class ResearchBatchFault(val issue: ResearchTransportIssue) : IllegalStateException(issue.technicalMessage)
 

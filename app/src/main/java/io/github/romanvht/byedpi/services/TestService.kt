@@ -502,7 +502,7 @@ class TestService : Service() {
                 recoverTransport = { fault ->
                     if (!stoppedCleanly) throw ResearchBatchFault(fault.copy(stage = ResearchPathStage.CLEANUP,
                         reason = "WORKER_STOP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false,
-                        isolatedStandardControl = false))
+                        isolatedStandardControl = false, isolatedLocalControl = false))
                     mutableResearch.value = research.value.copy(recovering = true)
                     localControlAt = null
                     recordDiagnostic(DiagnosticKind.RECOVERY, DiagnosticCategory.ENGINE,
@@ -575,14 +575,31 @@ class TestService : Service() {
                             if (preflight) {
                                 terminalStage = ResearchPathStage.LISTENER_TCP
                                 val local = localSocksProbe(port)
-                                if (!local.matched || !local.probe.success) {
-                                    throw ResearchBatchFault(ResearchTransportIssue(local.probe.pathStage ?: terminalStage,
-                                        "LOCAL_CONTROL_FAILED", 1, 1, 1, retryable = false))
+                                val localProbe = local.probe
+                                val passed = local.matched && localProbe.success
+                                val localStage = localProbe.pathStage ?: terminalStage
+                                // Record the failed probe itself, not just the subsequent generic terminal event.
+                                // Do not export the random path, URL, request bytes or endpoint address.
+                                val localReason = localProbe.transportDetail ?: localProbe.failure?.name ?: "LOCAL_PROBE_UNKNOWN"
+                                recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(pid = pid,
+                                    stage = localStage.name, planned = 1, completed = 1, valid = if (passed) 1 else 0,
+                                    invalid = if (passed) 0 else 1, successful = if (passed) 1 else 0,
+                                    decision = if (passed) "LOCAL_SOCKS_CONFIRMED" else "LOCAL_SOCKS_REJECTED",
+                                    reason = if (local.matched) localReason else "LOCAL_ENDPOINT_NOT_MATCHED_$localReason",
+                                    stageCounts = mapOf(localStage.name to 1),
+                                    replyCodes = localProbe.socksReplyCode?.let { mapOf(it to 1) },
+                                    httpCodes = localProbe.statusCode?.let { mapOf(it to 1) },
+                                    probes = listOf(DiagnosticProbe("$attemptId-local", localStage.name,
+                                        localProbe.socksReplyCode, localProbe.elapsedMs, localProbe.statusCode,
+                                        if (local.matched) "ENDPOINT_MATCHED" else "ENDPOINT_NOT_MATCHED",
+                                        deadlineMs = localProbe.deadlineMs, transportDetail = localReason))))
+                                if (!passed) {
+                                    // Only this candidate/worker attempt has failed. No target samples are
+                                    // admitted. The scheduler retries once after verified native cleanup.
+                                    throw ResearchBatchFault(ResearchTransportIssue(localStage,
+                                        "LOCAL_CONTROL_FAILED", 1, 1, 1, retryable = true, isolatedLocalControl = true))
                                 }
                                 localControlAt = SystemClock.elapsedRealtime()
-                                recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(pid = pid,
-                                    planned = 1, completed = 1, valid = 1, successful = 1, decision = "LOCAL_SOCKS_CONFIRMED",
-                                    reason = local.probe.transportDetail))
                             }
                             terminalStage = ResearchPathStage.CONTEXT
                             val mode = checkNotNull(configured.controlMode)
@@ -720,14 +737,14 @@ class TestService : Service() {
                     } catch (fault: ResearchBatchFault) {
                         cleanupFailed = fault.suppressed.any { it is NativeWorkerUnavailable && it.code == "WORKER_CLEANUP_UNVERIFIED" }
                         if (cleanupFailed) stoppedCleanly = false
-                        val contextLost = fault.issue.workerExited && researchNetwork(this@TestService)?.matches(plan) != true
+                        val contextLost = fault.issue.localBatchFailure && researchNetwork(this@TestService)?.matches(plan) != true
                         val stats = when {
                             cleanupFailed -> fault.issue.copy(stage = ResearchPathStage.CLEANUP,
                                 reason = "WORKER_CLEANUP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false,
-                                isolatedStandardControl = false)
+                                isolatedStandardControl = false, isolatedLocalControl = false)
                             contextLost -> fault.issue.copy(stage = ResearchPathStage.CONTEXT,
                                 reason = "NETWORK_CHANGED", retryable = false, isolatedConnectTimeout = false,
-                                isolatedStandardControl = false)
+                                isolatedStandardControl = false, isolatedLocalControl = false)
                             else -> fault.issue
                         }
                         if (stats.retryable && !retry) pendingRetries.add(task)
