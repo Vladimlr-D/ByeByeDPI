@@ -654,6 +654,41 @@ class ResearchRunnerTest {
         assertTrue(checkNotNull(runner.current).measurements.none { it.phase == ResearchPhase.SCREENING })
     }
 
+    @Test fun peerCheckpointIsCommittedWhileAnotherWorkerIsRecovering() = runBlocking {
+        val recoveryEntered = CompletableDeferred<Unit>()
+        val peerCommitted = CompletableDeferred<Unit>()
+        var first: String? = null
+        var failed = false
+        var recoveries = 0
+        val initial = report().copy(plan = plan.copy(maxProbes = 20))
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.SCREENING && generation == 1) {
+                if (first == null) first = candidate.args.original
+                if (candidate.args.original == first && !failed) {
+                    failed = true
+                    throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.DESTINATION_HTTP,
+                        "LOCAL_CONTROL_FAILED", 1, 1, 1, true, isolatedLocalControl = true))
+                }
+                if (candidate.args.original != first) recoveryEntered.await()
+            }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.map { ResearchProbe(it.url, it.category, 3, false) }, "fixture", 100)
+        }, save = { checkpoint ->
+            if (checkpoint.measurements.any { it.phase == ResearchPhase.SCREENING && it.command != first }) {
+                peerCommitted.complete(Unit)
+            }
+        }, recoverTransport = {
+            recoveries++
+            recoveryEntered.complete(Unit)
+            peerCommitted.await()
+        })
+        val result = withTimeout(3_000) { runner.run(initial, screeningWorkers = 2) }
+        assertEquals(1, recoveries)
+        assertTrue(peerCommitted.isCompleted)
+        assertEquals(1, result.measurements.count { it.phase == ResearchPhase.SCREENING && it.generation == 1 && it.command == first })
+        assertEquals(ResearchOutcome.BUDGET, result.outcome)
+    }
+
     private fun report() = ResearchReport("run", 0, plan)
 
     private fun runner(

@@ -30,6 +30,11 @@ internal class ResearchRunner(
 
     private class Finished(val reason: ResearchOutcome) : RuntimeException()
     private data class ScreeningAttempt(val candidate: Candidate, val isRetry: Boolean = false)
+    private sealed interface ScreeningCompletion {
+        val attempt: ScreeningAttempt
+        data class Measured(override val attempt: ScreeningAttempt, val result: Result<ResearchMeasurement>) : ScreeningCompletion
+        data class Recovered(override val attempt: ScreeningAttempt, val result: Result<Unit>) : ScreeningCompletion
+    }
 
     suspend fun run(checkpoint: ResearchReport, screeningWorkers: Int = 1,
                     currentScreeningLimit: () -> Int = { screeningWorkers }): ResearchReport = coroutineScope {
@@ -201,13 +206,20 @@ internal class ResearchRunner(
             }
             coroutineScope {
                 val running = linkedMapOf<ScreeningAttempt, Deferred<Result<ResearchMeasurement>>>()
+                val recovering = linkedMapOf<ScreeningAttempt, Deferred<Result<Unit>>>()
                 var stop: Finished? = null
                 var failure: Throwable? = null
-                while (pending.isNotEmpty() || running.isNotEmpty()) {
+                while (pending.isNotEmpty() || running.isNotEmpty() || recovering.isNotEmpty()) {
+                    if (pauseRequested() && stop == null) stop = Finished(ResearchOutcome.PAUSED)
+                    if (stop != null || failure != null) {
+                        // A retry is optional after a stop; do not wait for its backoff to enqueue work.
+                        recovering.values.forEach { it.cancel() }
+                        recovering.clear()
+                    }
                     if (pending.isNotEmpty() && stop == null && failure == null) {
                         val permitted = currentScreeningLimit().coerceAtMost(screeningWorkers)
                         if (permitted < 1) stop = Finished(ResearchOutcome.PAUSED)
-                        while (stop == null && pending.isNotEmpty() && running.size < permitted) {
+                        while (stop == null && pending.isNotEmpty() && running.size + recovering.size < permitted) {
                             val attempt = pending.removeFirst()
                             try {
                                 reserveBatch(screen, resources)
@@ -226,11 +238,29 @@ internal class ResearchRunner(
                             }
                         }
                     }
-                    if (running.isEmpty()) break
-                    // Each available slot can claim the next task. The scheduler alone writes checkpoints.
-                    val (attempt, response) = select<Pair<ScreeningAttempt, Result<ResearchMeasurement>>> {
-                        running.forEach { (attempt, deferred) -> deferred.onAwait { attempt to it } }
+                    if (running.isEmpty() && recovering.isEmpty()) break
+                    // Recoveries reserve only their own logical slot. Peer completions remain selectable.
+                    // The scheduler alone owns checkpoints, budgets and enqueueing a retry.
+                    val completion = select<ScreeningCompletion> {
+                        running.forEach { (attempt, deferred) ->
+                            deferred.onAwait { ScreeningCompletion.Measured(attempt, it) }
+                        }
+                        recovering.forEach { (attempt, deferred) ->
+                            deferred.onAwait { ScreeningCompletion.Recovered(attempt, it) }
+                        }
                     }
+                    if (completion is ScreeningCompletion.Recovered) {
+                        recovering.remove(completion.attempt)
+                        val error = completion.result.exceptionOrNull()
+                        if (error != null) {
+                            if (failure == null) failure = error
+                        } else if (failure == null && stop == null) {
+                            pending.addFirst(completion.attempt.copy(isRetry = true))
+                        }
+                        continue
+                    }
+                    val measured = completion as ScreeningCompletion.Measured
+                    val (attempt, response) = measured
                     running.remove(attempt)
                     val sample = response.getOrNull()
                     if (sample != null) {
@@ -247,13 +277,15 @@ internal class ResearchRunner(
                     when {
                         !attempt.isRetry && error.issue.retryable && recover != null -> {
                             if (failure == null && stop == null) {
-                                try {
-                                    recover(error.issue)
-                                    pending.addFirst(attempt.copy(isRetry = true))
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (recoveryFailure: Exception) {
-                                    failure = recoveryFailure
+                                recovering[attempt] = async {
+                                    try {
+                                        recover(error.issue)
+                                        Result.success(Unit)
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (recoveryFailure: Exception) {
+                                        Result.failure(recoveryFailure)
+                                    }
                                 }
                             }
                         }

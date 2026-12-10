@@ -412,6 +412,7 @@ class TestService : Service() {
             val owner = coroutineContext.job
             val startedAt = SystemClock.elapsedRealtime()
             var stoppedCleanly = true
+            var recoveringWorkers = 0
             var latestIssue = initial.lastTransportIssue
             var localControlAt: Long? = null
             lateinit var lease: NativeWorkerPool.Lease
@@ -503,13 +504,22 @@ class TestService : Service() {
                     if (!stoppedCleanly) throw ResearchBatchFault(fault.copy(stage = ResearchPathStage.CLEANUP,
                         reason = "WORKER_STOP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false,
                         isolatedStandardControl = false, isolatedLocalControl = false))
+                    recoveringWorkers++
                     mutableResearch.value = research.value.copy(recovering = true)
                     localControlAt = null
-                    recordDiagnostic(DiagnosticKind.RECOVERY, DiagnosticCategory.ENGINE,
-                        DiagnosticDetails(stage = fault.stage.name, decision = "FRESH_WORKER_AFTER_BACKOFF",
-                            reason = fault.reason, completed = fault.completed, invalid = fault.invalid, planned = fault.planned))
-                    delay(600)
-                    if (researchNetwork(this@TestService)?.matches(initial.plan) != true) throw NetworkChanged()
+                    try {
+                        recordDiagnostic(DiagnosticKind.RECOVERY, DiagnosticCategory.ENGINE,
+                            DiagnosticDetails(stage = fault.stage.name, decision = "FRESH_WORKER_AFTER_BACKOFF",
+                                reason = fault.reason, completed = fault.completed, invalid = fault.invalid, planned = fault.planned))
+                        delay(600)
+                        if (!stoppedCleanly) throw ResearchBatchFault(fault.copy(stage = ResearchPathStage.CLEANUP,
+                            reason = "WORKER_STOP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false,
+                            isolatedStandardControl = false, isolatedLocalControl = false))
+                        if (researchNetwork(this@TestService)?.matches(initial.plan) != true) throw NetworkChanged()
+                    } finally {
+                        recoveringWorkers--
+                        mutableResearch.value = research.value.copy(recovering = recoveringWorkers > 0)
+                    }
                 },
                 save = { checkpoint ->
                     val bound = bindMemoryEpoch(checkpoint)
@@ -787,7 +797,7 @@ class TestService : Service() {
                         recordDiagnostic(DiagnosticKind.CLEANUP, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                             stage = ResearchPathStage.CLEANUP.name, workerStopped = !cleanupFailed))
                         mutableResearch.value = research.value.copy(workerPid = activeWorkers.values.firstOrNull(),
-                            recovering = false, preflighting = false)
+                            recovering = recoveringWorkers > 0, preflighting = false)
                     }
                 },
             )
