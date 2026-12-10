@@ -61,4 +61,22 @@
         <item quantity="many">%d стратегий</item>
         <item quantity="other">%d стратегии</item>
     </plurals>
+    <string name="r10_folder_routing_off">%1$s · распределение выключено</string>
+    <string name="r10_folder_routing_on">%1$s · распределение включено</string>
+    <string name="r10_folder_link_app">Привязать приложение</string>
+    <string name="r10_folder_enable_routing">Включить распределение из лаборатории</string>
+    <string name="r10_folder_disable_routing">Отключить распределение из лаборатории</string>
+    <string name="r10_folder_routing_error">Не удалось изменить привязку. Возможно, приложение уже связано с другой папкой.</string>
+    <string name="r10_lab_confirmed_stability">Подтверждённая стабильность</string>
+    <string name="r10_lab_screening_stability">Предварительная стабильность (скрининг)</string>
+    <string name="r10_lab_confirmed_value">Подтверждено: %1$s</string>
+    <string name="r10_lab_screening_value">Скрининг: %1$s · ресурсы %2$d/%3$d</string>
+    <string name="r10_lab_baseline_value">Исходная: %1$s</string>
+    <string name="r10_lab_column_stability">Стаб.</string>
+    <string name="r10_lab_column_resources">Ресурсы</string>
+    <string name="r10_lab_latency_ms">%1$d мс</string>
+    <string name="r10_lab_already_saved">В библиотеке</string>
+    <string name="r10_lab_save_library">Сохранить в библиотеку</string>
+    <string name="r10_lab_saved">Стратегия сохранена в библиотеку</string>
+    <string name="r10_lab_save_failed">Не удалось сохранить стратегию</string>
 </resources>

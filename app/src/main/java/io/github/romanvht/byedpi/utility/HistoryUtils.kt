@@ -53,6 +53,34 @@ class HistoryUtils(context: Context) {
         }
     }
 
+    internal fun saveResearchCandidate(text: String, targetPackage: String?, appName: String?,
+                                       automatic: Boolean = true, destination: String? = null): ResearchLibrarySave {
+        val result = synchronized(lock) {
+            val mutation = StrategyLibraryFormat.saveResearchCandidate(snapshot(), text, targetPackage, appName,
+                automatic, destination, System.currentTimeMillis())
+            if (mutation.result == ResearchLibrarySave.SAVED) {
+                check(preferences.edit()
+                    .putString(FOLDER_KEY, gson.toJson(mutation.snapshot.folders))
+                    .putString(HISTORY_KEY, gson.toJson(mutation.snapshot.strategies)).commit()) {
+                    "STRATEGY_LIBRARY_WRITE_FAILED"
+                }
+            }
+            mutation.result
+        }
+        if (result == ResearchLibrarySave.SAVED) updateShortcuts()
+        return result
+    }
+
+    internal fun configureResearchRouting(id: String, targetPackage: String?, enabled: Boolean): Boolean = synchronized(lock) {
+        val folders = readFolders().toMutableList()
+        val index = folders.indexOfFirst { it.id == id }
+        if (index < 0 || targetPackage != null && (!StrategyLibraryFormat.validTargetPackage(targetPackage) ||
+                folders.any { it.id != id && it.targetPackage == targetPackage })) return@synchronized false
+        folders[index] = folders[index].copy(targetPackage = targetPackage,
+            routeResearchSaves = enabled && targetPackage != null, modifiedAtMillis = System.currentTimeMillis())
+        preferences.edit().putString(FOLDER_KEY, gson.toJson(folders)).commit()
+    }
+
     fun editStrategy(id: String, name: String?, description: String?, text: String, tags: List<String>?) {
         val time = System.currentTimeMillis()
         updateCommand(id) { it.withArguments(text, time).copy(name = name, description = description, tags = tags, saved = true) }

@@ -59,4 +59,22 @@
         <item quantity="one">%d strategy</item>
         <item quantity="other">%d strategies</item>
     </plurals>
+    <string name="r10_folder_routing_off">%1$s · routing off</string>
+    <string name="r10_folder_routing_on">%1$s · routing on</string>
+    <string name="r10_folder_link_app">Link application</string>
+    <string name="r10_folder_enable_routing">Enable lab save routing</string>
+    <string name="r10_folder_disable_routing">Disable lab save routing</string>
+    <string name="r10_folder_routing_error">Could not change link. The app may already be linked to another folder.</string>
+    <string name="r10_lab_confirmed_stability">Confirmed stability</string>
+    <string name="r10_lab_screening_stability">Preliminary stability (screening)</string>
+    <string name="r10_lab_confirmed_value">Confirmed: %1$s</string>
+    <string name="r10_lab_screening_value">Screening: %1$s · resources %2$d/%3$d</string>
+    <string name="r10_lab_baseline_value">Baseline: %1$s</string>
+    <string name="r10_lab_column_stability">Stability</string>
+    <string name="r10_lab_column_resources">Resources</string>
+    <string name="r10_lab_latency_ms">%1$d ms</string>
+    <string name="r10_lab_already_saved">In library</string>
+    <string name="r10_lab_save_library">Save to library</string>
+    <string name="r10_lab_saved">Strategy saved to library</string>
+    <string name="r10_lab_save_failed">Could not save strategy</string>
 </resources>

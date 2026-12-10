@@ -26,4 +26,7 @@ data class StrategyFolder(
     val description: String? = null,
     val pinned: Boolean = false,
     val modifiedAtMillis: Long? = null,
+    val targetPackage: String? = null,
+    // Missing in legacy backups; a linked folder defaults to routing enabled.
+    val routeResearchSaves: Boolean? = null,
 )

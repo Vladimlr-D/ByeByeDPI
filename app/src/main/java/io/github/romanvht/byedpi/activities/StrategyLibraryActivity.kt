@@ -34,6 +34,7 @@ import io.github.romanvht.byedpi.data.Command
 import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.StrategyFolder
 import io.github.romanvht.byedpi.services.ServiceManager
+import io.github.romanvht.byedpi.ui.ApplicationPicker
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.services.appStatus
 import io.github.romanvht.byedpi.utility.ClipboardUtils
@@ -270,6 +271,12 @@ class StrategyLibraryActivity : BaseActivity() {
         val flags = buildList {
             add(resources.getQuantityString(R.plurals.r2_library_strategy_count, count, count))
             if (folder.pinned) add(getString(R.string.r2_library_pinned))
+            folder.targetPackage?.let { packageId ->
+                val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageId, 0)).toString() }
+                    .getOrDefault(packageId)
+                add(getString(if (folder.routeResearchSaves == false) R.string.r10_folder_routing_off
+                    else R.string.r10_folder_routing_on, app))
+            }
             if (details) folder.modifiedAtMillis?.let { add(getString(R.string.r2_library_updated_on, formatDate(it))) }
         }
         titles.addView(label(flags.joinToString(" · "), 12, R.color.lab_muted))
@@ -341,6 +348,15 @@ class StrategyLibraryActivity : BaseActivity() {
                 render()
             }
             entry(R.string.r2_library_edit_folder) { editFolder(folder) }
+            entry(R.string.r10_folder_link_app) { linkResearchApplication(folder) }
+            if (folder.targetPackage != null) {
+                entry(if (folder.routeResearchSaves == false) R.string.r10_folder_enable_routing
+                    else R.string.r10_folder_disable_routing) {
+                    if (!catalog.configureResearchRouting(folder.id, folder.targetPackage, folder.routeResearchSaves == false))
+                        toast(R.string.r10_folder_routing_error)
+                    render()
+                }
+            }
             entry(R.string.r2_library_move_up) { catalog.reorderFolder(folder.id, -1); render() }
             entry(R.string.r2_library_move_down) { catalog.reorderFolder(folder.id, 1); render() }
             entry(R.string.r2_library_delete_folder) {
@@ -482,6 +498,21 @@ class StrategyLibraryActivity : BaseActivity() {
         AlertDialog.Builder(this).setTitle(title).setItems(names.toTypedArray()) { _, index ->
             onChoice(folders.getOrNull(index - 1)?.id)
         }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun linkResearchApplication(folder: StrategyFolder) {
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.r10_folder_link_app)
+            .setNegativeButton(android.R.string.cancel, null).create()
+        val picker = ApplicationPicker(this, lifecycleScope, setOfNotNull(folder.targetPackage), multiple = false) { chosen ->
+            val packageId = chosen.singleOrNull()
+            if (catalog.configureResearchRouting(folder.id, packageId,
+                    packageId != null && (packageId != folder.targetPackage || folder.routeResearchSaves != false))) {
+                dialog.dismiss()
+                render()
+            } else toast(R.string.r10_folder_routing_error)
+        }
+        dialog.setView(picker.view(dp((resources.configuration.screenHeightDp - 292).coerceIn(56, 440))))
+        dialog.show()
     }
 
     private fun editFolder(current: StrategyFolder?) {
