@@ -100,4 +100,5 @@
     <string name="r10_http_availability">HTTP availability</string>
     <string name="r10_monitor_http_history">HTTP responses: availability %1$s · repeatability %2$s · probe P50 %3$s ms. Not an app functionality score.</string>
     <string name="r10_benchmark_functional_v5">V5: functional scoring (controlled fixture)</string>
+    <string name="r10_http_probe_time">HTTP probe time</string>
 </resources>

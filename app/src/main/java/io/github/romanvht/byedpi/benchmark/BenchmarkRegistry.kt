@@ -190,7 +190,9 @@ internal object BenchmarkRegistry {
             ) }.map { it.copy(id = "cycle-$cycle-${it.id}", dependsOn = emptyList()) } }
         }
         val original = smoke.scenario.copy(
-            scenarioId = "r6-builtin-$profile-v1", name = profile, profile = profile,
+            scenarioId = "r6-builtin-$profile-v1",
+            revision = if (profile in setOf("standard", "full", "regression")) 2 else smoke.scenario.revision,
+            name = profile, profile = profile,
             budgets = BenchmarkBudgets(if (profile == "load") 3600 else 240,
                 steps.sumOf { find(it.action)?.probeLimit ?: 0 }, steps.sumOf { find(it.action)?.trafficLimit ?: 0 },
                 16 * 1024 * 1024),

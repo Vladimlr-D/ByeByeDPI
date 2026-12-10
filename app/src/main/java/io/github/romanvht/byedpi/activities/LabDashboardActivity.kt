@@ -359,7 +359,7 @@ class LabDashboardActivity : BaseActivity() {
         responseColumn = response
         ui.clickable(response, analytics)
         ui.equal(rings, response, 4)
-        latencyColumn = metric(R.string.r2_latency, R.color.r2_secondary) { latencyMetric = it }
+        latencyColumn = metric(R.string.r10_http_probe_time, R.color.r2_secondary) { latencyMetric = it }
         val latencyView = checkNotNull(latencyColumn)
         ui.clickable(latencyView, analytics)
         ui.equal(rings, latencyView, 4)
@@ -662,7 +662,7 @@ class LabDashboardActivity : BaseActivity() {
         renderPercent(responseMetric, metrics?.availability)
         val latency = metrics?.latencyMs?.let { getString(R.string.r2_milliseconds, it) } ?: empty
         latencyMetric?.setMeasurement(latency)
-        latencyColumn?.contentDescription = getString(R.string.r2_metric_result, getString(R.string.r2_latency), latency)
+        latencyColumn?.contentDescription = getString(R.string.r2_metric_result, getString(R.string.r10_http_probe_time), latency)
         val availability = metrics?.availability?.let { percent.format(it / 100) } ?: empty
         responseColumn?.contentDescription = getString(R.string.r2_metric_result, getString(R.string.r10_http_availability), availability)
     }
