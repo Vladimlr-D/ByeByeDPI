@@ -68,11 +68,20 @@ class AndroidAuditFlowsTest {
             Robolectric.buildActivity(LabResearchActivity::class.java, intent).setup().use { controller ->
                 val activity = controller.get()
                 fun texts() = descendants(activity.window.decorView).filterIsInstance<TextView>()
-                assertFalse(texts().any {
-                    it.isClickable && (it.text.toString().startsWith(activity.getString(R.string.r10_workers_manual)) ||
-                        it.text.toString().startsWith(activity.getString(R.string.r10_workers_automatic)) ||
-                        it.text.toString() == activity.getString(R.string.r4_workers))
-                })
+                // The old worker button included a mode AND requested count.
+                // "Automatic profile" is a different, retained control.
+                val oldWorkerPrefixes = listOf(R.string.r10_workers_manual, R.string.r10_workers_automatic)
+                    .flatMap { mode ->
+                        (1..8).map { count ->
+                            activity.getString(R.string.r7_worker_policy, activity.getString(mode), count, 0, 0)
+                                .substringBefore(" ·") + " ·"
+                        }
+                    }
+                val workerTitle = activity.getString(R.string.r4_workers)
+                val forbidden = texts().map { it.text.toString() }.filter { text ->
+                    text == workerTitle || oldWorkerPrefixes.any(text::startsWith)
+                }.toList()
+                assertTrue("Unexpected worker controls: $forbidden", forbidden.isEmpty())
                 val advanced = texts().first { it.text.toString() == activity.getString(R.string.r3_professional) }
                 val clickable = generateSequence<View>(advanced) { it.parent as? View }.first { it.isClickable }
                 assertTrue(clickable.performClick())

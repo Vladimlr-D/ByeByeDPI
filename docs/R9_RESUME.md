@@ -44,3 +44,6 @@ CI на 687e897 (48571468498/48571485069) успешно завершил Gradle
 
 
 1846: Leader Focus реализован, автосохранение подключено, обновлена устаревшая UI-проверка fixed8. Следующее действие: проверить CI именно исходника 1846, исправить любые реальные FAIL, скачать APK, подписать постоянным migration signer локально, проверить package/version/source SHA/ABI/signature/SHA-256 и выдать. До PASS не выдавать 1846 как готовую. Huawei NOT_RUN.
+
+
+1846 first run HTTP429, retry 205/206 (overbroad worker-control test prefix); fixed assertion to specifically detect legacy worker controls. New strings aligned default RU / values-en. Continue full CI and signing on newest SHA, not prior 2c3b472. Physical NOT_RUN.

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r10_rank_position">Rank %1$d</string>
+    <string name="r10_rank_stability">Stability</string>
+    <string name="r10_rank_latency">P50: %1$s</string>
+</resources>

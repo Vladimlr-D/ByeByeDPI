@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="r10_folder_settings">Folder settings</string>
-    <string name="r10_folder_auto_operator">Save strategies to operator folders</string>
-    <string name="r10_folder_auto_operator_help">When saving from the laboratory, use the tested network profile or known mobile operator code. Create a missing folder automatically. If disabled or the operator is unknown, choose a folder manually.</string>
-    <string name="r10_folder_saved">Saved to folder %1$s</string>
-    <string name="r10_folder_already_saved">Already saved in folder %1$s</string>
-    <string name="r10_folder_save_failed">Could not save strategy. Please try again.</string>
+    <string name="r10_folder_settings">Настройки папок</string>
+    <string name="r10_folder_auto_operator">Сохранять стратегии в папки операторов</string>
+    <string name="r10_folder_auto_operator_help">При сохранении из лаборатории используется профиль сети, на которой проводилось исследование, или известный код мобильного оператора. Если папки нет, она создаётся автоматически. При отключении функции или неизвестном операторе папка выбирается вручную.</string>
+    <string name="r10_folder_saved">Сохранено в папку «%1$s»</string>
+    <string name="r10_folder_already_saved">Стратегия уже есть в папке «%1$s»</string>
+    <string name="r10_folder_save_failed">Не удалось сохранить стратегию. Повторите попытку.</string>
 </resources>
