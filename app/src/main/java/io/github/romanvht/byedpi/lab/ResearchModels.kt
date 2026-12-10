@@ -77,6 +77,8 @@ internal data class ResearchWorkerPolicy(val fixed: Boolean, val requested: Int)
     companion object {
         val levels = (1..8).toList()
         val certificationLevels = listOf(1, 2, 4, 8)
+        // Owner policy: creation and improvement use eight requested slots.
+        val laboratory = ResearchWorkerPolicy(fixed = true, requested = 8)
 
         fun fromPreference(value: Any?): ResearchWorkerPolicy {
             if (value == null) return ResearchWorkerPolicy(false, 1)
@@ -113,6 +115,12 @@ internal data class ResearchPlan(
     val targetStability: Double? get() =
         if (stopRules == null) targetPercent.toDouble() else stopRules.stabilityTenths?.div(10.0)
     val timeLimitSeconds: Int? get() = if (stopRules == null) durationSeconds else stopRules.timeSeconds
+
+    // Execution policy, not a rewrite of the historical frozen plan.
+    // The manual tester and benchmark policy remain independent.
+    val executionWorkerPolicy: ResearchWorkerPolicy get() =
+        if (manualCommands == null) ResearchWorkerPolicy.laboratory
+        else workerPolicy ?: ResearchWorkerPolicy(false, 1)
 }
 
 internal data class ResearchContext(
@@ -343,6 +351,13 @@ internal data class ResearchStatus(
     val busyWorkers: Int = 0,
     val admittedWorkers: Int? = null,
     val workerAdmissionReason: String? = null,
+)
+
+/** Only fields consumed by creation/improvement screens. Raw worker events remain in the controller. */
+internal fun ResearchStatus.laboratoryPresentation(): ResearchStatus = copy(
+    candidate = null, manualProgress = null, workerPid = null,
+    activeWorkers = 0, readyWorkers = 0, busyWorkers = 0, admittedWorkers = null,
+    workerAdmissionReason = null,
 )
 
 internal val ResearchReport.canResume: Boolean get() = when (outcome) {

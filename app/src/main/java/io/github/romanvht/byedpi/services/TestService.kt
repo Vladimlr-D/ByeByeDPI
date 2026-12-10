@@ -160,7 +160,8 @@ class TestService : Service() {
         internal fun startTrial(context: Context, seed: Long, baseline: String, hosts: List<String>, improvement: Boolean) {
             val network = researchNetwork(context) ?: return
             val plan = ResearchPlan(improvement, baseline, seed, hosts.map { ResearchResource("https://$it/", "custom") },
-                emptyList(), null, 90, 600, 1200, network.label, network.handle, emptyList(), emptyMap(), "google.com")
+                emptyList(), null, 90, 600, 1200, network.label, network.handle, emptyList(), emptyMap(), "google.com",
+                workerPolicy = ResearchWorkerPolicy.laboratory)
             startResearch(context, ResearchReport(java.util.UUID.randomUUID().toString(), System.currentTimeMillis(), plan))
         }
 
@@ -425,7 +426,7 @@ class TestService : Service() {
         val store = ResearchStore(this)
         val memory = AdaptiveMemoryStore(this)
         var recorded = initial.measurements.size
-        val policy = initial.plan.workerPolicy ?: ResearchWorkerPolicy(false, 1)
+        val policy = initial.plan.executionWorkerPolicy
         testJob = scope.launch(start = CoroutineStart.LAZY) {
             var admission = WorkerAdmission(0, "WORKER_ADMISSION_PENDING")
             val owner = coroutineContext.job

@@ -30,6 +30,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.github.romanvht.byedpi.ui.renderOperationProgress
+import io.github.romanvht.byedpi.ui.operationMotionEnabled
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
@@ -90,7 +91,8 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var listButton: MaterialButton
     private lateinit var profileButton: MaterialButton
     private lateinit var commandField: EditText
-    private var workerSetup: MaterialButton? = null
+    private lateinit var operationProgress: LinearProgressIndicator
+    private var lastRenderedStatus: ResearchStatus? = null
     private lateinit var seedField: EditText
     private lateinit var goalField: EditText
     private lateinit var durationField: EditText
@@ -152,6 +154,10 @@ class LabResearchActivity : BaseActivity() {
         }
         panel = findViewById(R.id.lab_content)
         dependencyPanel = column().also(panel::addView)
+        operationProgress = LinearProgressIndicator(this).apply {
+            isVisible = false
+            contentDescription = getString(R.string.r2_research_title)
+        }.also { ui.add(panel, it, 4) }
         status = column().also(panel::addView)
         form = column().also(panel::addView)
         val prefs = getPreferences()
@@ -235,11 +241,14 @@ class LabResearchActivity : BaseActivity() {
         durationSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
         ui.add(form, goals, 8)
         startButton = form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
-        workerSetup = form.button(R.string.r4_workers) { showWorkerPolicy() }.apply {
-            text = workerPolicyLabel()
-        }
         ui.add(form, ui.actionRow(R.drawable.baseline_settings_24, getText(R.string.r3_professional)) {
+            advanced.animate().cancel()
+            advanced.alpha = 1f
             advanced.isVisible = !advanced.isVisible
+            if (advanced.isVisible && operationMotionEnabled()) {
+                advanced.alpha = 0f
+                advanced.animate().alpha(1f).setDuration(180L).start()
+            }
         }, 9)
         advanced = ui.panel().also { ui.add(form, it, 8) }.apply {
             isVisible = savedInstanceState?.getBoolean("advanced") ?: false
@@ -261,6 +270,7 @@ class LabResearchActivity : BaseActivity() {
             right.button(R.string.r2_random_seed) { seedField.setText(Random.nextLong().toString()) }
         }
         advanced.button(R.string.audit_expert) { editExpert() }
+        advanced.button(R.string.r10_control_title) { showExternalControl() }
         ui.add(advanced, ui.label(getText(R.string.r2_metric_contract), 12, R.color.lab_muted), 6)
         advanced.button(R.string.audit_history_retention) { editRetention() }
         ui.add(form, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r2_history)) { showHistory() }, 9)
@@ -288,12 +298,14 @@ class LabResearchActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         refreshDependencies()
-        lifecycleScope.launch {
-            certifiedWorkerLevel = withContext(Dispatchers.IO) {
-                WorkerIsolationStore(this@LabResearchActivity).availableLevels().lastOrNull() ?: 0
-            }
-            workerSetup?.text = workerPolicyLabel()
-        }
+    }
+
+    override fun onStop() {
+        advanced.animate().cancel()
+        advanced.alpha = 1f
+        operationProgress.renderOperationProgress(false, 0, null)
+        lastRenderedStatus = null
+        super.onStop()
     }
 
     private fun refreshDependencies() {
@@ -470,13 +482,9 @@ class LabResearchActivity : BaseActivity() {
 
     private fun start() {
         if (preparing) return
-        val workers = workerPolicy()
-        val admission = workers.admission(productionWorkerLimits(this, certifiedWorkerLevel))
-        if (!admission.allowed) {
-            Toast.makeText(this, workerReason(admission.blocker),
-                Toast.LENGTH_LONG).show()
-            return
-        }
+        val workers = ResearchWorkerPolicy.laboratory
+        // The service owns admission and reports actual hard blockers; do not
+        // duplicate resource/certification checks on the Activity thread.
         val network = TestService.researchNetwork(this)
         if (network == null || TestService.isRunning) {
             Toast.makeText(this, R.string.ne_trial_busy, Toast.LENGTH_LONG).show()
@@ -551,12 +559,6 @@ class LabResearchActivity : BaseActivity() {
         }
     }
 
-    private val workerPreferenceKey: String get() = if (improve) "r7_workers_improve" else "r7_workers_create"
-
-    private fun workerPolicy() = ResearchWorkerPolicy.fromPreference(getPreferences().all[workerPreferenceKey])
-
-    private var certifiedWorkerLevel = 0
-
     private fun workerReason(code: String?): CharSequence {
         val text = when (code) {
             "INVALID_WORKER_REQUEST" -> R.string.r9_workers_invalid
@@ -576,28 +578,6 @@ class LabResearchActivity : BaseActivity() {
             else -> return code.orEmpty()
         }
         return getText(text)
-    }
-
-    private fun workerPolicyLabel(
-        policy: ResearchWorkerPolicy = workerPolicy(),
-        status: ResearchStatus? = null,
-    ): String {
-        if (!policy.validRequest) return getString(R.string.r9_workers_invalid)
-        val mode = getString(if (policy.fixed) R.string.r10_workers_manual else R.string.r10_workers_automatic)
-        val limits = productionWorkerLimits(this, certifiedWorkerLevel)
-        val admission = policy.admission(limits)
-        val admitted = status?.admittedWorkers ?: admission.count
-        val label = getString(R.string.r7_worker_policy, mode, policy.requested, admitted, status?.activeWorkers ?: 0)
-        val context = getString(R.string.r9_worker_limits, limits.capability, limits.certified, limits.runtime, limits.route)
-        val state = getString(R.string.r10_workers_state, limits.hardLimit, status?.readyWorkers ?: 0, status?.busyWorkers ?: 0)
-        val reason = workerReason(status?.workerAdmissionReason ?: admission.blocker ?: admission.notice)
-        val phase = when {
-            status?.phase == ResearchPhase.VALIDATION -> getText(R.string.r10_workers_final)
-            status?.preflighting == true -> getText(R.string.r7_research_preflight)
-            status?.recovering == true -> getText(R.string.r7_research_recovery)
-            else -> ""
-        }
-        return listOf(label, context, state, reason, phase).filter(CharSequence::isNotBlank).joinToString("\n")
     }
 
     private fun showExternalControl() {
@@ -659,74 +639,13 @@ class LabResearchActivity : BaseActivity() {
         }
     }
 
-    private fun showWorkerPolicy() {
-        var selection = workerPolicy().takeIf { it.validRequest } ?: ResearchWorkerPolicy(false, 1)
-        val content = ui.column().apply { setPadding(dp(20), dp(6), dp(20), dp(6)) }
-        val modeRow = ui.row()
-        val manual = MaterialButton(this).apply { setText(R.string.r10_workers_manual) }
-        val automatic = MaterialButton(this).apply { setText(R.string.r10_workers_automatic) }
-        ui.equal(modeRow, manual)
-        ui.equal(modeRow, automatic)
-        ui.add(content, modeRow)
-        val caption = ui.label("", 14, bold = true)
-        ui.add(content, caption, 6)
-        val levels = ResearchWorkerPolicy.levels.chunked(4).flatMap { row ->
-            val buttons = ui.row()
-            val choices = row.map { level ->
-                val choice = MaterialButton(this).apply {
-                    text = level.toString()
-                    minimumWidth = 0
-                    minWidth = 0
-                }
-                ui.equal(buttons, choice)
-                level to choice
-            }
-            ui.add(content, buttons)
-            choices
-        }
-        val explanation = ui.label("", 13, R.color.lab_muted)
-        ui.add(content, explanation, 8)
-        val external = MaterialButton(this).apply {
-            setText(R.string.r10_control_title)
-            ui.styleR3Button(this, primary = false)
-        }
-        ui.add(content, external, 8)
-        fun update() {
-            ui.styleR3Button(manual, selection.fixed)
-            ui.styleR3Button(automatic, !selection.fixed)
-            manual.isSelected = selection.fixed
-            automatic.isSelected = !selection.fixed
-            caption.text = getText(if (selection.fixed) R.string.r10_workers_count else R.string.r10_workers_max)
-            for ((level, button) in levels) {
-                val selected = level == selection.requested
-                button.isSelected = selected
-                ui.styleR3Button(button, selected)
-            }
-            explanation.text = workerPolicyLabel(selection)
-        }
-        manual.setOnClickListener { selection = selection.copy(fixed = true); update() }
-        automatic.setOnClickListener { selection = selection.copy(fixed = false); update() }
-        for ((level, button) in levels) button.setOnClickListener { selection = selection.copy(requested = level); update() }
-        update()
-        val view = android.widget.ScrollView(this).apply { addView(content) }
-        val dialog = AlertDialog.Builder(this).setTitle(R.string.r4_workers).setView(view)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val mode = if (selection.fixed) "manual" else "auto"
-                getPreferences().edit().putString(workerPreferenceKey, "$mode-${selection.requested}").apply()
-                workerSetup?.text = workerPolicyLabel()
-                renderStatus(TestService.research.value.takeIf { it.report?.plan?.improve == improve } ?: ResearchStatus(latest))
-            }
-            .setNeutralButton(R.string.r9_verify_worker_isolation) { _, _ ->
-                startActivity(Intent(this, AppBenchmarkActivity::class.java).putExtra(AppBenchmarkActivity.EXTRA_BT14, true)
-                    .putExtra(AppBenchmarkActivity.EXTRA_BT14_MANUAL, selection.fixed))
-            }.setNegativeButton(android.R.string.cancel, null).show()
-        external.setOnClickListener {
-            dialog.dismiss()
-            showExternalControl()
-        }
-    }
-
-    private fun renderStatus(value: ResearchStatus) {
+    private fun renderStatus(raw: ResearchStatus) {
+        val value = raw.laboratoryPresentation()
+        // Worker readiness/PID/candidate-only events no longer rebuild cards or
+        // restart the feedback animation. The service retains full telemetry.
+        if (value == lastRenderedStatus) return
+        lastRenderedStatus = value
+        operationProgress.renderOperationProgress(value.running, 0, null)
         status.removeAllViews()
         form.isVisible = !value.running
         val report = value.report
@@ -796,6 +715,8 @@ class LabResearchActivity : BaseActivity() {
             progress = (report.elapsedMs / 1000L).toInt().coerceIn(0, max)
             contentDescription = getString(R.string.r2_duration)
         }, 6)
+        // A terminal/paused state remains textual; the persistent indicator
+        // above is active only while the real controller is running.
         ui.add(status, header, 6)
         report.memoryShadow?.let { recommendation ->
             val detail = when (recommendation.reason) {
@@ -814,13 +735,8 @@ class LabResearchActivity : BaseActivity() {
             ui.equal(this, progressMetric(R.string.r4_probes, report.probesUsed.toString()), 6)
         }, 6)
         ui.add(status, ui.row().apply {
-            ui.equal(this, progressMetric(R.string.r4_workers, value.activeWorkers.toString()))
-            ui.equal(this, progressMetric(R.string.r4_duplicates, "—"), 6)
-            ui.equal(this, progressMetric(R.string.r4_reserve, report.reservedProbes.toString()), 6)
+            ui.equal(this, progressMetric(R.string.r4_reserve, report.reservedProbes.toString()))
         }, 6)
-        ui.add(status, ui.actionRow(R.drawable.baseline_settings_24, getText(R.string.r4_workers),
-            workerPolicyLabel(report.plan.workerPolicy ?: ResearchWorkerPolicy(false, 1), value)) { showWorkerPolicy() }, 6)
-        ui.add(status, io.github.romanvht.byedpi.ui.guideHelp(this, "research_workers"), 2)
         val trend = leaders.groupBy(ResearchMeasurement::generation).toSortedMap().values.mapNotNull { confirmed ->
             confirmed.mapNotNull { report.assessment(it).stability }.maxOrNull()
         }
@@ -831,27 +747,6 @@ class LabResearchActivity : BaseActivity() {
                 ui.add(this, ui.label(getText(R.string.r4_stability_trend), 14, bold = true))
                 addView(R2TrendView(this@LabResearchActivity, points, target?.div(100.0)?.toFloat()),
                     LinearLayout.LayoutParams(-1, dp(85)))
-            }, 6)
-        }
-        if (value.running) {
-            ui.add(status, ui.panel(padding = 10).apply {
-                ui.add(this, ui.label(getText(R.string.r4_worker_tasks), 14, bold = true))
-                val worker = when {
-                    value.stopping -> getText(R.string.r2_stopping)
-                    value.pausing -> getText(R.string.r4_pausing)
-                    value.recovering -> getText(R.string.r7_research_recovery)
-                    value.preflighting -> getText(R.string.r7_research_preflight)
-                    value.busyWorkers > 0 -> getString(R.string.r10_feedback_workers_busy, value.busyWorkers, value.readyWorkers)
-                    value.readyWorkers > 0 -> getString(R.string.r10_feedback_workers_idle, value.readyWorkers)
-                    else -> getText(R.string.r4_worker_starting)
-                }
-                ui.add(this, ui.label(worker, 13, R.color.lab_muted), 4)
-                if (value.preflighting || value.recovering || value.stopping || value.pausing) {
-                    ui.add(this, LinearProgressIndicator(this@LabResearchActivity).apply {
-                        renderOperationProgress(true, 0, null)
-                    }, 3)
-                }
-                value.candidate?.takeIf(String::isNotBlank)?.let { ui.add(this, ui.label(it, 12), 4) }
             }, 6)
         }
         if (value.running) {
