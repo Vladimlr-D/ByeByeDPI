@@ -6,6 +6,7 @@ import android.app.Application
 import android.os.Bundle
 import android.os.SystemClock
 import io.github.romanvht.byedpi.R
+import io.github.romanvht.byedpi.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
@@ -54,6 +55,9 @@ internal data class MonitorCycle(
 internal class ConnectionMonitorStore(private val context: Context) {
     private val directory = File(context.filesDir, "r3-monitor")
     private val gson = Gson()
+
+    fun trace(): List<MonitorTraceRow> = read("diagnostic-trace.json", Array<MonitorTraceRow>::class.java)?.toList().orEmpty()
+    fun writeTrace(rows: List<MonitorTraceRow>) = write("diagnostic-trace.json", rows)
 
     fun live(): LiveMonitorReading? = read("live.json", LiveMonitorReading::class.java)
     fun writeLive(value: LiveMonitorReading?) {
@@ -153,6 +157,30 @@ internal data class LiveMonitorReading(
     }
 }
 
+/** Privacy-safe diagnostic observations, not URL history or an attestation of the route. */
+@Keep
+internal data class MonitorTraceRow(
+    val build: Int, val capturedAt: Long, val startElapsedMs: Long,
+    val durationMs: Long, val foreground: Boolean, val outcome: String,
+    val targetCount: Int, val windowSamples: Int?, val validWindowSamples: Int?,
+    val stability: Double?, val availability: Double?, val latencyMs: Long?,
+)
+
+internal class MonitorTrace {
+    private val foreground = ArrayDeque<MonitorTraceRow>()
+    private val background = ArrayDeque<MonitorTraceRow>()
+    fun add(row: MonitorTraceRow) {
+        val rows = if (row.foreground) foreground else background
+        rows.addLast(row)
+        while (rows.size > 60) rows.removeFirst()
+    }
+    fun snapshot() = (foreground + background).sortedBy { it.startElapsedMs }
+}
+
+/** Excludes pre-clear observations without deleting the user's analytics history. */
+internal fun monitorTraceAfterClear(rows: List<MonitorTraceRow>, clearedAt: Long?): List<MonitorTraceRow> =
+    rows.filter { clearedAt == null || it.capturedAt >= clearedAt }.takeLast(120)
+
 internal data class LiveMonitorSample(val stability: Double, val availability: Double, val latencyMs: Double?)
 
 internal fun liveMonitorSample(probes: List<ResearchProbe>, targets: List<ResearchResource>, validated: Boolean): LiveMonitorSample? {
@@ -217,6 +245,13 @@ internal suspend fun monitorLiveConnection(
     var catalogSelection: Set<String>? = null
     var cachedResources = emptyList<ResearchResource>()
     var published = false
+    val trace = MonitorTrace()
+    var traceMode: Boolean? = null
+    var lastTraceWrite = Long.MIN_VALUE
+    fun persistTrace() {
+        runCatching { store.writeTrace(trace.snapshot()) }
+            .onFailure { android.util.Log.w("ConnectionMonitor", "Diagnostic trace write failed") }
+    }
     try {
         store.writeLive(null)
         while (currentCoroutineContext().isActive) {
@@ -230,6 +265,15 @@ internal suspend fun monitorLiveConnection(
             val active = settings.enabled && (foreground || settings.background) && handle != null &&
                 capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
                 engine.ownsListener(listener, configuration.port)
+            var outcome = when {
+                !settings.enabled -> "DISABLED"
+                !foreground && !settings.background -> "BACKGROUND_DISABLED"
+                handle == null || capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true -> "NO_NETWORK"
+                !active -> "LISTENER_UNVERIFIED"
+                else -> "INVALID"
+            }
+            var traceReading: LiveMonitorReading? = null
+            var targetCount = 0
             try {
                 if (active && network != null && capabilities != null && handle != null) {
                     if (catalogReadAt == Long.MIN_VALUE || started - catalogReadAt >= 10_000L ||
@@ -240,6 +284,7 @@ internal suspend fun monitorLiveConnection(
                     }
                     val resources = cachedResources
                     val targets = liveMonitorTargets(resources)
+                    targetCount = targets.size
                     if (lastNetwork != handle || lastSelection != targets || lastRequest != settings.refreshAt) {
                         window.clear()
                         lastNetwork = handle
@@ -263,6 +308,7 @@ internal suspend fun monitorLiveConnection(
                     val validated = connectivity.getNetworkCapabilities(network)
                         ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
                     if (!same) {
+                        outcome = "ROUTE_CHANGED"
                         window.clear()
                         store.writeLive(null)
                         onReading(null)
@@ -275,6 +321,12 @@ internal suspend fun monitorLiveConnection(
                         window.add(elapsed, foreground, sample)
                         val reading = window.reading(wall, elapsed, pid, handle, foreground, targets.size, resources.size)
                         store.writeLive(reading)
+                        traceReading = reading
+                        outcome = when {
+                            targets.isEmpty() -> "NO_TARGETS"
+                            sample != null -> "VALID"
+                            else -> "INVALID"
+                        }
                         published = true
                         // Reuse the existing foreground notification; never start a second native engine.
                         if (!foreground) onReading(reading)
@@ -302,10 +354,21 @@ internal suspend fun monitorLiveConnection(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                outcome = "ERROR"
                 window.clear()
                 runCatching { store.writeLive(null); onReading(null) }
                 published = false
                 android.util.Log.w("ConnectionMonitor", "Live measurements unavailable", failure)
+            }
+            val finished = SystemClock.elapsedRealtime()
+            trace.add(MonitorTraceRow(BuildConfig.VERSION_CODE, System.currentTimeMillis(), started,
+                (finished - started).coerceAtLeast(0L), foreground, outcome, targetCount,
+                traceReading?.samples, traceReading?.validSamples, traceReading?.stability,
+                traceReading?.availability, traceReading?.latencyMs))
+            if (traceMode != foreground || lastTraceWrite == Long.MIN_VALUE || finished - lastTraceWrite >= 6_000L) {
+                persistTrace()
+                traceMode = foreground
+                lastTraceWrite = finished
             }
             // Anchor cadence to start time, and react promptly when the user returns.
             while (currentCoroutineContext().isActive) {
@@ -315,6 +378,7 @@ internal suspend fun monitorLiveConnection(
             }
         }
     } finally {
+        if (trace.snapshot().isNotEmpty()) persistTrace()
         runCatching { store.writeLive(null) }
     }
 }

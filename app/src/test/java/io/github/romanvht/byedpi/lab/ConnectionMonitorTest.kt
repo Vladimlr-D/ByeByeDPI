@@ -52,6 +52,22 @@ class ConnectionMonitorTest {
         assertNull(liveMonitorSample(listOf(good, good, bad, bad.copy(failure = ProbeFailure.SOCKS)), listOf(a,b), true))
     }
 
+    @Test fun traceRetainsBothModesAndExcludesRowsBeforeHistoryClear() {
+        val trace = MonitorTrace()
+        fun row(i: Int, fg: Boolean) = MonitorTraceRow(1849, i.toLong(), i.toLong(),
+            100, fg, "VALID", 2, 1, 1, 100.0, 100.0, 100)
+        for (i in 0..79) trace.add(row(i, false))
+        for (i in 80..159) trace.add(row(i, true))
+        val rows = trace.snapshot()
+        assertEquals(120, rows.size)
+        assertEquals(60, rows.count { it.foreground })
+        assertEquals(20L, rows.first().capturedAt)
+        val filtered = monitorTraceAfterClear(rows, 100L)
+        assertEquals(60, filtered.size)
+        assertTrue(filtered.all { it.foreground && it.capturedAt >= 100L })
+        assertTrue(monitorTraceAfterClear(rows, 160L).isEmpty())
+    }
+
     @Test fun invalidBatchesCannotProduceZeroMetrics() {
         val unreachable = ResearchProbe("https://example.org", "web", 2, false, failure = ProbeFailure.TLS)
         val good = unreachable.copy(success = true, failure = null)

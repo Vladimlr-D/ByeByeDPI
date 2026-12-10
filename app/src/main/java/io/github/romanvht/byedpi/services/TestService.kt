@@ -623,7 +623,13 @@ class TestService : Service() {
                         val preflight = admission.count > 1 ||
                             (localControlAt?.let { SystemClock.elapsedRealtime() - it >= 120_000L } ?: true)
                         var details = DiagnosticDetails(candidateId = candidateId, attemptId = attemptId,
-                            phase = phase.name, planned = planned, retry = if (retry) 1 else 0)
+                            phase = phase.name, planned = planned, retry = if (retry) 1 else 0,
+                            researchMode = if (initial.isManual) "MANUAL" else if (initial.plan.improve) "IMPROVE" else "CREATE",
+                            candidateRole = if (phase == ResearchPhase.CONTROL) {
+                                if (candidate.args.original.isBlank()) "DIRECT_REFERENCE" else "ORIGINAL_STRATEGY"
+                            } else "CANDIDATE",
+                            profileRepeats = profile.repeats, profileParallelism = profile.parallelism,
+                            profileTimeoutSeconds = profile.timeoutSeconds)
                         mutableResearch.value = research.value.copy(phase = phase, candidate = candidate.args.original,
                             generation = generation, manualProgress = null)
                         updateProgress(ResearchWorkerStage.STARTING)
@@ -668,6 +674,7 @@ class TestService : Service() {
                                         invalid = if (passed) 0 else 1, successful = if (passed) 1 else 0,
                                         decision = if (passed) "LOCAL_SOCKS_CONFIRMED" else "LOCAL_SOCKS_REJECTED",
                                         reason = if (local.matched) localReason else "LOCAL_ENDPOINT_NOT_MATCHED_$localReason",
+                                        endpointRxBytes = local.endpointRxBytes, endpointTxBytes = local.endpointTxBytes,
                                         stageCounts = mapOf(localStage.name to 1),
                                         replyCodes = localProbe.socksReplyCode?.let { mapOf(it to 1) },
                                         httpCodes = localProbe.statusCode?.let { mapOf(it to 1) },

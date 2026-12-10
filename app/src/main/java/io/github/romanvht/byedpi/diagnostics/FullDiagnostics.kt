@@ -11,6 +11,8 @@ import io.github.romanvht.byedpi.benchmark.benchmarkHash
 import io.github.romanvht.byedpi.benchmark.benchmarkJson
 import io.github.romanvht.byedpi.benchmark.benchmarkUtc
 import io.github.romanvht.byedpi.lab.ResearchStatus
+import io.github.romanvht.byedpi.lab.ConnectionMonitorStore
+import io.github.romanvht.byedpi.lab.monitorTraceAfterClear
 import io.github.romanvht.byedpi.lab.StrategyArguments
 import io.github.romanvht.byedpi.lab.AdaptiveMemoryStore
 import io.github.romanvht.byedpi.lab.DNS_BENCHMARK_HISTORY_FILE
@@ -232,7 +234,12 @@ internal object FullDiagnostics {
                     "observed" to run.samples.size, "transport" to run.route.transport)
             }
         }
-        return mapOf("memory" to memory, "dns" to dns, "allowlist" to allowlist)
+        val monitor = capture("monitor/trace.json") {
+            monitorTraceAfterClear(ConnectionMonitorStore(context).trace(), clearedAt).takeIf { it.isNotEmpty() }?.let {
+                mapOf("scope" to "LAST_NATIVE_SESSION_BOUNDED_SAMPLES", "rows" to it)
+            }
+        }
+        return mapOf("memory" to memory, "dns" to dns, "allowlist" to allowlist, "monitor" to monitor)
     }
 
     private fun capture(path: String, read: () -> Any?): Source = try {

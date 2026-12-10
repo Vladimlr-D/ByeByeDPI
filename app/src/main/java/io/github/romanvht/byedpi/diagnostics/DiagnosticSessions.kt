@@ -59,6 +59,9 @@ internal data class DiagnosticDetails(
     val exceptionType: String? = null, val exceptionData: String? = null,
     val probes: List<DiagnosticProbe>? = null, val omittedProbeRecords: Int? = null,
     val causes: List<DiagnosticCause>? = null,
+    val researchMode: String? = null, val candidateRole: String? = null,
+    val profileRepeats: Int? = null, val profileParallelism: Int? = null, val profileTimeoutSeconds: Int? = null,
+    val endpointRxBytes: Int? = null, val endpointTxBytes: Int? = null,
 )
 
 @Keep
@@ -232,6 +235,9 @@ internal class DiagnosticSessions(
             replyCodes = details.replyCodes?.filterKeys { it in 0..255 }?.entries?.take(32)?.associate { it.toPair() },
             httpCodes = details.httpCodes?.filterKeys { it in 100..599 }?.entries?.take(32)?.associate { it.toPair() },
             exceptionType = safe(details.exceptionType), exceptionData = safe(details.exceptionData),
+            researchMode = safe(details.researchMode), candidateRole = safe(details.candidateRole),
+            endpointRxBytes = details.endpointRxBytes?.takeIf { it in 0..65536 },
+            endpointTxBytes = details.endpointTxBytes?.takeIf { it in 0..65536 },
             causes = details.causes?.take(4)?.mapNotNull { cause ->
                 val type = cause.type.takeIf(::safeSymbol) ?: return@mapNotNull null
                 val frames = cause.frames.take(24).filter { safeSymbol(it.symbol) }
