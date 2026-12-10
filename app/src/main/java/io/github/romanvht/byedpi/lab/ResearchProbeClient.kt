@@ -1,5 +1,7 @@
 package io.github.romanvht.byedpi.lab
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -120,15 +122,15 @@ internal class ResearchProbeClient(
     private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse? = null,
                               numericLoopback: Boolean = false,
                               checkAttestation: ((String) -> Boolean)? = null,
-                              direct: ResearchDirectConnection? = null): ResearchProbe {
+                              direct: ResearchDirectConnection? = null): ResearchProbe = withContext(Dispatchers.IO) {
         val started = now()
         val progress = ProbeProgress()
         val sampled = withTimeoutOrNull(timeoutMs.toLong()) {
             probe(resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct)
         }
         if (sampled?.success == true && sampled.elapsedMs > timeoutMs)
-            return sampled.copy(success = false, failure = ProbeFailure.TIMEOUT, transportDetail = "PROBE_DEADLINE")
-        return sampled ?: ResearchProbe(resource.url, resource.category, now() - started, false,
+            return@withContext sampled.copy(success = false, failure = ProbeFailure.TIMEOUT, transportDetail = "PROBE_DEADLINE")
+        sampled ?: ResearchProbe(resource.url, resource.category, now() - started, false,
             failure = when (progress.stage) {
                 ResearchPathStage.DESTINATION_TLS, ResearchPathStage.DESTINATION_HTTP, ResearchPathStage.CONTEXT -> ProbeFailure.TIMEOUT
                 else -> ProbeFailure.SOCKS

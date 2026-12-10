@@ -749,14 +749,17 @@ class LabResearchActivity : BaseActivity() {
         val report = value.report ?: return
         val elapsed = maxOf(report.elapsedMs, value.liveElapsedMs ?: 0L) / 1000
         val limit = report.plan.timeLimitSeconds
-        statusLabel?.text = getText(stateLabel(value))
-        elapsedLabel?.text = getString(R.string.r2_elapsed_budget,
+        fun setIfChanged(view: TextView?, text: CharSequence) {
+            if (view != null && view.text.toString() != text.toString()) view.text = text
+        }
+        setIfChanged(statusLabel, getText(stateLabel(value)))
+        setIfChanged(elapsedLabel, getString(R.string.r2_elapsed_budget,
             android.text.format.DateUtils.formatElapsedTime(elapsed),
-            limit?.let { android.text.format.DateUtils.formatElapsedTime(it.toLong()) } ?: "∞")
-        elapsedProgress?.let { it.progress = elapsed.toInt().coerceIn(0, it.max) }
-        phaseLabelView?.text = value.phase?.let(::phaseLabel) ?: ""
-        reserveLabel?.text = report.reservedProbes.toString()
-        value.generation.takeIf { it > 0 }?.let { generationLabel?.text = it.toString() }
+            limit?.let { android.text.format.DateUtils.formatElapsedTime(it.toLong()) } ?: "∞"))
+        elapsedProgress?.let { val next = elapsed.toInt().coerceIn(0, it.max); if (it.progress != next) it.progress = next }
+        setIfChanged(phaseLabelView, value.phase?.let(::phaseLabel) ?: "")
+        setIfChanged(reserveLabel, report.reservedProbes.toString())
+        value.generation.takeIf { it > 0 }?.let { setIfChanged(generationLabel, it.toString()) }
     }
 
     private fun renderFullStatus(value: ResearchStatus, presentation: Presentation?) {

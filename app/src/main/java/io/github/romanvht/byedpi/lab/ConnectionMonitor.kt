@@ -213,6 +213,9 @@ internal suspend fun monitorLiveConnection(
     var lastSelection: List<ResearchResource>? = null
     var lastRequest = 0L
     var nextArchive = 0L
+    var catalogReadAt = Long.MIN_VALUE
+    var catalogSelection: Set<String>? = null
+    var cachedResources = emptyList<ResearchResource>()
     var published = false
     try {
         store.writeLive(null)
@@ -229,7 +232,13 @@ internal suspend fun monitorLiveConnection(
                 engine.ownsListener(listener, configuration.port)
             try {
                 if (active && network != null && capabilities != null && handle != null) {
-                    val resources = monitorResources(settings.targetListIds, DomainListUtils.getLists(context))
+                    if (catalogReadAt == Long.MIN_VALUE || started - catalogReadAt >= 10_000L ||
+                        catalogSelection != settings.targetListIds || lastRequest != settings.refreshAt) {
+                        cachedResources = monitorResources(settings.targetListIds, DomainListUtils.getLists(context))
+                        catalogReadAt = started
+                        catalogSelection = settings.targetListIds
+                    }
+                    val resources = cachedResources
                     val targets = liveMonitorTargets(resources)
                     if (lastNetwork != handle || lastSelection != targets || lastRequest != settings.refreshAt) {
                         window.clear()

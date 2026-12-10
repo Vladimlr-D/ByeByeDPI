@@ -121,6 +121,14 @@ internal data class ResearchStandardControlTrail(
 ) {
     fun controlIds(): List<String> = listOf(directBefore.id, workerBefore.id, directAfter.id, workerAfter.id)
 
+    fun boundaryTimingValid(): Boolean {
+        val before = listOf<ResearchStandardObservation?>(directBefore, workerBefore)
+        val after = listOf<ResearchStandardObservation?>(directAfter, workerAfter)
+        if (batchStartedMs < 0 || batchFinishedMs < batchStartedMs) return false
+        return before.all { it != null && it.elapsedMs in (batchStartedMs - MAX_CONTROL_AGE_MS).coerceAtLeast(0)..batchStartedMs } &&
+            after.all { it != null && it.elapsedMs >= batchFinishedMs && it.elapsedMs - batchFinishedMs <= MAX_CONTROL_AGE_MS }
+    }
+
     fun verifiedScope(networkHandle: Long, contextId: String): ResearchControlScope? {
         val endpoint = ResearchControlEndpoint.fromFingerprint(endpointFingerprint) ?: return null
         val openingDirect: ResearchStandardObservation? = directBefore
@@ -133,8 +141,7 @@ internal data class ResearchStandardControlTrail(
             listOf(openingWorker, closingWorker).any { it.socksReplyCode != 0 }) return null
         val before = listOf(openingDirect, openingWorker)
         val after = listOf(closingDirect, closingWorker)
-        if (before.any { it.elapsedMs !in (batchStartedMs - MAX_CONTROL_AGE_MS).coerceAtLeast(0)..batchStartedMs } ||
-            after.any { it.elapsedMs < batchFinishedMs || it.elapsedMs - batchFinishedMs > MAX_CONTROL_AGE_MS }) return null
+        if (!boundaryTimingValid()) return null
         val ids = (before + after).map { it.id }
         if (ids.distinct().size != ids.size || !ids.all(::isResearchUuid)) return null
         return ResearchControlScope(knowledgeDigest("android-network:$networkHandle:$contextId"),
