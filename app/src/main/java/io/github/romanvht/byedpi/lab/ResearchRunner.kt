@@ -195,9 +195,7 @@ internal class ResearchRunner(
         suspend fun screenGeneration(candidates: List<Candidate>, generation: Int, resources: List<ResearchResource>):
             List<Pair<Candidate, ResearchMeasurement>> {
             val phase = ResearchPhase.SCREENING
-            if (screeningWorkers <= 1) return candidates.mapNotNull { candidate ->
-                withoutRejectedLocalBatch { cached(candidate, screen, phase, generation, resources) }?.let { candidate to it }
-            }
+            // Use the same admission, reservation and recovery path for every pool size.
             val results = linkedMapOf<Candidate, ResearchMeasurement>()
             val pending = ArrayDeque<ScreeningAttempt>()
             for (candidate in candidates) {
