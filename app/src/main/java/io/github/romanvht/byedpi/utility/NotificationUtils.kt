@@ -48,12 +48,15 @@ fun createConnectionNotification(
     @StringRes title: Int,
     @StringRes content: Int,
     mode: Mode,
+    metrics: String? = null,
 ): Notification =
     NotificationCompat.Builder(context, channelId)
         .setSmallIcon(R.drawable.ic_notification)
         .setSilent(true)
+        .setOnlyAlertOnce(true)
         .setContentTitle(context.getString(title))
-        .setContentText(context.getString(content))
+        .setContentText(metrics ?: context.getString(content))
+        .apply { if (metrics != null) setStyle(NotificationCompat.BigTextStyle().bigText(metrics)) }
         .addAction(0, context.getString(R.string.service_pause_btn),
             PendingIntent.getBroadcast(
                 context,

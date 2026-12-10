@@ -33,6 +33,7 @@ import kotlin.concurrent.thread
 internal class NativeSession(
     private val service: Service,
     private val createTunnel: ((Configuration) -> ParcelFileDescriptor)? = null,
+    private val onMonitorReading: (io.github.romanvht.byedpi.lab.LiveMonitorReading?) -> Unit = {},
 ) {
     companion object {
         private const val TAG = "NativeSession"
@@ -227,7 +228,7 @@ internal class NativeSession(
                 if (state != EngineProtocol.STATE_STOPPING) {
                     state = EngineProtocol.STATE_RUNNING
                     reply(EngineProtocol.STARTED)
-                    if (foregroundStarted) monitorJob = scope.launch { monitorLiveConnection(service, engine, config) }
+                    if (foregroundStarted) monitorJob = scope.launch { monitorLiveConnection(service, engine, config, onMonitorReading) }
                 }
             } catch (e: CancellationException) {
                 if (state != EngineProtocol.STATE_STOPPING) fail("Engine startup timed out")

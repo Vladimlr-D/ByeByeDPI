@@ -26,7 +26,7 @@ class ByeDpiVpnService : VpnService() {
         private const val TAG = "ByeDpiVpnService"
     }
 
-    private val session by lazy { NativeSession(this, ::createTunnel) }
+    private val session by lazy { NativeSession(this, ::createTunnel, ::publishMonitor) }
 
     override fun onCreate() {
         super.onCreate()
@@ -75,6 +75,14 @@ class ByeDpiVpnService : VpnService() {
     override fun onRevoke() {
         sendControl(STOP_ACTION)
         session.stop()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun publishMonitor(reading: io.github.romanvht.byedpi.lab.LiveMonitorReading?) {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(FOREGROUND_SERVICE_ID, createConnectionNotification(this, NOTIFICATION_CHANNEL_ID,
+            R.string.notification_title, R.string.vpn_notification_content, Mode.VPN,
+            reading?.notificationText(this)))
     }
 
     private fun startForeground() {

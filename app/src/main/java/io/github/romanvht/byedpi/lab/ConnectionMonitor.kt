@@ -1,6 +1,18 @@
 package io.github.romanvht.byedpi.lab
 
 import android.content.Context
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
+import android.os.SystemClock
+import io.github.romanvht.byedpi.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -43,6 +55,11 @@ internal class ConnectionMonitorStore(private val context: Context) {
     private val directory = File(context.filesDir, "r3-monitor")
     private val gson = Gson()
 
+    fun live(): LiveMonitorReading? = read("live.json", LiveMonitorReading::class.java)
+    fun writeLive(value: LiveMonitorReading?) {
+        if (value == null) File(directory, "live.json").delete() else write("live.json", value)
+    }
+
     fun settings(): MonitorSettings = read("settings.json", MonitorSettings::class.java) ?: MonitorSettings()
     fun history(): List<MonitorCycle> = read("cycles.json", Array<MonitorCycle>::class.java)?.toList().orEmpty()
 
@@ -75,74 +92,221 @@ internal class ConnectionMonitorStore(private val context: Context) {
     }
 }
 
+/** UI visibility is shared with the separate native service process, not inferred
+ * from foreground-service importance. A missed stop/process death expires the heartbeat. */
+internal object MonitorVisibility {
+    private const val FILE = "monitor-visible-v2"
+    private const val MAX_AGE = 3_500L
+    fun visible(context: Context, now: Long = SystemClock.elapsedRealtime()): Boolean =
+        runCatching { now - File(context.noBackupFilesDir, FILE).readText().trim().toLong() in 0..MAX_AGE }
+            .getOrDefault(false)
+
+    fun install(app: Application) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val lock = Any()
+        val count = java.util.concurrent.atomic.AtomicInteger()
+        var ticker: Job? = null
+        suspend fun publish() = withContext(Dispatchers.IO) {
+            synchronized(lock) {
+                val file = File(app.noBackupFilesDir, FILE)
+                val temporary = File(app.noBackupFilesDir, "$FILE.pending")
+                runCatching {
+                    temporary.writeText(if (count.get() > 0) SystemClock.elapsedRealtime().toString() else "-100000")
+                    check(temporary.renameTo(file))
+                }
+            }
+        }
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) {
+                if (count.incrementAndGet() == 1) ticker = scope.launch {
+                    while (isActive) { publish(); delay(1_000L) }
+                }
+            }
+            override fun onActivityStopped(activity: Activity) {
+                if (count.updateAndGet { (it - 1).coerceAtLeast(0) } == 0) {
+                    ticker?.cancel()
+                    scope.launch { publish() }
+                }
+            }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+    }
+}
+
+@Keep
+internal data class LiveMonitorReading(
+    val capturedAt: Long, val capturedElapsed: Long, val workerPid: Int,
+    val networkHandle: Long, val foreground: Boolean, val validSamples: Int, val samples: Int,
+    val targetCount: Int, val totalTargets: Int,
+    val stability: Double?, val availability: Double?, val latencyMs: Long?,
+) {
+    fun isFresh(now: Long): Boolean =
+        now - capturedElapsed in 0..(if (foreground) 3_500L else 15_000L)
+    fun notificationText(context: Context): String {
+        fun percent(value: Double?) = value?.let(::localizedResearchPercent) ?: "—"
+        return context.getString(R.string.r10_monitor_notification, percent(stability), percent(availability),
+            latencyMs?.let { context.getString(R.string.r2_milliseconds, it) } ?: "—", validSamples, samples)
+    }
+}
+
+internal data class LiveMonitorSample(val stability: Double, val availability: Double, val latencyMs: Double?)
+
+internal fun liveMonitorSample(probes: List<ResearchProbe>, targets: List<ResearchResource>, validated: Boolean): LiveMonitorSample? {
+    if (!usableMonitorBatch(probes, targets.size * 2, validated)) return null
+    val groups = probes.groupBy { ResearchResource(it.url, it.category) }
+    if (groups.keys != targets.toSet() || groups.values.any { it.size != 2 }) return null
+    val stable = groups.values.count { group -> group.all(ResearchProbe::success) }
+    val available = groups.values.count { group -> group.any(ResearchProbe::success) }
+    val delays = probes.filter(ResearchProbe::success).map { it.elapsedMs }
+    return LiveMonitorSample(stable * 100.0 / targets.size, available * 100.0 / targets.size,
+        delays.takeIf { it.isNotEmpty() }?.average())
+}
+
+/** Invalid samples occupy a time/count slot but do not become zero or extend old evidence. */
+internal class LiveMonitorWindow {
+    private data class Entry(val elapsed: Long, val value: LiveMonitorSample?)
+    private val entries = ArrayDeque<Entry>()
+    private var mode: Boolean? = null
+    fun clear() { entries.clear(); mode = null }
+    fun add(elapsed: Long, foreground: Boolean, sample: LiveMonitorSample?) {
+        if (mode != foreground) clear()
+        mode = foreground
+        entries.addLast(Entry(elapsed, sample))
+        if (foreground) while (entries.isNotEmpty() && elapsed - entries.first().elapsed >= 10_000L) entries.removeFirst()
+        while (entries.size > 10) entries.removeFirst()
+    }
+    fun reading(wall: Long, elapsed: Long, pid: Int, network: Long, foreground: Boolean,
+                targets: Int, totalTargets: Int): LiveMonitorReading {
+        val valid = entries.mapNotNull { it.value }
+        fun mean(values: List<Double>) = values.takeIf { it.isNotEmpty() }?.average()
+        return LiveMonitorReading(wall, elapsed, pid, network, foreground, valid.size, entries.size, targets, totalTargets,
+            mean(valid.map { it.stability }), mean(valid.map { it.availability }),
+            mean(valid.mapNotNull { it.latencyMs })?.let { kotlin.math.round(it).toLong() })
+    }
+}
+
+internal fun liveMonitorTargets(resources: List<ResearchResource>): List<ResearchResource> =
+    (resources.distinctBy { it.category } + resources).distinct().take(4)
+
 internal suspend fun monitorLiveConnection(
     context: Context,
     engine: ByeDpiProxy,
     configuration: Configuration,
+    onReading: (LiveMonitorReading?) -> Unit = {},
 ) = withContext(Dispatchers.IO) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return@withContext
     val store = ConnectionMonitorStore(context)
     val connectivity = context.getSystemService(ConnectivityManager::class.java)
     val listener = configuration.host.removeSurrounding("[", "]")
-    val host = when (listener) {
-        "0.0.0.0" -> "127.0.0.1"
-        "::" -> "::1"
-        else -> listener
-    }
+    val host = when (listener) { "0.0.0.0" -> "127.0.0.1"; "::" -> "::1"; else -> listener }
     val strategy = MessageDigest.getInstance("SHA-256")
         .digest(configuration.args.joinToString("\u0000").toByteArray())
         .joinToString("") { "%02x".format(it) }
-    val profile = ResearchProfile("monitor-v1", 1, 3, 2, 5)
-    var nextCheck = 0L
-    var lastRequest = 0L
+    val profile = ResearchProfile("monitor-live-v2", 0, 1, 4, 1)
+    val client = ResearchProbeClient(configuration.port, host)
+    val window = LiveMonitorWindow()
     var lastNetwork: Long? = null
-    var lastSelection: Set<String>? = null
-    while (currentCoroutineContext().isActive) {
-        val settings = store.settings()
-        val network = connectivity.activeNetwork
-        val capabilities = network?.let(connectivity::getNetworkCapabilities)
-        val timestamp = android.os.SystemClock.elapsedRealtime()
-        val handle = network?.networkHandle
-        val refresh = settings.refreshAt > lastRequest
-        val available = network != null && capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
-            !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-        val due = refresh || settings.background &&
-            (timestamp >= nextCheck || handle != lastNetwork || settings.targetListIds != lastSelection)
-        if (settings.enabled && capabilities != null && available && due && engine.ownsListener(listener, configuration.port)) {
-            nextCheck = timestamp + (settings.intervalMinutes ?: 5).coerceIn(1, 180) * 60_000L
-            lastRequest = settings.refreshAt
-            lastNetwork = handle
-            lastSelection = settings.targetListIds
+    var lastSelection: List<ResearchResource>? = null
+    var lastRequest = 0L
+    var nextArchive = 0L
+    var published = false
+    try {
+        store.writeLive(null)
+        while (currentCoroutineContext().isActive) {
+            val started = SystemClock.elapsedRealtime()
+            val foreground = MonitorVisibility.visible(context, started)
+            val interval = if (foreground) 1_000L else 6_000L
+            val settings = store.settings()
+            val network = connectivity.activeNetwork
+            val capabilities = network?.let(connectivity::getNetworkCapabilities)
+            val handle = network?.networkHandle
+            val active = settings.enabled && (foreground || settings.background) && handle != null &&
+                capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                engine.ownsListener(listener, configuration.port)
             try {
-                val targets = monitorResources(settings.targetListIds, DomainListUtils.getLists(context))
-                if (targets.isEmpty() || targets.size > 200) {
-                    delay(5_000L)
-                    continue
-                }
-                val probes = ResearchProbeClient(configuration.port, host).measure(targets, profile)
-                val stillValidated = connectivity.getNetworkCapabilities(network)
-                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-                if (connectivity.activeNetwork == network && engine.ownsListener(listener, configuration.port) &&
-                    usableMonitorBatch(probes, targets.size * profile.repeats, stillValidated)) {
-                    val type = when {
-                        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-                        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "LTE/5G"
-                        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
-                        else -> "IP"
+                if (active && network != null && capabilities != null && handle != null) {
+                    val resources = monitorResources(settings.targetListIds, DomainListUtils.getLists(context))
+                    val targets = liveMonitorTargets(resources)
+                    if (lastNetwork != handle || lastSelection != targets || lastRequest != settings.refreshAt) {
+                        window.clear()
+                        lastNetwork = handle
+                        lastSelection = targets
+                        lastRequest = settings.refreshAt
+                        nextArchive = 0L
                     }
-                    val pid = android.os.Process.myPid()
-                    val measured = ResearchMeasurement("", null, 0, ResearchPhase.CONTROL, profile, probes, "ByeDPI", pid,
-                        expectedResources = targets, scoringVersion = ADAPTIVE_SCORING_VERSION)
-                    store.record(MonitorCycle(System.currentTimeMillis(), pid, type, measured, handle,
-                        strategy, settings.targetListIds?.sorted()))
+                    val probes = if (targets.isEmpty()) emptyList() else coroutineScope {
+                        // Two independent, concurrent observations per target fit one short sampling interval.
+                        // No overlapping rounds and at most eight requests per round.
+                        val first = async { client.measure(targets, profile) }
+                        val second = async { client.measure(targets, profile) }
+                        listOf(first.await(), second.await()).flatMapIndexed { repeat, rows ->
+                            rows.mapIndexed { index, probe ->
+                                probe.copy(plannedOrdinal = index * 2 + repeat + 1, repeatOrdinal = repeat + 1)
+                            }
+                        }
+                    }
+                    currentCoroutineContext().ensureActive()
+                    val same = connectivity.activeNetwork == network && engine.ownsListener(listener, configuration.port)
+                    val validated = connectivity.getNetworkCapabilities(network)
+                        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+                    if (!same) {
+                        window.clear()
+                        store.writeLive(null)
+                        onReading(null)
+                        published = false
+                    } else {
+                        val sample = liveMonitorSample(probes, targets, validated)
+                        val elapsed = SystemClock.elapsedRealtime()
+                        val wall = System.currentTimeMillis()
+                        val pid = android.os.Process.myPid()
+                        window.add(elapsed, foreground, sample)
+                        val reading = window.reading(wall, elapsed, pid, handle, foreground, targets.size, resources.size)
+                        store.writeLive(reading)
+                        published = true
+                        // Reuse the existing foreground notification; never start a second native engine.
+                        if (!foreground) onReading(reading)
+                        if (sample != null && elapsed >= nextArchive) {
+                            nextArchive = elapsed + (settings.intervalMinutes ?: 5).coerceIn(1, 180) * 60_000L
+                            val type = when {
+                                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "LTE/5G"
+                                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "VPN"
+                                else -> "IP"
+                            }
+                            val measured = ResearchMeasurement("", null, 0, ResearchPhase.CONTROL,
+                                profile.copy(repeats = 2), probes.sortedBy { it.plannedOrdinal }, "ByeDPI", pid,
+                                expectedResources = targets, scoringVersion = ADAPTIVE_SCORING_VERSION)
+                            store.record(MonitorCycle(wall, pid, type, measured, handle, strategy, settings.targetListIds?.sorted()))
+                        }
+                    }
+                } else if (published) {
+                    window.clear()
+                    store.writeLive(null)
+                    onReading(null)
+                    published = false
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                android.util.Log.w("ConnectionMonitor", "Control measurements unavailable", failure)
+                window.clear()
+                runCatching { store.writeLive(null); onReading(null) }
+                published = false
+                android.util.Log.w("ConnectionMonitor", "Live measurements unavailable", failure)
+            }
+            // Anchor cadence to start time, and react promptly when the user returns.
+            while (currentCoroutineContext().isActive) {
+                val remaining = started + interval - SystemClock.elapsedRealtime()
+                if (remaining <= 0L || MonitorVisibility.visible(context) != foreground) break
+                delay(minOf(remaining, 250L))
             }
         }
-        delay(5_000L)
+    } finally {
+        runCatching { store.writeLive(null) }
     }
 }
 

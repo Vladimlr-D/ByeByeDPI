@@ -74,11 +74,11 @@ class ConnectionAnalyticsActivity : BaseActivity() {
                     }.show()
             }
         }, 4)
-        ui.add(settingsCard, ui.actionRow(R.drawable.r2_latency, getText(R.string.r4_monitor_interval)) {
+        ui.add(settingsCard, ui.actionRow(R.drawable.r2_latency, getText(R.string.r10_monitor_archive_interval)) {
             lifecycleScope.launch {
                 val minutes = listOf(1, 5, 15, 30, 60, 180)
                 val current = withContext(Dispatchers.IO) { store.settings().intervalMinutes ?: 5 }
-                AlertDialog.Builder(this@ConnectionAnalyticsActivity).setTitle(R.string.r4_monitor_interval)
+                AlertDialog.Builder(this@ConnectionAnalyticsActivity).setTitle(R.string.r10_monitor_archive_interval)
                     .setSingleChoiceItems(minutes.map { getString(R.string.r3_smart_minutes, it.toString()) }.toTypedArray(),
                         minutes.indexOf(current)) { dialog, index ->
                         dialog.dismiss()

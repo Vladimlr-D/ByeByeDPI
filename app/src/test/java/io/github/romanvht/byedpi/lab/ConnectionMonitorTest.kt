@@ -15,6 +15,43 @@ class ConnectionMonitorTest {
         assertTrue(monitorResources(setOf("deleted"), sources).isEmpty())
     }
 
+    @Test fun rollingWindowUsesTenSecondsInForegroundAndTenAttemptsInBackground() {
+        val window = LiveMonitorWindow()
+        val good = LiveMonitorSample(100.0, 100.0, 200.0)
+        val weak = LiveMonitorSample(0.0, 50.0, 400.0)
+        window.add(0, true, good)
+        window.add(1_000, true, weak)
+        window.add(2_000, true, null)
+        val first = window.reading(2_000, 2_000, 1, 1, true, 2, 4)
+        assertEquals(2, first.validSamples)
+        assertEquals(3, first.samples)
+        assertEquals(50.0, first.stability!!, 0.001)
+        assertEquals(75.0, first.availability!!, 0.001)
+        assertEquals(300L, first.latencyMs)
+        window.add(10_000, true, weak)
+        assertEquals(0.0, window.reading(10_000, 10_000, 1, 1, true, 2, 4).stability!!, 0.001)
+        for (index in 0..10) window.add(12_000L + index * 6_000L, false, if (index == 0) good else weak)
+        val background = window.reading(72_000, 72_000, 1, 1, false, 2, 4)
+        assertEquals(10, background.samples)
+        assertEquals(0.0, background.stability!!, 0.001)
+        assertTrue(background.isFresh(78_000))
+        assertFalse(background.isFresh(90_000))
+        window.add(73_000, true, null)
+        assertNull(window.reading(73_000, 73_000, 1, 1, true, 2, 4).stability)
+    }
+
+    @Test fun sampleDistinguishesAvailabilityFromRepeatabilityAndRejectsBrokenTransport() {
+        val a = ResearchResource("https://a.example", "web")
+        val b = ResearchResource("https://b.example", "web")
+        val good = ResearchProbe(a.url, a.category, 100L, true)
+        val bad = good.copy(url = b.url, success = false, failure = ProbeFailure.TLS)
+        val sample = checkNotNull(liveMonitorSample(listOf(good, good, bad, bad.copy(success = true, failure = null)),
+            listOf(a,b), true))
+        assertEquals(50.0, sample.stability, 0.001)
+        assertEquals(100.0, sample.availability, 0.001)
+        assertNull(liveMonitorSample(listOf(good, good, bad, bad.copy(failure = ProbeFailure.SOCKS)), listOf(a,b), true))
+    }
+
     @Test fun invalidBatchesCannotProduceZeroMetrics() {
         val unreachable = ResearchProbe("https://example.org", "web", 2, false, failure = ProbeFailure.TLS)
         val good = unreachable.copy(success = true, failure = null)

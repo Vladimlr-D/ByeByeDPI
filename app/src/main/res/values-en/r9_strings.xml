@@ -92,4 +92,7 @@
     <string name="r10_history_busy">Finish the active research or benchmark first.</string>
     <string name="r10_clear_diagnostic_history_hint">Delete all local diagnostic sessions and crash records? A new session will be created. Older system logs, DNS and allowlist results will be excluded from new full reports. Strategies, settings and N.A.E. memory are preserved. This cannot be undone.</string>
     <string name="r10_clear_benchmark_history_hint">Delete all benchmark results, reports and the selected comparison baseline? The test library, settings and strategies are preserved. Diagnostic sessions can be cleared separately. This cannot be undone.</string>
+    <string name="r10_monitor_notification">Stability %1$s · availability %2$s · latency %3$s · samples %4$d/%5$d</string>
+    <string name="r10_monitor_window">Samples %1$d/%2$d · resources %3$d/%4$d · window %5$s</string>
+    <string name="r10_monitor_archive_interval">Monitoring history archive interval</string>
 </resources>

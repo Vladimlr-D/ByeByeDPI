@@ -1,5 +1,6 @@
 package io.github.romanvht.byedpi.services
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.Service
@@ -20,7 +21,7 @@ class ByeDpiProxyService : Service() {
         private const val NOTIFICATION_CHANNEL_ID = "ByeDPI Proxy"
     }
 
-    private val session by lazy { NativeSession(this) }
+    private val session by lazy { NativeSession(this, onMonitorReading = ::publishMonitor) }
 
     override fun onCreate() {
         super.onCreate()
@@ -68,6 +69,14 @@ class ByeDpiProxyService : Service() {
             else -> session.stop()
         }
         return START_NOT_STICKY
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun publishMonitor(reading: io.github.romanvht.byedpi.lab.LiveMonitorReading?) {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(FOREGROUND_SERVICE_ID, createConnectionNotification(this, NOTIFICATION_CHANNEL_ID,
+            R.string.notification_title, R.string.proxy_notification_content, Mode.Proxy,
+            reading?.notificationText(this)))
     }
 
     private fun startForeground() {

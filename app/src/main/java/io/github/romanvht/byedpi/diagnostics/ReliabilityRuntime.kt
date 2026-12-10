@@ -23,6 +23,7 @@ class NetEvolveApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         ReliabilityRuntime.install(this)
+        io.github.romanvht.byedpi.lab.MonitorVisibility.install(this)
     }
 }
 
