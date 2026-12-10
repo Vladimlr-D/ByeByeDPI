@@ -861,21 +861,24 @@ class ResearchRunnerTest {
         assertTrue(result.measurements.none { it.phase == ResearchPhase.VALIDATION && it.command == first })
     }
 
-    @Test fun creationUsesStratifiedInitialControlButImprovementKeepsFullBaseline() = runBlocking {
+    @Test fun bothModesUseShortReferenceButImprovementKeepsFullOriginalAndProfile() = runBlocking {
         val targets = (1..10).map { ResearchResource("https://example.org/$it", "web") }
-        for (improve in listOf(false, true)) {
+        for (improve in listOf(false, true)) for (selected in listOf(null, ResearchProfile.precise)) {
             val initial = report().copy(plan = plan.copy(resources = targets, improve = improve,
-                baseline = if (improve) "-s5" else "", stopRules = ResearchStopRules(900, null)))
-            val control = mutableListOf<List<ResearchResource>>()
+                baseline = if (improve) "-s5" else "", profile = selected, stopRules = ResearchStopRules(900, null)))
+            val control = mutableListOf<Triple<String, ResearchProfile, List<ResearchResource>>>()
             val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
                 if (phase == ResearchPhase.SCREENING) throw CancellationException("Controlled end")
-                if (phase == ResearchPhase.CONTROL) control.add(resources)
+                if (phase == ResearchPhase.CONTROL) control.add(Triple(candidate.args.original, profile, resources))
                 ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
                     resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, true) } },
                     "fixture", 100)
             }, save = {}, runRouteControl = true)
             assertTrue(runCatching { runner.run(initial) }.exceptionOrNull() is CancellationException)
-            assertEquals(if (improve) listOf(targets, targets) else listOf(screeningResources(targets, initial.plan.seed, 0)), control)
+            val chosen = selected ?: ResearchProfile.quick.copy(repeats = 2)
+            val reference = Triple("", ResearchProfile.quick.copy(repeats = 2, sni = chosen.sni),
+                screeningResources(targets, initial.plan.seed, 0))
+            assertEquals(if (improve) listOf(reference, Triple("-s5", chosen, targets)) else listOf(reference), control)
         }
     }
 

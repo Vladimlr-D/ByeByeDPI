@@ -378,13 +378,16 @@ internal class ResearchRunner(
                 minimumCandidates = plan.workerPolicy?.requested ?: screeningWorkers)
             val direct = Candidate(StrategyArguments.parse(""))
             val baseline = Candidate(StrategyArguments.parse(plan.baseline))
-            // Creation has no original strategy to qualify. Sample a representative
-            // control cohort; every actual worker batch still requires both boundary controls.
-            // Improvement retains the full baseline resource set.
-            val initialControlResources = if (runRouteControl && staged && !plan.improve)
+            // The no-strategy reference is a short orientation sample in both
+            // staged modes, independent of the selected candidate test profile.
+            // Each actual worker batch still requires both boundary controls.
+            // Improvement additionally measures the original on the full plan.
+            val initialControlResources = if (runRouteControl && staged)
                 screeningResources(plan.resources, plan.seed, 0) else plan.resources
+            val initialControlProfile = if (runRouteControl && staged)
+                ResearchProfile.quick.copy(repeats = 2, sni = screen.sni) else screen
             if (runRouteControl) withoutRejectedLocalBatch {
-                record(direct, screen, ResearchPhase.CONTROL, 0, initialControlResources)
+                record(direct, initialControlProfile, ResearchPhase.CONTROL, 0, initialControlResources)
             } else cached(direct, screen, ResearchPhase.CONTROL, 0)
             if (plan.improve) {
                 val original = if (runRouteControl) record(baseline, screen, ResearchPhase.CONTROL, 0, plan.resources)
