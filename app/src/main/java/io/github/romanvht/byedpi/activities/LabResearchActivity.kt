@@ -82,6 +82,7 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var rankingPanel: LinearLayout
     private var rankingRunId: String? = null
     private var rankingReport: ResearchReport? = null
+    private val presentationCache = ResearchPresentationCache()
     private data class RankedRow(val key: String, val rank: Int, val confirmed: Boolean,
         val featured: Boolean, val localVerified: Boolean, val command: String, val score: String, val details: String,
         val trials: String, val coverage: String, val latency: String)
@@ -590,6 +591,7 @@ class LabResearchActivity : BaseActivity() {
             expandedRankingKeys.clear()
             rankingRunId = null
             rankingReport = null
+            presentationCache.clear()
             if (value.running) status.label(getString(R.string.r2_research_active))
             return
         }
@@ -597,7 +599,8 @@ class LabResearchActivity : BaseActivity() {
             boundFirstReport = true
             ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.REPORT_BIND)
         }
-         val leaders = report.confirmed
+        val summary = presentationCache.summary(report)
+        val leaders = summary.leaders
         val limit = report.plan.timeLimitSeconds
         val target = report.plan.targetStability
         val time = android.text.format.DateUtils.formatElapsedTime(report.elapsedMs / 1000)
@@ -605,11 +608,7 @@ class LabResearchActivity : BaseActivity() {
         val phase = value.phase?.let(::phaseLabel)
         val generation = value.generation.takeIf { it > 0 }
             ?: report.measurements.maxOfOrNull(ResearchMeasurement::generation)
-        val best = leaders.mapNotNull { report.assessment(it).stability }.maxOrNull()
-        val baseline = report.measurements.lastOrNull { it.phase == ResearchPhase.CONTROL && it.command == report.plan.baseline }
-        val preliminary = report.measurements.asReversed().firstOrNull {
-            it.phase != ResearchPhase.CONTROL && report.assessment(it).validity == MeasurementValidity.VALID
-        }
+        val best = summary.bestStability
         val state = when {
             value.stopping -> R.string.r2_stopping
             value.pausing -> R.string.r4_pausing
@@ -642,8 +641,8 @@ class LabResearchActivity : BaseActivity() {
                 val limitLabel = limit?.let { android.text.format.DateUtils.formatElapsedTime(it.toLong()) } ?: "∞"
                 ui.add(this, ui.label(getString(R.string.r2_elapsed_budget, time, limitLabel), 12), 4)
                 if (phase != null) ui.add(this, ui.label(phase, 12, R.color.lab_accent, bold = true), 4)
-                val original = baseline?.let { report.assessment(it).stability }?.let(::localizedResearchPercent) ?: "—"
-                val pending = preliminary?.let { report.assessment(it).stability }?.let(::localizedResearchPercent) ?: "—"
+                val original = summary.originalStability?.let(::localizedResearchPercent) ?: "—"
+                val pending = summary.preliminaryStability?.let(::localizedResearchPercent) ?: "—"
                 ui.add(this, ui.label(getString(R.string.r7_research_scores, original, pending), 12, R.color.lab_muted), 4)
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
         }, 4)
@@ -669,15 +668,13 @@ class LabResearchActivity : BaseActivity() {
         }
         ui.add(status, ui.row().apply {
             ui.equal(this, progressMetric(R.string.r4_generation, generation?.toString() ?: "—"))
-            ui.equal(this, progressMetric(R.string.r2_checked_candidates, report.candidatesChecked.toString()), 6)
-            ui.equal(this, progressMetric(R.string.r4_probes, report.probesUsed.toString()), 6)
+            ui.equal(this, progressMetric(R.string.r2_checked_candidates, summary.candidatesChecked.toString()), 6)
+            ui.equal(this, progressMetric(R.string.r4_probes, summary.probesUsed.toString()), 6)
         }, 6)
         ui.add(status, ui.row().apply {
             ui.equal(this, progressMetric(R.string.r4_reserve, report.reservedProbes.toString()))
         }, 6)
-        val trend = leaders.groupBy(ResearchMeasurement::generation).toSortedMap().values.mapNotNull { confirmed ->
-            confirmed.mapNotNull { report.assessment(it).stability }.maxOrNull()
-        }
+        val trend = summary.trend
         if (trend.size >= 2) {
             var highest = 0.0
             val points = trend.map { highest = maxOf(highest, it); (highest / 100.0).toFloat() }
@@ -713,7 +710,7 @@ class LabResearchActivity : BaseActivity() {
 
     /** Preserve unchanged row views and expansion state; no fabricated placeholders. */
     private fun renderRanking(report: ResearchReport, leaders: List<ResearchMeasurement>) {
-        if (rankingReport === report) return
+        if (rankingReport?.samePresentationEvidence(report) == true) return
         val newRun = rankingRunId != report.id
         if (newRun) {
             rankingPanel.removeAllViews()

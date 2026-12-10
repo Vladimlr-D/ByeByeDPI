@@ -35,4 +35,27 @@ class LaboratoryPresentationPolicyTest {
         assertNotEquals(original.laboratoryPresentation(), changed.copy(stopping = true).laboratoryPresentation())
         assertNotEquals(original.laboratoryPresentation(), changed.copy(phase = ResearchPhase.VALIDATION).laboratoryPresentation())
     }
+
+    @Test fun presentationCacheReusesOnlyUnchangedMeasurementSnapshot() {
+        val frozen = plan(false, ResearchWorkerPolicy.laboratory).copy(
+            resources = listOf(ResearchResource("https://fixture.invalid/", "web")))
+        val row = ResearchMeasurement("-s2", null, 1, ResearchPhase.SCREENING, ResearchProfile.quick,
+            listOf(ResearchProbe(frozen.resources.single().url, "web", 3, true)), "fixture", 0)
+        val report = ResearchReport("run", 0, frozen, measurements = listOf(row),
+            controlMode = ResearchControlMode.ADAPTIVE)
+        val cache = ResearchPresentationCache()
+        val first = cache.summary(report)
+        assertSame(first, cache.summary(report.copy(reservedProbes = 8, elapsedMs = 12)))
+        assertEquals(1, first.candidatesChecked)
+        assertEquals(1, first.probesUsed)
+        val changed = report.copy(measurements = report.measurements + row.copy(command = "-s3"))
+        val second = cache.summary(changed)
+        assertNotSame(first, second)
+        assertEquals(2, second.candidatesChecked)
+        assertNotSame(second, cache.summary(changed.copy(controlMode = ResearchControlMode.STANDARD)))
+        assertNotSame(second, cache.summary(changed.copy(plan = frozen.copy(networkHandle = 33L))))
+        cache.clear()
+        assertNotSame(first, cache.summary(report))
+    }
+
 }

@@ -327,8 +327,10 @@ internal data class ResearchReport(
         // Never order historical v4 and v5 utility scores as if they were the same scale.
         val latestScoring = eligible.maxOfOrNull { it.scoringVersion ?: 0 }
         return eligible.filter { (it.scoringVersion ?: 0) == latestScoring }
-            .sortedWith(compareByDescending<ResearchMeasurement>(::ranking).thenBy { it.medianMs ?: Long.MAX_VALUE })
-            .distinctBy { it.command }
+            .map { it to ranking(it) }
+            .sortedWith(compareByDescending<Pair<ResearchMeasurement, Double>> { it.second }
+                .thenBy { it.first.medianMs ?: Long.MAX_VALUE })
+            .map { it.first }.distinctBy { it.command }
     }
 
     fun pairedDecisions(): List<Pair<ResearchPairDesign, ResearchPairedDecision>> = measurements.filter { it.pair?.isValid() == true }

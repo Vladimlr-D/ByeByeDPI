@@ -22,9 +22,8 @@ class ResearchSocksProbeTest {
         val calls = mutableListOf<String>()
         suspend fun boundary(endpoint: ResearchControlEndpoint, name: String, direct: ResearchProbe,
                              worker: ResearchProbe): Pair<ResearchStandardObservation, ResearchStandardObservation> =
-            readStandardBoundary(endpoint, name, 4, 4, { 200L }, { if (it) direct else worker }) { label, _, _ ->
-                calls.add(label)
-            }
+            readStandardBoundary(endpoint, name, 4, 4, { 200L }, { if (it) direct else worker },
+                diagnostic = { label, _, _ -> calls.add(label) })
         val opening = readStandardOpening(android) { endpoint ->
             boundary(endpoint, "BEFORE", valid, (if (endpoint == android) tls else valid).copy(socksReplyCode = 0))
         }

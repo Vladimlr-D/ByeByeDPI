@@ -58,24 +58,34 @@ internal class ResearchRunner(
             save(report)
         }
 
-        suspend fun reserveBatch(profile: ResearchProfile, resources: List<ResearchResource>, phase: ResearchPhase, batches: Int = 1) {
-                currentCoroutineContext().ensureActive()
-                if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
-                if (deadline != null && initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
-                val planned = (resources.size.toLong() * profile.repeats + controlProbesPerBatch(phase)) * batches
-                val reserved = report.reservedProbes + planned
-                if (reserved > Int.MAX_VALUE || plan.stopRules == null && reserved > plan.maxProbes)
-                    throw Finished(ResearchOutcome.BUDGET)
-                val reservation = planned * ResearchExpert.MAX_HTTP_BYTES_PER_PROBE
-                val responseBudget = expert.responseBudgetKiB?.takeIf { plan.stopRules == null }?.times(1024L)
-                if (report.reservedHttpBytes > Long.MAX_VALUE - reservation ||
-                    responseBudget != null && report.reservedHttpBytes + reservation > responseBudget) {
-                    throw Finished(ResearchOutcome.RESPONSE_BUDGET)
-                }
-                report = report.copy(reservedProbes = reserved.toInt(),
-                    reservedHttpBytes = report.reservedHttpBytes + reservation,
-                    elapsedMs = initialElapsed + now() - started)
-                persist()
+        suspend fun reserveBatch(profile: ResearchProfile, resources: List<ResearchResource>, phase: ResearchPhase,
+                                 batches: Int = 1, allowPartial: Boolean = false): Int {
+            currentCoroutineContext().ensureActive()
+            if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
+            if (deadline != null && initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
+            require(batches > 0)
+            val perBatch = resources.size.toLong() * profile.repeats + controlProbesPerBatch(phase)
+            require(perBatch >= 0)
+            val probeLimit = if (plan.stopRules == null) plan.maxProbes.toLong() else Int.MAX_VALUE.toLong()
+            val probeCapacity = if (perBatch == 0L) batches.toLong() else
+                ((probeLimit - report.reservedProbes).coerceAtLeast(0L) / perBatch)
+            if (probeCapacity == 0L || !allowPartial && probeCapacity < batches)
+                throw Finished(ResearchOutcome.BUDGET)
+            val perBatchBytes = perBatch * ResearchExpert.MAX_HTTP_BYTES_PER_PROBE
+            val responseBudget = expert.responseBudgetKiB?.takeIf { plan.stopRules == null }?.times(1024L)
+                ?: Long.MAX_VALUE
+            val byteCapacity = if (perBatchBytes == 0L) batches.toLong() else
+                ((responseBudget - report.reservedHttpBytes).coerceAtLeast(0L) / perBatchBytes)
+            if (byteCapacity == 0L || !allowPartial && byteCapacity < batches)
+                throw Finished(ResearchOutcome.RESPONSE_BUDGET)
+            val granted = minOf(batches.toLong(), probeCapacity, byteCapacity).toInt()
+            report = report.copy(reservedProbes = (report.reservedProbes + perBatch * granted).toInt(),
+                reservedHttpBytes = report.reservedHttpBytes + perBatchBytes * granted,
+                elapsedMs = initialElapsed + now() - started)
+            // One durable reservation for this wave; no task starts before save returns.
+            // Paired statistical looks still reserve all-or-nothing.
+            persist()
+            return granted
         }
 
         suspend fun checkpointFault(fault: ResearchBatchFault) {
@@ -194,20 +204,23 @@ internal class ResearchRunner(
                         val permitted = currentScreeningLimit().coerceAtMost(screeningWorkers)
                         if (permitted < 1) stop = Finished(ResearchOutcome.PAUSED)
                         while (stop == null && pending.isNotEmpty() && running.size < permitted) {
-                            val attempt = pending.removeFirst()
-                            try {
-                                reserveBatch(screen, resources, phase)
+                            val requested = if (adaptive) minOf(pending.size, permitted - running.size) else 1
+                            val granted = try {
+                                reserveBatch(screen, resources, phase, batches = requested, allowPartial = adaptive)
                             } catch (limit: Finished) {
                                 stop = limit
                                 break
                             }
-                            running[attempt] = async {
-                                try {
-                                    Result.success(measure(attempt.candidate, screen, phase, generation, resources))
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (error: Exception) {
-                                    Result.failure(error)
+                            repeat(granted) {
+                                val attempt = pending.removeFirst()
+                                running[attempt] = async {
+                                    try {
+                                        Result.success(measure(attempt.candidate, screen, phase, generation, resources))
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (error: Exception) {
+                                        Result.failure(error)
+                                    }
                                 }
                             }
                         }

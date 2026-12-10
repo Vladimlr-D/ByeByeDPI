@@ -146,7 +146,11 @@ internal class ResearchStore private constructor(private val directory: File, pr
     private fun writeAtomically(file: AtomicFile, value: Any) {
         val output = file.startWrite()
         try {
-            output.write(gson.toJson(value).toByteArray(Charsets.UTF_8))
+            // Stream JSON into the atomic file, avoiding a full UTF-16 String and
+            // another full UTF-8 byte array for every growing research journal.
+            val writer = output.bufferedWriter(Charsets.UTF_8)
+            gson.toJson(value, writer)
+            writer.flush()
             file.finishWrite(output)
         } catch (exception: Exception) {
             file.failWrite(output)

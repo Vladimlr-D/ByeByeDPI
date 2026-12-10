@@ -80,3 +80,6 @@ Field evidence for 1846 preserved in R9_PROGRESS (5909ec9). Current working bran
 
 
 1848 verified and issued (39c77c3, 224/224 tests, hashes in R9_PROGRESS). 1849 candidate adds bounded local-preflight failure isolation, candidate-scoped validation failure, same-endpoint adaptive closing direct retry within unchanged 5s validity and updated reservation. Next verify CI exact 1849 revision, fix regressions, sign APK; physical test 1848/1849 startup, throughput, both modes, reset/clear. Keep hard isolation and paired evidence, no active steering. Resource contract and validation throughput analysis pending.
+
+
+1849 CI 48603430346 compile-test failure fixed (named diagnostic argument). Added adaptive durable wave reservation (both create/improve), streamed atomic JSON and presentation summary cache; no schema/score/proof change, no bypass of budget. Verify new CI, actual 1849 APK/signing before issue. Last delivered 1848. Host/physical performance measurement pending; no claim of actual acceleration. Next resource-specific HTTP 400/404 attribution, finale throughput and memory learning gate.

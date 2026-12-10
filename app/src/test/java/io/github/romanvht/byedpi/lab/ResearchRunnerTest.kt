@@ -546,6 +546,45 @@ class ResearchRunnerTest {
         assertNotNull(result.outcome)
     }
 
+    @Test fun adaptiveWaveReservesOnlyAffordableTasksBeforeAnyWorkerStartsInBothModes() = runBlocking {
+        for (improve in listOf(false, true)) {
+            var durable = 0
+            var emptySaves = 0
+            var started = 0
+            val initial = report().copy(controlMode = ResearchControlMode.ADAPTIVE,
+                plan = plan.copy(improve = improve, baseline = if (improve) "-s6+s -d1" else "", maxProbes = 3))
+            val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+                assertEquals(ResearchPhase.SCREENING, phase)
+                assertEquals(3, durable)
+                started++
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                    resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, true) } },
+                    "fixture", 321)
+            }, save = {
+                durable = it.reservedProbes
+                if (it.measurements.isEmpty() && it.reservedProbes > 0) emptySaves++
+            })
+            val result = runner.run(initial, screeningWorkers = 8)
+            assertEquals(ResearchOutcome.BUDGET, result.outcome)
+            assertEquals(3, started)
+            assertEquals(1, emptySaves)
+            assertEquals(3, result.reservedProbes)
+            assertEquals(3, result.probesUsed)
+        }
+    }
+
+    @Test fun failedWaveReservationNeverStartsAnyWorker() = runBlocking {
+        var started = 0
+        val runner = ResearchRunner({ 0L }, { _, _, _, _, _ ->
+            started++
+            error("Worker must not start before the durable reservation")
+        }, save = { throw java.io.IOException("fixture checkpoint failure") })
+        val result = runCatching { runner.run(report().copy(controlMode = ResearchControlMode.ADAPTIVE), screeningWorkers = 8) }
+        assertTrue(result.exceptionOrNull() is java.io.IOException)
+        assertEquals(0, started)
+    }
+
+
     private fun report() = ResearchReport("run", 0, plan)
 
     private fun runner(
