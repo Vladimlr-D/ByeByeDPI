@@ -384,7 +384,6 @@ class TestService : Service() {
                 failed = true
             } finally {
                 stopWatcher.cancel()
-                telemetryTicker.cancel()
                 withContext(NonCancellable) {
                     mutableState.value = state.value.copy(isStopping = true)
                     settings?.let { options ->
@@ -934,6 +933,7 @@ class TestService : Service() {
                 }
             } finally {
                 stopWatcher.cancel()
+                telemetryTicker.cancel()
                 withContext(NonCancellable) {
                     stoppedCleanly = stoppedCleanly && NativeWorkerPool.cleanupConfirmed
                     val checkpoint = runner.current ?: configured
