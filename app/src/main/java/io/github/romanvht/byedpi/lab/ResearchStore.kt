@@ -179,7 +179,10 @@ internal class ResearchStore private constructor(private val directory: File, pr
 private fun ResearchReport.hasReadableCheckpoint(): Boolean {
     val configuration: ResearchPlan? = plan
     val rows: List<ResearchMeasurement?>? = measurements
-    return configuration != null && rows != null &&
+    // Controlled object studies are not resumable ordinary laboratory history.
+    // Until the live registry is available they belong to the separate benchmark store.
+    return objectStudy == null && configuration != null && rows != null &&
+        rows.none { it?.objectStudyMember != null } &&
         hasValues(configuration.baseline, configuration.networkLabel, configuration.templates, configuration.hostLists,
             configuration.listNames, configuration.sni) &&
         readableResources(configuration.resources) && (configuration.profile?.isReadable() != false) &&

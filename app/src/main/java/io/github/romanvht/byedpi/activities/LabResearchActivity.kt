@@ -1326,6 +1326,8 @@ class LabResearchActivity : BaseActivity() {
                 append(getString(R.string.r10_http_observation_summary, observed.httpStatusesObserved,
                     observed.totalProbes, observed.outsideRequestContract, observed.withoutHttpStatus))
             }
+            appendLine()
+            append(getString(R.string.r10_functional_quality_unknown))
         }
     }
 

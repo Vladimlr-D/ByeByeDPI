@@ -202,7 +202,11 @@ class AndroidBenchmarkFlowTest {
             verifyCheckpoint = adapter::checkpointRecovery),
             { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
         val report = runner.run(source, hostBuild, disk, BenchmarkControl())
-        assertEquals(8, report.results.size)
+        assertEquals(9, report.results.size)
+        assertEquals(source.scenario.steps.map { it.action }, report.results.map { it.action })
+        val v5 = report.results.single { it.action == "scoring.verify_functional_v5" }
+        assertEquals(Verdict.PASS, v5.status)
+        assertEquals(EvidenceLevel.FIXTURE, v5.assertions.single().level)
         val coverage = adapter.coverage(report)
         assertEquals(162, coverage.inherited)
         assertTrue(coverage.linked > 0 && coverage.witnessed > 0)

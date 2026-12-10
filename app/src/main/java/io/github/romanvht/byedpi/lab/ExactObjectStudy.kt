@@ -21,7 +21,7 @@ internal data class ExactObjectStudyDesign(
             contracts.map { it.resource }.distinct().size == contracts.size &&
             contracts.all { it.isValidAt(it.validFromMs) } &&
             plan.resources == contracts.map { it.resource } &&
-            plan.profile?.repeats == 1 && plan.profile.timeoutSeconds in 1..60 &&
+            plan.profile?.let { it.repeats == 1 && it.parallelism in 1..16 && it.timeoutSeconds in 1..60 } == true &&
             plan.manualCommands == listOf(candidate) && !plan.improve &&
             plan.stopRules == null && plan.maxProbes > 0 && plan.durationSeconds > 0 &&
             StrategyArguments.parse(reference).original == reference &&
@@ -71,7 +71,8 @@ internal fun ResearchReport.exactObjectStudyResult(): ExactObjectStudyResult? {
     val observed = mutableListOf<FunctionalObservation>()
     val profile = requireNotNull(plan.profile)
     for ((index, block) in design.blocks().withIndex()) {
-        val rows = measurements.drop(index * 3).take(3)
+        val start = index * 3
+        val rows = measurements.subList(minOf(start, measurements.size), minOf(start + 3, measurements.size))
         if (rows.any { row ->
             val role = row.objectStudyMember?.role
             val command = if (role == ExactObjectStudyRole.CANDIDATE) design.candidate else design.reference

@@ -29,10 +29,10 @@
     <string name="audit_history_forever">Keep indefinitely</string>
     <string name="audit_history_days">Days: %1$d</string>
     <string name="audit_history_confirm">Apply this retention period and delete expired completed studies in this mode?</string>
-    <string name="audit_assessment">Availability %1$s · repeatability %2$s · P50 %3$s · network rating %4$s</string>
+    <string name="audit_assessment">GET contract: availability %1$s · repeatability %2$s · P50 %3$s · V4 rating %4$s</string>
     <string name="audit_repeatability_short">Stability</string>
     <string name="audit_weakest_category">Probe success in weakest category</string>
-    <string name="audit_network_rating">Network rating %1$s/100</string>
+    <string name="audit_network_rating">V4 GET contract rating %1$s/100</string>
     <string name="audit_rating_unavailable">Rating unavailable</string>
     <string name="audit_latency_protocols">Measurements cover DNS, TCP, TLS and HTTP. ICMP is unavailable on this screen.</string>
     <string name="audit_operator_inherit">Use network profile default</string>

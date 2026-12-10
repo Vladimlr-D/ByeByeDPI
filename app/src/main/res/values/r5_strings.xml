@@ -1,5 +1,5 @@
 <resources>
-    <string name="r5_manual_scoring">Стабильность %1$s · доступность %2$s</string>
+    <string name="r5_manual_scoring">Повторяемость GET-контракта %1$s · доступность GET-контракта %2$s</string>
     <string name="r5_research_reset">Сброс исследования</string>
     <string name="r5_research_reset_confirm">Текущая очередь, пробы и контрольная точка незавершённого запуска будут удалены. Сохранённая история, исходная стратегия, каталоги, профили и настройки сохранятся.</string>
     <string name="r5_research_reset_failed">Сброс не выполнен. Контрольная точка сохранена.</string>

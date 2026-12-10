@@ -29,10 +29,10 @@
     <string name="audit_history_forever">Бессрочно</string>
     <string name="audit_history_days">Дней: %1$d</string>
     <string name="audit_history_confirm">Применить срок хранения и очистить старые завершённые исследования этого режима?</string>
-    <string name="audit_assessment">Доступность %1$s · повторяемость %2$s · P50 %3$s · сетевой рейтинг %4$s</string>
+    <string name="audit_assessment">GET-контракт: доступность %1$s · повторяемость %2$s · P50 %3$s · рейтинг V4 %4$s</string>
     <string name="audit_repeatability_short">Стабильность</string>
     <string name="audit_weakest_category">Успех проб в худшей категории</string>
-    <string name="audit_network_rating">Сетевой рейтинг %1$s/100</string>
+    <string name="audit_network_rating">Рейтинг GET-контракта V4 %1$s/100</string>
     <string name="audit_rating_unavailable">Рейтинг недоступен</string>
     <string name="audit_latency_protocols">Замеры DNS, TCP, TLS и HTTP. ICMP на этом экране недоступен.</string>
     <string name="audit_operator_inherit">По сетевому профилю</string>

@@ -336,6 +336,7 @@ class TestActivity : BaseActivity() {
                         observed.httpStatusesObserved, observed.totalProbes, observed.outsideRequestContract,
                         observed.withoutHttpStatus), 12, R.color.lab_muted), 2)
                 }
+                ui.add(card, ui.label(getText(R.string.r10_functional_quality_unknown), 12, R.color.lab_muted), 2)
                 val p50 = assessment.latencyP50Ms
                 val p95 = assessment.latencyP95Ms
                 if (p50 != null && p95 != null) {
