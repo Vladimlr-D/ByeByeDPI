@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r10_adaptive_control_info">Adaptive verification: fast preliminary screening, full network checks for promising strategies and independent finalist validation. No dedicated external verifier required.</string>
+    <string name="r10_local_confirmed_candidate">Revalidated in this network</string>
+</resources>

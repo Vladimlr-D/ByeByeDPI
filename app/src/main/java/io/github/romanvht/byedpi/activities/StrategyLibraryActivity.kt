@@ -137,6 +137,10 @@ class StrategyLibraryActivity : BaseActivity() {
         })
         toolbar.setNavigationContentDescription(R.string.r2_library_back)
         toolbar.setNavigationOnClickListener { navigateBack() }
+        toolbar.menu.add(getString(R.string.r10_folder_settings)).setOnMenuItemClickListener {
+            showFolderSettings()
+            true
+        }
         toolbar.menu.add(getString(R.string.r2_library_import)).setOnMenuItemClickListener {
             importDocument.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
             true
@@ -449,6 +453,23 @@ class StrategyLibraryActivity : BaseActivity() {
             .setView(ScrollView(this).apply { addView(content) })
             .setNeutralButton(R.string.cmd_history_copy) { _, _ -> ClipboardUtils.copy(this, command.text) }
             .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    private fun showFolderSettings() {
+        val toggle = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+            text = getString(R.string.r10_folder_auto_operator)
+            isChecked = catalog.autoSaveByOperator
+        }
+        val content = column().apply {
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            addView(toggle)
+            addView(label(getString(R.string.r10_folder_auto_operator_help), 13, R.color.lab_muted))
+        }
+        AlertDialog.Builder(this).setTitle(R.string.r10_folder_settings).setView(content)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                catalog.autoSaveByOperator = toggle.isChecked
+            }.show()
     }
 
     private fun chooseAdd() {

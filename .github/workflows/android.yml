@@ -12,6 +12,9 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      # Documented Google Cloud mirror of the same Maven Central repository.
+      NETEVOLVE_CI_MAVEN_MIRROR: google
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
@@ -24,20 +27,74 @@ jobs:
       - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
         with:
           distribution: temurin
-          java-version: '21.0.9+10'
+          java-version: '21.0.9' # Match the patch version independently of the LTS build suffix.
+          cache: gradle
       - name: Install Android toolchain
         run: |
+          set -e
+          export ANDROID_HOME="$RUNNER_TEMP/netevolve-android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
           export ANDROID_USER_HOME="$RUNNER_TEMP/byedpi-lab-android"
-          mkdir -p "$ANDROID_USER_HOME"
-          echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
-          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          mkdir -p "$ANDROID_HOME/cmdline-tools" "$ANDROID_USER_HOME"
+          printf '%s\n' "ANDROID_HOME=$ANDROID_HOME" "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
+          tools_zip="$RUNNER_TEMP/android-commandline-tools.zip"
+          # Official Android Developers Linux command-line tools, verified before use.
+          curl --fail --location --retry 3 --silent --show-error \
+            https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip -o "$tools_zip"
+          printf '%s  %s\n' '4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583' "$tools_zip" | sha256sum --check
+          unzip -q "$tools_zip" -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --version
+          # yes may receive SIGPIPE when sdkmanager finishes; preserve sdkmanager's exit status.
+          set +o pipefail
+          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses > "$RUNNER_TEMP/android-sdk-licenses.log"
+          set -o pipefail
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+      - name: Package official local signing and verification tools
+        if: github.event_name == 'push'
+        run: |
+          cd "$ANDROID_HOME/build-tools/35.0.0"
+          files=(apksigner lib/apksigner.jar aapt zipalign)
+          if [ -d lib64 ]; then files+=(lib64); fi
+          tar -czf "$RUNNER_TEMP/netevolve-signing-tools.tar.gz" "${files[@]}"
+          sha256sum "$RUNNER_TEMP/netevolve-signing-tools.tar.gz"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'push'
+        with:
+          name: NetEvolve-local-signing-tools
+          path: ${{ runner.temp }}/netevolve-signing-tools.tar.gz
+          if-no-files-found: error
+          retention-days: 7
       - name: Build debug and unsigned release
-        run: ./gradlew --no-daemon -PnetevolveUiSnapshots :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
+        run: |
+          java -version
+          ./gradlew --no-daemon -PnetevolveSourceCommit="$(git rev-parse HEAD)" -PnetevolveUiSnapshots :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
       - name: Check APK package, version and signature
         run: python3 scripts/check-r9-apk.py app/build/outputs/apk/debug/app-universal-debug.apk "$ANDROID_HOME/build-tools/35.0.0"
+      - name: Determine whether APK is safe to deliver as an update
+        id: delivery
+        run: |
+          apk=app/build/outputs/apk/debug/app-universal-debug.apk
+          sha256sum "$apk"
+          if python3 scripts/check-r9-apk.py "$apk" "$ANDROID_HOME/build-tools/35.0.0" --delivery; then
+            echo "compatible=true" >> "$GITHUB_OUTPUT"
+            echo "APK matches the existing distribution certificate." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "compatible=false" >> "$GITHUB_OUTPUT"
+            echo "CI-only APK: not verified as an update of the distributed app. Do not install over the existing app." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.delivery.outputs.compatible == 'true'
         with:
-          name: ByeByeDPI-Lab-debug
+          name: NetEvolve-compatible-update
+          path: app/build/outputs/apk/debug/app-universal-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.delivery.outputs.compatible == 'false'
+        with:
+          name: NetEvolve-CI-only-debug
           path: app/build/outputs/apk/debug/app-universal-debug.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

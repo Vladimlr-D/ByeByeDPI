@@ -28,14 +28,16 @@ internal data class ResearchExpert(
     }
 }
 
-internal const val ADAPTIVE_SCORING_VERSION = 4
+internal const val LEGACY_ADAPTIVE_SCORING_VERSION = 4
+internal const val ADAPTIVE_SCORING_VERSION = 5
+internal fun Int?.isSupportedAdaptiveScoring(): Boolean = this == LEGACY_ADAPTIVE_SCORING_VERSION || this == ADAPTIVE_SCORING_VERSION
 
 internal fun ResearchMeasurement.scoredProbes(): List<ResearchProbe> = if ((scoringVersion ?: 0) >= 3) {
     probes.filterNot { it.category.isOptionalResearchCategory() }
 } else probes
 
 internal enum class MeasurementValidity { VALID, EMPTY, INCOMPLETE, INFRASTRUCTURE }
-internal enum class EvidenceOutcome { VALID_SUCCESS, VALID_FAILURE, INVALID }
+internal enum class EvidenceOutcome { VALID_SUCCESS, VALID_FAILURE, INVALID, PRELIMINARY }
 
 internal fun ResearchMeasurement.appliedStrategyHash(): String = appliedStrategyHash(command, engine)
 
@@ -51,7 +53,8 @@ private fun ResearchMeasurement.boundRouteReceipt(report: ResearchReport): Resea
         receipt.networkHandle == report.plan.networkHandle && receipt.networkHandle != 0L && activePid > 0 &&
         source.buildCode > 0 && commit?.matches(Regex("[a-f0-9]{7,40}")) == true &&
         listOf(source.contextId, receipt.evidenceId, task.taskId, task.attemptId, task.workerInstanceId).all(::isResearchUuid) &&
-        receipt.controlScope()?.let { scope -> report.controlMode == null || report.controlMode == scope.mode } == true
+        (receipt.screening == null || receipt.screening.workerPid == activePid) &&
+        receipt.controlScope()?.let { scope -> report.acceptsControlScope(scope, phase) } == true
 }
 
 internal fun ResearchMeasurement.routeEvidence(report: ResearchReport): ResearchRouteReceipt? =
@@ -69,7 +72,7 @@ internal fun ResearchMeasurement.batchTransportIssue(report: ResearchReport, res
         } && probe.elapsedMs >= 0 && probe.plannedOrdinal != null
     }
     val knownAttempt = issue.retryable && profile.repeats > 0 && resources.toSet().size == resources.size &&
-        repliesTimedOut && boundRouteReceipt(report) != null &&
+        repliesTimedOut && boundRouteReceipt(report)?.controlScope()?.let { it.mode != ResearchControlMode.ADAPTIVE } == true &&
         hasCompleteTrialIdentity(probes.groupBy { ResearchResource(it.url, it.category) }.values, resources)
     return issue.copy(isolatedConnectTimeout = knownAttempt)
 }
@@ -82,16 +85,20 @@ internal fun ResearchReport.matchesControlPair(rows: List<ResearchMeasurement>):
     val proofs = rows.map { it.routeEvidence(this) ?: return false }
     val scopes = proofs.map { it.controlScope() }
     val evidence = proofs.flatMap(ResearchRouteReceipt::controlIds)
-    return scopes.distinct().size == 1 && proofs.map { it.task.attemptId }.distinct().size == rows.size &&
+    return scopes.none { it == null || it.mode == ResearchControlMode.ADAPTIVE } &&
+        scopes.distinct().size == 1 && proofs.map { it.task.attemptId }.distinct().size == rows.size &&
         proofs.map { it.task.workerInstanceId }.distinct().size == rows.size &&
         evidence.distinct().size == evidence.size
 }
 
 internal fun ResearchMeasurement.evidenceOutcomes(report: ResearchReport): List<EvidenceOutcome> {
-    val valid = routeEvidence(report) != null && report.assessment(this).validity == MeasurementValidity.VALID
+    val proof = routeEvidence(report)
+    val valid = proof != null && report.assessment(this).validity == MeasurementValidity.VALID
+    val screening = proof?.controlScope()?.mode == ResearchControlMode.ADAPTIVE
     return probes.map {
         when {
             !valid -> EvidenceOutcome.INVALID
+            screening -> EvidenceOutcome.PRELIMINARY
             it.success -> EvidenceOutcome.VALID_SUCCESS
             else -> EvidenceOutcome.VALID_FAILURE
         }
@@ -113,6 +120,7 @@ internal data class ResearchAssessment(
     val latencyP95LowConfidence: Boolean = latencyP95Ms != null && successfulProbes < 20,
     val optionalServiceProbes: Int = 0,
     val successfulOptionalServiceProbes: Int = 0,
+    val categoryScores: List<CategoryScoreV5> = emptyList(),
 ) {
     val availability: Double? get() =
         if (validity == MeasurementValidity.VALID) reachedResources * 100.0 / resourceCount else null
@@ -168,9 +176,11 @@ internal fun ResearchMeasurement.assessment(
     val stability = stable * 100.0 / resources.size
     val weighted = (availability * policy.availabilityWeight + stability * policy.repeatabilityWeight +
         latency * policy.latencyWeight) / 100.0
+    val categories = if (scoringVersion == ADAPTIVE_SCORING_VERSION) scoreCategoriesV5(resources, policy) else emptyList()
+    val rating = if (categories.isNotEmpty()) ratingV5(categories) else minOf(weakest, weighted)
     return ResearchAssessment(validity, resources.size, reached, stable, durations.size, core.size,
-        p50, p95, receivedBytes, minOf(weakest, weighted), weakest, optionalServiceProbes = optionalCount,
-        successfulOptionalServiceProbes = optionalSuccess)
+        p50, p95, receivedBytes, rating, weakest, optionalServiceProbes = optionalCount,
+        successfulOptionalServiceProbes = optionalSuccess, categoryScores = categories)
 }
 
 private fun ResearchMeasurement.hasCompleteTrialIdentity(series: Collection<List<ResearchProbe>>,

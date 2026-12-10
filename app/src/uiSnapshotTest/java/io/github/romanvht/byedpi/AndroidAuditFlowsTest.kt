@@ -59,34 +59,38 @@ import java.util.UUID
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidAuditFlowsTest {
-    @Test fun workerDialogShowsAllCountsAndPersistsManualAndAutomaticChoices() {
+    @Test fun laboratoryHidesWorkerAndManualControlChoiceInBothModes() {
         val context = RuntimeEnvironment.getApplication()
-        val key = "r7_workers_create"
-        val preferences = context.getPreferences()
-        preferences.edit().putString(key, "manual-4").commit()
-        Robolectric.buildActivity(LabResearchActivity::class.java).setup().use { controller ->
-            val activity = controller.get()
-            val menu = descendants(activity.window.decorView).filterIsInstance<TextView>().first {
-                it.isClickable && it.text.toString().startsWith(activity.getString(R.string.r10_workers_manual))
+        for (improve in listOf(false, true)) {
+            val key = if (improve) "r7_workers_improve" else "r7_workers_create"
+            context.getPreferences().edit().putString(key, "manual-4").commit()
+            val intent = Intent(context, LabResearchActivity::class.java).putExtra("improve", improve)
+            Robolectric.buildActivity(LabResearchActivity::class.java, intent).setup().use { controller ->
+                val activity = controller.get()
+                fun texts() = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                // The old worker button included a mode AND requested count.
+                // "Automatic profile" is a different, retained control.
+                val oldWorkerPrefixes = listOf(R.string.r10_workers_manual, R.string.r10_workers_automatic)
+                    .flatMap { mode ->
+                        (1..8).map { count ->
+                            activity.getString(R.string.r7_worker_policy, activity.getString(mode), count, 0, 0)
+                                .substringBefore(" ·") + " ·"
+                        }
+                    }
+                val workerTitle = activity.getString(R.string.r4_workers)
+                val forbidden = texts().map { it.text.toString() }.filter { text ->
+                    text == workerTitle || oldWorkerPrefixes.any(text::startsWith)
+                }.toList()
+                assertTrue("Unexpected worker controls: $forbidden", forbidden.isEmpty())
+                val advanced = texts().first { it.text.toString() == activity.getString(R.string.r3_professional) }
+                val clickable = generateSequence<View>(advanced) { it.parent as? View }.first { it.isClickable }
+                assertTrue(clickable.performClick())
+                assertFalse(texts().any { it.text.toString() == activity.getString(R.string.r10_control_title) && it.isShown })
+                assertTrue(texts().any { it.text.toString() == activity.getString(R.string.r10_adaptive_control_info) && it.isShown })
+                assertEquals("manual-4", context.getPreferences().getString(key, null))
+                assertEquals(8, report(1L, improve, null).plan.executionWorkerPolicy.requested)
+                assertFalse(TestService.isRunning)
             }
-            assertTrue(menu.performClick())
-            var dialog = ShadowDialog.getLatestDialog() as AlertDialog
-            fun option(text: CharSequence): TextView =
-                descendants(dialog.window!!.decorView).filterIsInstance<TextView>().single { it.text == text }
-            assertTrue(option("4").isSelected)
-            for (count in 1..8) assertTrue(option(count.toString()).isShown)
-            assertTrue(option("7").performClick())
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals("manual-7", preferences.getString(key, null))
-            assertTrue(menu.performClick())
-            dialog = ShadowDialog.getLatestDialog() as AlertDialog
-            assertTrue(option(activity.getText(R.string.r10_workers_automatic)).performClick())
-            assertTrue(option("5").performClick())
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals("auto-5", preferences.getString(key, null))
-            assertFalse(TestService.isRunning)
         }
     }
 
@@ -336,8 +340,11 @@ class AndroidAuditFlowsTest {
                     awaitUi { descendants(screen.get().window.decorView).filterIsInstance<TextView>().any {
                         it.text.toString() == fault
                     } }
-                    assertEquals(!unknownStage, descendants(view.window.decorView).filterIsInstance<TextView>().any {
-                        it.text.toString() == view.getString(R.string.r2_resume)
+                    val actions = view.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar).menu
+                    assertEquals(!unknownStage, actions.findItem(R.id.lab_research_resume).isVisible)
+                    assertTrue(actions.findItem(R.id.lab_research_reset).isVisible)
+                    assertFalse(descendants(view.window.decorView).filterIsInstance<TextView>().any {
+                        it.text.toString() in setOf(view.getString(R.string.r2_resume), view.getString(R.string.r5_research_reset))
                     })
                     assertEquals(1, descendants(view.window.decorView).filterIsInstance<TextView>().count {
                         it.text.toString() == view.getString(R.string.r7_diagnostic_details)
@@ -367,6 +374,8 @@ class AndroidAuditFlowsTest {
                     .firstOrNull { it.text.toString() == activity.getString(resourceId) }
                 awaitUi { label(R.string.r10_preliminary_candidate) != null }
                 assertNull(label(R.string.r10_confirmed_candidate))
+                val leader = activity.window.decorView.findViewWithTag<View>("lab-ranked-leader")
+                assertNotNull(leader)
                 assertTrue(checkNotNull(label(R.string.r10_candidate_recheck)).performClick())
                 val intent = shadowOf(activity).nextStartedActivity
                 assertEquals(TestActivity::class.java.name, intent.component?.className)
@@ -452,7 +461,10 @@ class AndroidAuditFlowsTest {
                 assertTrue(File(marker.parentFile, "${checkpoint.id}.json").isFile)
                 marker.writeText("""{"through":1,"discarded":null}""")
                 assertTrue(checkNotNull(label(R.string.r8_retry)).performClick())
-                awaitUi { label(R.string.r2_resume) != null }
+                val actions = screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar).menu
+                awaitUi { actions.findItem(R.id.lab_research_resume).isVisible }
+                assertNull(label(R.string.r2_resume))
+                assertNull(label(R.string.r5_research_reset))
                 assertTrue(checkNotNull(label(R.string.r3_start_create)).isEnabled)
                 assertFalse(TestService.isRunning)
             }
@@ -690,6 +702,37 @@ class AndroidAuditFlowsTest {
         memory.recordBenchmarkFixture(row, report, 1, source)
         assertEquals(0, reopened.summary().observations)
         assertFalse(reopened.rollback())
+    }
+
+    @Test fun localHypothesisIngestionIsIdempotentSeparateAndEpochBound() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val file = File(app.noBackupFilesDir, "benchmark-v1/runs/${UUID.randomUUID()}/scratch/test-adaptive-memory.db")
+        check(file.parentFile!!.mkdirs())
+        val memory = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore.benchmark(app, file)
+        val fixture = io.github.romanvht.byedpi.lab.LocalKnowledgeFixture
+        val epoch = memory.epoch()
+        val initial = fixture.report(epoch = epoch)
+        val origin = fixture.origin()
+        val screen = fixture.row(initial, origin, ResearchPhase.SCREENING)
+        val first = fixture.row(initial, origin, ResearchPhase.VALIDATION)
+        val second = fixture.row(initial, origin, ResearchPhase.VALIDATION)
+        val report = initial.copy(measurements = listOf(screen, first, second))
+        assertTrue(memory.ingestLocal(report, epoch))
+        assertTrue(memory.ingestLocal(report, epoch))
+        assertEquals(3, memory.localSummary().observations)
+        assertEquals(1, memory.localSummary().revalidated)
+        assertEquals(0, memory.summary().observations)
+        assertEquals(io.github.romanvht.byedpi.lab.MemoryWriteResult.ROUTE_UNVERIFIED,
+            memory.record(screen, report, 0, epoch))
+        val next = fixture.report(epoch = epoch)
+        val nextScreen = fixture.row(next, fixture.origin(), ResearchPhase.SCREENING)
+        val advice = memory.shadowForResearch(next.copy(measurements = listOf(nextScreen)), nextScreen, ResearchProfile.quick, 1001L)
+        assertEquals(io.github.romanvht.byedpi.lab.KnowledgeLevel.L2, advice?.level)
+        assertEquals(1, advice?.independentRuns)
+        memory.clear()
+        assertFalse(memory.ingestLocal(report, epoch))
+        assertEquals(0, memory.localSummary().observations)
+        assertEquals(0, memory.localSummary().revalidated)
     }
 
     @Test fun conflictingKnowledgeIdentityCannotChangeMemoryInMergeOrReplace() = runBlocking {

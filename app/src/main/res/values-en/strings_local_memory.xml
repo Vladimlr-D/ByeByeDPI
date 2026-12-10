@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r10_local_hypothesis_recheck">Local hypothesis for revalidation</string>
+    <string name="r10_local_memory_summary">Local observations L1: %1$d · revalidated L2: %2$d</string>
+    <string name="r10_local_memory_export_notice">Local hypotheses are stored separately and are not yet included in .nek export.</string>
+</resources>

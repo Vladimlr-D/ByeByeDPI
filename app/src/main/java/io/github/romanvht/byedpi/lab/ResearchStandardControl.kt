@@ -6,7 +6,17 @@ import java.net.InetSocketAddress
 import java.util.UUID
 
 @Keep
-internal enum class ResearchControlMode { STANDARD, STRICT }
+// ADAPTIVE is the unified laboratory policy; STANDARD and STRICT also identify historical proof types.
+internal enum class ResearchControlMode { STANDARD, STRICT, ADAPTIVE }
+
+internal fun ResearchControlMode.usesLocalScreening(phase: ResearchPhase): Boolean =
+    this == ResearchControlMode.ADAPTIVE && phase == ResearchPhase.SCREENING
+
+internal fun ResearchControlMode.controlProbeReserve(phase: ResearchPhase): Int = when {
+    usesLocalScreening(phase) -> 0
+    this == ResearchControlMode.STRICT -> 2
+    else -> ResearchControlEndpoint.MAX_PROBES_PER_BATCH
+}
 
 internal enum class ResearchControlEndpoint(val url: String) {
     ANDROID("https://connectivitycheck.gstatic.com/generate_204"),

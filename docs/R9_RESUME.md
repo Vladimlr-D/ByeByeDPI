@@ -4,11 +4,11 @@
 
 ## Текущая задача 01 · этап A
 
-Действует [генеральный план восстановления](updates/NE-R10-001/NetEvolve_R10_Reconstruction_Master_Plan_v1.0.md). `MASTER_01` в [реестре](R9_ACCEPTANCE.tsv) содержит 24 критерия. Задачи 02–06 ожидают полного закрытия 01. Диагностическая [APK 1843](R9_PROGRESS.md#тестовая-apk-1843) из `5486c69` содержит BT04 rev.2 и исправления стандартного контроля. APK 1842 остаётся базой последнего полевого воспроизведения. История предыдущей очереди сохранена в Git.
+Действует [генеральный план восстановления](updates/NE-R10-001/NetEvolve_R10_Reconstruction_Master_Plan_v1.0.md). `MASTER_01` в [реестре](R9_ACCEPTANCE.tsv) содержит 24 критерия. Задача 01 остаётся первой по приоритету; после исчерпания её доступных работ физические блокеры не запрещают независимые работы 02–06 по очереди. Открытые критерии сохраняются до обязательной приёмки. Диагностическая [APK 1843](R9_PROGRESS.md#тестовая-apk-1843) из `5486c69` содержит BT04 rev.2 и исправления стандартного контроля. APK 1842 остаётся базой последнего полевого воспроизведения. История предыдущей очереди сохранена в Git.
 
 Физические результаты 1842 сохранены в [отчёте](R9_PROGRESS.md#huawei--диагностика-apk-1842). Для `01-A04` и `01-A12` нужен повтор BT04 rev.2 на Huawei и отдельная проверка внешних ресурсов. Для `01-A02` проверить неизменную сеть, успешный прямой контроль, причину отказа worker, новый attempt ID при повторе или запасной endpoint на открытии. Серии без корректного закрытия должны оставаться исключёнными.
 
-Независимый следующий шаг `01-A08`: воспроизвести медленное чтение необязательной рекомендации Adaptive Memory в начале улучшения. Отделить его от первого скрининга, сохранив отсечение чужого run/context, отмену и целостность журнала. Жёсткий запрет допуска уже проверяется перед обращением к Memory.
+Независимый следующий шаг `01-A08`: кандидат отделения shadow-чтения от первого скрининга подготовлен на базе 62ded411; см. новый раздел R9_PROGRESS. Запустить ResearchRunnerTest и ResearchShadowReadTest в Gradle, затем проверить production read-only SQLite, смену epoch/сети и отмену, отрицательный контроль старого поведения и интеграционный BT04. Не засчитывать host harness помощника как полный PASS критерия. После этого отдельно устранить блокирование запуска синхронными операциями epoch/replay, не ослабляя provenance. Жёсткий запрет допуска уже проверяется перед обращением к Memory.
 
 Для физической проверки `01-A02`, `01-A05`, `01-A07` и `01-A10` открыть стандартный режим без пользовательского JSON на Huawei. Сначала короткий анализ нескольких стратегий и создание с Manual 1, затем Manual 2 при достаточном числе кандидатов. Увеличивать до Manual 8 после пригодных результатов в первых прогонах. Сохранять Run ID, версию, сеть, этап и причину остановки, `BEFORE` и `AFTER`, тип отказа и факт перехода от контроля к скринингу, перекрытие задачи двух исполнителей, число валидных/частично отклонённых серий и освобождение ресурсов. При неожиданном завершении сохранить полный диагностический ZIP перед повтором. Подтверждение BT14 Manual 1837 относится к локальному изолированному стенду.
 
@@ -21,3 +21,50 @@
 ## После аудита 1838
 
 Коммит `689ccdc` защищает агрегаты Evolution Gate и валидирует обязательные поля fixture-входа. Хостовые доказательства интерфейсного среза APK 1840 сохранены в [отчёте](R9_PROGRESS.md#тестовая-apk-1840). Незавершённый квалифицируемый holdout BT15 сохранён в этапе C задачи 01, запуск после готовности фундамента.
+
+## Доставка APK и автономная разработка (10.12.2026)
+
+Не ждать отдельного разрешения владельца для доступной разработки и исправлений. Физическая приёмка остаётся отдельной задачей Huawei. В ветке кандидата 01-A08 исправлен блокер CI (setup-java SemVer), передача SHA и проверка пригодности подписи, versionCode 1844. Проверить новый Android Lab, затем исправить обнаруженные compile/test ошибки; подписанную совместимую APK выдавать только после проверки --delivery и SHA-256. Синхронный startup epoch/replay остаётся следующим независимым участком. Не заменять существующий ключ подписи. До появления проверенного APK 1844 последней известной доставленной сборкой остаётся 1843.
+
+Следующий CI-блокер: отсутствие sdkmanager на ubuntu-24.04, подтверждённое запусками 48570718589/48570741083; добавлен явный bootstrap SDK с проверкой SHA-256. Проверить следующий прогон, не повторять старый дефект JDK.
+
+CI на 687e897 (48571468498/48571485069) успешно завершил Gradle и создал 1844 CI-only, сертификат не совместим с установленной версией. Не выдавать CI-only как update. Новый постоянный ключ доступен владельцу; необходима миграция с backup/restore и отдельным согласованием разрушительного действия. Новый кандидат 01-A08 исключает DB epoch/replay/write для Standard; Strict ещё требует изоляции startup/replay/write и проверки stale epoch. Запустить новые тесты, проверить artifact локальных инструментов подписи, подготовить миграционный APK только после фактической проверки.
+
+Выдана проверенная миграционная APK 1844 из 687e897, подписана новым постоянным ключом; полная запись SHA/проверок в R9_PROGRESS. Старый APK ещё не мигрирован: проверить резервные копии перед любым удалением и отдельно подтвердить переход; не изменять distributedSignerSha256 до подтверждения. Следующая сборка 1845 включает изменение 7e27631 (Standard не открывает Memory). Следующий шаг: результаты CI 48577930609, затем strict epoch/replay/write, проверка reset/epoch и независимый BT04. Не повторять полный локальный BT14.
+
+1845 из b48d3d6 собрана, подписана новым постоянным сертификатом, выдана; 200/200 host tests, SHA и проверки в R9_PROGRESS. Следующую выдаваемую сборку резервировать с versionCode >=1846. Не менять старый distributedSignerSha256 до подтверждения миграции владельцем. Следующий приоритет Strict Memory startup/replay/write, затем физическая приёмка по действующему плану. Не повторять успешно завершённый CI 1845 без причины.
+
+
+Новый приоритет владельца: модернизация создания/улучшения, фиксированные 8, скрыть worker-панель, улучшить анимации, выбрать новый топ-10. Контракт и варианты — Laboratory_Fixed8_Top10_Design.md. Кандидат fixed8/UI сохранён, проверить CI и регрессию обоих режимов, включая старые checkpoint, hard blockers, доступность Strict/Standard, hidden worker telemetry, reduced motion. До выбора A/B/C не менять финальную геометрию топ-10. Следующая выдача >=1846; старую 1845 не переподменять. Strict Memory и повторный дорогостоящий preflight остаются незакрытыми участками; оптимизировать после проверки безопасного жизненного цикла.
+
+Интерактивный макет выбора: [NetEvolve_Top10_Design_Preview.html](updates/NE-R10-001/NetEvolve_Top10_Design_Preview.html). Все числа демонстрационные; варианты A/B/C, светлая/тёмная тема, раскрываемые строки. Ожидается выбор владельца.
+
+
+Владелец выбрал B — Leader Focus и добавил автосохранение по оператору. Новый общий путь сохранения и переключатель реализованы в кандидате; проверить CI, оба режима, повторное сохранение, отключение, неизвестную сеть и перезапуск. Предыдущий CI fixed8 48583823994 имеет 1 устаревшую UI-проверку worker dialog из 203; заменить на проверку отсутствия выбора/панели и fixed8, сохранить другие тесты. Далее завершить Leader Focus и подготовить 1846. Не объявлять новый дизайн/физическую приёмку готовыми до фактической проверки.
+
+
+1846: Leader Focus реализован, автосохранение подключено, обновлена устаревшая UI-проверка fixed8. Следующее действие: проверить CI именно исходника 1846, исправить любые реальные FAIL, скачать APK, подписать постоянным migration signer локально, проверить package/version/source SHA/ABI/signature/SHA-256 и выдать. До PASS не выдавать 1846 как готовую. Huawei NOT_RUN.
+
+
+1846 first run HTTP429, retry 205/206 (overbroad worker-control test prefix); fixed assertion to specifically detect legacy worker controls. New strings aligned default RU / values-en. Continue full CI and signing on newest SHA, not prior 2c3b472. Physical NOT_RUN.
+
+
+CI 48588390038 again blocked by Maven Central HTTP 429. Next commit changes only CI repository endpoint to documented Google-hosted Central mirror and enables Gradle cache. Check new run; if external access still fails, record exact blocker and stop repeated runs. Continue from 1846, no APK issued yet. Preserve full test and signing gates.
+
+
+1846 issued from 79cb30c (CI 48589463993, 206/206 host tests), signed permanent key matching 1845; hashes and verification in R9_PROGRESS. Next versionCode >=1847. Huawei check: both modes, fixed8 actual admission, initial useful result latency, Leader Focus and collapse/expand, folder auto-save known profile and duplicate, disabled option and unknown network fallback. No destructive migration without verified backup. Independent next technical work: strict Memory startup/replay/write, preflight lifecycle and throughput, preserving hard safety/evidence. Current acceptance statuses unchanged pending physical proof.
+
+
+1847 WIP: убраны из тела экрана «Продолжить»/«Сброс исследования», сохранены в overflow. Проверить обе формы и текущие тесты. Продолжить новый запрос владельца: единый адаптивный контроль и локальные гипотезы Memory с отдельным уровнем доверия; никакой подмены подписанного evidence и активного challenger без Evolution Gate. 1846 остаётся последней выданной APK.
+
+
+1847 WIP adaptive foundation committed: new unified ADAPTIVE mode, lightweight local-only SCREENING with explicit PRELIMINARY, full public HTTPS checks for finalists, legacy receipts preserved, two UI actions relocated to toolbar. Next implement separate local hypothesis Memory L1/L2 and nonblocking persistence, then reserve 1847, full CI, sign and deliver. No production steering or L3 without independent gate.
+
+
+1847 WIP: separate local hypothesis model/DB projection schema4 and local shadow query added; integrate service's nonblocking epoch binding and conflated writer from durable checkpoints next. No active challenger, no L3 from local evidence. UI removal/adaptive control earlier commits retained. CI pending.
+
+
+1847 candidate integrated: adaptive mode for both lab workflows, no startup full target baseline batch, lightweight actual local control; L1/L2 local hypotheses schema4 and deferred ingestion, local shadow after first screening. Toolbar overflow replaces Continue/Reset body buttons. Next verify CI exact source, correct failures, sign universal APK with existing migration key, record hash/test counts; physical Huawei and Evolution Gate pending. Active steering disabled. Local .nek export excluded. If interrupted writer, next same-epoch bound journal replay; do not enroll old unbound history. No APK 1847 issued yet.
+
+
+1848 WIP: v5 utility and creation pool algorithm8 saved, 1847 CI successful but not distributed. Next stop/reset only, diagnostic and benchmark bulk cleanup, verify tests including old v4 and algorithm fixtures, reserve 1848 (previousDistributed remains 1846 until actual delivery). No physical acceleration claim. Scoring contract: updates/NE-R10-001/Adaptive_Scoring_v5.md.

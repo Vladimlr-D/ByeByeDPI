@@ -11,6 +11,12 @@ internal data class StrategyLibraryBackup(
     val strategies: List<Command>,
 )
 
+internal data class OperatorFolderSave(
+    val snapshot: StrategyLibraryBackup,
+    val folderName: String,
+    val alreadySaved: Boolean,
+)
+
 internal object StrategyLibraryFormat {
     const val VERSION = 1
     const val MAX_FILE_SIZE = 2 * 1024 * 1024
@@ -45,6 +51,22 @@ internal object StrategyLibraryFormat {
                 command.revisions.orEmpty().all { validArguments(it.text) }
         })
         return snapshot
+    }
+
+    /** A single library update, reusing a matching folder and exact strategy. */
+    fun saveForOperator(snapshot: StrategyLibraryBackup, folderName: String, text: String, now: Long): OperatorFolderSave {
+        require(validName(folderName) && folderName.none(Char::isISOControl) && validArguments(text))
+        val existing = snapshot.folders.firstOrNull { it.name.trim().equals(folderName, ignoreCase = true) }
+        val folder = existing ?: StrategyFolder(newId(), folderName, modifiedAtMillis = now)
+        val duplicate = snapshot.strategies.any { it.folderId == folder.id && it.text == text }
+        if (duplicate) return OperatorFolderSave(snapshot, folder.name, true)
+        val command = Command(text = text, folderId = folder.id, id = newId(),
+            createdAtMillis = now, modifiedAtMillis = now, saved = true)
+        val next = snapshot.copy(
+            folders = if (existing == null) snapshot.folders + folder else snapshot.folders,
+            strategies = listOf(command) + snapshot.strategies,
+        )
+        return OperatorFolderSave(next, folder.name, false)
     }
 
     fun normalizeIds(history: List<Command>): List<Command> {

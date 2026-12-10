@@ -77,6 +77,8 @@ internal data class ResearchWorkerPolicy(val fixed: Boolean, val requested: Int)
     companion object {
         val levels = (1..8).toList()
         val certificationLevels = listOf(1, 2, 4, 8)
+        // Owner policy: creation and improvement use eight requested slots.
+        val laboratory = ResearchWorkerPolicy(fixed = true, requested = 8)
 
         fun fromPreference(value: Any?): ResearchWorkerPolicy {
             if (value == null) return ResearchWorkerPolicy(false, 1)
@@ -113,6 +115,20 @@ internal data class ResearchPlan(
     val targetStability: Double? get() =
         if (stopRules == null) targetPercent.toDouble() else stopRules.stabilityTenths?.div(10.0)
     val timeLimitSeconds: Int? get() = if (stopRules == null) durationSeconds else stopRules.timeSeconds
+
+    /** Frozen research identity, never the active connection at save time. */
+    fun operatorFolderName(): String? {
+        val profile = context?.networkProfileName?.trim()
+        if (!profile.isNullOrEmpty() && profile.length <= 64 && profile.none(Char::isISOControl)) return profile
+        val code = context?.carrierCode?.takeIf { it.matches(Regex("[0-9]{5,6}")) }
+        return code?.let { "PLMN $it" }
+    }
+
+    // Execution policy, not a rewrite of the historical frozen plan.
+    // The manual tester and benchmark policy remain independent.
+    val executionWorkerPolicy: ResearchWorkerPolicy get() =
+        if (manualCommands == null) ResearchWorkerPolicy.laboratory
+        else workerPolicy ?: ResearchWorkerPolicy(false, 1)
 }
 
 internal data class ResearchContext(
@@ -153,6 +169,7 @@ internal data class ResearchRouteReceipt(
     val appliedStrategySha256: String,
     val control: ResearchControlTrail? = null,
     val standard: ResearchStandardControlTrail? = null,
+    val screening: ResearchScreeningControlTrail? = null,
 )
 
 internal data class ResearchMeasurement(
@@ -214,6 +231,8 @@ internal data class ResearchReport(
     val memoryShadow: MemoryShadow? = null,
     val informationGainShadow: InformationGainAdvice? = null,
     val controlMode: ResearchControlMode? = null,
+    // Historical rows preceding the first adaptive segment must not be enrolled retroactively.
+    val adaptiveFromSequence: Int? = null,
 ) {
     fun assessment(measurement: ResearchMeasurement): ResearchAssessment {
         val expected = measurement.expectedResources ?: if (
@@ -253,6 +272,9 @@ internal data class ResearchReport(
     private fun passingPair(attempts: List<ResearchMeasurement>): Boolean {
         if (attempts.size < 2) return false
         val pair = attempts.takeLast(2)
+        if (pair.map { it.scoringVersion }.distinct().size != 1 ||
+            pair.map { it.expectedResources ?: plan.resources }.distinct().size != 1 ||
+            pair.map { it.origin }.distinct().size != 1) return false
         val identities = pair.mapNotNull(ResearchMeasurement::workerTask)
         if (identities.any { it.runId != id } || identities.map { it.attemptId }.distinct().size != identities.size) return false
         if (pair.any { it.origin != null } && !matchesControlPair(pair)) return false
@@ -297,10 +319,14 @@ internal data class ResearchReport(
             .filter { it.pair == null && (!plan.improve || it.origin == null) && it.phase == ResearchPhase.VALIDATION &&
                 (algorithmVersion < MULTIFACTOR_ALGORITHM || it.profile == comparisonProfile) &&
                 assessment(it).validity == MeasurementValidity.VALID }
-            .groupBy { Triple(it.command, it.generation, it.profile) }.values.filter(::passingPair).map { attempts ->
+            .groupBy { listOf(it.command, it.generation, it.profile, it.scoringVersion) }.values.filter(::passingPair).map { attempts ->
                 attempts.takeLast(2).minBy(::ranking)
             }
-        return (paired + previous).sortedWith(compareByDescending<ResearchMeasurement>(::ranking).thenBy { it.medianMs ?: Long.MAX_VALUE })
+        val eligible = paired + previous
+        // Never order historical v4 and v5 utility scores as if they were the same scale.
+        val latestScoring = eligible.maxOfOrNull { it.scoringVersion ?: 0 }
+        return eligible.filter { (it.scoringVersion ?: 0) == latestScoring }
+            .sortedWith(compareByDescending<ResearchMeasurement>(::ranking).thenBy { it.medianMs ?: Long.MAX_VALUE })
             .distinctBy { it.command }
     }
 
@@ -315,7 +341,8 @@ internal data class ResearchReport(
         const val MULTIFACTOR_ALGORITHM = 4
         const val STRATIFIED_ALGORITHM = 5
         const val CONFIRMED_IMPROVEMENT_ALGORITHM = 7
-        const val CURRENT_ALGORITHM = CONFIRMED_IMPROVEMENT_ALGORITHM
+        const val CREATION_POOL_ALGORITHM = 8
+        const val CURRENT_ALGORITHM = CREATION_POOL_ALGORITHM
     }
 }
 
@@ -343,6 +370,13 @@ internal data class ResearchStatus(
     val busyWorkers: Int = 0,
     val admittedWorkers: Int? = null,
     val workerAdmissionReason: String? = null,
+)
+
+/** Only fields consumed by creation/improvement screens. Raw worker events remain in the controller. */
+internal fun ResearchStatus.laboratoryPresentation(): ResearchStatus = copy(
+    candidate = null, manualProgress = null, workerPid = null,
+    activeWorkers = 0, readyWorkers = 0, busyWorkers = 0, admittedWorkers = null,
+    workerAdmissionReason = null,
 )
 
 internal val ResearchReport.canResume: Boolean get() = when (outcome) {

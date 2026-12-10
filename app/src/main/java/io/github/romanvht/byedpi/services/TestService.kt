@@ -65,6 +65,24 @@ internal fun researchStartBlocker(plan: ResearchPlan, busy: Boolean, network: Re
     else -> null
 }
 
+/**
+ * Legacy standard research does not open Memory. Strict/adaptive segments bind only
+ * to the current original epoch, or a fresh segment with no eligible observations.
+ * Historical unbound measurements cannot be enrolled retroactively.
+ */
+internal suspend fun resolveResearchMemoryEpoch(
+    mode: ResearchControlMode,
+    checkpointEpoch: String?,
+    hasMeasurements: Boolean,
+    loadEpoch: suspend () -> String,
+): String? {
+    if (mode == ResearchControlMode.STANDARD) return null
+    val activeEpoch = loadEpoch()
+    return activeEpoch.takeIf {
+        checkpointEpoch == it || (checkpointEpoch == null && !hasMeasurements)
+    }
+}
+
 class TestService : Service() {
 
     companion object {
@@ -142,7 +160,8 @@ class TestService : Service() {
         internal fun startTrial(context: Context, seed: Long, baseline: String, hosts: List<String>, improvement: Boolean) {
             val network = researchNetwork(context) ?: return
             val plan = ResearchPlan(improvement, baseline, seed, hosts.map { ResearchResource("https://$it/", "custom") },
-                emptyList(), null, 90, 600, 1200, network.label, network.handle, emptyList(), emptyMap(), "google.com")
+                emptyList(), null, 90, 600, 1200, network.label, network.handle, emptyList(), emptyMap(), "google.com",
+                workerPolicy = ResearchWorkerPolicy.laboratory)
             startResearch(context, ResearchReport(java.util.UUID.randomUUID().toString(), System.currentTimeMillis(), plan))
         }
 
@@ -407,7 +426,7 @@ class TestService : Service() {
         val store = ResearchStore(this)
         val memory = AdaptiveMemoryStore(this)
         var recorded = initial.measurements.size
-        val policy = initial.plan.workerPolicy ?: ResearchWorkerPolicy(false, 1)
+        val policy = initial.plan.executionWorkerPolicy
         testJob = scope.launch(start = CoroutineStart.LAZY) {
             var admission = WorkerAdmission(0, "WORKER_ADMISSION_PENDING")
             val owner = coroutineContext.job
@@ -427,6 +446,9 @@ class TestService : Service() {
             val diagnostics = DiagnosticRuntime.get(this@TestService)
             var diagnosticId: String? = null
             var memoryEpoch: String? = null
+            var pendingMemoryEpoch: Deferred<String?>? = null
+            val localMemoryQueue = kotlinx.coroutines.channels.Channel<ResearchReport>(kotlinx.coroutines.channels.Channel.CONFLATED)
+            var localMemoryWriter: Job? = null
             var discarded = false
             val diagnosticContext = UUID.randomUUID().toString()
             val measurementOrigin = ResearchMeasurementOrigin(BuildConfig.VERSION_CODE,
@@ -442,6 +464,15 @@ class TestService : Service() {
                         .onFailure { Log.w(TAG, "Research diagnostic checkpoint unavailable", it) }
                 }
             }
+            suspend fun attachReadyMemoryEpoch(checkpoint: ResearchReport): ResearchReport {
+                if (checkpoint.controlMode != ResearchControlMode.ADAPTIVE) return checkpoint
+                val pending = pendingMemoryEpoch
+                if (pending?.isCompleted == true) {
+                    pendingMemoryEpoch = null
+                    memoryEpoch = if (pending.isCancelled) null else pending.await()
+                }
+                return checkpoint.copy(memoryEpoch = initial.memoryEpoch ?: memoryEpoch)
+            }
             val stopWatcher = launch {
                 research.first { it.stopping }
                 owner.cancel()
@@ -451,18 +482,27 @@ class TestService : Service() {
                 pauseRequested = { research.value.pausing },
                 runRouteControl = true,
                 currentMeasurementOrigin = measurementOrigin,
-                controlProbesPerBatch = {
-                    if (configured.controlMode == ResearchControlMode.STRICT) 2 else ResearchControlEndpoint.MAX_PROBES_PER_BATCH
+                prepareCheckpoint = ::attachReadyMemoryEpoch,
+                controlProbesPerBatch = { phase ->
+                    checkNotNull(configured.controlMode).controlProbeReserve(phase)
                 },
                 recommendInShadow = { report, baseline, profile ->
                     try {
-                        memory.shadow(report, baseline, profile, System.currentTimeMillis())
+                        if (report.controlMode == ResearchControlMode.STANDARD)
+                            MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_CONFIRMED_ROUTE)
+                        else memory.shadowForResearch(report, baseline, profile, System.currentTimeMillis())
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
                         Log.w(TAG, "Adaptive memory shadow reading failed", error)
                         null
                     }
+                },
+                shadowContextCurrent = { report ->
+                    report.id == initial.id &&
+                        (report.controlMode == ResearchControlMode.STANDARD ||
+                            (report.memoryEpoch != null && report.memoryEpoch == memoryEpoch)) &&
+                        researchNetwork(this@TestService)?.matches(report.plan) == true
                 },
                 recoverTransport = { fault ->
                     if (!stoppedCleanly) throw ResearchBatchFault(fault.copy(stage = ResearchPathStage.CLEANUP,
@@ -480,7 +520,10 @@ class TestService : Service() {
                     if (!store.write(checkpoint)) throw CheckpointDiscarded()
                     mutableResearch.value = research.value.copy(report = checkpoint, manualProgress = null)
                     val epoch = memoryEpoch
-                    while (epoch != null && recorded < checkpoint.measurements.size) {
+                    if (checkpoint.controlMode == ResearchControlMode.ADAPTIVE && epoch != null) {
+                        localMemoryQueue.trySend(checkpoint)
+                    }
+                    while (checkpoint.controlMode == ResearchControlMode.STRICT && epoch != null && recorded < checkpoint.measurements.size) {
                         val index = recorded++
                         val measurement = checkpoint.measurements[index]
                         if (measurement.workerTask?.runId != checkpoint.id) continue
@@ -527,7 +570,8 @@ class TestService : Service() {
                         } to (observedProbes.size - selected.size)
                     }
                     var terminalStage = ResearchPathStage.WORKER_START
-                    val preflight = admission.count > 1 ||
+                    val lightweight = configured.controlMode?.usesLocalScreening(phase) == true
+                    val preflight = lightweight || admission.count > 1 ||
                         (localControlAt?.let { SystemClock.elapsedRealtime() - it >= 120_000L } ?: true)
                     var details = DiagnosticDetails(candidateId = candidateId, attemptId = attemptId,
                         phase = phase.name, planned = planned, retry = if (retry) 1 else 0)
@@ -554,6 +598,7 @@ class TestService : Service() {
                             details = details.copy(workerId = id)
                             mutableResearch.value = research.value.copy(workerPid = worker.pid)
                             recordDiagnostic(DiagnosticKind.WORKER_READY, DiagnosticCategory.ENGINE, details.copy(pid = pid))
+                            var screeningLocal: Pair<LocalSocksResult, Long>? = null
                             if (preflight) {
                                 terminalStage = ResearchPathStage.LISTENER_TCP
                                 val local = localSocksProbe(port)
@@ -562,6 +607,7 @@ class TestService : Service() {
                                         "LOCAL_CONTROL_FAILED", 1, 1, 1, retryable = false))
                                 }
                                 localControlAt = SystemClock.elapsedRealtime()
+                                if (lightweight) screeningLocal = local to checkNotNull(localControlAt)
                                 recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(pid = pid,
                                     planned = 1, completed = 1, valid = 1, successful = 1, decision = "LOCAL_SOCKS_CONFIRMED",
                                     reason = local.probe.transportDetail))
@@ -621,7 +667,7 @@ class TestService : Service() {
                                 val exit = async { applied.awaitExit() }
                                 val measured = async {
                                     val signedBefore = if (contract != null) witness("BEFORE") else null
-                                    val standardBefore = if (contract == null) {
+                                    val standardBefore = if (contract == null && !lightweight) {
                                         readStandardOpening(standardEndpoint) { standardBoundary(it, "BEFORE") }
                                             .also { standardEndpoint = it.endpoint }
                                     } else null
@@ -646,7 +692,15 @@ class TestService : Service() {
                                     terminalStage = ResearchPathStage.CONTEXT
                                     val receipt = ResearchRouteReceipt(workerTask, measurementOrigin, plan.networkHandle,
                                         UUID.randomUUID().toString(), appliedHash)
-                                    val evidenced = if (contract != null) {
+                                    val evidenced = if (lightweight) {
+                                        val (local, checkedAt) = checkNotNull(screeningLocal)
+                                        val closing = researchNetwork(this@TestService)?.takeIf { it.matches(plan) }
+                                            ?: throw NetworkChanged()
+                                        receipt.copy(screening = ResearchScreeningControlTrail(
+                                            UUID.randomUUID().toString(), id, worker.pid, checkedAt,
+                                            batchStarted, batchFinished, closing.handle, local.matched,
+                                            local.probe.statusCode, local.probe.socksReplyCode, local.probe.transportDetail))
+                                    } else if (contract != null) {
                                         val after = witness("AFTER")
                                         receipt.copy(control = ResearchControlTrail(contract.fingerprint, contract.response.bytes,
                                             contract.response.sha256, batchStarted, batchFinished, checkNotNull(signedBefore), after))
@@ -657,7 +711,11 @@ class TestService : Service() {
                                             batchStarted, batchFinished, directBefore, workerBefore, directAfter, workerAfter))
                                     }
                                     if (evidenced.controlScope() == null) throw controlFault(
-                                        if (contract == null) "STANDARD_CONTROL_CONTEXT_INVALID" else "EXTERNAL_CONTROL_ROUTE_DRIFT")
+                                        when {
+                                            lightweight -> "SCREENING_CONTROL_CONTEXT_INVALID"
+                                            contract == null -> "STANDARD_CONTROL_CONTEXT_INVALID"
+                                            else -> "EXTERNAL_CONTROL_ROUTE_DRIFT"
+                                        })
                                     samples to evidenced
                                 }
                                 try {
@@ -690,9 +748,13 @@ class TestService : Service() {
                             }
                             val (records, omitted) = probeEvidence()
                             recordDiagnostic(DiagnosticKind.BATCH, DiagnosticCategory.ENGINE, details.copy(pid = pid,
-                                completed = probes.size, successful = evidence.count { it == EvidenceOutcome.VALID_SUCCESS },
+                                completed = probes.size, successful = probes.count(ResearchProbe::success),
                                 invalid = 0, valid = probes.size,
-                                decision = if (mode == ResearchControlMode.STRICT) "BATCH_ACCEPTED" else "STANDARD_BATCH_ACCEPTED",
+                                decision = when {
+                                    lightweight -> "SCREENING_PRELIMINARY_ACCEPTED"
+                                    mode == ResearchControlMode.STRICT -> "BATCH_ACCEPTED"
+                                    else -> "STANDARD_BATCH_ACCEPTED"
+                                },
                                 stageCounts = probes.groupingBy { it.pathStage?.name ?: "UNKNOWN" }.eachCount(),
                                 replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount(),
                                 httpCodes = probes.mapNotNull(ResearchProbe::statusCode).groupingBy { it }.eachCount(),
@@ -770,36 +832,64 @@ class TestService : Service() {
                 ensureActive()
                 val (mode, contract) = withContext(Dispatchers.IO) {
                     val settings = ResearchExternalControlSettings(this@TestService)
-                    val selected = initial.controlMode ?: if (initial.measurements.any { it.routeReceipt?.control != null }) {
-                        ResearchControlMode.STRICT
-                    } else settings.mode()
+                    // Laboratory creation/improvement have one automatic policy. Historical
+                    // signed receipts remain intact, but a resumed lab no longer needs the stand.
+                    val selected = if (!initial.isManual) ResearchControlMode.ADAPTIVE
+                        else initial.controlMode ?: ResearchControlMode.STANDARD
                     selected to if (selected == ResearchControlMode.STRICT) runCatching { settings.load() }
                         else Result.success(null)
                 }
                 externalControl = contract
-                configured = initial.copy(controlMode = mode)
+                configured = initial.copy(controlMode = mode,
+                    adaptiveFromSequence = if (mode == ResearchControlMode.ADAPTIVE)
+                        initial.adaptiveFromSequence ?: initial.measurements.size else initial.adaptiveFromSequence)
                 val certified = withContext(Dispatchers.IO) {
                     WorkerIsolationStore(this@TestService).availableLevels().lastOrNull()
                 }
                 admission = policy.admission(productionWorkerLimits(this@TestService, certified ?: 0))
                 mutableResearch.value = research.value.copy(admittedWorkers = admission.count, workerAdmissionReason = admission.blocker ?: admission.notice)
                 if (!admission.allowed) throw NativeWorkerUnavailable(admission.blocker.orEmpty())
-                memoryEpoch = try {
-                    val activeEpoch = memory.epoch()
-                    when {
-                        initial.memoryEpoch == activeEpoch -> activeEpoch
-                        initial.memoryEpoch == null && initial.measurements.isEmpty() -> activeEpoch
-                        else -> null
-                    }
+                suspend fun loadMemoryEpoch(hasEligibleMeasurements: Boolean): String? = try {
+                    resolveResearchMemoryEpoch(mode, initial.memoryEpoch, hasEligibleMeasurements, memory::epoch)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     Log.w(TAG, "Adaptive memory unavailable at startup", error)
                     null
                 }
-                val checkpoint = configured.copy(outcome = null, issue = null, memoryEpoch = initial.memoryEpoch ?: memoryEpoch)
+                if (mode == ResearchControlMode.ADAPTIVE) {
+                    val hasLocalRows = initial.adaptiveFromSequence?.let { it < initial.measurements.size } == true
+                    // No DB wait before worker admission or the first screening result.
+                    pendingMemoryEpoch = async(Dispatchers.IO) { loadMemoryEpoch(hasLocalRows) }
+                    localMemoryWriter = launch(Dispatchers.IO) {
+                        var replayed = false
+                        for (snapshot in localMemoryQueue) {
+                            val epoch = snapshot.memoryEpoch ?: continue
+                            try {
+                                if (!memory.ingestLocal(snapshot, epoch)) continue
+                                if (!replayed) {
+                                    replayed = true
+                                    // Only previously bound, durable adaptive journals are replayable.
+                                    for (past in store.history(null, activeId = initial.id)) {
+                                        ensureActive()
+                                        if (past.id != initial.id && past.memoryEpoch == epoch &&
+                                            past.controlMode == ResearchControlMode.ADAPTIVE) memory.ingestLocal(past, epoch)
+                                    }
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                Log.w(TAG, "Local hypothesis ingestion failed; journal remains replayable", error)
+                            }
+                        }
+                    }
+                } else memoryEpoch = loadMemoryEpoch(initial.measurements.isNotEmpty())
+                val checkpoint = attachReadyMemoryEpoch(configured.copy(outcome = null, issue = null,
+                    memoryEpoch = initial.memoryEpoch ?: memoryEpoch))
                 if (!store.write(checkpoint)) throw CheckpointDiscarded()
-                memoryEpoch?.let { epoch ->
+                configured = checkpoint
+                if (mode == ResearchControlMode.ADAPTIVE && memoryEpoch != null) localMemoryQueue.trySend(checkpoint)
+                memoryEpoch?.takeIf { mode == ResearchControlMode.STRICT }?.let { epoch ->
                     for (design in checkpoint.measurements.mapNotNull { it.pair?.design }.distinct()) {
                         try {
                             memory.recordComparison(checkpoint, design, epoch)
@@ -856,7 +946,7 @@ class TestService : Service() {
                 stopWatcher.cancel()
                 withContext(NonCancellable) {
                     stoppedCleanly = stoppedCleanly && NativeWorkerPool.cleanupConfirmed
-                    val checkpoint = runner.current ?: configured
+                    val checkpoint = attachReadyMemoryEpoch(runner.current ?: configured)
                     val report = checkpoint.copy(outcome = outcome,
                         manualPending = checkpoint.manualPending.takeIf { initial.isManual },
                         elapsedMs = initial.elapsedMs + SystemClock.elapsedRealtime() - startedAt,
@@ -868,6 +958,13 @@ class TestService : Service() {
                         Log.e(TAG, "Checkpoint save failed", error)
                         false
                     }
+                    if (persisted && report.controlMode == ResearchControlMode.ADAPTIVE && memoryEpoch != null)
+                        localMemoryQueue.trySend(report)
+                    localMemoryQueue.close()
+                    // Do not wait indefinitely for optional storage after stopping the native workers.
+                    withTimeoutOrNull(500L) { localMemoryWriter?.join() }
+                    localMemoryWriter?.cancel()
+                    pendingMemoryEpoch?.cancel()
                     recordDiagnostic(DiagnosticKind.CHECKPOINT, DiagnosticCategory.ENGINE,
                         DiagnosticDetails(decision = outcome.name, checkpointSaved = persisted, workerStopped = stoppedCleanly,
                             completed = report.probesUsed))

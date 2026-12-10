@@ -1,0 +1,102 @@
+package io.github.romanvht.byedpi.lab
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.UUID
+
+class ResearchAdaptiveControlTest {
+    private fun id() = UUID.randomUUID().toString()
+    private val resource = ResearchResource("https://target.fixture.test/", "core")
+    private val plan = ResearchPlan(false, "", 42L, listOf(resource), emptyList(), ResearchProfile.quick,
+        90, 60, 200, "fixture", 22L, emptyList(), emptyMap(), "fixture.test")
+    private val report = ResearchReport(id(), 0, plan, controlMode = ResearchControlMode.ADAPTIVE)
+    private val origin = ResearchMeasurementOrigin(1847, "a".repeat(40), id())
+
+    private fun row(phase: ResearchPhase = ResearchPhase.SCREENING): ResearchMeasurement {
+        val task = ResearchWorkerTask(report.id, id(), id(), id())
+        val probe = ResearchProbe(resource.url, "core", 100, true, statusCode = 200, socksReplyCode = 0,
+            plannedOrdinal = 1, repeatOrdinal = 1, deadlineMs = 3000)
+        val measured = ResearchMeasurement("-s2", null, 1, phase, ResearchProfile.quick, listOf(probe),
+            "native argv", 321, listOf(resource), ADAPTIVE_SCORING_VERSION, task, origin)
+        val local = ResearchScreeningControlTrail(id(), task.workerInstanceId, 321, 100, 101, 200, 22L,
+            true, 200, 0, "CONTROL_BODY_VERIFIED")
+        return measured.copy(routeReceipt = ResearchRouteReceipt(task, origin, 22L, id(), measured.appliedStrategyHash(),
+            screening = local))
+    }
+
+    @Test fun stagePolicyReservesOnlyActualDepth() {
+        for (phase in ResearchPhase.entries) {
+            val screening = phase == ResearchPhase.SCREENING
+            assertEquals(screening, ResearchControlMode.ADAPTIVE.usesLocalScreening(phase))
+            assertEquals(if (screening) 0 else 6, ResearchControlMode.ADAPTIVE.controlProbeReserve(phase))
+            assertEquals(6, ResearchControlMode.STANDARD.controlProbeReserve(phase))
+            assertEquals(2, ResearchControlMode.STRICT.controlProbeReserve(phase))
+        }
+    }
+
+    @Test fun realLocalProofIsPreliminaryOnly() {
+        val measured = row()
+        assertEquals(MeasurementValidity.VALID, report.assessment(measured).validity)
+        assertEquals(listOf(EvidenceOutcome.PRELIMINARY), measured.evidenceOutcomes(report))
+        assertNull(measured.attestedExternalRoute(report))
+        assertFalse(report.matchesControlPair(listOf(measured, row())))
+        assertEquals(listOf(EvidenceOutcome.INVALID), measured.copy(phase = ResearchPhase.VALIDATION).evidenceOutcomes(report))
+        assertNull(measured.routeEvidence(report.copy(controlMode = ResearchControlMode.STRICT)))
+        assertNull(measured.routeEvidence(report.copy(controlMode = ResearchControlMode.STANDARD)))
+    }
+
+    @Test fun staleWrongWorkerWrongNetworkAndAlteredStrategyAreRejected() {
+        val measured = row()
+        val receipt = checkNotNull(measured.routeReceipt)
+        val proof = checkNotNull(receipt.screening)
+        for (bad in listOf(proof.copy(matched = false), proof.copy(workerPid = 999), proof.copy(workerId = id()),
+            proof.copy(closingNetworkHandle = 33L), proof.copy(checkedAtMs = -1),
+            proof.copy(batchStartedMs = 6000, batchFinishedMs = 6001),
+            proof.copy(detail = "wrong"), proof.copy(socksReplyCode = 1))) {
+            assertNull(measured.copy(routeReceipt = receipt.copy(screening = bad)).routeEvidence(report))
+        }
+        assertNull(measured.copy(engine = "different").routeEvidence(report))
+        assertNull(measured.copy(routeReceipt = null).routeEvidence(report))
+    }
+
+    @Test fun oldFullLocalProofRemainsReadableButNeverBecomesSigned() {
+        val measured = row(ResearchPhase.VALIDATION)
+        val receipt = checkNotNull(measured.routeReceipt)
+        val standard = ResearchStandardControlTrail(ResearchControlEndpoint.ANDROID.contractSha256, 101, 200,
+            ResearchStandardObservation(id(), 98, null), ResearchStandardObservation(id(), 100, 0),
+            ResearchStandardObservation(id(), 201, null), ResearchStandardObservation(id(), 202, 0))
+        val full = measured.copy(routeReceipt = receipt.copy(screening = null, standard = standard))
+        assertEquals(listOf(EvidenceOutcome.VALID_SUCCESS), full.evidenceOutcomes(report))
+        assertEquals(ResearchControlMode.STANDARD, full.routeEvidence(report)?.controlScope()?.mode)
+        assertNull(full.attestedExternalRoute(report))
+        assertEquals(listOf(EvidenceOutcome.VALID_SUCCESS),
+            full.evidenceOutcomes(report.copy(controlMode = ResearchControlMode.STANDARD)))
+        assertNull(measured.copy(routeReceipt = receipt.copy(standard = standard)).routeEvidence(report))
+    }
+
+    @Test fun adaptiveStartsWithScreeningNotAnUpfrontResourceControlBatch() = runBlocking {
+        var screened = false
+        val phases = mutableListOf<ResearchPhase>()
+        val runner = ResearchRunner(
+            now = { 0L },
+            measure = { candidate, profile, phase, generation, resources ->
+                phases.add(phase)
+                val probes = resources.flatMap { resource -> List(profile.repeats) {
+                    ResearchProbe(resource.url, resource.category, 1, true)
+                } }
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                    probes, "fixture", 0)
+            },
+            save = { checkpoint -> screened = checkpoint.measurements.isNotEmpty() },
+            pauseRequested = { screened },
+            runRouteControl = true,
+            controlProbesPerBatch = ResearchControlMode.ADAPTIVE::controlProbeReserve,
+        )
+        val result = runner.run(report)
+        assertEquals(listOf(ResearchPhase.SCREENING), phases)
+        assertEquals(ResearchOutcome.PAUSED, result.outcome)
+        assertEquals(1, result.reservedProbes)
+    }
+
+}

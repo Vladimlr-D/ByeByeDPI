@@ -51,7 +51,7 @@ private val scopeJson = Gson()
 internal fun ResearchReport.knowledgeScope(row: ResearchMeasurement, profile: ResearchProfile = row.profile): String? {
     val scope = row.attestedExternalRoute(this)?.controlScope() ?: return null
     val origin = row.origin ?: return null
-    if (row.scoringVersion != ADAPTIVE_SCORING_VERSION) return null
+    if (!row.scoringVersion.isSupportedAdaptiveScoring()) return null
     val baseline = runCatching { StrategyArguments.parse(plan.baseline).key() }.getOrNull() ?: return null
     // Include only stable context. Android network handles and diagnostic segment IDs are per-session.
     return knowledgeDigest(scopeJson.toJson(listOf(
@@ -65,7 +65,7 @@ internal data class ResearchHypothesisContext(val scope: String, val network: St
 
 internal fun ResearchReport.hypothesisContext(row: ResearchMeasurement, profile: ResearchProfile): ResearchHypothesisContext? {
     val proof = row.attestedExternalRoute(this) ?: return null
-    if (row.scoringVersion != ADAPTIVE_SCORING_VERSION) return null
+    if (!row.scoringVersion.isSupportedAdaptiveScoring()) return null
     val context = plan.context ?: return null
     if (context.networkProfileId.isNullOrBlank() && context.carrierCode.isNullOrBlank()) return null
     val baseline = runCatching { StrategyArguments.parse(plan.baseline).key() }.getOrNull() ?: return null
@@ -98,7 +98,7 @@ internal fun ResearchReport.pairedKnowledge(design: ResearchPairDesign): PairedK
     return PairedKnowledgeEvidence(
         PairedKnowledge(knowledgeDigest("$id:${design.comparisonOrdinal}"), id, scope, baseline.original, candidate.original,
             baseline.formatted(), candidate.formatted(), knowledgeDigest(candidate.key()), probe.parent, algorithmVersion,
-            ADAPTIVE_SCORING_VERSION, StrategyArguments.LANGUAGE_VERSION, engineVersion,
+            checkNotNull(probe.scoringVersion), StrategyArguments.LANGUAGE_VERSION, engineVersion,
             rows.mapNotNull(ResearchMeasurement::observedAtMs).maxOrNull() ?: updatedAt ?: createdAt,
             design.methodVersion, decision.verdict, decision.validBlocks, decision.effects,
             assessedLook = decision.assessedLook, hypothesisScope = transfer?.scope, networkIdentity = transfer?.network),
