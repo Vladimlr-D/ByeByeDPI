@@ -800,6 +800,67 @@ class ResearchRunnerTest {
         assertTrue(measurementStopped.isCompleted)
     }
 
+    @Test fun weakCompleteComparisonDoesNotSpendTwoExpensiveConfirmations() = runBlocking {
+        val targets = (1..10).map { ResearchResource("https://example.org/$it", "web") }
+        val initial = report().copy(plan = plan.copy(resources = targets, profile = ResearchProfile.quick,
+            targetPercent = 90, maxProbes = 150))
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.flatMap { resource -> List(profile.repeats) {
+                    ResearchProbe(resource.url, resource.category, 3, phase != ResearchPhase.CONTROL && resource == targets.first())
+                } }, "fixture", 100)
+        }, save = {})
+        val result = withTimeout(3_000) { runner.run(initial, screeningWorkers = 2) }
+        assertEquals(ResearchOutcome.BUDGET, result.outcome)
+        assertTrue(result.measurements.any { it.phase == ResearchPhase.SCREENING && it.successes > 0 })
+        assertTrue(result.measurements.none { it.phase == ResearchPhase.VALIDATION })
+        assertTrue(result.confirmed.isEmpty())
+    }
+
+    @Test fun weakFirstConfirmationDoesNotStartSecondButRetainsMeasurement() = runBlocking {
+        val targets = (1..10).map { ResearchResource("https://example.org/$it", "web") }
+        val initial = report().copy(plan = plan.copy(resources = targets, targetPercent = 90, maxProbes = 200))
+        var firstCandidate: String? = null
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.VALIDATION && firstCandidate == null) firstCandidate = candidate.args.original
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.flatMap { resource -> List(profile.repeats) {
+                    ResearchProbe(resource.url, resource.category, 3, when (phase) {
+                        ResearchPhase.CONTROL -> false
+                        ResearchPhase.VALIDATION -> resource == targets.first()
+                        else -> true
+                    })
+                } }, "fixture", 100)
+        }, save = {})
+        val result = withTimeout(3_000) { runner.run(initial) }
+        assertEquals(ResearchOutcome.BUDGET, result.outcome)
+        assertNotNull(firstCandidate)
+        assertEquals(1, result.measurements.count { it.phase == ResearchPhase.VALIDATION &&
+            it.command == firstCandidate && it.generation == 1 })
+        assertTrue(result.confirmed.isEmpty())
+    }
+
+    @Test fun isolatedFailureDuringValidationDoesNotDiscardPeerCandidate() = runBlocking {
+        var first: String? = null
+        var recoveries = 0
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.VALIDATION) {
+                if (first == null) first = candidate.args.original
+                if (candidate.args.original == first) throw ResearchBatchFault(
+                    ResearchTransportIssue(ResearchPathStage.SOCKS_CONNECT, "SOCKS_BATCH", 1, 1, 1,
+                        retryable = true, isolatedConnectTimeout = true))
+            }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.map { ResearchProbe(it.url, it.category, 3, phase != ResearchPhase.CONTROL) }, "fixture", 100)
+        }, save = {}, recoverTransport = { recoveries++ })
+        val result = withTimeout(3_000) { runner.run(report(), screeningWorkers = 2) }
+        assertEquals(ResearchOutcome.TARGET, result.outcome)
+        assertEquals(1, recoveries)
+        assertTrue(result.confirmed.isNotEmpty())
+        assertTrue(result.confirmed.none { it.command == first })
+        assertTrue(result.measurements.none { it.phase == ResearchPhase.VALIDATION && it.command == first })
+    }
+
     private fun report() = ResearchReport("run", 0, plan)
 
     private fun runner(

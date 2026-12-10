@@ -562,8 +562,12 @@ class TestService : Service() {
                     fun probeEvidence(): Pair<List<DiagnosticProbe>, Int> {
                         val indexed = observedProbes.withIndex()
                         val selected = if (observedProbes.size <= 24) indexed.toList()
-                            else indexed.sortedByDescending { !it.value.success }
-                                .take(24).sortedBy { it.index }
+                            else indexed.sortedByDescending {
+                                when (it.value.failure) {
+                                    ProbeFailure.SOCKS, ProbeFailure.IO -> 2
+                                    else -> if (it.value.success) 0 else 1
+                                }
+                            }.take(24).sortedBy { it.index }
                         return selected.map { (index, probe) ->
                             DiagnosticProbe("$attemptId-${probe.plannedOrdinal ?: index + 1}", probe.pathStage?.name,
                                 probe.socksReplyCode, probe.elapsedMs, probe.statusCode,

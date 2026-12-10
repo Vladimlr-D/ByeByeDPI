@@ -258,8 +258,15 @@ class ResearchSocksProbeTest {
             .batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
         assertFalse(bound.copy(probes = listOf(timeout.copy(pathStage = ResearchPathStage.SOCKS_GREETING), success))
             .batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
-        assertFalse(bound.copy(probes = listOf(timeout, timeout.copy(url = working.url, plannedOrdinal = 2)))
-            .batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
+        val allTimedOut = bound.copy(probes = listOf(timeout, timeout.copy(url = working.url, plannedOrdinal = 2)))
+        assertTrue(allTimedOut.batchTransportIssue(report, targets)!!.localBatchFailure)
+        assertTrue(allTimedOut.batchTransportIssue(report, targets)!!.retryable)
+        assertEquals(List(2) { EvidenceOutcome.INVALID }, allTimedOut.evidenceOutcomes(report))
+        assertNull(report.assessment(allTimedOut).networkRating)
+        assertFalse(allTimedOut.copy(routeReceipt = null).batchTransportIssue(report, targets)!!.localBatchFailure)
+        assertFalse(allTimedOut.copy(probes = allTimedOut.probes.take(1)).batchTransportIssue(report, targets)!!.localBatchFailure)
+        assertFalse(allTimedOut.copy(probes = listOf(timeout.copy(transportDetail = "UNEXPECTED_EOF"),
+            timeout.copy(url = working.url, plannedOrdinal = 2))).batchTransportIssue(report, targets)!!.localBatchFailure)
         assertFalse(bound.copy(engine = "stale").batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
     }
 

@@ -68,10 +68,14 @@ internal fun ResearchMeasurement.batchTransportIssue(report: ResearchReport, res
             else -> probe.socksReplyCode?.let { it in 0..8 } == true && (!probe.success || probe.failure == null)
         } && probe.elapsedMs >= 0 && probe.plannedOrdinal != null
     }
-    val knownAttempt = issue.retryable && profile.repeats > 0 && resources.toSet().size == resources.size &&
+    // A fully timed-out target series can still be isolated when both boundary
+    // controls passed through the same worker, the context is bound and every
+    // planned probe is accounted for. It remains invalid for scoring.
+    val knownAttempt = probes.size == issue.planned && issue.planned > 0 &&
+        profile.repeats > 0 && resources.toSet().size == resources.size &&
         repliesTimedOut && boundRouteReceipt(report) != null &&
         hasCompleteTrialIdentity(probes.groupBy { ResearchResource(it.url, it.category) }.values, resources)
-    return issue.copy(isolatedConnectTimeout = knownAttempt)
+    return issue.copy(retryable = issue.retryable || knownAttempt, isolatedConnectTimeout = knownAttempt)
 }
 
 internal fun ResearchMeasurement.attestedExternalRoute(report: ResearchReport): ResearchRouteReceipt? =

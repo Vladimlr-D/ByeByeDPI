@@ -298,12 +298,29 @@ internal class ResearchRunner(
             return candidates.mapNotNull { candidate -> results[candidate]?.let { candidate to it } }
         }
 
+        // A below-target full comparison may still be worth a confirmation when
+        // close to the goal. This is a scheduling heuristic, not evidence of failure.
+        fun nearCreationTarget(sample: ResearchMeasurement): Boolean {
+            val goal = plan.targetStability ?: return true
+            if (plan.improve || sample.meetsTarget(plan)) return true
+            val result = report.assessment(sample)
+            if (result.validity != MeasurementValidity.VALID ||
+                (sample.expectedResources ?: plan.resources) != plan.resources) return false
+            val weakest = if (plan.stopRules == null) sample.weakestCategoryReachability()
+                else result.weakestCategoryStability
+            return weakest != null && weakest >= (goal - 10.0).coerceAtLeast(0.0) &&
+                (result.successfulTrialRate ?: 0.0) > 0
+        }
+
         suspend fun validate(candidate: Candidate, profile: ResearchProfile, generation: Int): List<ResearchMeasurement> {
             val validations = report.measurements.filter { it.phase == ResearchPhase.VALIDATION &&
                 it.command == candidate.args.original && it.generation == generation && it.profile == profile &&
                     belongsToCurrentEvidence(it) && (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID) }.toMutableList()
             repeat((2 - validations.size).coerceAtLeast(0)) {
-                val result = record(candidate, profile, ResearchPhase.VALIDATION, generation, plan.resources)
+                if (validations.isNotEmpty() && !nearCreationTarget(validations.last())) return validations
+                val result = withoutRejectedLocalBatch {
+                    record(candidate, profile, ResearchPhase.VALIDATION, generation, plan.resources)
+                } ?: return validations
                 if (!verifyImprovement || report.assessment(result).validity == MeasurementValidity.VALID) {
                     validations.add(result)
                 }
@@ -324,8 +341,11 @@ internal class ResearchRunner(
                 if (block == firstLook + 1) reserveBatch(profile, plan.resources, batches = (design.plannedBlocks - firstLook) * 2)
                 val order = if (design.baselineFirst(block)) listOf(true, false) else listOf(false, true)
                 for (original in order) {
-                    rows += record(if (original) baseline else candidate, profile, ResearchPhase.VALIDATION,
-                        generation, plan.resources, allowRetry = false, pair = ResearchPairMember(design, block, original))
+                    val measured = withoutRejectedLocalBatch {
+                        record(if (original) baseline else candidate, profile, ResearchPhase.VALIDATION,
+                            generation, plan.resources, allowRetry = false, pair = ResearchPairMember(design, block, original))
+                    } ?: return null
+                    rows += measured
                 }
                 if (block == design.rejectionLook && report.evaluatePairs(design, rows).earlyRejection) return null
             }
@@ -414,7 +434,8 @@ internal class ResearchRunner(
                     val precheck = if (selection == screen && screenResources == plan.resources) measured
                         else withoutRejectedLocalBatch { cached(candidate, selection, ResearchPhase.COMPARISON, generation) } ?: continue
                     if (report.assessment(precheck).successfulTrialRate?.let { it > 0 } != true ||
-                        target != null && !precheck.meetsTarget(plan) && (rank != 0 || report.confirmed.isNotEmpty())
+                        target != null && !precheck.meetsTarget(plan) &&
+                            (rank != 0 || report.confirmed.isNotEmpty() || !nearCreationTarget(precheck))
                     ) continue
                     if (plan.improve && currentMeasurementOrigin != null) {
                         val paired = confirmPaired(candidate, baseline, advanced, generation) ?: continue
