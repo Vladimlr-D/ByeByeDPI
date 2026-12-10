@@ -341,11 +341,12 @@ class AndroidAuditFlowsTest {
                         it.text.toString() == fault
                     } }
                     val actions = view.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar).menu
-                    assertEquals(!unknownStage, actions.findItem(R.id.lab_research_resume).isVisible)
-                    assertTrue(actions.findItem(R.id.lab_research_reset).isVisible)
-                    assertFalse(descendants(view.window.decorView).filterIsInstance<TextView>().any {
-                        it.text.toString() in setOf(view.getString(R.string.r2_resume), view.getString(R.string.r5_research_reset))
-                    })
+                    assertNull(actions.findItem(R.id.lab_research_resume))
+                    assertNull(actions.findItem(R.id.lab_research_reset))
+                    val labels = descendants(view.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                    assertTrue(view.getString(R.string.r5_research_reset) in labels)
+                    assertFalse(view.getString(R.string.r2_resume) in labels)
+                    assertFalse(view.getString(R.string.r4_pause) in labels)
                     assertEquals(1, descendants(view.window.decorView).filterIsInstance<TextView>().count {
                         it.text.toString() == view.getString(R.string.r7_diagnostic_details)
                     })
@@ -461,10 +462,9 @@ class AndroidAuditFlowsTest {
                 assertTrue(File(marker.parentFile, "${checkpoint.id}.json").isFile)
                 marker.writeText("""{"through":1,"discarded":null}""")
                 assertTrue(checkNotNull(label(R.string.r8_retry)).performClick())
-                val actions = screen.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar).menu
-                awaitUi { actions.findItem(R.id.lab_research_resume).isVisible }
+                awaitUi { label(R.string.r5_research_reset) != null }
                 assertNull(label(R.string.r2_resume))
-                assertNull(label(R.string.r5_research_reset))
+                assertNull(label(R.string.r4_pause))
                 assertTrue(checkNotNull(label(R.string.r3_start_create)).isEnabled)
                 assertFalse(TestService.isRunning)
             }

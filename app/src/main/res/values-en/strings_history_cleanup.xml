@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r10_clear_history">Clear history</string>
+    <string name="r10_clear_diagnostic_history_confirm">Delete previous diagnostic sessions, including completed research and benchmark sessions, and start a fresh session? Stop active operations first. Crash capsules, unreadable records, research reports and strategies are retained.</string>
+    <string name="r10_clear_benchmark_history_confirm">Delete saved App Benchmark results? The scenario library, diagnostics and strategies are retained.</string>
+    <string name="r10_clear_history_busy">Stop the active operation first.</string>
+    <string name="r10_clear_history_result">Sessions deleted: %1$d · old records retained: %2$d</string>
+    <string name="r10_clear_history_done">History cleared.</string>
+    <string name="r10_clear_history_partial">History partially cleared: some entries were retained.</string>
+    <string name="r10_clear_history_failed">Could not clear history.</string>
+</resources>

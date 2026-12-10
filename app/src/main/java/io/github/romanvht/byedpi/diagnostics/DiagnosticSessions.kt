@@ -84,6 +84,7 @@ internal data class DiagnosticSelection(val categories: Set<DiagnosticCategory>,
     val fromUtc: String?, val toUtc: String?, val protected: Boolean)
 
 internal data class DiagnosticArchiveDeletion(val sessionId: String, val size: Int, val sha256: String)
+internal data class DiagnosticHistoryCleanup(val removed: Int, val retained: Int, val blocked: Boolean)
 
 internal val DiagnosticSession.canDeleteArchive: Boolean
     get() = origin == DiagnosticOrigin.APP && closedAt != null && !stagedAppSession && !protected &&
@@ -310,6 +311,24 @@ internal class DiagnosticSessions(
         val subset = session.events.filter { it.category in categories }
         return DiagnosticSelection(categories, subset.size, benchmarkJson.toJson(subset).toByteArray().size,
             subset.firstOrNull()?.timestampUtc, subset.lastOrNull()?.timestampUtc, session.protected)
+    }
+
+    /** Explicit bulk reset, separate from protected individual archive deletion. */
+    @Synchronized fun clearHistory(): DiagnosticHistoryCleanup {
+        val existing = history()
+        if (operationState().researchRunning || existing.any {
+                it.origin != DiagnosticOrigin.APP && it.closedAt == null && it.ownerSegment == owner
+            }) return DiagnosticHistoryCleanup(0, existing.size, true)
+        val next = openNew(current().level)
+        var removed = 0
+        var retained = 0
+        for (file in directory.listFiles().orEmpty()) {
+            if (file.extension != "json" || !isId(file.nameWithoutExtension) || file.nameWithoutExtension == next.sessionId) continue
+            val row = read(file.nameWithoutExtension)
+            if (row == null || row.closedAt == null && row.ownerSegment == owner || !file.isFile) retained++
+            else if (file.delete()) removed++ else retained++
+        }
+        return DiagnosticHistoryCleanup(removed, retained, false)
     }
 
     @Synchronized fun previewArchiveDeletion(id: String): DiagnosticArchiveDeletion? {

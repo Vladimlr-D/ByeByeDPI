@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r10_clear_history">Очистить историю</string>
+    <string name="r10_clear_diagnostic_history_confirm">Удалить предыдущие диагностические сессии, включая завершённые исследования и бенчмарки, и открыть новую? Активные операции должны быть остановлены. Аварийные капсулы, повреждённые записи, отчёты исследований и стратегии сохраняются.</string>
+    <string name="r10_clear_benchmark_history_confirm">Удалить сохранённые результаты App Benchmark? Библиотека сценариев, диагностика и стратегии сохраняются.</string>
+    <string name="r10_clear_history_busy">Сначала остановите активную операцию.</string>
+    <string name="r10_clear_history_result">Удалено сессий: %1$d · сохранено старых записей: %2$d</string>
+    <string name="r10_clear_history_done">История очищена.</string>
+    <string name="r10_clear_history_partial">История очищена частично: некоторые записи сохранены.</string>
+    <string name="r10_clear_history_failed">Не удалось очистить историю.</string>
+</resources>

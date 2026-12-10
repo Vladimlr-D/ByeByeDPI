@@ -55,6 +55,30 @@ class DiagnosticSessionsTest {
     private fun store(build: DiagnosticBuild = currentBuild, owner: String = "operator") =
         DiagnosticSessions(folder.root, build, { now }, { ++now }, { DiagnosticSnapshot("wifi", "VPN", false, false) }, owner)
 
+    @Test fun explicitBulkCleanupBlocksActiveOwnersAndKeepsFreshAppSession() {
+        val journal = store()
+        val app = journal.current()
+        val research = journal.begin(DiagnosticOrigin.RESEARCH)
+        assertTrue(journal.clearHistory().blocked)
+        assertNotNull(journal.read(research.sessionId))
+        journal.close(research.sessionId)
+        val bench = journal.begin(DiagnosticOrigin.BENCHMARK)
+        journal.close(bench.sessionId)
+        val foreign = folder.root.resolve("unrelated.txt").apply { writeText("keep") }
+        val invalid = folder.root.resolve("${UUID.randomUUID()}.json").apply { writeText("malformed") }
+        val result = journal.clearHistory()
+        assertFalse(result.blocked)
+        assertEquals(3, result.removed)
+        assertEquals(1, result.retained)
+        val fresh = journal.current()
+        assertNotEquals(app.sessionId, fresh.sessionId)
+        assertEquals(listOf(fresh.sessionId), journal.history().map { it.sessionId })
+        assertTrue(foreign.isFile)
+        assertTrue(invalid.isFile)
+        assertFalse(journal.append(app.sessionId, DiagnosticCategory.GENERAL, DiagnosticKind.USER_MARKER, DiagnosticDetails()))
+        assertTrue(journal.append(fresh.sessionId, DiagnosticCategory.GENERAL, DiagnosticKind.USER_MARKER, DiagnosticDetails()))
+    }
+
     @Test fun failedRolloverCommitLeavesTheCurrentSessionWritable() {
         val journal = store()
         val previous = journal.current()

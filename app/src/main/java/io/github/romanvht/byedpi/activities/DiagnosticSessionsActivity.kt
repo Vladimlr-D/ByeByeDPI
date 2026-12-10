@@ -131,12 +131,39 @@ class DiagnosticSessionsActivity : BaseActivity() {
             ui.add(this, button(R.string.r7_diagnostic_details) { inspect(current) })
         })
         ui.add(right, ui.label(getText(R.string.r7_diagnostic_archive), 16, bold = true), 10)
+        ui.add(right, button(R.string.r10_clear_history) { confirmClearHistory() }, 6)
         val archived = history.filter { it.sessionId != current.sessionId }
         if (archived.isEmpty()) ui.add(right, ui.label(getText(R.string.r7_diagnostic_archive_empty), 13, R.color.lab_muted), 4)
         archived.forEach { session ->
             ui.add(right, ui.actionRow(R.drawable.ic_description, localOrigin(session.origin), describe(session)) { inspect(session) }, 6)
         }
         ui.add(board, AdaptivePaneGroup(this, left, right, startPercent = 45, horizontalGapDp = 10), 8)
+    }
+
+    private fun confirmClearHistory() {
+        AlertDialog.Builder(this).setTitle(R.string.r10_clear_history)
+            .setMessage(R.string.r10_clear_diagnostic_history_confirm)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.r10_clear_history) { _, _ ->
+                work {
+                    val benchmark = io.github.romanvht.byedpi.benchmark.BenchmarkApp.get(application)
+                    if (benchmark.state.value.running || io.github.romanvht.byedpi.services.TestService.isRunning) {
+                        toast(R.string.r10_clear_history_busy)
+                    } else {
+                        val result = withContext(Dispatchers.IO) { journal.clearHistory() }
+                        if (result.blocked) toast(R.string.r10_clear_history_busy)
+                        else {
+                            exportState.session = null
+                            exportState.categories = emptySet()
+                            exportState.baseline = null
+                            exportState.runId = null
+                            Toast.makeText(this@DiagnosticSessionsActivity,
+                                getString(R.string.r10_clear_history_result, result.removed, result.retained), Toast.LENGTH_LONG).show()
+                            refresh()
+                        }
+                    }
+                }
+            }.show()
     }
 
     private fun recoveryPanel(capsules: List<CrashCapsule>) = ui.panel().apply {
