@@ -59,53 +59,35 @@ import java.util.UUID
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidAuditFlowsTest {
-    @Test fun laboratoryUsesFixedEightAndDoesNotOfferCountSelection() {
-        val context = RuntimeEnvironment.getApplication()
-        val key = "r7_workers_create"
-        val preferences = context.getPreferences()
-        preferences.edit().putString(key, "manual-4").commit()
+    @Test fun laboratoryHidesWorkerConfigurationButKeepsFixedEight() {
         Robolectric.buildActivity(LabResearchActivity::class.java).setup().use { controller ->
             val activity = controller.get()
-            val menu = descendants(activity.window.decorView).filterIsInstance<TextView>().first {
-                it.isClickable && it.text.toString().startsWith(activity.getString(R.string.r10_workers_fixed_pool))
-            }
-            assertTrue(menu.text.toString().contains("8"))
-            assertTrue(menu.performClick())
-            val dialog = ShadowDialog.getLatestDialog() as AlertDialog
-            val labels = descendants(dialog.window!!.decorView).filterIsInstance<TextView>().map { it.text.toString() }.toList()
-            assertTrue(activity.getString(R.string.r10_workers_fixed_description) in labels)
-            assertFalse(labels.any { it in (1..8).map(Int::toString) })
-            assertFalse(activity.getString(R.string.r10_workers_automatic) in labels)
+            val labels = descendants(activity.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            assertFalse(labels.any { it.startsWith(activity.getString(R.string.r10_workers_fixed_pool)) })
+            assertEquals(8, io.github.romanvht.byedpi.lab.ResearchWorkerPolicy.laboratory.requested)
             assertFalse(TestService.isRunning)
         }
     }
 
-    @Test fun workerTableRetainsEightPhysicalRowsWhenActiveCountChanges() {
-        val context = RuntimeEnvironment.getApplication()
+    @Test fun laboratoryTelemetryDoesNotRebuildTheScreenOrShowWorkerTable() {
         val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
         val previous = flow.value
         val active = report(System.currentTimeMillis(), false, null)
-        val stage = io.github.romanvht.byedpi.lab.ResearchWorkerStage.MEASURING
-        val workers = (1..8).map { io.github.romanvht.byedpi.lab.ResearchWorkerProgress(
-            "attempt-$it", it, ResearchPhase.SCREENING, stage, 2, 4, 0L) }
         try {
-            flow.value = ResearchStatus(active, running = true, workerProgress = workers, activeWorkers = 8, admittedWorkers = 8)
+            flow.value = ResearchStatus(active, running = true, activeWorkers = 8, admittedWorkers = 8)
             Robolectric.buildActivity(LabResearchActivity::class.java).setup().use { controller ->
                 val activity = controller.get()
-                fun table(): View? = activity.window.decorView.findViewWithTag("research_worker_table")
-                awaitUi { table() != null }
-                fun height(): Int {
-                    val view = checkNotNull(table())
-                    view.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-                    return view.measuredHeight
-                }
-                val all = height()
-                flow.value = flow.value.copy(workerProgress = workers.take(1), activeWorkers = 1)
-                awaitUi { descendants(checkNotNull(table())).filterIsInstance<TextView>().count {
-                    it.text.toString() == activity.getString(R.string.r10_worker_stage_waiting) } == 7 }
-                assertEquals(all, height())
-                for (slot in 1..8) assertNotNull(checkNotNull(table()).findViewWithTag<View>("research_worker_$slot"))
+                fun pause() = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                    .firstOrNull { it.text.toString() == activity.getString(R.string.r4_pause) }
+                awaitUi { pause() != null }
+                val button = checkNotNull(pause())
+                flow.value = flow.value.copy(activeWorkers = 1, liveElapsedMs = 22_000L)
+                awaitUi { descendants(activity.window.decorView).filterIsInstance<TextView>().any {
+                    it.text.toString().contains("00:22") } }
+                assertSame(button, pause())
+                assertNull(activity.window.decorView.findViewWithTag<View>("research_worker_table"))
+                assertFalse(descendants(activity.window.decorView).filterIsInstance<TextView>().any {
+                    it.text.toString() == activity.getString(R.string.r4_workers) })
             }
         } finally { flow.value = previous }
     }

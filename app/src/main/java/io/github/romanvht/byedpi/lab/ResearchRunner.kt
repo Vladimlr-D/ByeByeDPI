@@ -10,6 +10,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 
 internal class ResearchRunner(
     private val now: () -> Long,
@@ -405,8 +406,11 @@ internal class ResearchRunner(
             while (true) {
                 currentCoroutineContext().ensureActive()
                 if (pauseRequested()) return ResearchOutcome.PAUSED
-                val older = report.measurements.filter { it.generation < generation && belongsToCurrentEvidence(it) }
-                val candidates = search.generation(generation, older, report::assessment)
+                val snapshot = report
+                val candidates = withContext(Dispatchers.Default) {
+                    val older = snapshot.measurements.filter { it.generation < generation && belongsToCurrentEvidence(it) }
+                    search.generation(generation, older, snapshot::assessment)
+                }
                 if (candidates.isEmpty()) {
                     dryGenerations++
                     if (!modern || dryGenerations >= 8) return ResearchOutcome.EXHAUSTED
@@ -415,9 +419,13 @@ internal class ResearchRunner(
                 }
                 dryGenerations = 0
                 val screenResources = if (staged) screeningResources(plan.resources, plan.seed, generation) else plan.resources
-                val ranked = screenGeneration(candidates, generation, screenResources)
-                    .sortedWith(compareByDescending<Pair<Candidate, ResearchMeasurement>> { report.ranking(it.second) }
-                    .thenBy { it.second.medianMs ?: Long.MAX_VALUE })
+                val measuredRows = screenGeneration(candidates, generation, screenResources)
+                val rankingSnapshot = report
+                val ranked = withContext(Dispatchers.Default) {
+                    measuredRows.map { it to rankingSnapshot.ranking(it.second) }
+                        .sortedWith(compareByDescending<Pair<Pair<Candidate, ResearchMeasurement>, Double>> { it.second }
+                            .thenBy { it.first.second.medianMs ?: Long.MAX_VALUE }).map { it.first }
+                }
                 if (ranked.isEmpty()) {
                     if (++rejectedGenerations == 2) throw ResearchBatchFault(checkNotNull(report.lastTransportIssue))
                     generation++
@@ -425,7 +433,10 @@ internal class ResearchRunner(
                 }
                 rejectedGenerations = 0
                 if (currentMeasurementOrigin != null) {
-                    val advice = report.informationGainAdvice(ranked.map { it.second }, generation)
+                    val evidenceSnapshot = report
+                    val advice = withContext(Dispatchers.Default) {
+                        evidenceSnapshot.informationGainAdvice(ranked.map { it.second }, generation)
+                    }
                     if (advice != report.informationGainShadow) {
                         report = report.copy(informationGainShadow = advice)
                         current = report
