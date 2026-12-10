@@ -24,7 +24,8 @@ jobs:
       - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
         with:
           distribution: temurin
-          java-version: '21.0.9+10'
+          # setup-java resolves the Temurin release with its build metadata (including the LTS suffix).
+          java-version: '21.0.9'
       - name: Install Android toolchain
         run: |
           export ANDROID_USER_HOME="$RUNNER_TEMP/byedpi-lab-android"
@@ -32,7 +33,7 @@ jobs:
           echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
       - name: Build debug and unsigned release
-        run: ./gradlew --no-daemon -PnetevolveUiSnapshots :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
+        run: ./gradlew --no-daemon -PnetevolveSourceCommit="$GITHUB_SHA" -PnetevolveUiSnapshots :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
       - name: Check APK package, version and signature
         run: python3 scripts/check-r9-apk.py app/build/outputs/apk/debug/app-universal-debug.apk "$ANDROID_HOME/build-tools/35.0.0"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

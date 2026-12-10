@@ -2,6 +2,8 @@ package io.github.romanvht.byedpi.lab
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -20,6 +22,8 @@ internal class ResearchRunner(
     private val controlProbesPerBatch: () -> Int = { 0 },
     private val trialAdaptiveMutation: Boolean = false,
     private val recommendInShadow: (suspend (ResearchReport, ResearchMeasurement, ResearchProfile) -> MemoryShadow?)? = null,
+    private val shadowDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onShadowUnavailable: (String) -> Unit = {},
 ) {
     var current: ResearchReport? = null
         private set
@@ -28,7 +32,7 @@ internal class ResearchRunner(
     private data class ScreeningAttempt(val candidate: Candidate, val isRetry: Boolean = false)
 
     suspend fun run(checkpoint: ResearchReport, screeningWorkers: Int = 1,
-                    currentScreeningLimit: () -> Int = { screeningWorkers }): ResearchReport {
+                    currentScreeningLimit: () -> Int = { screeningWorkers }): ResearchReport = coroutineScope {
         require(screeningWorkers in ResearchWorkerPolicy.levels)
         val plan = checkpoint.plan
         val modern = checkpoint.algorithmVersion >= ResearchReport.MULTIFACTOR_ALGORITHM
@@ -40,6 +44,45 @@ internal class ResearchRunner(
         val started = now()
         var report = checkpoint.copy(outcome = null, issue = null, memoryShadow = null, informationGainShadow = null)
         current = report
+        // The advice is run-local and read-only; only this scheduler may publish it.
+        var shadowAdvice: Deferred<MemoryShadow?>? = null
+        fun shadowUnavailable(reason: String) {
+            // Optional diagnostics must never turn a failed recommendation into a failed research run.
+            try { onShadowUnavailable(reason) } catch (_: Exception) { }
+        }
+        fun startShadow(original: ResearchMeasurement, profile: ResearchProfile) {
+            val recommend = recommendInShadow ?: return
+            val snapshot = report
+            shadowAdvice = async(shadowDispatcher) {
+                try {
+                    val completed = withTimeoutOrNull(5_000L) {
+                        Result.success(recommend(snapshot, original, profile))
+                    }
+                    if (completed == null) shadowUnavailable("MEMORY_SHADOW_TIMEOUT")
+                    completed?.getOrThrow()
+                } catch (cancelled: CancellationException) {
+                    // A cancelled optional read is not a failed measurement. Parent cancellation still propagates.
+                    currentCoroutineContext().ensureActive()
+                    shadowUnavailable("MEMORY_SHADOW_CANCELLED")
+                    null
+                } catch (_: Exception) {
+                    shadowUnavailable("MEMORY_SHADOW_READ_FAILED")
+                    null
+                }
+            }
+        }
+        suspend fun takeReadyShadow(): MemoryShadow? {
+            val advice = shadowAdvice ?: return null
+            if (!advice.isCompleted) return null // Never wait for Memory in the measurement path.
+            shadowAdvice = null
+            return try {
+                currentCoroutineContext().ensureActive()
+                advice.await()
+            } catch (cancelled: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                null
+            }
+        }
         val staged = checkpoint.algorithmVersion >= ResearchReport.STRATIFIED_ALGORITHM && plan.stopRules != null
         val screen = plan.profile ?: if (staged) ResearchProfile.quick.copy(repeats = 2) else ResearchProfile.quick
         val advanced = plan.profile ?: ResearchProfile.precise
@@ -92,7 +135,10 @@ internal class ResearchRunner(
                 checkpointFault(fault)
                 throw fault
             }
-            report = report.copy(measurements = report.measurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
+            // Commit only a completed advice snapshot together with the owner's valid checkpoint.
+            val advice = if (phase == ResearchPhase.CONTROL) null else takeReadyShadow()
+            report = report.copy(measurements = report.measurements + result, manualPending = null,
+                memoryShadow = advice ?: report.memoryShadow, elapsedMs = initialElapsed + now() - started)
             current = report
             save(report)
             return result
@@ -294,11 +340,7 @@ internal class ResearchRunner(
                     save(report)
                     throw fault
                 }
-                recommendInShadow?.invoke(report, original, advanced)?.let { advice ->
-                    report = report.copy(memoryShadow = advice)
-                    current = report
-                    save(report)
-                }
+                startShadow(original, advanced)
             }
             var generation = report.measurements.maxOfOrNull { it.generation }?.coerceAtLeast(1) ?: 1
             var dryGenerations = 0
@@ -372,15 +414,26 @@ internal class ResearchRunner(
             }
         }
 
-        val outcome = try {
-            if (deadline == null) searchUntilDone()
-            else withTimeoutOrNull((deadline - initialElapsed).coerceAtLeast(0L)) { searchUntilDone() } ?: ResearchOutcome.TIME
-        } catch (done: Finished) {
-            done.reason
-        }
-        return report.copy(outcome = outcome, elapsedMs = initialElapsed + now() - started).also {
-            current = it
-            save(it)
+        try {
+            val outcome = try {
+                if (deadline == null) searchUntilDone()
+                else withTimeoutOrNull((deadline - initialElapsed).coerceAtLeast(0L)) { searchUntilDone() } ?: ResearchOutcome.TIME
+            } catch (done: Finished) {
+                done.reason
+            }
+            val advice = takeReadyShadow()
+            report.copy(outcome = outcome, memoryShadow = advice ?: report.memoryShadow,
+                elapsedMs = initialElapsed + now() - started).also {
+                current = it
+                save(it)
+            }
+        } finally {
+            // Do not await late advice to complete the report or let it publish into a later run.
+            // Structured cancellation retains ownership of the child (blocking DB calls still need separate isolation).
+            shadowAdvice?.let { pending ->
+                if (!pending.isCompleted) shadowUnavailable("MEMORY_SHADOW_NOT_READY")
+                pending.cancel()
+            }
         }
     }
 }

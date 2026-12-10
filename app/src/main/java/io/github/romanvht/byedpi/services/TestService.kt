@@ -455,15 +455,9 @@ class TestService : Service() {
                     if (configured.controlMode == ResearchControlMode.STRICT) 2 else ResearchControlEndpoint.MAX_PROBES_PER_BATCH
                 },
                 recommendInShadow = { report, baseline, profile ->
-                    try {
-                        memory.shadow(report, baseline, profile, System.currentTimeMillis())
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        Log.w(TAG, "Adaptive memory shadow reading failed", error)
-                        null
-                    }
+                    memory.shadow(report, baseline, profile, System.currentTimeMillis())
                 },
+                onShadowUnavailable = { reason -> Log.w(TAG, reason) },
                 recoverTransport = { fault ->
                     if (!stoppedCleanly) throw ResearchBatchFault(fault.copy(stage = ResearchPathStage.CLEANUP,
                         reason = "WORKER_STOP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false,

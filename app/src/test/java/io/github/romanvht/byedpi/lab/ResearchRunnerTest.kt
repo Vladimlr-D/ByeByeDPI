@@ -2,6 +2,10 @@ package io.github.romanvht.byedpi.lab
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -457,6 +461,99 @@ class ResearchRunnerTest {
         }).run(paused)
         assertEquals(ResearchOutcome.TARGET, resumed.outcome)
         assertEquals(1, controlCalls)
+    }
+
+    @Test fun slowShadowDoesNotDelayScreeningAndIsCancelledAtCompletion() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val checkpoints = mutableListOf<ResearchReport>()
+        val initial = report().copy(plan = plan.copy(improve = true, baseline = "-s6+s -d2+s", maxProbes = 10))
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.SCREENING) entered.await()
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, false) } },
+                "fixture", 100)
+        }, save = { checkpoints.add(it) }, recommendInShadow = { _, _, _ ->
+            entered.complete(Unit)
+            try { awaitCancellation() } finally { cancelled.complete(Unit) }
+        }, shadowDispatcher = Dispatchers.Unconfined)
+        val result = withTimeout(3_000) { runner.run(initial, screeningWorkers = 2) }
+        assertEquals(ResearchOutcome.BUDGET, result.outcome)
+        assertTrue(result.measurements.any { it.phase == ResearchPhase.SCREENING })
+        assertTrue(cancelled.isCompleted)
+        assertNull(result.memoryShadow)
+        assertEquals(result, checkpoints.last())
+    }
+
+    @Test fun failedShadowFallsBackWithoutChangingTheSearch() = runBlocking {
+        val failures = mutableListOf<String>()
+        val initial = report().copy(plan = plan.copy(improve = true, baseline = "-s6+s -d2+s", maxProbes = 10))
+        suspend fun run(withFailure: Boolean): ResearchReport {
+            val recommendation: (suspend (ResearchReport, ResearchMeasurement, ResearchProfile) -> MemoryShadow?)? =
+                if (withFailure) ({ _, _, _ -> error("Controlled memory failure") }) else null
+            return ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                    resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, false) } },
+                    "fixture", 100)
+            }, save = {}, recommendInShadow = recommendation, shadowDispatcher = Dispatchers.Unconfined,
+                onShadowUnavailable = { failures.add(it) }).run(initial)
+        }
+        val baseline = withTimeout(3_000) { run(false) }
+        val failed = withTimeout(3_000) { run(true) }
+        assertEquals(baseline, failed)
+        assertEquals(listOf("MEMORY_SHADOW_READ_FAILED"), failures)
+    }
+
+    @Test fun readyShadowIsPublishedByOwnerAndDoesNotSteerCandidates() = runBlocking {
+        val initial = report().copy(plan = plan.copy(improve = true, baseline = "-s6+s -d2+s", maxProbes = 10))
+        val shadow = MemoryShadow(KnowledgeLevel.L3, ShadowReason.RECHECK_GAIN, "fixture-key", 2)
+        val checkpoints = mutableListOf<ResearchReport>()
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, false) } },
+                "fixture", 100)
+        }, save = { checkpoints.add(it) }, recommendInShadow = { snapshot, original, _ ->
+            assertEquals(initial.id, snapshot.id)
+            assertEquals(initial.plan.baseline, original.command)
+            shadow
+        }, shadowDispatcher = Dispatchers.Unconfined)
+        val result = withTimeout(3_000) { runner.run(initial) }
+        assertEquals(shadow, result.memoryShadow)
+        assertEquals(shadow, checkpoints.first { it.measurements.any { row -> row.phase == ResearchPhase.SCREENING } }.memoryShadow)
+        val withoutAdvice = withTimeout(3_000) {
+            runner({ 0L }, { _, _ -> false }).run(initial)
+        }
+        assertEquals(withoutAdvice.measurements.map { it.command to it.phase }, result.measurements.map { it.command to it.phase })
+        assertEquals(withoutAdvice.outcome, result.outcome)
+    }
+
+    @Test fun cancellationDiscardsRunLocalAdviceWithoutLateCheckpoint() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val screening = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        val checkpoints = mutableListOf<ResearchReport>()
+        val initial = report().copy(plan = plan.copy(improve = true, baseline = "-s6+s -d2+s", maxProbes = 10))
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.SCREENING) {
+                entered.await()
+                screening.complete(Unit)
+                awaitCancellation()
+            }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.map { ResearchProbe(it.url, it.category, 3, false) }, "fixture", 100)
+        }, save = { checkpoints.add(it) }, recommendInShadow = { _, _, _ ->
+            entered.complete(Unit)
+            try { awaitCancellation() } finally { stopped.complete(Unit) }
+        }, shadowDispatcher = Dispatchers.Unconfined)
+        withTimeout(3_000) {
+            val job = launch { runner.run(initial) }
+            screening.await()
+            job.cancelAndJoin()
+        }
+        assertTrue(stopped.isCompleted)
+        assertTrue(checkpoints.isNotEmpty())
+        assertTrue(checkpoints.all { it.id == initial.id && it.memoryShadow == null })
+        assertTrue(checkpoints.last().measurements.none { it.phase == ResearchPhase.SCREENING })
     }
 
     private fun report() = ResearchReport("run", 0, plan)
