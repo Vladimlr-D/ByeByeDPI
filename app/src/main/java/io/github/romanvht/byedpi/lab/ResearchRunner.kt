@@ -20,6 +20,7 @@ internal class ResearchRunner(
     private val controlProbesPerBatch: () -> Int = { 0 },
     private val trialAdaptiveMutation: Boolean = false,
     private val recommendInShadow: (suspend (ResearchReport, ResearchMeasurement, ResearchProfile) -> MemoryShadow?)? = null,
+    private val shadowContextCurrent: (ResearchReport) -> Boolean = { true },
 ) {
     var current: ResearchReport? = null
         private set
@@ -28,7 +29,7 @@ internal class ResearchRunner(
     private data class ScreeningAttempt(val candidate: Candidate, val isRetry: Boolean = false)
 
     suspend fun run(checkpoint: ResearchReport, screeningWorkers: Int = 1,
-                    currentScreeningLimit: () -> Int = { screeningWorkers }): ResearchReport {
+                    currentScreeningLimit: () -> Int = { screeningWorkers }): ResearchReport = coroutineScope {
         require(screeningWorkers in ResearchWorkerPolicy.levels)
         val plan = checkpoint.plan
         val modern = checkpoint.algorithmVersion >= ResearchReport.MULTIFACTOR_ALGORITHM
@@ -40,6 +41,7 @@ internal class ResearchRunner(
         val started = now()
         var report = checkpoint.copy(outcome = null, issue = null, memoryShadow = null, informationGainShadow = null)
         current = report
+        val shadow = ResearchShadowRead<MemoryShadow>(this)
         val staged = checkpoint.algorithmVersion >= ResearchReport.STRATIFIED_ALGORITHM && plan.stopRules != null
         val screen = plan.profile ?: if (staged) ResearchProfile.quick.copy(repeats = 2) else ResearchProfile.quick
         val advanced = plan.profile ?: ResearchProfile.precise
@@ -74,6 +76,19 @@ internal class ResearchRunner(
                 save(report)
         }
 
+        suspend fun mergeReadyShadow() {
+            val advice = shadow.poll() ?: return
+            if (pauseRequested()) return
+            val applicable = try {
+                shadowContextCurrent(report)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (applicable) report = report.copy(memoryShadow = advice)
+        }
+
         suspend fun commit(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
                            resources: List<ResearchResource>, measured: ResearchMeasurement): ResearchMeasurement {
             check(measured.command == candidate.args.original && measured.profile == profile &&
@@ -93,8 +108,10 @@ internal class ResearchRunner(
                 throw fault
             }
             report = report.copy(measurements = report.measurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
+            mergeReadyShadow()
             current = report
             save(report)
+            if (phase == ResearchPhase.SCREENING) shadow.afterScreeningSaved()
             return result
         }
 
@@ -294,10 +311,9 @@ internal class ResearchRunner(
                     save(report)
                     throw fault
                 }
-                recommendInShadow?.invoke(report, original, advanced)?.let { advice ->
-                    report = report.copy(memoryShadow = advice)
-                    current = report
-                    save(report)
+                recommendInShadow?.let { recommend ->
+                    val snapshot = report
+                    shadow.prepare { recommend(snapshot, original, advanced) }
                 }
             }
             var generation = report.measurements.maxOfOrNull { it.generation }?.coerceAtLeast(1) ?: 1
@@ -377,8 +393,10 @@ internal class ResearchRunner(
             else withTimeoutOrNull((deadline - initialElapsed).coerceAtLeast(0L)) { searchUntilDone() } ?: ResearchOutcome.TIME
         } catch (done: Finished) {
             done.reason
+        } finally {
+            shadow.cancel()
         }
-        return report.copy(outcome = outcome, elapsedMs = initialElapsed + now() - started).also {
+        report.copy(outcome = outcome, elapsedMs = initialElapsed + now() - started).also {
             current = it
             save(it)
         }

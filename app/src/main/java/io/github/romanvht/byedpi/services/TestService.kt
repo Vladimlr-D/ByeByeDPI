@@ -456,13 +456,17 @@ class TestService : Service() {
                 },
                 recommendInShadow = { report, baseline, profile ->
                     try {
-                        memory.shadow(report, baseline, profile, System.currentTimeMillis())
+                        memory.shadowForResearch(report, baseline, profile, System.currentTimeMillis())
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
                         Log.w(TAG, "Adaptive memory shadow reading failed", error)
                         null
                     }
+                },
+                shadowContextCurrent = { report ->
+                    report.id == initial.id && report.memoryEpoch != null && report.memoryEpoch == memoryEpoch &&
+                        researchNetwork(this@TestService)?.matches(report.plan) == true
                 },
                 recoverTransport = { fault ->
                     if (!stoppedCleanly) throw ResearchBatchFault(fault.copy(stage = ResearchPathStage.CLEANUP,

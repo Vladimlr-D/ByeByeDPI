@@ -4,12 +4,16 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.os.CancellationSignal
 import androidx.annotation.Keep
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @Keep
 internal data class MemorySummary(val observations: Int, val strategies: Int, val contexts: Int, val imported: Int, val bytes: Long)
@@ -97,45 +101,78 @@ internal class AdaptiveMemoryStore private constructor(
     suspend fun shadow(report: ResearchReport, control: ResearchMeasurement, profile: ResearchProfile, now: Long): MemoryShadow {
         val scope = report.knowledgeScope(control, profile)
             ?: return MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_CONFIRMED_ROUTE)
-        return useDatabase { db ->
-            val selected = db.rawQuery("""SELECT candidate_key, min(verdict), count(DISTINCT run_id)
-                FROM paired_knowledge
-                WHERE scope=? AND run_id<>? AND captured_at BETWEEN ? AND ?
-                AND verdict IN ('IMPROVED', 'DEGRADED')
-                GROUP BY candidate_key HAVING count(DISTINCT verdict)=1
-                ORDER BY count(DISTINCT run_id) DESC, candidate_key LIMIT 1""",
-                arrayOf(scope, report.id, (now - SHADOW_MAX_AGE_MS).toString(), now.toString())).use { rows ->
-                if (rows.moveToFirst()) Triple(rows.getString(0), PairedVerdict.valueOf(rows.getString(1)), rows.getInt(2)) else null
-            }
-            if (selected != null) {
-                val (candidate, verdict, runs) = selected
-                val reason = if (verdict == PairedVerdict.IMPROVED) ShadowReason.RECHECK_GAIN else ShadowReason.RECHECK_REGRESSION
-                MemoryShadow(if (runs >= 2) KnowledgeLevel.L3 else KnowledgeLevel.L2, reason, candidate, runs)
-            } else {
-                val known = db.rawQuery(
-                    "SELECT 1 FROM paired_knowledge WHERE scope=? AND run_id<>? LIMIT 1", arrayOf(scope, report.id),
-                ).use { it.moveToFirst() }
-                if (known) MemoryShadow(KnowledgeLevel.L1, ShadowReason.REVALIDATE)
-                else {
-                    val hypothesis = report.hypothesisContext(control, profile)?.let { context ->
-                        db.rawQuery("""SELECT data FROM paired_knowledge
-                            WHERE run_id<>? AND captured_at BETWEEN ? AND ? AND verdict='IMPROVED'
-                            ORDER BY captured_at DESC, id LIMIT 20""",
-                            arrayOf(report.id, (now - SHADOW_MAX_AGE_MS).toString(), now.toString())).use { rows ->
-                            var found: String? = null
-                            while (found == null && rows.moveToNext()) {
-                                val record = gson.fromJson(rows.getString(0), PairedKnowledge::class.java)
-                                if (record.hypothesisScope == context.scope && record.networkIdentity != null &&
-                                    record.networkIdentity != context.network && record.assessedLook == ConfirmationLook.FINAL) {
-                                    found = record.candidateKey
-                                }
-                            }
-                            found
+        return useDatabase { db -> shadowQuery(db, report, control, profile, now, scope, null) }
+    }
+
+    /**
+     * Optional research advice must not hold the monitor used by observation writes.
+     * Never create, migrate or write the database from this path.
+     */
+    suspend fun shadowForResearch(report: ResearchReport, control: ResearchMeasurement, profile: ResearchProfile,
+                                  now: Long): MemoryShadow? {
+        val scope = report.knowledgeScope(control, profile)
+            ?: return MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_CONFIRMED_ROUTE)
+        val epoch = report.memoryEpoch ?: return null
+        return withContext(Dispatchers.IO) {
+            suspendCancellableCoroutine { continuation ->
+                val signal = CancellationSignal()
+                continuation.invokeOnCancellation { signal.cancel() }
+                try {
+                    signal.throwIfCanceled()
+                    val advice = if (!file.isFile) null else
+                        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                            signal.throwIfCanceled()
+                            if (db.version != SCHEMA || source(db, signal) != epoch) null
+                            else shadowQuery(db, report, control, profile, now, scope, signal)
+                                .takeIf { source(db, signal) == epoch }
                         }
-                    }
-                    if (hypothesis != null) MemoryShadow(KnowledgeLevel.L1, ShadowReason.CROSS_NETWORK_HYPOTHESIS, hypothesis)
-                    else MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_MATCHED_EVIDENCE)
+                    continuation.resume(advice)
+                } catch (error: Exception) {
+                    continuation.resumeWithException(error)
                 }
+            }
+        }
+    }
+
+    private fun shadowQuery(db: SQLiteDatabase, report: ResearchReport, control: ResearchMeasurement,
+                            profile: ResearchProfile, now: Long, scope: String, signal: CancellationSignal?): MemoryShadow {
+        val selected = db.rawQuery("""SELECT candidate_key, min(verdict), count(DISTINCT run_id)
+            FROM paired_knowledge
+            WHERE scope=? AND run_id<>? AND captured_at BETWEEN ? AND ?
+            AND verdict IN ('IMPROVED', 'DEGRADED')
+            GROUP BY candidate_key HAVING count(DISTINCT verdict)=1
+            ORDER BY count(DISTINCT run_id) DESC, candidate_key LIMIT 1""",
+            arrayOf(scope, report.id, (now - SHADOW_MAX_AGE_MS).toString(), now.toString()), signal).use { rows ->
+            if (rows.moveToFirst()) Triple(rows.getString(0), PairedVerdict.valueOf(rows.getString(1)), rows.getInt(2)) else null
+        }
+        return if (selected != null) {
+            val (candidate, verdict, runs) = selected
+            val reason = if (verdict == PairedVerdict.IMPROVED) ShadowReason.RECHECK_GAIN else ShadowReason.RECHECK_REGRESSION
+            MemoryShadow(if (runs >= 2) KnowledgeLevel.L3 else KnowledgeLevel.L2, reason, candidate, runs)
+        } else {
+            val known = db.rawQuery(
+                "SELECT 1 FROM paired_knowledge WHERE scope=? AND run_id<>? LIMIT 1", arrayOf(scope, report.id), signal,
+            ).use { it.moveToFirst() }
+            if (known) MemoryShadow(KnowledgeLevel.L1, ShadowReason.REVALIDATE)
+            else {
+                val hypothesis = report.hypothesisContext(control, profile)?.let { context ->
+                    db.rawQuery("""SELECT data FROM paired_knowledge
+                        WHERE run_id<>? AND captured_at BETWEEN ? AND ? AND verdict='IMPROVED'
+                        ORDER BY captured_at DESC, id LIMIT 20""",
+                        arrayOf(report.id, (now - SHADOW_MAX_AGE_MS).toString(), now.toString()), signal).use { rows ->
+                        var found: String? = null
+                        while (found == null && rows.moveToNext()) {
+                            val record = gson.fromJson(rows.getString(0), PairedKnowledge::class.java)
+                            if (record.hypothesisScope == context.scope && record.networkIdentity != null &&
+                                record.networkIdentity != context.network && record.assessedLook == ConfirmationLook.FINAL) {
+                                found = record.candidateKey
+                            }
+                        }
+                        found
+                    }
+                }
+                if (hypothesis != null) MemoryShadow(KnowledgeLevel.L1, ShadowReason.CROSS_NETWORK_HYPOTHESIS, hypothesis)
+                else MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_MATCHED_EVIDENCE)
             }
         }
     }
@@ -164,8 +201,10 @@ internal class AdaptiveMemoryStore private constructor(
             MemoryWriteResult.RECORDED else MemoryWriteResult.DUPLICATE
     }
 
-    private fun source(db: SQLiteDatabase): String =
-        db.rawQuery("SELECT source FROM memory_identity LIMIT 1", null).use {
+    private fun source(db: SQLiteDatabase): String = source(db, null)
+
+    private fun source(db: SQLiteDatabase, signal: CancellationSignal?): String =
+        db.rawQuery("SELECT source FROM memory_identity LIMIT 1", null, signal).use {
             if (it.moveToFirst()) it.getString(0) else error("Missing memory source")
         }
 

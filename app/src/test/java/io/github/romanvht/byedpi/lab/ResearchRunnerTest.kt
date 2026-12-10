@@ -2,6 +2,7 @@ package io.github.romanvht.byedpi.lab
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -457,6 +458,69 @@ class ResearchRunnerTest {
         }).run(paused)
         assertEquals(ResearchOutcome.TARGET, resumed.outcome)
         assertEquals(1, controlCalls)
+    }
+
+    @Test fun slowShadowReadStartsAfterSavedScreeningAndDoesNotBlockTheNextCandidate() = runBlocking {
+        val firstScreenSaved = CompletableDeferred<Unit>()
+        val readStarted = CompletableDeferred<Unit>()
+        val readCancelled = CompletableDeferred<Unit>()
+        var screens = 0
+        var progressedWhileReading = false
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.SCREENING) {
+                if (++screens == 1) assertFalse(readStarted.isCompleted)
+                if (screens == 2) {
+                    withTimeout(1_000) { readStarted.await() }
+                    progressedWhileReading = !readCancelled.isCompleted
+                }
+            }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.map { ResearchProbe(it.url, it.category, 3, false) }, "fixture", 100)
+        }, save = {
+            if (it.measurements.any { row -> row.phase == ResearchPhase.SCREENING }) firstScreenSaved.complete(Unit)
+        }, recommendInShadow = { _, _, _ ->
+            check(firstScreenSaved.isCompleted)
+            readStarted.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                readCancelled.complete(Unit)
+            }
+        })
+        val result = withTimeout(3_000) {
+            runner.run(report().copy(plan = plan.copy(improve = true, baseline = "-s6+s -d2+s")))
+        }
+        assertTrue(progressedWhileReading)
+        assertTrue(readCancelled.isCompleted)
+        assertNull(result.memoryShadow)
+        assertTrue(result.measurements.count { it.phase == ResearchPhase.SCREENING } >= 2)
+        assertNotNull(result.outcome)
+    }
+
+    @Test fun shadowResultFromNoLongerApplicableContextIsNotSaved() = runBlocking {
+        val returned = CompletableDeferred<Unit>()
+        val checked = CompletableDeferred<Unit>()
+        var screens = 0
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.SCREENING && ++screens > 1) {
+                withTimeout(1_000) { returned.await() }
+                delay(20)
+            }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.map { ResearchProbe(it.url, it.category, 3, false) }, "fixture", 100)
+        }, save = { assertNull(it.memoryShadow) }, recommendInShadow = { _, _, _ ->
+            returned.complete(Unit)
+            MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_MATCHED_EVIDENCE)
+        }, shadowContextCurrent = {
+            checked.complete(Unit)
+            false
+        })
+        val result = withTimeout(3_000) {
+            runner.run(report().copy(plan = plan.copy(improve = true, baseline = "-s6+s -d2+s")))
+        }
+        assertTrue(checked.isCompleted)
+        assertNull(result.memoryShadow)
+        assertNotNull(result.outcome)
     }
 
     private fun report() = ResearchReport("run", 0, plan)
