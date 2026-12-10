@@ -99,4 +99,5 @@
     <string name="r10_http_repeatability">Повторяемость HTTP</string>
     <string name="r10_http_availability">Доступность HTTP</string>
     <string name="r10_monitor_http_history">HTTP-ответы: доступность %1$s · повторяемость %2$s · P50 пробы %3$s мс. Не оценка функций.</string>
+    <string name="r10_benchmark_functional_v5">V5: функциональная оценка (контрольный сценарий)</string>
 </resources>

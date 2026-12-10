@@ -52,6 +52,8 @@ internal enum class BenchmarkCapability(
     SCORING("scoring.verify_fixture", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
         listOf("scoring.mixed.v1", "scoring.invalid.v1"), listOf("R6-SCORE-01", "R5-SCORE-FORMULA", "R5-SCORE-VALID"),
         mapOf("fixtureId" to BenchmarkParam.Choice(listOf("scoring-mixed-01", "scoring-invalid-01")))),
+    FUNCTIONAL_SCORING("scoring.verify_functional_v5", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
+        listOf("scoring.functional-v5.v1"), listOf("01-A09")),
     EVIDENCE_GATE("scoring.verify_evidence_gate", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
         listOf("scoring.evidence-gate.v1"), listOf("R9-004-02", "R8-003-01", "R8-008-01")),
     PAIRED_SCORING("scoring.verify_paired_contract", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
@@ -151,7 +153,7 @@ internal enum class BenchmarkCapability(
 }
 
 internal object BenchmarkRegistry {
-    const val VERSION = "1.12.0"
+    const val VERSION = "1.13.0"
 
     fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
 
@@ -168,6 +170,7 @@ internal object BenchmarkRegistry {
         fun step(id: String, action: BenchmarkCapability, dependsOn: List<String> = emptyList()) =
             BenchmarkStep(id, action.id, action.actionVersion, empty, 30, dependsOn)
         val offline = smoke.scenario.steps + listOf(
+            step("functional-v5", BenchmarkCapability.FUNCTIONAL_SCORING),
             step("isolation", BenchmarkCapability.ISOLATION),
             step("memory", BenchmarkCapability.MEMORY, listOf("isolation")),
             step("report", BenchmarkCapability.REPORT),
@@ -180,7 +183,8 @@ internal object BenchmarkRegistry {
             "full" -> offline + regression.scenario.steps.filter { it.action == BenchmarkCapability.LISTENER.id }
                 .map { it.copy(id = "listener", dependsOn = listOf("isolation")) }
             "regression" -> regression.scenario.steps +
-                listOf(step("memory", BenchmarkCapability.MEMORY, listOf("T001")), step("parser", BenchmarkCapability.PARSER))
+                listOf(step("memory", BenchmarkCapability.MEMORY, listOf("T001")), step("parser", BenchmarkCapability.PARSER),
+                    step("functional-v5", BenchmarkCapability.FUNCTIONAL_SCORING))
             else -> (1..15).flatMap { cycle -> offline.filter { it.action in setOf(
                 BenchmarkCapability.SCORING.id, BenchmarkCapability.WHITELIST.id, BenchmarkCapability.DNS.id,
             ) }.map { it.copy(id = "cycle-$cycle-${it.id}", dependsOn = emptyList()) } }

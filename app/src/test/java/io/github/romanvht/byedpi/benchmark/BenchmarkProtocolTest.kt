@@ -32,6 +32,21 @@ class BenchmarkProtocolTest {
     private fun runner(library: BenchmarkTestLibrary = BenchmarkTestLibrary(::asset)) =
         BenchmarkRunner(library, { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
 
+    @Test fun functionalV5BenchmarkUsesCanonicalMathAndNeverClaimsLiveEvidence() = runBlocking {
+        val scenario = BenchmarkRegistry.builtIn("standard", ::asset)
+        val step = scenario.scenario.steps.single { it.action == BenchmarkCapability.FUNCTIONAL_SCORING.id }
+        val result = runner().run(scenario, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl(),
+            selected = setOf(step.id))
+        val measured = result.results.single { it.stepId == step.id }
+        assertEquals(Verdict.PASS, measured.status)
+        assertEquals(EvidenceLevel.FIXTURE, measured.assertions.single().level)
+        val evidence = result.raw.single()
+        assertEquals("scoring.functional-v5.v1", evidence.testId)
+        assertEquals(false, evidence.metadata["appFunctionVerified"])
+        assertEquals(false, evidence.metadata["workingMemoryWritten"])
+        assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(result)))
+    }
+
     @Test fun packageExamplesAndEveryBuiltInProfilePassStrictValidation() {
         for (scenario in assets.listFiles().orEmpty().filter { it.extension == "netest" }) {
             val parsed = BenchmarkScenarioCodec.decode(scenario.inputStream())

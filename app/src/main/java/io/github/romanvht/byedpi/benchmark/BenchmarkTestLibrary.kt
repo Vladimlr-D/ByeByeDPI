@@ -25,6 +25,7 @@ internal class BenchmarkTestLibrary(
     suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox): Observation =
         when (capability) {
             BenchmarkCapability.SCORING -> score(fixture(step), step.params.string("fixtureId"))
+            BenchmarkCapability.FUNCTIONAL_SCORING -> verifyFunctionalScoringV5()
             BenchmarkCapability.EVIDENCE_GATE -> verifyEvidenceGate()
             BenchmarkCapability.PAIRED_SCORING -> verifyPairedScoringContract()
             BenchmarkCapability.EVOLUTION_CONTRACT -> verifyEvolutionContract(EvolutionComparisonMode.valueOf(step.params.string("mode")))
@@ -47,6 +48,46 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.MORPHE -> observeMorphe(step)
             else -> throw BenchmarkBlocked(capability.reason ?: "HANDLER_UNAVAILABLE")
         }
+
+    private fun verifyFunctionalScoringV5(): Observation {
+        val profile = FunctionalProfile("benchmark-video-fixture", 1, listOf(
+            FunctionalScenarioSpec("playback", 50, true, 2),
+            FunctionalScenarioSpec("feed", 20, true, 2),
+            FunctionalScenarioSpec("images", 15, false, 2),
+            FunctionalScenarioSpec("seek", 15, true, 2),
+            FunctionalScenarioSpec("extension", 0, false, 2),
+        ))
+        val all = profile.scenarios.flatMap { spec -> (1..spec.plannedBlocks).map { block ->
+            FunctionalObservation(spec.id, block,
+                if (spec.weight == 0) FunctionalOutcome.FAILURE else FunctionalOutcome.SUCCESS)
+        } }
+        val weak = all.map { if (it.scenarioId == "playback" && it.block == 2)
+            it.copy(outcome = FunctionalOutcome.FAILURE) else it }
+        val reachable = all.map { if (it.scenarioId == "playback" && it.block == 2)
+            it.copy(outcome = FunctionalOutcome.REACHABLE_ONLY) else it }
+        val full = assessFunctionalQuality(profile, all)
+        val partial = assessFunctionalQuality(profile, reachable)
+        val degraded = assessFunctionalQuality(profile, weak)
+        val replay = assessFunctionalQuality(profile, all + all.first())
+        val rawStatus = ResearchProbe("https://fixture.invalid/", "web", 100, false, statusCode = 404,
+            failure = ProbeFailure.HTTP_STATUS, pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0,
+            transportDetail = "HTTP_STATUS_OUTSIDE_CONTRACT")
+        val response = endpointObservations(listOf(rawStatus))
+        val expected = mapOf("fullQuality" to 100.0, "extensionQuality" to 0.0, "degradedQuality" to 75.0,
+            "criticalSatisfied" to false, "reachableQuality" to null, "qualifiedBlocks" to 7, "plannedBlocks" to 8,
+            "replayRejected" to true, "replayQuality" to null, "httpResponseRate" to 100.0, "httpContractSuccess" to false)
+        val actual = mapOf("fullQuality" to full.qualityPercent,
+            "extensionQuality" to full.scenarios.last().successPercent, "degradedQuality" to degraded.qualityPercent,
+            "criticalSatisfied" to degraded.criticalSatisfied, "reachableQuality" to partial.qualityPercent,
+            "qualifiedBlocks" to partial.requiredBlocksQualified, "plannedBlocks" to partial.requiredBlocksPlanned,
+            "replayRejected" to replay.structuralError, "replayQuality" to replay.qualityPercent,
+            "httpResponseRate" to response?.responseRate, "httpContractSuccess" to rawStatus.success)
+        return Observation("scoring.functional-v5.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
+            benchmarkJson.toJsonTree(mapOf("profile" to profile, "complete" to all, "degraded" to weak,
+                "reachableOnly" to reachable, "duplicate" to all + all.first(), "rawStatus" to rawStatus)),
+            mapOf("scope" to "CONTROLLED_FIXTURE", "scoringMode" to "V5_SHADOW", "externalRouteVerified" to false,
+                "appFunctionVerified" to false, "workingMemoryWritten" to false))
+    }
 
     private fun verifyEvidenceGate(): Observation {
         fun id() = UUID.randomUUID().toString()

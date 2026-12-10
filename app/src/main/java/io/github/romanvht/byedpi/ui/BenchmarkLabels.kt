@@ -12,6 +12,7 @@ internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step
     val capability = BenchmarkCapability.entries.firstOrNull { it.id == action }
     val label = when (capability) {
         BenchmarkCapability.SCORING -> R.string.r10_benchmark_scoring
+        BenchmarkCapability.FUNCTIONAL_SCORING -> R.string.r10_benchmark_functional_v5
         BenchmarkCapability.EVIDENCE_GATE -> R.string.r10_benchmark_evidence_gate
         BenchmarkCapability.PAIRED_SCORING -> R.string.r10_benchmark_paired_scoring
         BenchmarkCapability.EVOLUTION_CONTRACT -> R.string.r10_benchmark_evolution_contract
