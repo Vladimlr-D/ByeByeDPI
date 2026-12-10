@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r10_adaptive_control_info">Адаптивная проверка: быстрый предварительный отбор, полная сетевая проверка перспективных стратегий и независимая перепроверка лидеров. Специальный внешний сервер не требуется.</string>
+    <string name="r10_local_confirmed_candidate">Перепроверена в этой сети</string>
+</resources>

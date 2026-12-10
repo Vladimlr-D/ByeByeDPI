@@ -35,7 +35,7 @@ internal fun ResearchMeasurement.scoredProbes(): List<ResearchProbe> = if ((scor
 } else probes
 
 internal enum class MeasurementValidity { VALID, EMPTY, INCOMPLETE, INFRASTRUCTURE }
-internal enum class EvidenceOutcome { VALID_SUCCESS, VALID_FAILURE, INVALID }
+internal enum class EvidenceOutcome { VALID_SUCCESS, VALID_FAILURE, INVALID, PRELIMINARY }
 
 internal fun ResearchMeasurement.appliedStrategyHash(): String = appliedStrategyHash(command, engine)
 
@@ -51,7 +51,8 @@ private fun ResearchMeasurement.boundRouteReceipt(report: ResearchReport): Resea
         receipt.networkHandle == report.plan.networkHandle && receipt.networkHandle != 0L && activePid > 0 &&
         source.buildCode > 0 && commit?.matches(Regex("[a-f0-9]{7,40}")) == true &&
         listOf(source.contextId, receipt.evidenceId, task.taskId, task.attemptId, task.workerInstanceId).all(::isResearchUuid) &&
-        receipt.controlScope()?.let { scope -> report.controlMode == null || report.controlMode == scope.mode } == true
+        (receipt.screening == null || receipt.screening.workerPid == activePid) &&
+        receipt.controlScope()?.let { scope -> report.acceptsControlScope(scope, phase) } == true
 }
 
 internal fun ResearchMeasurement.routeEvidence(report: ResearchReport): ResearchRouteReceipt? =
@@ -69,7 +70,7 @@ internal fun ResearchMeasurement.batchTransportIssue(report: ResearchReport, res
         } && probe.elapsedMs >= 0 && probe.plannedOrdinal != null
     }
     val knownAttempt = issue.retryable && profile.repeats > 0 && resources.toSet().size == resources.size &&
-        repliesTimedOut && boundRouteReceipt(report) != null &&
+        repliesTimedOut && boundRouteReceipt(report)?.controlScope()?.let { it.mode != ResearchControlMode.ADAPTIVE } == true &&
         hasCompleteTrialIdentity(probes.groupBy { ResearchResource(it.url, it.category) }.values, resources)
     return issue.copy(isolatedConnectTimeout = knownAttempt)
 }
@@ -82,16 +83,20 @@ internal fun ResearchReport.matchesControlPair(rows: List<ResearchMeasurement>):
     val proofs = rows.map { it.routeEvidence(this) ?: return false }
     val scopes = proofs.map { it.controlScope() }
     val evidence = proofs.flatMap(ResearchRouteReceipt::controlIds)
-    return scopes.distinct().size == 1 && proofs.map { it.task.attemptId }.distinct().size == rows.size &&
+    return scopes.none { it == null || it.mode == ResearchControlMode.ADAPTIVE } &&
+        scopes.distinct().size == 1 && proofs.map { it.task.attemptId }.distinct().size == rows.size &&
         proofs.map { it.task.workerInstanceId }.distinct().size == rows.size &&
         evidence.distinct().size == evidence.size
 }
 
 internal fun ResearchMeasurement.evidenceOutcomes(report: ResearchReport): List<EvidenceOutcome> {
-    val valid = routeEvidence(report) != null && report.assessment(this).validity == MeasurementValidity.VALID
+    val proof = routeEvidence(report)
+    val valid = proof != null && report.assessment(this).validity == MeasurementValidity.VALID
+    val screening = proof?.controlScope()?.mode == ResearchControlMode.ADAPTIVE
     return probes.map {
         when {
             !valid -> EvidenceOutcome.INVALID
+            screening -> EvidenceOutcome.PRELIMINARY
             it.success -> EvidenceOutcome.VALID_SUCCESS
             else -> EvidenceOutcome.VALID_FAILURE
         }

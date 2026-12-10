@@ -169,6 +169,7 @@ internal data class ResearchRouteReceipt(
     val appliedStrategySha256: String,
     val control: ResearchControlTrail? = null,
     val standard: ResearchStandardControlTrail? = null,
+    val screening: ResearchScreeningControlTrail? = null,
 )
 
 internal data class ResearchMeasurement(

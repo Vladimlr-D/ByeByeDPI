@@ -56,3 +56,6 @@ CI 48588390038 again blocked by Maven Central HTTP 429. Next commit changes only
 
 
 1847 WIP: убраны из тела экрана «Продолжить»/«Сброс исследования», сохранены в overflow. Проверить обе формы и текущие тесты. Продолжить новый запрос владельца: единый адаптивный контроль и локальные гипотезы Memory с отдельным уровнем доверия; никакой подмены подписанного evidence и активного challenger без Evolution Gate. 1846 остаётся последней выданной APK.
+
+
+1847 WIP adaptive foundation committed: new unified ADAPTIVE mode, lightweight local-only SCREENING with explicit PRELIMINARY, full public HTTPS checks for finalists, legacy receipts preserved, two UI actions relocated to toolbar. Next implement separate local hypothesis Memory L1/L2 and nonblocking persistence, then reserve 1847, full CI, sign and deliver. No production steering or L3 without independent gate.

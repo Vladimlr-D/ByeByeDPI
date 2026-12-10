@@ -17,7 +17,7 @@ internal class ResearchRunner(
     private val runRouteControl: Boolean = false,
     private val recoverTransport: (suspend (ResearchTransportIssue) -> Unit)? = null,
     private val currentMeasurementOrigin: ResearchMeasurementOrigin? = null,
-    private val controlProbesPerBatch: () -> Int = { 0 },
+    private val controlProbesPerBatch: (ResearchPhase) -> Int = { 0 },
     private val trialAdaptiveMutation: Boolean = false,
     private val recommendInShadow: (suspend (ResearchReport, ResearchMeasurement, ResearchProfile) -> MemoryShadow?)? = null,
     private val shadowContextCurrent: (ResearchReport) -> Boolean = { true },
@@ -42,6 +42,8 @@ internal class ResearchRunner(
         var report = checkpoint.copy(outcome = null, issue = null, memoryShadow = null, informationGainShadow = null)
         current = report
         val shadow = ResearchShadowRead<MemoryShadow>(this)
+        val adaptive = checkpoint.controlMode == ResearchControlMode.ADAPTIVE && !checkpoint.isManual
+        var adaptiveShadowStarted = false
         val staged = checkpoint.algorithmVersion >= ResearchReport.STRATIFIED_ALGORITHM && plan.stopRules != null
         val screen = plan.profile ?: if (staged) ResearchProfile.quick.copy(repeats = 2) else ResearchProfile.quick
         val advanced = plan.profile ?: ResearchProfile.precise
@@ -49,11 +51,11 @@ internal class ResearchRunner(
             currentMeasurementOrigin == null || measurement.origin == currentMeasurementOrigin &&
                 measurement.routeEvidence(report) != null && measurement.scoringVersion == ADAPTIVE_SCORING_VERSION
 
-        suspend fun reserveBatch(profile: ResearchProfile, resources: List<ResearchResource>, batches: Int = 1) {
+        suspend fun reserveBatch(profile: ResearchProfile, resources: List<ResearchResource>, phase: ResearchPhase, batches: Int = 1) {
                 currentCoroutineContext().ensureActive()
                 if (pauseRequested()) throw Finished(ResearchOutcome.PAUSED)
                 if (deadline != null && initialElapsed + now() - started >= deadline) throw Finished(ResearchOutcome.TIME)
-                val planned = (resources.size.toLong() * profile.repeats + controlProbesPerBatch()) * batches
+                val planned = (resources.size.toLong() * profile.repeats + controlProbesPerBatch(phase)) * batches
                 val reserved = report.reservedProbes + planned
                 if (reserved > Int.MAX_VALUE || plan.stopRules == null && reserved > plan.maxProbes)
                     throw Finished(ResearchOutcome.BUDGET)
@@ -111,13 +113,22 @@ internal class ResearchRunner(
             mergeReadyShadow()
             current = report
             save(report)
-            if (phase == ResearchPhase.SCREENING) shadow.afterScreeningSaved()
+            if (phase == ResearchPhase.SCREENING) {
+                if (adaptive && !adaptiveShadowStarted) {
+                    adaptiveShadowStarted = true
+                    recommendInShadow?.let { recommend ->
+                        val snapshot = report
+                        shadow.prepare { recommend(snapshot, result, advanced) }
+                    }
+                }
+                shadow.afterScreeningSaved()
+            }
             return result
         }
 
         suspend fun record(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
                            resources: List<ResearchResource>, allowRetry: Boolean = true, pair: ResearchPairMember? = null): ResearchMeasurement {
-            if (pair == null) reserveBatch(profile, resources)
+            if (pair == null) reserveBatch(profile, resources, phase)
             val measured = try {
                 measure(candidate, profile, phase, generation, resources)
             } catch (fault: ResearchBatchFault) {
@@ -125,7 +136,7 @@ internal class ResearchRunner(
                 val recovery = recoverTransport
                 if (!allowRetry || !fault.issue.retryable || recovery == null) throw fault
                 recovery(fault.issue)
-                reserveBatch(profile, resources)
+                reserveBatch(profile, resources, phase)
                 try {
                     measure(candidate, profile, phase, generation, resources)
                 } catch (repeated: ResearchBatchFault) {
@@ -181,7 +192,7 @@ internal class ResearchRunner(
                         while (stop == null && pending.isNotEmpty() && running.size < permitted) {
                             val attempt = pending.removeFirst()
                             try {
-                                reserveBatch(screen, resources)
+                                reserveBatch(screen, resources, phase)
                             } catch (limit: Finished) {
                                 stop = limit
                                 break
@@ -261,8 +272,8 @@ internal class ResearchRunner(
             val firstLook = design.rejectionLook ?: design.plannedBlocks
             for (block in 1..design.plannedBlocks) {
                 // Reserve through the next statistical look before collecting its first probe.
-                if (block == 1) reserveBatch(profile, plan.resources, batches = firstLook * 2)
-                if (block == firstLook + 1) reserveBatch(profile, plan.resources, batches = (design.plannedBlocks - firstLook) * 2)
+                if (block == 1) reserveBatch(profile, plan.resources, ResearchPhase.VALIDATION, batches = firstLook * 2)
+                if (block == firstLook + 1) reserveBatch(profile, plan.resources, ResearchPhase.VALIDATION, batches = (design.plannedBlocks - firstLook) * 2)
                 val order = if (design.baselineFirst(block)) listOf(true, false) else listOf(false, true)
                 for (original in order) {
                     rows += record(if (original) baseline else candidate, profile, ResearchPhase.VALIDATION,
@@ -297,9 +308,14 @@ internal class ResearchRunner(
                 checkpoint.algorithmVersion, trialAdaptiveMutation = trialAdaptiveMutation)
             val direct = Candidate(StrategyArguments.parse(""))
             val baseline = Candidate(StrategyArguments.parse(plan.baseline))
-            if (runRouteControl) withoutRejectedLocalBatch { record(direct, screen, ResearchPhase.CONTROL, 0, plan.resources) }
-            else cached(direct, screen, ResearchPhase.CONTROL, 0)
-            if (plan.improve) {
+            // Adaptive screening has its own real loopback proof. Do not spend a full
+            // resource batch on an upfront direct test. Improvement still compares against
+            // the original in independent A/B or B/A blocks at the validation stage.
+            if (!adaptive) {
+                if (runRouteControl) withoutRejectedLocalBatch { record(direct, screen, ResearchPhase.CONTROL, 0, plan.resources) }
+                else cached(direct, screen, ResearchPhase.CONTROL, 0)
+            }
+            if (plan.improve && !adaptive) {
                 val original = if (runRouteControl) record(baseline, screen, ResearchPhase.CONTROL, 0, plan.resources)
                     else cached(baseline, screen, ResearchPhase.CONTROL, 0)
                 if (runRouteControl && report.assessment(original).validity != MeasurementValidity.VALID) {

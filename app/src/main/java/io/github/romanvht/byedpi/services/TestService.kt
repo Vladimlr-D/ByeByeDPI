@@ -470,8 +470,8 @@ class TestService : Service() {
                 pauseRequested = { research.value.pausing },
                 runRouteControl = true,
                 currentMeasurementOrigin = measurementOrigin,
-                controlProbesPerBatch = {
-                    if (configured.controlMode == ResearchControlMode.STRICT) 2 else ResearchControlEndpoint.MAX_PROBES_PER_BATCH
+                controlProbesPerBatch = { phase ->
+                    checkNotNull(configured.controlMode).controlProbeReserve(phase)
                 },
                 recommendInShadow = { report, baseline, profile ->
                     try {
@@ -554,7 +554,8 @@ class TestService : Service() {
                         } to (observedProbes.size - selected.size)
                     }
                     var terminalStage = ResearchPathStage.WORKER_START
-                    val preflight = admission.count > 1 ||
+                    val lightweight = configured.controlMode?.usesLocalScreening(phase) == true
+                    val preflight = lightweight || admission.count > 1 ||
                         (localControlAt?.let { SystemClock.elapsedRealtime() - it >= 120_000L } ?: true)
                     var details = DiagnosticDetails(candidateId = candidateId, attemptId = attemptId,
                         phase = phase.name, planned = planned, retry = if (retry) 1 else 0)
@@ -581,6 +582,7 @@ class TestService : Service() {
                             details = details.copy(workerId = id)
                             mutableResearch.value = research.value.copy(workerPid = worker.pid)
                             recordDiagnostic(DiagnosticKind.WORKER_READY, DiagnosticCategory.ENGINE, details.copy(pid = pid))
+                            var screeningLocal: Pair<LocalSocksResult, Long>? = null
                             if (preflight) {
                                 terminalStage = ResearchPathStage.LISTENER_TCP
                                 val local = localSocksProbe(port)
@@ -589,6 +591,7 @@ class TestService : Service() {
                                         "LOCAL_CONTROL_FAILED", 1, 1, 1, retryable = false))
                                 }
                                 localControlAt = SystemClock.elapsedRealtime()
+                                if (lightweight) screeningLocal = local to checkNotNull(localControlAt)
                                 recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(pid = pid,
                                     planned = 1, completed = 1, valid = 1, successful = 1, decision = "LOCAL_SOCKS_CONFIRMED",
                                     reason = local.probe.transportDetail))
@@ -648,7 +651,7 @@ class TestService : Service() {
                                 val exit = async { applied.awaitExit() }
                                 val measured = async {
                                     val signedBefore = if (contract != null) witness("BEFORE") else null
-                                    val standardBefore = if (contract == null) {
+                                    val standardBefore = if (contract == null && !lightweight) {
                                         readStandardOpening(standardEndpoint) { standardBoundary(it, "BEFORE") }
                                             .also { standardEndpoint = it.endpoint }
                                     } else null
@@ -673,7 +676,15 @@ class TestService : Service() {
                                     terminalStage = ResearchPathStage.CONTEXT
                                     val receipt = ResearchRouteReceipt(workerTask, measurementOrigin, plan.networkHandle,
                                         UUID.randomUUID().toString(), appliedHash)
-                                    val evidenced = if (contract != null) {
+                                    val evidenced = if (lightweight) {
+                                        val (local, checkedAt) = checkNotNull(screeningLocal)
+                                        val closing = researchNetwork(this@TestService)?.takeIf { it.matches(plan) }
+                                            ?: throw NetworkChanged()
+                                        receipt.copy(screening = ResearchScreeningControlTrail(
+                                            UUID.randomUUID().toString(), id, worker.pid, checkedAt,
+                                            batchStarted, batchFinished, closing.handle, local.matched,
+                                            local.probe.statusCode, local.probe.socksReplyCode, local.probe.transportDetail))
+                                    } else if (contract != null) {
                                         val after = witness("AFTER")
                                         receipt.copy(control = ResearchControlTrail(contract.fingerprint, contract.response.bytes,
                                             contract.response.sha256, batchStarted, batchFinished, checkNotNull(signedBefore), after))
@@ -684,7 +695,11 @@ class TestService : Service() {
                                             batchStarted, batchFinished, directBefore, workerBefore, directAfter, workerAfter))
                                     }
                                     if (evidenced.controlScope() == null) throw controlFault(
-                                        if (contract == null) "STANDARD_CONTROL_CONTEXT_INVALID" else "EXTERNAL_CONTROL_ROUTE_DRIFT")
+                                        when {
+                                            lightweight -> "SCREENING_CONTROL_CONTEXT_INVALID"
+                                            contract == null -> "STANDARD_CONTROL_CONTEXT_INVALID"
+                                            else -> "EXTERNAL_CONTROL_ROUTE_DRIFT"
+                                        })
                                     samples to evidenced
                                 }
                                 try {
@@ -717,9 +732,13 @@ class TestService : Service() {
                             }
                             val (records, omitted) = probeEvidence()
                             recordDiagnostic(DiagnosticKind.BATCH, DiagnosticCategory.ENGINE, details.copy(pid = pid,
-                                completed = probes.size, successful = evidence.count { it == EvidenceOutcome.VALID_SUCCESS },
+                                completed = probes.size, successful = probes.count(ResearchProbe::success),
                                 invalid = 0, valid = probes.size,
-                                decision = if (mode == ResearchControlMode.STRICT) "BATCH_ACCEPTED" else "STANDARD_BATCH_ACCEPTED",
+                                decision = when {
+                                    lightweight -> "SCREENING_PRELIMINARY_ACCEPTED"
+                                    mode == ResearchControlMode.STRICT -> "BATCH_ACCEPTED"
+                                    else -> "STANDARD_BATCH_ACCEPTED"
+                                },
                                 stageCounts = probes.groupingBy { it.pathStage?.name ?: "UNKNOWN" }.eachCount(),
                                 replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount(),
                                 httpCodes = probes.mapNotNull(ResearchProbe::statusCode).groupingBy { it }.eachCount(),
@@ -797,9 +816,10 @@ class TestService : Service() {
                 ensureActive()
                 val (mode, contract) = withContext(Dispatchers.IO) {
                     val settings = ResearchExternalControlSettings(this@TestService)
-                    val selected = initial.controlMode ?: if (initial.measurements.any { it.routeReceipt?.control != null }) {
-                        ResearchControlMode.STRICT
-                    } else settings.mode()
+                    // Laboratory creation/improvement have one automatic policy. Historical
+                    // signed receipts remain intact, but a resumed lab no longer needs the stand.
+                    val selected = if (!initial.isManual) ResearchControlMode.ADAPTIVE
+                        else initial.controlMode ?: ResearchControlMode.STANDARD
                     selected to if (selected == ResearchControlMode.STRICT) runCatching { settings.load() }
                         else Result.success(null)
                 }
@@ -821,6 +841,7 @@ class TestService : Service() {
                 }
                 val checkpoint = configured.copy(outcome = null, issue = null, memoryEpoch = initial.memoryEpoch ?: memoryEpoch)
                 if (!store.write(checkpoint)) throw CheckpointDiscarded()
+                configured = checkpoint
                 memoryEpoch?.let { epoch ->
                     for (design in checkpoint.measurements.mapNotNull { it.pair?.design }.distinct()) {
                         try {

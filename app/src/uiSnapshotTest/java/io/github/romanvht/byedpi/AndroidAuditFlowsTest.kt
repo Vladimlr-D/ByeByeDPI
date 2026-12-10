@@ -59,7 +59,7 @@ import java.util.UUID
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidAuditFlowsTest {
-    @Test fun laboratoryHidesWorkerChoiceAndKeepsControlSettingsInBothModes() {
+    @Test fun laboratoryHidesWorkerAndManualControlChoiceInBothModes() {
         val context = RuntimeEnvironment.getApplication()
         for (improve in listOf(false, true)) {
             val key = if (improve) "r7_workers_improve" else "r7_workers_create"
@@ -85,7 +85,8 @@ class AndroidAuditFlowsTest {
                 val advanced = texts().first { it.text.toString() == activity.getString(R.string.r3_professional) }
                 val clickable = generateSequence<View>(advanced) { it.parent as? View }.first { it.isClickable }
                 assertTrue(clickable.performClick())
-                assertTrue(texts().any { it.text.toString() == activity.getString(R.string.r10_control_title) && it.isShown })
+                assertFalse(texts().any { it.text.toString() == activity.getString(R.string.r10_control_title) && it.isShown })
+                assertTrue(texts().any { it.text.toString() == activity.getString(R.string.r10_adaptive_control_info) && it.isShown })
                 assertEquals("manual-4", context.getPreferences().getString(key, null))
                 assertEquals(8, report(1L, improve, null).plan.executionWorkerPolicy.requested)
                 assertFalse(TestService.isRunning)

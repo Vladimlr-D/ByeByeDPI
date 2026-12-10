@@ -85,7 +85,7 @@ class LabResearchActivity : BaseActivity() {
     private var rankingRunId: String? = null
     private var rankingReport: ResearchReport? = null
     private data class RankedRow(val key: String, val rank: Int, val confirmed: Boolean,
-        val featured: Boolean, val command: String, val score: String, val details: String,
+        val featured: Boolean, val localVerified: Boolean, val command: String, val score: String, val details: String,
         val trials: String, val coverage: String, val latency: String)
     private data class RankedView(val row: RankedRow, val view: View)
     private val rankingViews = linkedMapOf<String, RankedView>()
@@ -130,26 +130,6 @@ class LabResearchActivity : BaseActivity() {
             runCatching { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(exportJson(report)) } }
         }
         exportReport = null
-    }
-
-    private val openExternalControl = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) lifecycleScope.launch {
-            val imported = withContext(Dispatchers.IO) {
-                runCatching {
-                    val document = requireNotNull(contentResolver.openInputStream(uri)).use(ResearchExternalControl::readDocument)
-                    document to ResearchExternalControl.parse(document)
-                }.getOrNull()
-            }
-            if (imported == null) {
-                Toast.makeText(this@LabResearchActivity, R.string.r10_control_invalid, Toast.LENGTH_LONG).show()
-            } else {
-                val (document, contract) = imported
-                AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.r10_control_title)
-                    .setMessage(getString(R.string.r10_control_permission, contract.endpoint.host, contract.fingerprint))
-                    .setPositiveButton(R.string.r10_control_authorize) { _, _ -> saveExternalControl(document) }
-                    .setNegativeButton(android.R.string.cancel, null).show()
-            }
-        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -302,7 +282,7 @@ class LabResearchActivity : BaseActivity() {
             right.button(R.string.r2_random_seed) { seedField.setText(Random.nextLong().toString()) }
         }
         advanced.button(R.string.audit_expert) { editExpert() }
-        advanced.button(R.string.r10_control_title) { showExternalControl() }
+        ui.add(advanced, ui.label(getText(R.string.r10_adaptive_control_info), 12, R.color.lab_muted), 6)
         ui.add(advanced, ui.label(getText(R.string.r2_metric_contract), 12, R.color.lab_muted), 6)
         advanced.button(R.string.audit_history_retention) { editRetention() }
         ui.add(form, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r2_history)) { showHistory() }, 9)
@@ -612,65 +592,6 @@ class LabResearchActivity : BaseActivity() {
         return getText(text)
     }
 
-    private fun showExternalControl() {
-        lifecycleScope.launch {
-            val (mode, loaded) = withContext(Dispatchers.IO) {
-                val settings = ResearchExternalControlSettings(this@LabResearchActivity)
-                settings.mode() to runCatching { settings.load() }
-            }
-            val contract = loaded.getOrNull()
-            val active = getString(if (mode == ResearchControlMode.STANDARD) R.string.r10_control_standard
-                else R.string.r10_control_strict)
-            val detail = when {
-                contract != null -> getString(R.string.r10_control_current, contract.endpoint.host, contract.fingerprint)
-                loaded.isFailure -> getString(R.string.r10_control_invalid)
-                else -> getString(R.string.r10_control_missing)
-            }
-            val content = android.widget.LinearLayout(this@LabResearchActivity).apply {
-                orientation = android.widget.LinearLayout.VERTICAL
-                setPadding(dp(20), dp(12), dp(20), dp(12))
-                addView(android.widget.TextView(context).apply {
-                    text = "$active\n\n$detail"
-                })
-            }
-            val dialog = AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.r10_control_title)
-                .setView(content).setNegativeButton(android.R.string.cancel, null).create()
-            fun option(title: Int, action: () -> Unit) {
-                content.addView(com.google.android.material.button.MaterialButton(this@LabResearchActivity).apply {
-                    setText(title)
-                    setOnClickListener {
-                        dialog.dismiss()
-                        action()
-                    }
-                })
-            }
-            if (mode != ResearchControlMode.STANDARD) option(R.string.r10_control_use_standard) {
-                updateExternalControl { selectMode(ResearchControlMode.STANDARD) }
-            }
-            if (mode != ResearchControlMode.STRICT && contract != null) option(R.string.r10_control_use_strict) {
-                updateExternalControl { selectMode(ResearchControlMode.STRICT) }
-            }
-            option(R.string.r10_control_choose) { openExternalControl.launch(arrayOf("application/json", "application/octet-stream")) }
-            if (contract != null || loaded.isFailure) option(R.string.r10_control_remove) { saveExternalControl(null) }
-            dialog.show()
-        }
-    }
-
-    private fun saveExternalControl(document: String?) = updateExternalControl { authorize(document) }
-
-    private fun updateExternalControl(update: ResearchExternalControlSettings.() -> Boolean) {
-        if (TestService.isRunning) {
-            Toast.makeText(this, R.string.ne_trial_busy, Toast.LENGTH_SHORT).show()
-            return
-        }
-        lifecycleScope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                runCatching { ResearchExternalControlSettings(this@LabResearchActivity).update() }.getOrDefault(false)
-            }
-            if (!saved) Toast.makeText(this@LabResearchActivity, R.string.r10_control_not_saved, Toast.LENGTH_LONG).show()
-        }
-    }
-
     private fun renderStatus(raw: ResearchStatus) {
         val value = raw.laboratoryPresentation()
         // Worker readiness/PID/candidate-only events no longer rebuild cards or
@@ -699,10 +620,7 @@ class LabResearchActivity : BaseActivity() {
             boundFirstReport = true
             ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.REPORT_BIND)
         }
-        if (report.controlMode == ResearchControlMode.STANDARD) {
-            status.label(getString(R.string.r10_control_standard))
-        }
-        val leaders = report.confirmed
+         val leaders = report.confirmed
         val limit = report.plan.timeLimitSeconds
         val target = report.plan.targetStability
         val time = android.text.format.DateUtils.formatElapsedTime(report.elapsedMs / 1000)
@@ -804,9 +722,6 @@ class LabResearchActivity : BaseActivity() {
                     ui.add(this, ui.label(getString(R.string.r7_research_fault, stage, fault.invalid, fault.completed, fault.planned), 14, bold = true))
                     val explanation = workerReason(fault.reason)
                     ui.add(this, ui.label(explanation, 12), 4)
-                    if (fault.reason in setOf("EXTERNAL_CONTROL_NOT_CONFIGURED", "EXTERNAL_CONTROL_INVALID")) {
-                        button(R.string.r10_control_title, gap = 4) { showExternalControl() }
-                    }
                     button(R.string.r7_diagnostic_details, gap = 4) {
                         startActivity(Intent(this@LabResearchActivity, DiagnosticSessionsActivity::class.java))
                     }
@@ -847,7 +762,8 @@ class LabResearchActivity : BaseActivity() {
             val eligibleResources = report.plan.resources.count { resource ->
                 (candidate.scoringVersion ?: 0) < 3 || !resource.category.isOptionalResearchCategory()
             }
-            RankedRow(candidate.presentationStrategyKey(), 0, proven, false, candidate.command,
+            RankedRow(candidate.presentationStrategyKey(), 0, proven, false,
+                proven && candidate.routeEvidence(report)?.controlScope()?.mode == ResearchControlMode.STANDARD, candidate.command,
                 assessment.stability?.let(::localizedResearchPercent) ?: "—",
                 assessmentLabel(candidate, report),
                 getString(R.string.r2_leader, assessment.successfulProbes, assessment.totalProbes, measuredRate),
@@ -894,7 +810,11 @@ class LabResearchActivity : BaseActivity() {
     private fun createRankedCard(report: ResearchReport, row: RankedRow): View =
         ui.panel(padding = if (row.featured) 12 else 9, emphasized = row.featured && row.confirmed).apply {
             tag = if (row.featured) "lab-ranked-leader" else "lab-ranked-row"
-            val evidence = getText(if (row.confirmed) R.string.r10_confirmed_candidate else R.string.r10_preliminary_candidate)
+            val evidence = getText(when {
+                !row.confirmed -> R.string.r10_preliminary_candidate
+                row.localVerified -> R.string.r10_local_confirmed_candidate
+                else -> R.string.r10_confirmed_candidate
+            })
             val head = ui.row()
             val words = ui.column()
             ui.add(words, ui.label(getString(R.string.r10_rank_position, row.rank), 13, R.color.lab_muted, true))
