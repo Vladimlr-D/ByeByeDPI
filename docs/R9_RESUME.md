@@ -71,3 +71,6 @@ CI 48588390038 again blocked by Maven Central HTTP 429. Next commit changes only
 
 
 1848 WIP: shared changes MUST apply to creation and improvement, not only creation; documented in AGENTS. Both now share v5 and generation pool capacity. Do not remove paired improvement proof. Continue from newest descendant of 80be00f, not original candidate branch; update_ref connector error observed. Complete benchmark history cleanup and CI. 
+
+
+1848 candidate includes shared v5/NAE8 in both workflows, Stop/Reset UI, diagnostic and benchmark history cleanup. This descendant is the complete candidate. Verify full CI and actual APK before delivery. Last issued 1846; 1847 CI succeeded, not issued. No claim of physical acceleration. Update_ref connector failed; anchor newest commit with dedicated branch, no force push.

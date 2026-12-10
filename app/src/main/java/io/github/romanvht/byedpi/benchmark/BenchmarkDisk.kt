@@ -76,6 +76,21 @@ internal class BenchmarkDisk(private val directory: File) {
         }.sortedByDescending(BenchmarkSnapshot::startedAtUtc)
     }
 
+    /** Run reports and scratch only. Caller owns the idle gate. */
+    suspend fun clearHistory(): BenchmarkHistoryCleanup = withContext(Dispatchers.IO) {
+        var removed = 0
+        var retained = 0
+        for (folder in runs.listFiles().orEmpty()) {
+            if (!isRunId(folder.name) || !folder.isDirectory ||
+                folder.canonicalFile.parentFile != runs.canonicalFile || folder.canonicalFile.name != folder.name) {
+                retained++
+                continue
+            }
+            if (folder.deleteRecursively()) removed++ else retained++
+        }
+        BenchmarkHistoryCleanup(removed, retained)
+    }
+
     suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) {
         val folder = runDirectory(id)
         if (folder.exists()) folder.deleteRecursively() else false
@@ -88,6 +103,8 @@ internal class BenchmarkDisk(private val directory: File) {
 
     private fun isRunId(id: String): Boolean = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
 }
+
+internal data class BenchmarkHistoryCleanup(val removed: Int, val retained: Int)
 
 internal class BenchmarkSandbox(private val run: File) {
     private val scratch = File(run, "scratch")

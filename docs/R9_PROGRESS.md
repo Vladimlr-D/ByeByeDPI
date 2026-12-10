@@ -308,3 +308,6 @@ Unified adaptive lab, local SCREENING PRELIMINARY and full finalist verification
 
 
 1848 WIP · user explicitly requires parity of creation and improvement. Shared v5 utility, adaptive controls, comparable parent cohort, default admitted-slot generation size and bounded unique fill now apply to BOTH non-manual adaptive workflows. Improvement keeps baseline-descended search and independent paired validation. Added improvement-pool regression test. Stop/Reset-only UI and diagnostic clear commits are ancestors. Original candidate branch update_ref failed with generic connector error; preserving commit chain separately. Full CI pending.
+
+
+1848 candidate: all common v5/NAE8 optimizations shared by creation and improvement. Stop/Reset controls only. Diagnostic history cleanup and App Benchmark run history cleanup with confirmation; preserves other namespaces and current operations. Separate benchmark history mutation guard and revision. Added benchmark deletion test. 1847 CI PASS but not distributed, previous distributed 1846. New branch required after update_ref errors. Full CI and signed APK pending; physical speed/quality and Evolution Gate pending.

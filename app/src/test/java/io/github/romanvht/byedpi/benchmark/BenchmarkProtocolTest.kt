@@ -32,6 +32,23 @@ class BenchmarkProtocolTest {
     private fun runner(library: BenchmarkTestLibrary = BenchmarkTestLibrary(::asset)) =
         BenchmarkRunner(library, { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
 
+    @Test fun bulkHistoryCleanupRemovesRunNamespacesButPreservesScenarioLibrary() = runBlocking {
+        val root = folder.newFolder()
+        val disk = BenchmarkDisk(root)
+        val scenario = fixture()
+        disk.saveScenario(scenario)
+        val runId = UUID.randomUUID().toString()
+        disk.create(runId, scenario.original, 1024 * 1024)
+        val unrelated = root.resolve("runs/unrelated").apply { mkdirs() }
+        val result = disk.clearHistory()
+        assertEquals(1, result.removed)
+        assertEquals(1, result.retained)
+        assertFalse(root.resolve("runs/$runId").exists())
+        assertTrue(unrelated.isDirectory)
+        assertTrue(disk.history().isEmpty())
+        assertEquals(scenario.hash, disk.savedScenarios().single().hash)
+    }
+
     @Test fun packageExamplesAndEveryBuiltInProfilePassStrictValidation() {
         for (scenario in assets.listFiles().orEmpty().filter { it.extension == "netest" }) {
             val parsed = BenchmarkScenarioCodec.decode(scenario.inputStream())

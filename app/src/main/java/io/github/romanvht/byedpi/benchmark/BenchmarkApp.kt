@@ -43,6 +43,7 @@ internal data class BenchmarkUiState(
     val selected: Set<String>? = null,
     val manual: BenchmarkManualPrompt? = null,
     val includeOriginal: Boolean = false,
+    val clearingHistory: Boolean = false,
 )
 
 internal data class BenchmarkManualPrompt(val attemptId: String, val windowSeconds: Int)
@@ -56,6 +57,8 @@ internal class BenchmarkApp(private val app: Application) {
     val state = model.asStateFlow()
     private var running: Job? = null
     private var importing: Job? = null
+    private var historyMutation: Job? = null
+    private var historyRevision = 0L
     private var control: BenchmarkControl? = null
     private var buildCache: BenchmarkBuild? = null
     private var manualResult: CompletableDeferred<Pair<Boolean, Boolean>?>? = null
@@ -161,7 +164,8 @@ internal class BenchmarkApp(private val app: Application) {
     fun start(foreground: Boolean = true) {
         val displayed = state.value
         val scenario = displayed.imported ?: return
-        if (displayed.running || running?.isActive == true || importing?.isActive == true) return
+        if (displayed.running || displayed.clearingHistory || running?.isActive == true ||
+            importing?.isActive == true || historyMutation?.isActive == true) return
         val decision = BenchmarkControl()
         control = decision
         model.update { it.copy(running = true, current = null, transition = "PREFLIGHT", notice = null) }
@@ -264,16 +268,19 @@ internal class BenchmarkApp(private val app: Application) {
     suspend fun evolutionHistory(): List<BenchmarkSnapshot> = disk.history().filter(BenchmarkSnapshot::hasEvolutionEvidence)
 
     fun showHistory(entry: BenchmarkSnapshot) {
-        model.update { if (it.running) it else it.copy(current = entry, notice = null) }
+        model.update { if (it.running || it.clearingHistory || it.history.none { row -> row.runId == entry.runId }) it
+            else it.copy(current = entry, notice = null) }
     }
 
     fun selectBaseline(entry: BenchmarkSnapshot?) {
-        model.update { it.copy(baseline = entry) }
+        model.update { if (it.clearingHistory) it else it.copy(baseline = entry?.takeIf { selected ->
+            it.history.any { row -> row.runId == selected.runId }
+        }) }
     }
 
     fun delete(entry: BenchmarkSnapshot) {
-        if (state.value.running) return
-        scope.launch {
+        if (state.value.running || state.value.clearingHistory || historyMutation?.isActive == true) return
+        historyMutation = scope.launch {
             val deleted = disk.delete(entry.runId)
             if (deleted) model.update { it.copy(
                 current = it.current?.takeUnless { row -> row.runId == entry.runId },
@@ -283,10 +290,39 @@ internal class BenchmarkApp(private val app: Application) {
         }
     }
 
+    fun clearHistory() {
+        if (state.value.running || state.value.clearingHistory || historyMutation?.isActive == true) {
+            notice("CLEAR_HISTORY_BUSY")
+            return
+        }
+        historyRevision++
+        model.update { it.copy(clearingHistory = true, notice = null) }
+        historyMutation = scope.launch {
+            try {
+                recovery.await()
+                val result = disk.clearHistory()
+                val remaining = disk.history()
+                val ids = remaining.map(BenchmarkSnapshot::runId).toSet()
+                model.update { it.copy(history = remaining,
+                    current = it.current?.takeIf { row -> row.runId in ids },
+                    baseline = it.baseline?.takeIf { row -> row.runId in ids },
+                    notice = if (result.retained == 0) "CLEAR_HISTORY_DONE" else "CLEAR_HISTORY_PARTIAL") }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                notice("CLEAR_HISTORY_FAILED")
+                refresh()
+            } finally {
+                model.update { it.copy(clearingHistory = false) }
+            }
+        }
+    }
+
     private fun refresh() {
+        val revision = historyRevision
         scope.launch {
             val saved = disk.history()
-            model.update { it.copy(history = saved) }
+            if (revision == historyRevision) model.update { it.copy(history = saved) }
         }
     }
 
