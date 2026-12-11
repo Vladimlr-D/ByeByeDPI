@@ -260,6 +260,33 @@ class ResearchSocksProbeTest {
         assertFalse(bound.copy(probes = listOf(timeout, timeout.copy(url = working.url, plannedOrdinal = 2)))
             .batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
         assertFalse(bound.copy(engine = "stale").batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
+        val adaptive = report.copy(controlMode = ResearchControlMode.ADAPTIVE)
+        val greeting = timeout.copy(pathStage = ResearchPathStage.SOCKS_GREETING, transportDetail = "SOCKET_TIMEOUT")
+        val validation = bound.copy(phase = ResearchPhase.VALIDATION, probes = listOf(greeting, success))
+        val local = checkNotNull(validation.batchTransportIssue(adaptive, targets))
+        assertTrue(local.isolatedAdaptiveSocksTimeout)
+        assertTrue(local.localBatchFailure)
+        assertEquals(List(2) { EvidenceOutcome.INVALID }, validation.evidenceOutcomes(adaptive))
+        assertNull(adaptive.assessment(validation).networkRating)
+        assertFalse(validation.batchTransportIssue(report, targets)!!.localBatchFailure)
+        for (invalid in listOf(
+            greeting.copy(transportDetail = "INVALID_GREETING"),
+            greeting.copy(transportDetail = "UNEXPECTED_EOF"),
+            greeting.copy(socksReplyCode = 0),
+            greeting.copy(plannedOrdinal = 2),
+        )) {
+            assertFalse(validation.copy(probes = listOf(invalid, success))
+                .batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        }
+        assertFalse(validation.copy(routeReceipt = null).batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        assertFalse(validation.copy(probes = listOf(greeting, greeting.copy(url = working.url, plannedOrdinal = 2)))
+            .batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        val mixedTargets = listOf(stalled, working, ResearchResource("http://third.fixture.test/", "core"))
+        val mixedReport = adaptive.copy(plan = adaptive.plan.copy(resources = mixedTargets))
+        val mixed = validation.copy(expectedResources = mixedTargets, probes = listOf(greeting,
+            timeout.copy(url = working.url, plannedOrdinal = 2), success.copy(url = mixedTargets[2].url, plannedOrdinal = 3)))
+        assertTrue(mixed.batchTransportIssue(mixedReport, mixedTargets)!!.isolatedAdaptiveSocksTimeout)
+        assertTrue(mixed.evidenceOutcomes(mixedReport).all { it == EvidenceOutcome.INVALID })
     }
 
     private suspend fun exchange(kind: String, response: String, expected: ResearchControlResponse? = null): ResearchProbe {

@@ -74,7 +74,23 @@ internal fun ResearchMeasurement.batchTransportIssue(report: ResearchReport, res
     val knownAttempt = issue.retryable && profile.repeats > 0 && resources.toSet().size == resources.size &&
         repliesTimedOut && boundRouteReceipt(report)?.controlScope()?.let { it.mode != ResearchControlMode.ADAPTIVE } == true &&
         hasCompleteTrialIdentity(probes.groupBy { ResearchResource(it.url, it.category) }.values, resources)
-    return issue.copy(isolatedConnectTimeout = knownAttempt)
+    // Adaptive full batches have independent direct/worker controls before and after.
+    // A mixed partial greeting/connect timeout is still invalid evidence, but can
+    // be isolated to this attempt if no protocol contradiction is present.
+    val adaptiveTimeout = report.controlMode == ResearchControlMode.ADAPTIVE &&
+        !report.isManual && phase in setOf(ResearchPhase.COMPARISON, ResearchPhase.VALIDATION) &&
+        issue.retryable && profile.repeats > 0 && resources.toSet().size == resources.size &&
+        boundRouteReceipt(report)?.controlScope()?.mode == ResearchControlMode.STANDARD &&
+        probes.all { probe ->
+            probe.elapsedMs >= 0 && probe.plannedOrdinal != null && when (probe.failure) {
+                ProbeFailure.SOCKS -> !probe.success && probe.socksReplyCode == null &&
+                    probe.pathStage in setOf(ResearchPathStage.SOCKS_GREETING, ResearchPathStage.SOCKS_CONNECT) &&
+                    probe.transportDetail in setOf("PROBE_DEADLINE", "SOCKET_TIMEOUT")
+                ProbeFailure.IO -> false
+                else -> probe.socksReplyCode?.let { it in 0..8 } == true && (!probe.success || probe.failure == null)
+            }
+        } && hasCompleteTrialIdentity(probes.groupBy { ResearchResource(it.url, it.category) }.values, resources)
+    return issue.copy(isolatedConnectTimeout = knownAttempt, isolatedAdaptiveSocksTimeout = adaptiveTimeout)
 }
 
 internal fun ResearchMeasurement.attestedExternalRoute(report: ResearchReport): ResearchRouteReceipt? =

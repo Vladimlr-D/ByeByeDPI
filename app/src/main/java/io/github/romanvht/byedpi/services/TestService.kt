@@ -517,7 +517,7 @@ class TestService : Service() {
                 recoverTransport = { fault ->
                     if (!stoppedCleanly) throw ResearchBatchFault(fault.copy(stage = ResearchPathStage.CLEANUP,
                         reason = "WORKER_STOP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false,
-                        isolatedStandardControl = false))
+                        isolatedStandardControl = false, isolatedAdaptiveSocksTimeout = false))
                     mutableResearch.value = research.value.copy(recovering = true)
                     localControlAt = null
                     recordDiagnostic(DiagnosticKind.RECOVERY, DiagnosticCategory.ENGINE,
@@ -784,14 +784,14 @@ class TestService : Service() {
                     } catch (fault: ResearchBatchFault) {
                         cleanupFailed = fault.suppressed.any { it is NativeWorkerUnavailable && it.code == "WORKER_CLEANUP_UNVERIFIED" }
                         if (cleanupFailed) stoppedCleanly = false
-                        val contextLost = fault.issue.workerExited && researchNetwork(this@TestService)?.matches(plan) != true
+                        val contextLost = researchNetwork(this@TestService)?.matches(plan) != true
                         val stats = when {
                             cleanupFailed -> fault.issue.copy(stage = ResearchPathStage.CLEANUP,
                                 reason = "WORKER_CLEANUP_UNVERIFIED", retryable = false, isolatedConnectTimeout = false,
-                                isolatedStandardControl = false)
+                                isolatedStandardControl = false, isolatedAdaptiveSocksTimeout = false)
                             contextLost -> fault.issue.copy(stage = ResearchPathStage.CONTEXT,
                                 reason = "NETWORK_CHANGED", retryable = false, isolatedConnectTimeout = false,
-                                isolatedStandardControl = false)
+                                isolatedStandardControl = false, isolatedAdaptiveSocksTimeout = false)
                             else -> fault.issue
                         }
                         latestIssue = stats
