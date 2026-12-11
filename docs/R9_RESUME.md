@@ -125,3 +125,6 @@ Resource attribution WIP: full-control BATCH resource aggregate for first 128 fr
 Resource catalog follow-up: optional parser guarded, one-time map projection, later exact match for same ordinal. Verify Android compilation and diagnostic regression on latest HEAD.
 
 Local Memory projection WIP: cache validated assessment+proof only within immutable localHypothesesAt call and same-report versioned scope, preserve all gates/identity and negative knowledge. New regression; 192902 standalone assertions for paired bound/resource helper copies passed, not Android CI. PR #2, latest source requires full CI; resource attribution and mixed-timeout fixes await Huawei. No APK issued.
+
+
+1851 reserved for test APK at owner request. Gradle and APK contract updated together; previous distributed 1849 and signer policies unchanged. Verify exact current HEAD Android Lab, then local signing and binary checks; no issued APK yet. Branch `netevolve/r10-1850-lifecycle-guard`, draft PR #2. Full Android CI not observed for post-934880e commits; manual dispatch required if push does not trigger.
