@@ -24,7 +24,7 @@
     <string name="r10_table_compare_warning">Comparison of displayed measurements, not proof of improvement. Profiles and evidence may differ.</string>
     <string name="r10_table_save_top">Save top</string>
     <string name="r10_table_save_confirm">Save %1$d strategies?</string>
-    <string name="r10_table_manual_save">Choose a strategy to save manually</string>
+    <string name="r10_table_manual_save">Choose a folder for selected strategies</string>
     <string name="r10_table_save_result">Strategies processed: %1$d of %2$d</string>
     <string name="r10_table_export">Export CSV</string>
     <string name="r10_table_export_done">Table exported</string>
@@ -54,4 +54,7 @@
     <string name="r10_baseline_use">Use as baseline</string>
     <string name="r10_table_selection_hint">Tap rank to select a row. Tap a column title to sort.</string>
     <string name="r10_table_progress_line">Generation %1$s · probes %2$d · reserved %3$d</string>
+    <string name="r10_table_root_folder">No folder</string>
+    <string name="r10_table_save_failed">Could not save strategies</string>
+    <string name="r10_table_batch_result">Added: %1$d · selected: %2$d</string>
 </resources>

@@ -83,6 +83,7 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var rankingMeta: LinearLayout
     private lateinit var rankingEmpty: TextView
     private lateinit var rankingFooter: LinearLayout
+    private val compactControls: Boolean get() = resources.configuration.screenWidthDp / resources.configuration.fontScale.coerceAtLeast(1f) < 480f
     private var workspaceTop = false
     private var workspaceExplicit = false
     private fun draftKey(mode: Boolean) = "laboratory_draft_$mode"
@@ -230,6 +231,7 @@ class LabResearchActivity : BaseActivity() {
         val formState = savedInstanceState ?: intent.getBundleExtra(draftKey(improve))
         workspaceTop = savedInstanceState?.getBoolean("workspace_top") ?: intent.getBooleanExtra(EXTRA_TOP, false)
         workspaceExplicit = savedInstanceState?.getBoolean("workspace_explicit") ?: intent.hasExtra(EXTRA_TOP)
+        rankingExport = savedInstanceState?.getString("ranking_export")
         workspaceTabs = ui.row().apply {
             workspaceResearch = MaterialButton(this@LabResearchActivity).apply {
                 setText(R.string.r10_unified_research)
@@ -266,7 +268,7 @@ class LabResearchActivity : BaseActivity() {
         rankingMeta = ui.column().also { ui.add(rankingSection, it, 6) }
         rankingEmpty = ui.label(getText(R.string.r10_table_no_results), 14, R.color.lab_muted)
             .also { ui.add(rankingSection, it, 8) }
-        rankingFilters = ui.row().apply {
+        rankingFilters = (if (compactControls) ui.column() else ui.row()).apply {
             isVisible = false
             listOf(R.string.r10_table_all, R.string.r10_table_confirmed_plural,
                 R.string.r10_table_preliminary_plural).forEachIndexed { index, title ->
@@ -282,7 +284,8 @@ class LabResearchActivity : BaseActivity() {
                     }
                 }
                 rankingFilterButtons.add(button)
-                ui.equal(this, button, if (index == 0) 0 else 4)
+                if (compactControls) ui.add(this, button, if (index == 0) 0 else 4)
+                else ui.equal(this, button, if (index == 0) 0 else 4)
             }
         }.also { ui.add(rankingSection, it, 4) }
         rankingTools = ui.column().apply {
@@ -298,8 +301,8 @@ class LabResearchActivity : BaseActivity() {
             }
             ui.add(this, rankingSearch)
             ui.add(this, ui.label(getText(R.string.r10_table_selection_hint), 12, R.color.lab_muted), 2)
-            ui.add(this, ui.row().apply {
-                ui.equal(this, MaterialSwitch(this@LabResearchActivity).apply {
+            ui.add(this, (if (compactControls) ui.column() else ui.row()).apply {
+                val liveSwitch = MaterialSwitch(this@LabResearchActivity).apply {
                     setText(R.string.r10_table_live)
                     isChecked = true
                     setOnCheckedChangeListener { _, checked ->
@@ -310,9 +313,15 @@ class LabResearchActivity : BaseActivity() {
                             if (pending != null) renderRanking(pending, presentationCache.summary(pending).leaders)
                         }
                     }
-                })
+                }
                 rankingUpdate = ui.label("", 12, R.color.lab_muted)
-                ui.equal(this, rankingUpdate, 6)
+                if (compactControls) {
+                    ui.add(this, liveSwitch)
+                    ui.add(this, rankingUpdate, 4)
+                } else {
+                    ui.equal(this, liveSwitch)
+                    ui.equal(this, rankingUpdate, 6)
+                }
             }, 4)
         }.also { ui.add(rankingSection, it, 4) }
         rankingPanel = column().apply {
@@ -320,6 +329,7 @@ class LabResearchActivity : BaseActivity() {
             tag = "lab-analytical-table"
         }
         ui.add(rankingSection, HorizontalScrollView(this).apply {
+            tag = "lab-table-viewport"
             isFillViewport = true
             isHorizontalScrollBarEnabled = true
             addView(rankingPanel, android.widget.FrameLayout.LayoutParams(-2, -2))
@@ -602,7 +612,10 @@ class LabResearchActivity : BaseActivity() {
             button(R.string.title_settings, 6) { selectWorkspace(false); setExpertMode(true) }
         }
         workspaceTabs.isVisible = false
-        workspace.addView(rail, LinearLayout.LayoutParams(dp(154), -1).apply { marginEnd = dp(8) })
+        workspace.addView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(rail, android.widget.FrameLayout.LayoutParams(-1, -2))
+        }, LinearLayout.LayoutParams(dp(154), -1).apply { marginEnd = dp(8) })
         workspace.addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
         parent.addView(workspace, index, oldParams)
     }
@@ -686,6 +699,7 @@ class LabResearchActivity : BaseActivity() {
         saveFormState(outState)
         outState.putBoolean("workspace_top", workspaceTop)
         outState.putBoolean("workspace_explicit", workspaceExplicit)
+        outState.putString("ranking_export", rankingExport)
         super.onSaveInstanceState(outState)
     }
 
@@ -947,6 +961,7 @@ class LabResearchActivity : BaseActivity() {
                 val report = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(), plan)
                 val start = TestService.startResearch(this@LabResearchActivity, report)
                 if (start.message == null) {
+                    selectWorkspace(true)
                     getPreferences().edit().putString("r3_last_goal_$improve", goalField.text.toString())
                         .putString("r3_last_duration_$improve", durationField.text.toString())
                         .putBoolean("r4_goal_enabled_$improve", byGoal)
@@ -1095,12 +1110,16 @@ class LabResearchActivity : BaseActivity() {
         }
         rankingMeta.removeAllViews()
         if (workspaceTop) {
-            ui.add(rankingMeta, ui.row().apply {
-                ui.equal(this, progressMetric(R.string.r10_table_coverage, report.plan.resources.size.toString()))
-                ui.equal(this, progressMetric(R.string.r2_checked_candidates, summary.candidatesChecked.toString()), 6)
-                ui.equal(this, progressMetric(R.string.r10_table_confirmed_plural, leaders.size.toString()), 6)
-                ui.equal(this, progressMetric(R.string.r4_best_stability, best?.let(::localizedResearchPercent) ?: "—"), 6)
-            })
+            val metrics = listOf(
+                progressMetric(R.string.r10_table_coverage, report.plan.resources.size.toString()),
+                progressMetric(R.string.r2_checked_candidates, summary.candidatesChecked.toString()),
+                progressMetric(R.string.r10_table_confirmed_plural, leaders.size.toString()),
+                progressMetric(R.string.r4_best_stability, best?.let(::localizedResearchPercent) ?: "—"))
+            metrics.chunked(if (compactControls) 2 else 4).forEach { group ->
+                ui.add(rankingMeta, ui.row().apply {
+                    group.forEachIndexed { index, item -> ui.equal(this, item, if (index == 0) 0 else 6) }
+                }, 4)
+            }
             ui.add(rankingMeta, ui.label(getString(R.string.r10_table_progress_line,
                 generation?.toString() ?: "—", summary.probesUsed, report.reservedProbes), 12, R.color.lab_muted), 4)
         } else ui.add(status, ui.row().apply {
@@ -1211,19 +1230,28 @@ class LabResearchActivity : BaseActivity() {
                     val library = HistoryUtils(this@LabResearchActivity)
                     val operator = report.plan.operatorFolderName()
                     if (operator == null || !library.autoSaveByOperator) {
-                        // Explicit user folder selection; do not silently save to an unrelated operator.
-                        val body = rows.map { it.command }.joinToString("\n")
+                        val folders = withContext(Dispatchers.IO) { library.readFolders() }
+                        val names = listOf(getString(R.string.r10_table_root_folder)) + folders.map { it.name }
                         AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.r10_table_manual_save)
-                            .setItems(rows.map { it.command }.toTypedArray()) { _, index ->
-                                startActivity(StrategyLibraryActivity.saveIntent(this@LabResearchActivity, rows[index].command))
-                            }.setNeutralButton(R.string.r2_copy) { _, _ -> copy(body) }
-                            .setNegativeButton(android.R.string.cancel, null).show()
+                            .setItems(names.toTypedArray()) { _, index ->
+                                lifecycleScope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        try { library.saveResearchBatch(folders.getOrNull(index - 1)?.id, rows.map { it.command }) }
+                                        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                                        catch (_: Exception) { null }
+                                    }
+                                    val message = if (result == null) getString(R.string.r10_table_save_failed)
+                                        else getString(R.string.r10_table_batch_result, result, rows.map { it.command }.distinct().size)
+                                    Toast.makeText(this@LabResearchActivity, message, Toast.LENGTH_LONG).show()
+                                }
+                            }.setNegativeButton(android.R.string.cancel, null).show()
                         return@launch
                     }
                     val result = withContext(Dispatchers.IO) {
                         var saved = 0
                         for (row in rows) {
                             try { if (library.saveResearchStrategy(operator, row.command) != null) saved++ }
+                            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                             catch (_: Exception) { break }
                         }
                         saved
@@ -1384,9 +1412,19 @@ class LabResearchActivity : BaseActivity() {
                 row.localVerified -> R.string.r10_local_confirmed_candidate
                 else -> R.string.r10_confirmed_candidate
             })
-            if (!row.featured && row.rank % 2 == 0) setBackgroundColor(ui.color(R.color.r10_workspace_row_alt))
+            if (!row.featured && row.rank % 2 == 0) background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(ui.color(R.color.r10_workspace_row_alt))
+                setStroke(dp(1), ui.color(R.color.lab_border))
+            }
             val detail = ui.column().apply {
                 setPadding(dp(10), 0, dp(10), dp(8))
+                // The table scrolls horizontally; expanded controls must remain
+                // reachable in its first viewport on a narrow device.
+                val contentWidth = (resources.configuration.screenWidthDp -
+                    if (resources.configuration.screenWidthDp >= 1200 && resources.configuration.fontScale <= 1.15f) 194 else 32)
+                    .coerceAtLeast(240)
+                maximumWidthForDetails(this, contentWidth)
                 ui.add(this, ui.label(row.command, 14).apply {
                     typeface = android.graphics.Typeface.MONOSPACE
                     setTextIsSelectable(true)
@@ -1454,8 +1492,14 @@ class LabResearchActivity : BaseActivity() {
             head.tag = "lab-rank-toggle"
             ui.clickable(head, ::toggle)
             ui.add(this, head)
-            ui.add(this, detail, 3)
+            addView(detail, LinearLayout.LayoutParams(dp((resources.configuration.screenWidthDp -
+                if (resources.configuration.screenWidthDp >= 1200 && resources.configuration.fontScale <= 1.15f) 194 else 32)
+                .coerceAtLeast(240)), -2).apply { topMargin = dp(3) })
         }
+
+    private fun maximumWidthForDetails(view: LinearLayout, widthDp: Int) {
+        view.minimumWidth = dp(widthDp)
+    }
 
     private val pendingStrategySaves = mutableSetOf<Pair<String, String>>()
 
@@ -1886,8 +1930,14 @@ class LabResearchActivity : BaseActivity() {
         }
         val left = column()
         val right = column()
-        row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(right, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        if (compactControls && !workspaceTop) {
+            row.orientation = LinearLayout.VERTICAL
+            row.addView(left, LinearLayout.LayoutParams(-1, -2))
+            row.addView(right, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        } else {
+            row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(right, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        }
         addView(row, LinearLayout.LayoutParams(-1, -2))
         content(left, right)
     }

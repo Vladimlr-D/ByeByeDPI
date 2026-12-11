@@ -163,3 +163,5 @@ Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run 
 1852 WIP workspace navigation and baseline selection implemented. Inspect compact/tablet layout and actual view interaction before final APK. All edits retained in PR #2. No APK, no acceptance promotion.
 
 1852 scoped palette/KPI/interaction polish saved. Still requires real host visual inspection, manual batch-save and design regression before APK. Current branch PR #2. No release.
+
+1852 responsive/explicit manual batch-save refinements saved. Next exact-source host visual and regression checks, then compatible signed APK. Physical device acceptance still pending.

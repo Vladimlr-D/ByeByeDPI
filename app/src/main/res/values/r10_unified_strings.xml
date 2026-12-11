@@ -24,7 +24,7 @@
     <string name="r10_table_compare_warning">Сравнение показанных серий, не доказательство превосходства. Разные профили и статусы могут быть несопоставимы.</string>
     <string name="r10_table_save_top">Сохранить топ</string>
     <string name="r10_table_save_confirm">Сохранить %1$d стратегий?</string>
-    <string name="r10_table_manual_save">Выберите стратегию для ручного сохранения</string>
+    <string name="r10_table_manual_save">Выберите папку для сохранения стратегий</string>
     <string name="r10_table_save_result">Обработано стратегий: %1$d из %2$d</string>
     <string name="r10_table_export">Экспорт CSV</string>
     <string name="r10_table_export_done">Таблица экспортирована</string>
@@ -54,4 +54,7 @@
     <string name="r10_baseline_use">Взять за основу</string>
     <string name="r10_table_selection_hint">Нажмите номер места, чтобы выбрать строку. Нажмите заголовок столбца для сортировки.</string>
     <string name="r10_table_progress_line">Поколение %1$s · пробы %2$d · резерв %3$d</string>
+    <string name="r10_table_root_folder">Без папки</string>
+    <string name="r10_table_save_failed">Не удалось сохранить стратегии</string>
+    <string name="r10_table_batch_result">Добавлено: %1$d · выбрано: %2$d</string>
 </resources>
