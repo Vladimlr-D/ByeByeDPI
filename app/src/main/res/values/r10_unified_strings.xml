@@ -4,4 +4,12 @@
     <string name="r10_unified_simple">Просто</string>
     <string name="r10_unified_resources">Ресурсы и профиль проверки</string>
     <string name="r10_unified_full_coverage">Новые исследования: полный список ресурсов. Автоматический профиль увеличивает глубину проверки от скрининга к подтверждению.</string>
+    <string name="r10_table_command">Команда</string>
+    <string name="r10_table_status">Статус</string>
+    <string name="r10_table_rating">Сетевой рейтинг</string>
+    <string name="r10_table_coverage">Покрытие</string>
+    <string name="r10_table_trials">Успешные пробы</string>
+    <string name="r10_table_evidence">Доказательность</string>
+    <string name="r10_table_confirmed">Подтверждена</string>
+    <string name="r10_table_preliminary">Предварительная</string>
 </resources>

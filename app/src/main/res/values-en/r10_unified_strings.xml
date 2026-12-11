@@ -4,4 +4,12 @@
     <string name="r10_unified_simple">Simple</string>
     <string name="r10_unified_resources">Resources and test profile</string>
     <string name="r10_unified_full_coverage">New runs cover the full resource list. Automatic profiles increase test depth from screening to confirmation.</string>
+    <string name="r10_table_command">Command</string>
+    <string name="r10_table_status">Status</string>
+    <string name="r10_table_rating">Network rating</string>
+    <string name="r10_table_coverage">Coverage</string>
+    <string name="r10_table_trials">Successful probes</string>
+    <string name="r10_table_evidence">Evidence</string>
+    <string name="r10_table_confirmed">Confirmed</string>
+    <string name="r10_table_preliminary">Preliminary</string>
 </resources>

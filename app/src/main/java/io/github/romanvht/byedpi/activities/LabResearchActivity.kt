@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.ScrollView
+import android.widget.HorizontalScrollView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
@@ -109,7 +110,8 @@ class LabResearchActivity : BaseActivity() {
     private val presentationCache = ResearchPresentationCache()
     private data class RankedRow(val key: String, val rank: Int, val confirmed: Boolean,
         val featured: Boolean, val localVerified: Boolean, val command: String, val score: String, val details: String,
-        val trials: String, val coverage: String, val latency: String)
+        val trials: String, val coverage: String, val latency: String, val p95: String,
+        val rating: String, val coverageFraction: Float, val probeFraction: Float, val lowTailConfidence: Boolean)
     private data class RankedView(val row: RankedRow, val view: View)
     private val rankingViews = linkedMapOf<String, RankedView>()
     private val expandedRankingKeys = mutableSetOf<String>()
@@ -185,10 +187,15 @@ class LabResearchActivity : BaseActivity() {
             contentDescription = getString(R.string.r2_research_title)
         }.also { ui.add(panel, it, 4) }
         status = column().also(panel::addView)
-        rankingPanel = column().also(panel::addView).apply {
+        rankingPanel = column().apply {
             isVisible = false
-            tag = "lab-leader-focus"
+            tag = "lab-analytical-table"
         }
+        ui.add(panel, HorizontalScrollView(this).apply {
+            isFillViewport = true
+            isHorizontalScrollBarEnabled = true
+            addView(rankingPanel, android.widget.FrameLayout.LayoutParams(-2, -2))
+        }, 6)
         form = column().also(panel::addView)
         val prefs = getPreferences()
         chosenProfile = formState?.getString("profile")
@@ -793,7 +800,11 @@ class LabResearchActivity : BaseActivity() {
                 assessmentLabel(candidate, report),
                 getString(R.string.r2_leader, assessment.successfulProbes, assessment.totalProbes, measuredRate),
                 getString(R.string.r10_candidate_coverage, assessment.resourceCount, eligibleResources, candidate.profile.repeats),
-                assessment.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: "—")
+                assessment.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: "—",
+                assessment.latencyP95Ms?.let { getString(R.string.r2_milliseconds, it) } ?: "—",
+                assessment.networkRating?.let(::localizedResearchPercent) ?: "—",
+                if (eligibleResources > 0) (assessment.resourceCount.toFloat() / eligibleResources).coerceIn(0f, 1f) else 0f,
+                (measuredRate / 100).toFloat().coerceIn(0f, 1f), assessment.latencyP95LowConfidence)
         }.mapIndexed { index, row -> row.copy(rank = index + 1, featured = index == 0) }
         val wanted = rows.mapTo(mutableSetOf()) { it.key }
         (rankingViews.keys - wanted).forEach { key ->
@@ -808,6 +819,7 @@ class LabResearchActivity : BaseActivity() {
             })
         desired.add(heading("rank-title", R.string.r2_best_candidates))
         if (confirmed.isEmpty()) desired.add(heading("rank-no-confirmed", R.string.r2_no_confirmed))
+        if (rows.isNotEmpty()) desired.add(rankingPanel.findViewWithTag<View>("rank-table-header") ?: rankingTableHeader())
         rows.forEachIndexed { index, row ->
             if (!row.confirmed && (index == 0 || rows[index - 1].confirmed)) {
                 desired.add(heading("rank-preliminary", R.string.r10_preliminary_candidates))
@@ -832,38 +844,49 @@ class LabResearchActivity : BaseActivity() {
         rankingPanel.isVisible = true
     }
 
+    // Shared column widths keep the header and all rows aligned. On narrow
+    // screens the single horizontal viewport preserves readable type size.
+    private val rankingWidths = listOf(44, 238, 150, 100, 100, 130, 120, 82, 82, 146, 54)
+
+    private fun LinearLayout.rankCell(index: Int, text: CharSequence, header: Boolean = false,
+                                      tint: Int = R.color.lab_text, mono: Boolean = false): TextView =
+        ui.label(text, if (header) 12 else 13, tint, bold = header || index in 3..4).apply {
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            gravity = if (index == 1 || index == 2 || index == 9) android.view.Gravity.START else android.view.Gravity.CENTER
+            if (mono) typeface = android.graphics.Typeface.MONOSPACE
+            if (index == 1) {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            this@rankCell.addView(this, LinearLayout.LayoutParams(dp(rankingWidths[index]), -2))
+        }
+
+    private fun rankingTableHeader(): View = ui.row().apply {
+        tag = "rank-table-header"
+        background = ui.surface()
+        val titles = listOf("#", getString(R.string.r10_table_command), getString(R.string.r10_table_status),
+            getString(R.string.r10_rank_stability), getString(R.string.r10_table_rating),
+            getString(R.string.r10_table_coverage), getString(R.string.r10_table_trials),
+            "P50", "P95", getString(R.string.r10_table_evidence), "⋯")
+        titles.forEachIndexed { index, text -> rankCell(index, text, header = true,
+            tint = if (index == 4) R.color.lab_accent else R.color.lab_muted) }
+    }
+
     private fun createRankedCard(report: ResearchReport, row: RankedRow): View =
-        ui.panel(padding = if (row.featured) 12 else 9, emphasized = row.featured && row.confirmed).apply {
+        ui.panel(padding = 0, emphasized = row.featured && row.confirmed).apply {
             tag = if (row.featured) "lab-ranked-leader" else "lab-ranked-row"
             val evidence = getText(when {
                 !row.confirmed -> R.string.r10_preliminary_candidate
                 row.localVerified -> R.string.r10_local_confirmed_candidate
                 else -> R.string.r10_confirmed_candidate
             })
-            val head = ui.row()
-            val words = ui.column()
-            ui.add(words, ui.label(getString(R.string.r10_rank_position, row.rank), 13, R.color.lab_muted, true))
-            ui.add(words, ui.label(evidence, 12, R.color.lab_muted))
-            if (!row.featured) ui.add(words, ui.label(row.command, 13).apply {
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }, 3)
-            head.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
-            head.addView(ui.column().apply {
-                ui.add(this, ui.label(row.score, if (row.featured) 28 else 20,
-                    if (row.confirmed) R.color.lab_success else R.color.lab_accent, true))
-                ui.add(this, ui.label(getText(R.string.r10_rank_stability), 11, R.color.lab_muted))
-            })
-            ui.add(this, head)
             val detail = ui.column().apply {
-                ui.add(this, ui.label(row.trials, 13), 5)
-                ui.add(this, ui.label(row.coverage, 12, R.color.lab_muted), 3)
-                ui.add(this, ui.label(getString(R.string.r10_rank_latency, row.latency), 12, R.color.lab_muted), 3)
-                ui.add(this, ui.label(row.details, 12, R.color.lab_muted), 3)
+                setPadding(dp(10), 0, dp(10), dp(8))
                 ui.add(this, ui.label(row.command, 14).apply {
                     typeface = android.graphics.Typeface.MONOSPACE
                     setTextIsSelectable(true)
-                }, 6)
+                }, 4)
+                ui.add(this, ui.label(row.details, 12, R.color.lab_muted), 4)
                 pair { left, right ->
                     left.button(R.string.r2_copy) { copy(row.command) }
                     right.button(R.string.r2_save_strategy) { saveRankedStrategy(report, row.command) }
@@ -872,25 +895,42 @@ class LabResearchActivity : BaseActivity() {
                     startActivity(Intent(this@LabResearchActivity, TestActivity::class.java)
                         .putExtra(TestActivity.EXTRA_COMMAND_DRAFT, row.command))
                 }
+                isVisible = row.featured || row.key in expandedRankingKeys
             }
-            if (!row.featured) {
-                detail.isVisible = row.key in expandedRankingKeys
-                val disclosure = ui.label(if (detail.isVisible) "−" else "+", 22, R.color.lab_accent, true)
-                head.addView(disclosure, LinearLayout.LayoutParams(dp(32), -2).apply { marginStart = dp(5) })
-                ui.clickable(head) {
-                    val open = !detail.isVisible
-                    if (open) expandedRankingKeys.add(row.key) else expandedRankingKeys.remove(row.key)
-                    detail.animate().cancel()
-                    detail.alpha = 1f
-                    detail.isVisible = open
-                    disclosure.text = if (open) "−" else "+"
-                    if (open && operationMotionEnabled()) {
-                        detail.alpha = 0f
-                        detail.animate().alpha(1f).setDuration(160L).start()
-                    }
+            val head = ui.row()
+            head.rankCell(0, row.rank.toString(), tint = if (row.featured) R.color.lab_accent else R.color.lab_text)
+            head.rankCell(1, row.command, mono = true)
+            head.rankCell(2, getText(if (row.confirmed) R.string.r10_table_confirmed else R.string.r10_table_preliminary),
+                tint = if (row.confirmed) R.color.lab_success else R.color.lab_muted)
+            head.rankCell(3, row.score)
+            head.rankCell(4, row.rating, tint = R.color.lab_accent)
+            fun meter(index: Int, text: String, fraction: Float) {
+                val cell = ui.column().apply {
+                    setPadding(dp(6), dp(5), dp(6), dp(5))
+                    ui.add(this, ui.label(text, 12))
+                    ui.add(this, LinearProgressIndicator(this@LabResearchActivity).apply {
+                        max = 100
+                        progress = (fraction * 100).toInt()
+                        contentDescription = text
+                    }, 3)
                 }
+                head.addView(cell, LinearLayout.LayoutParams(dp(rankingWidths[index]), -2))
             }
-            ui.add(this, detail, 4)
+            meter(5, row.coverage, row.coverageFraction)
+            meter(6, row.trials, row.probeFraction)
+            head.rankCell(7, row.latency)
+            head.rankCell(8, row.p95 + if (row.lowTailConfidence) "*" else "")
+            head.rankCell(9, evidence, tint = R.color.lab_muted)
+            val disclosure = head.rankCell(10, if (detail.isVisible) "−" else "+", tint = R.color.lab_accent)
+            fun toggle() {
+                val open = !detail.isVisible
+                if (open) expandedRankingKeys.add(row.key) else expandedRankingKeys.remove(row.key)
+                detail.isVisible = open
+                disclosure.text = if (open) "−" else "+"
+            }
+            ui.clickable(head, ::toggle)
+            ui.add(this, head)
+            ui.add(this, detail, 3)
         }
 
     private val pendingStrategySaves = mutableSetOf<Pair<String, String>>()

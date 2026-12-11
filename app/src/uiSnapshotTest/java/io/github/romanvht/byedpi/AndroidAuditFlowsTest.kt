@@ -423,6 +423,8 @@ class AndroidAuditFlowsTest {
                 assertNull(label(R.string.r10_confirmed_candidate))
                 val leader = activity.window.decorView.findViewWithTag<View>("lab-ranked-leader")
                 assertNotNull(leader)
+                assertNotNull(activity.window.decorView.findViewWithTag<View>("rank-table-header"))
+                assertNotNull(label(R.string.r10_table_rating))
                 assertTrue(checkNotNull(label(R.string.r10_candidate_recheck)).performClick())
                 val intent = shadowOf(activity).nextStartedActivity
                 assertEquals(TestActivity::class.java.name, intent.component?.className)
