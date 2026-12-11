@@ -31,4 +31,19 @@
     <string name="r10_table_export_failed">Не удалось экспортировать таблицу</string>
     <string name="r10_table_updated">Обновлено: %1$s</string>
     <string name="r10_table_select">Выбрать место %1$d</string>
+    <string name="r10_objective_title">Цель и приоритет оценки</string>
+    <string name="r10_objective_balance">Баланс</string>
+    <string name="r10_objective_stability">Стабильность</string>
+    <string name="r10_objective_latency">Задержка</string>
+    <string name="r10_objective_target">Порог стабильности</string>
+    <string name="r10_objective_custom">Пользовательские веса</string>
+    <string name="r10_budget_title">Бюджет исследования</string>
+    <string name="r10_budget_probes">Лимит проб</string>
+    <string name="r10_budget_generations">Лимит поколений</string>
+    <string name="r10_budget_explain">Пустое поле — без дополнительного лимита. Бюджет проб включает зарезервированные контрольные запросы.</string>
+    <string name="r10_protection_title">Защита доказательств</string>
+    <string name="r10_protection_summary">8 исполнителей · Checkpoint · Adaptive Memory · Диагностика · независимое подтверждение</string>
+    <string name="r10_depth_title">Глубина и стоимость серии</string>
+    <string name="r10_depth_summary">Ресурсы: %1$d · скрининг ×%2$d = %3$d · сравнение ×%4$d = %5$d · валидация ×%6$d = %7$d проб</string>
+    <string name="r10_depth_explain">Количество запросов на одну серию, без контрольных запросов и дополнительных независимых проверок. Время заранее не гарантируется.</string>
 </resources>

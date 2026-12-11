@@ -54,11 +54,13 @@ internal enum class ResearchStartResult(val message: Int?) {
     NETWORK_UNAVAILABLE(R.string.ne_trial_busy),
     NETWORK_CHANGED(R.string.r2_resume_network),
     INVALID_WORKER_POLICY(R.string.r10_research_start_workers),
+    INVALID_PLAN(R.string.r2_invalid),
     START_FAILED(R.string.r10_research_start_failed),
 }
 
 internal fun researchStartBlocker(plan: ResearchPlan, busy: Boolean, network: ResearchConnection?): ResearchStartResult? = when {
     plan.workerPolicy?.validRequest == false -> ResearchStartResult.INVALID_WORKER_POLICY
+    plan.stopRules?.validExtraLimits() == false -> ResearchStartResult.INVALID_PLAN
     busy -> ResearchStartResult.BUSY
     network == null -> ResearchStartResult.NETWORK_UNAVAILABLE
     !network.matches(plan) -> ResearchStartResult.NETWORK_CHANGED

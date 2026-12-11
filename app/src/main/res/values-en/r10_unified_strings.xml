@@ -31,4 +31,19 @@
     <string name="r10_table_export_failed">Could not export table</string>
     <string name="r10_table_updated">Updated: %1$s</string>
     <string name="r10_table_select">Select rank %1$d</string>
+    <string name="r10_objective_title">Goal and scoring priority</string>
+    <string name="r10_objective_balance">Balance</string>
+    <string name="r10_objective_stability">Stability</string>
+    <string name="r10_objective_latency">Latency</string>
+    <string name="r10_objective_target">Stability threshold</string>
+    <string name="r10_objective_custom">Custom weights</string>
+    <string name="r10_budget_title">Research budget</string>
+    <string name="r10_budget_probes">Probe limit</string>
+    <string name="r10_budget_generations">Generation limit</string>
+    <string name="r10_budget_explain">Blank means no additional limit. The probe budget includes reserved control requests.</string>
+    <string name="r10_protection_title">Evidence protection</string>
+    <string name="r10_protection_summary">8 workers · Checkpoint · Adaptive Memory · Diagnostics · independent confirmation</string>
+    <string name="r10_depth_title">Depth and batch cost</string>
+    <string name="r10_depth_summary">Resources: %1$d · screening ×%2$d = %3$d · comparison ×%4$d = %5$d · validation ×%6$d = %7$d probes</string>
+    <string name="r10_depth_explain">Requests per batch, excluding controls and additional independent checks. Runtime is not guaranteed.</string>
 </resources>

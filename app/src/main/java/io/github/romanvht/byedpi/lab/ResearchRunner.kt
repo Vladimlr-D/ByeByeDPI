@@ -37,7 +37,7 @@ internal class ResearchRunner(
         val modern = checkpoint.algorithmVersion >= ResearchReport.MULTIFACTOR_ALGORITHM
         val verifyImprovement = checkpoint.algorithmVersion >= ResearchReport.CONFIRMED_IMPROVEMENT_ALGORITHM
         val expert = plan.expert ?: ResearchExpert()
-        require(expert.isValid())
+        require(expert.isValid() && plan.stopRules?.validExtraLimits() != false)
         val initialElapsed = checkpoint.elapsedMs
         val deadline = plan.timeLimitSeconds?.times(1000L)
         val started = now()
@@ -70,7 +70,8 @@ internal class ResearchRunner(
             require(batches > 0)
             val perBatch = resources.size.toLong() * profile.repeats + controlProbesPerBatch(phase)
             require(perBatch >= 0)
-            val probeLimit = if (plan.stopRules == null) plan.maxProbes.toLong() else Int.MAX_VALUE.toLong()
+            val probeLimit = if (plan.stopRules == null) plan.maxProbes.toLong()
+                else (plan.stopRules.probeLimit ?: Int.MAX_VALUE).toLong()
             val probeCapacity = if (perBatch == 0L) batches.toLong() else
                 ((probeLimit - report.reservedProbes).coerceAtLeast(0L) / perBatch)
             if (probeCapacity == 0L || !allowPartial && probeCapacity < batches)
@@ -378,6 +379,7 @@ internal class ResearchRunner(
             while (true) {
                 currentCoroutineContext().ensureActive()
                 if (pauseRequested()) return ResearchOutcome.PAUSED
+                if (plan.stopRules?.generationLimit?.let { generation > it } == true) return ResearchOutcome.BUDGET
                 val older = report.measurements.filter { it.generation < generation && belongsToCurrentEvidence(it) }
                 val candidates = search.generation(generation, older, report::assessment)
                 if (candidates.isEmpty()) {

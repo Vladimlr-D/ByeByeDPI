@@ -72,7 +72,13 @@ internal fun localizedResearchPercent(percent: Double): String = java.text.Numbe
 }.format(percent / 100.0)
 
 /** An absent object identifies pre-R4 plans and preserves their saved limits. */
-internal data class ResearchStopRules(val stabilityTenths: Int?, val timeSeconds: Int?)
+internal data class ResearchStopRules(
+    val stabilityTenths: Int?, val timeSeconds: Int?,
+    val probeLimit: Int? = null, val generationLimit: Int? = null,
+) {
+    fun validExtraLimits(): Boolean = (probeLimit == null || probeLimit in 1..100_000_000) &&
+        (generationLimit == null || generationLimit in 1..100_000)
+}
 
 internal data class ResearchWorkerPolicy(val fixed: Boolean, val requested: Int) {
     val validRequest: Boolean get() = requested in levels

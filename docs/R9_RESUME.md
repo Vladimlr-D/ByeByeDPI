@@ -157,3 +157,5 @@ Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run 
 1852 exact candidate adds comparison-scope safeguard for full-catalog adaptive screening. Push CI for earlier UI checkpoints was observed running; require latest exact-source push CI and signed APK verification. MASTER_01 remains 24 PARTIAL / 0 COMPLETE/PASS (19 NOT_RUN, 3 FAIL, 2 BLOCKED).
 
 1852 design-first WIP: table interactions/sort/search/selection/CSV/live/save implemented; prior c574ada CI passed. No APK until design complete. Next refine tablet layout and actual expert settings, add host tests and final regression. MASTER_01 unchanged.
+
+1852 settings WIP adds real score priorities, optional bounded probe/generation limits and per-series summary with no fictional ETA, preserving fixed8/confirmation. Next responsive workspace polish and visual/interaction tests. No APK. Remaining unsupported mockup controls should not be fabricated.

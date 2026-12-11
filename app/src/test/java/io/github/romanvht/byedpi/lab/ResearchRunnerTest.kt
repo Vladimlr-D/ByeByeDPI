@@ -505,6 +505,25 @@ class ResearchRunnerTest {
         }
     }
 
+    @Test fun stagedProbeAndGenerationLimitsAreDurableAndIndependent() = runBlocking {
+        for (improve in listOf(false, true)) {
+            val bounded = plan.copy(improve = improve, baseline = if (improve) "-s2" else "",
+                stopRules = ResearchStopRules(null, null, probeLimit = 3))
+            val initial = report().copy(plan = bounded, controlMode = ResearchControlMode.ADAPTIVE)
+            val runner = runner({ 0L }, { _, _ -> false })
+            val result = runner.run(initial, screeningWorkers = 8)
+            assertEquals(ResearchOutcome.BUDGET, result.outcome)
+            assertEquals(3, result.reservedProbes)
+            assertEquals(3, result.probesUsed)
+            val byGeneration = bounded.copy(stopRules = ResearchStopRules(null, null, generationLimit = 1))
+            val last = runner.run(report().copy(plan = byGeneration, controlMode = ResearchControlMode.ADAPTIVE), screeningWorkers = 8)
+            assertEquals(ResearchOutcome.BUDGET, last.outcome)
+            assertTrue(last.measurements.isNotEmpty())
+            assertTrue(last.measurements.all { it.generation <= 1 })
+            assertFalse(ResearchStopRules(null, null, probeLimit = -1).validExtraLimits())
+        }
+    }
+
     @Test fun pauseSavesCompletedBatchAndResumeDoesNotRepeatIt() = runBlocking {
         var requested = false
         var controlCalls = 0

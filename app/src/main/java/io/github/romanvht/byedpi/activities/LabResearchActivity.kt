@@ -170,6 +170,11 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var goalSwitch: MaterialSwitch
     private lateinit var durationSwitch: MaterialSwitch
     private lateinit var stopSummary: TextView
+    private lateinit var probeLimitField: EditText
+    private lateinit var generationLimitField: EditText
+    private lateinit var depthSummary: TextView
+    private lateinit var objectiveLabel: TextView
+    private var objective = 0
     private var selectedLists = linkedSetOf<String>()
     private var availableLists = emptyList<DomainList>()
     private var chosenProfile: ResearchProfile? = null
@@ -296,9 +301,10 @@ class LabResearchActivity : BaseActivity() {
             else prefs.getString("r3_last_target_$improve", null)
         operatorProfileId = if (formState?.containsKey("operator_profile") == true) formState.getString("operator_profile")
             else prefs.getString("r3_last_network_$improve", null)
-        expert = formState?.getString("expert")?.let {
-            runCatching { gson.fromJson(it, ResearchExpert::class.java) }.getOrNull()
+        expert = (formState?.getString("expert") ?: prefs.getString("r10_expert_$improve", null))?.let {
+            runCatching { gson.fromJson(it, ResearchExpert::class.java) }.getOrNull()?.takeIf(ResearchExpert::isValid)
         }
+        objective = (formState?.getInt("objective") ?: prefs.getInt("r10_objective_$improve", 0)).coerceIn(0, 4)
         selectedLists = formState?.getStringArrayList("lists")?.toCollection(linkedSetOf())
             ?: prefs.getString("r2_last_lists", "youtube_universal").orEmpty().split(',').toCollection(linkedSetOf())
         val intro = ui.panel()
@@ -349,6 +355,19 @@ class LabResearchActivity : BaseActivity() {
             ui.add(form, baselineCard, 8)
         }
         val goals = ui.panel(padding = 10)
+        ui.add(goals, ui.label(getText(R.string.r10_objective_title), 15, bold = true))
+        objectiveLabel = ui.label("", 13, R.color.lab_accent, true)
+        ui.add(goals, objectiveLabel, 3)
+        val objectiveNames = listOf(R.string.r10_objective_balance, R.string.r10_objective_stability,
+            R.string.r10_objective_latency, R.string.r10_objective_target)
+        goals.pair { left, right ->
+            left.button(objectiveNames[0]) { setObjective(0) }
+            right.button(objectiveNames[1]) { setObjective(1) }
+        }
+        goals.pair { left, right ->
+            left.button(objectiveNames[2]) { setObjective(2) }
+            right.button(objectiveNames[3]) { setObjective(3) }
+        }
         ui.add(goals, ui.row().apply {
             addView(ui.label(getText(R.string.r4_research_conditions), 15, bold = true),
                 LinearLayout.LayoutParams(0, -2, 1f))
@@ -405,7 +424,17 @@ class LabResearchActivity : BaseActivity() {
             seedField = left.field(R.string.ne_seed, formState?.getString("seed").orEmpty(), signed = true)
             right.button(R.string.r2_random_seed) { seedField.setText(Random.nextLong().toString()) }
         }
+        ui.add(advanced, ui.label(getText(R.string.r10_budget_title), 15, bold = true), 8)
+        advanced.pair { left, right ->
+            probeLimitField = left.field(R.string.r10_budget_probes,
+                formState?.getString("probe_limit") ?: prefs.getString("r10_probe_limit_$improve", "").orEmpty())
+            generationLimitField = right.field(R.string.r10_budget_generations,
+                formState?.getString("generation_limit") ?: prefs.getString("r10_generation_limit_$improve", "").orEmpty())
+        }
+        ui.add(advanced, ui.label(getText(R.string.r10_budget_explain), 12, R.color.lab_muted), 4)
         advanced.button(R.string.audit_expert) { editExpert() }
+        ui.add(advanced, ui.label(getText(R.string.r10_protection_title), 15, bold = true), 8)
+        ui.add(advanced, ui.label(getText(R.string.r10_protection_summary), 13, R.color.lab_success), 4)
         ui.add(advanced, ui.label(getText(R.string.r10_adaptive_control_info), 12, R.color.lab_muted), 6)
         ui.add(advanced, ui.label(getText(R.string.r2_metric_contract), 12, R.color.lab_muted), 6)
         advanced.button(R.string.audit_history_retention) { editRetention() }
@@ -428,6 +457,13 @@ class LabResearchActivity : BaseActivity() {
             expertSideBySide = true
         }
         setExpertMode(advanced.isVisible)
+        depthSummary = ui.label("", 13, R.color.lab_muted)
+        ui.add(form, ui.panel(padding = 10).apply {
+            ui.add(this, ui.label(getText(R.string.r10_depth_title), 15, bold = true))
+            ui.add(this, depthSummary, 5)
+            ui.add(this, ui.label(getText(R.string.r10_depth_explain), 12, R.color.lab_muted), 5)
+        }, 8)
+        updateObjectiveLabel()
         startButton = form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
         ui.add(form, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r2_history)) { showHistory() }, 9)
         goalField.doAfterTextChanged { updateSmartMetrics() }
@@ -537,6 +573,9 @@ class LabResearchActivity : BaseActivity() {
         outState.putString("target_package", targetPackage)
         outState.putString("operator_profile", operatorProfileId)
         outState.putString("expert", expert?.let(gson::toJson))
+        outState.putInt("objective", objective)
+        outState.putString("probe_limit", probeLimitField.text.toString())
+        outState.putString("generation_limit", generationLimitField.text.toString())
         if (improve) outState.putString("command", commandField.text.toString())
         outState.putString("profile", chosenProfile?.let { gson.toJson(it) })
         outState.putBoolean("test_profile_override", testProfileOverride)
@@ -599,6 +638,7 @@ class LabResearchActivity : BaseActivity() {
         val excluded = availableLists.filter { it.id in selectedLists }.flatMap { unsupportedHttpControls(it) }.distinct()
         exclusions.isVisible = excluded.isNotEmpty()
         if (excluded.isNotEmpty()) exclusions.text = getString(R.string.r3_list_service_unsupported, excluded.joinToString(", "))
+        updateDepthSummary()
     }
 
     private fun selectedResources(): List<ResearchResource> = availableLists.filter { it.id in selectedLists }
@@ -616,6 +656,36 @@ class LabResearchActivity : BaseActivity() {
         val selected = effectiveTestProfile(network)
         profileButton.text = selected?.let { "${profileLabel(it)} · ${it.repeats} ×" } ?: getString(R.string.r2_profile_auto)
         summaryProfile.text = selected?.let(::profileLabel) ?: getString(R.string.r3_short_auto)
+        updateDepthSummary()
+    }
+
+    private fun updateDepthSummary() {
+        if (!::depthSummary.isInitialized) return
+        val size = selectedResources().size
+        val profile = effectiveTestProfile(selectedNetworkProfile(TestService.researchNetwork(this)))
+        val screening = profile?.repeats ?: 1
+        val comparison = profile?.repeats ?: 3
+        val validation = profile?.repeats ?: 5
+        depthSummary.text = getString(R.string.r10_depth_summary, size, screening, size * screening,
+            comparison, size * comparison, validation, size * validation)
+    }
+
+    private fun setObjective(index: Int) {
+        val old = expert ?: ResearchExpert()
+        expert = when (index) {
+            1 -> old.copy(availabilityWeight = 30, repeatabilityWeight = 60, latencyWeight = 10)
+            2 -> old.copy(availabilityWeight = 20, repeatabilityWeight = 30, latencyWeight = 50)
+            else -> old.copy(availabilityWeight = 45, repeatabilityWeight = 40, latencyWeight = 15)
+        }
+        objective = index
+        if (index == 3) goalSwitch.isChecked = true
+        updateObjectiveLabel()
+    }
+
+    private fun updateObjectiveLabel() {
+        val ids = listOf(R.string.r10_objective_balance, R.string.r10_objective_stability,
+            R.string.r10_objective_latency, R.string.r10_objective_target, R.string.r10_objective_custom)
+        objectiveLabel.setText(ids[objective])
     }
 
     private fun chooseProfile() {
@@ -688,7 +758,18 @@ class LabResearchActivity : BaseActivity() {
         val profile = effectiveTestProfile(selectedNetworkProfile)
         val templates = if (improve) emptyList() else HistoryUtils(this).getHistory().map { it.text } +
             assets.open("proxytest_strategies.list").bufferedReader().useLines { it.filter(String::isNotBlank).take(100).toList() }
-        val stopRules = ResearchStopRules(goalTenths?.takeIf { byGoal }, duration?.takeIf { byTime }?.times(60))
+        val probeText = probeLimitField.text.toString().trim()
+        val generationText = generationLimitField.text.toString().trim()
+        val probeLimit = probeText.toIntOrNull()
+        val generationLimit = generationText.toIntOrNull()
+        val stopRules = ResearchStopRules(goalTenths?.takeIf { byGoal }, duration?.takeIf { byTime }?.times(60),
+            probeLimit, generationLimit)
+        if (!stopRules.validExtraLimits() || probeText.isNotEmpty() && probeLimit == null ||
+            generationText.isNotEmpty() && generationLimit == null) {
+            setExpertMode(true)
+            Toast.makeText(this, R.string.r2_invalid, Toast.LENGTH_LONG).show()
+            return
+        }
         val plan = ResearchPlan(improve, baseline, seed, resources, options.map(DomainList::name), profile,
             goalTenths?.div(10) ?: 90, duration?.times(60) ?: 600, 0, network.label, network.handle, templates,
             DomainListUtils.hostListReferences(availableLists), profile?.sni ?: "google.com",
@@ -713,6 +794,10 @@ class LabResearchActivity : BaseActivity() {
                         .putBoolean("r4_time_enabled_$improve", byTime)
                         .putString("r3_last_target_$improve", targetPackage)
                         .putString("r3_last_network_$improve", operatorProfileId)
+                        .putString("r10_probe_limit_$improve", probeText)
+                        .putString("r10_generation_limit_$improve", generationText)
+                        .putInt("r10_objective_$improve", objective)
+                        .putString("r10_expert_$improve", expert?.let(gson::toJson))
                         .putString("r2_last_lists", selectedLists.joinToString(",")).apply()
                 } else Toast.makeText(this@LabResearchActivity, start.message, Toast.LENGTH_SHORT).show()
             } finally {
@@ -990,9 +1075,10 @@ class LabResearchActivity : BaseActivity() {
             rankingSort = RankingColumn.RANK
             rankingDescending = false
             rankingQuery = ""
+            rankingReport = null
+            rankingRunId = report.id
             rankingSearch.setText("")
             refreshRankingFilters()
-            rankingRunId = report.id
         }
         rankingReport = report
         val confirmed = leaders.distinctBy(ResearchMeasurement::presentationStrategyKey).take(10)
@@ -1489,7 +1575,7 @@ class LabResearchActivity : BaseActivity() {
         val margin = if (improve) column.field(R.string.r10_paired_margin, current.pairedMarginBasisPoints?.toString().orEmpty()) else null
         val dialog = AlertDialog.Builder(this).setTitle(R.string.audit_expert)
             .setView(ScrollView(this).apply { addView(column) })
-            .setNeutralButton(R.string.r2_profile_reset) { _, _ -> expert = null }
+            .setNeutralButton(R.string.r2_profile_reset) { _, _ -> expert = null; objective = 0; updateObjectiveLabel() }
             .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok, null)
             .create()
         dialog.setOnShowListener {
@@ -1504,6 +1590,8 @@ class LabResearchActivity : BaseActivity() {
                     return@setOnClickListener
                 }
                 expert = value
+                objective = 4
+                updateObjectiveLabel()
                 dialog.dismiss()
             }
         }
