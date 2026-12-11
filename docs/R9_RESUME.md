@@ -165,3 +165,5 @@ Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run 
 1852 scoped palette/KPI/interaction polish saved. Still requires real host visual inspection, manual batch-save and design regression before APK. Current branch PR #2. No release.
 
 1852 responsive/explicit manual batch-save refinements saved. Next exact-source host visual and regression checks, then compatible signed APK. Physical device acceptance still pending.
+
+1852 candidate: responsive layout and functional interaction fixtures added, CI requested on exact source. Inspect host snapshots and tests before release. If visual or test defects remain, fix rather than deliver. Physical validation remains open.

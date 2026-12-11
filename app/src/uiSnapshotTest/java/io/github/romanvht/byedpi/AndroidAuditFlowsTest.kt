@@ -94,6 +94,19 @@ class AndroidAuditFlowsTest {
         }
     }
 
+    @Test fun researchBatchSaveUsesExplicitFolderAndDoesNotDuplicateCommands() {
+        val app = RuntimeEnvironment.getApplication()
+        val library = HistoryUtils(app)
+        val name = "Fixture-" + UUID.randomUUID().toString().take(8)
+        assertTrue(library.saveFolder(null, name, null))
+        val folder = library.readFolders().single { it.name == name }
+        assertEquals(2, library.saveResearchBatch(folder.id, listOf("-s2", "-s3", "-s2")))
+        assertEquals(0, library.saveResearchBatch(folder.id, listOf("-s2", "-s3")))
+        assertEquals(setOf("-s2", "-s3"), library.getHistory().filter { it.folderId == folder.id }.map { it.text }.toSet())
+        assertTrue(runCatching { library.saveResearchBatch("missing-fixture-folder", listOf("-s4")) }.isFailure)
+        assertFalse(library.getHistory().any { it.text == "-s4" && it.folderId == "missing-fixture-folder" })
+    }
+
     @Test fun unifiedLaboratorySwitchKeepsModeAndUnsubmittedDraft() {
         val app = RuntimeEnvironment.getApplication()
         val entry = Intent(app, LabResearchActivity::class.java).putExtra("improve", true).putExtra("command", "-s2")

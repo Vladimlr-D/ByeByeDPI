@@ -235,11 +235,13 @@ class LabResearchActivity : BaseActivity() {
         workspaceTabs = ui.row().apply {
             workspaceResearch = MaterialButton(this@LabResearchActivity).apply {
                 setText(R.string.r10_unified_research)
+                tag = "lab-workspace-research"
                 isAllCaps = false
                 setOnClickListener { selectWorkspace(false) }
             }
             workspaceLeaders = MaterialButton(this@LabResearchActivity).apply {
                 setText(R.string.r10_table_title)
+                tag = "lab-workspace-top"
                 isAllCaps = false
                 setOnClickListener { selectWorkspace(true) }
             }
@@ -263,7 +265,7 @@ class LabResearchActivity : BaseActivity() {
             contentDescription = getString(R.string.r2_research_title)
         }.also { ui.add(panel, it, 4) }
         status = column().also(panel::addView)
-        rankingSection = ui.column().also { ui.add(panel, it, 8) }
+        rankingSection = ui.column().also { ui.add(panel, it, 8) }.apply { tag = "lab-ranking-section" }
         ui.add(rankingSection, ui.label(getText(R.string.r10_table_title), 22, bold = true))
         rankingMeta = ui.column().also { ui.add(rankingSection, it, 6) }
         rankingEmpty = ui.label(getText(R.string.r10_table_no_results), 14, R.color.lab_muted)
@@ -274,6 +276,7 @@ class LabResearchActivity : BaseActivity() {
                 R.string.r10_table_preliminary_plural).forEachIndexed { index, title ->
                 val button = MaterialButton(this@LabResearchActivity).apply {
                     setText(title)
+                    tag = "lab-ranking-filter-$index"
                     isAllCaps = false
                     ui.styleR3Button(this, primary = index == rankingFilter)
                     setOnClickListener {
@@ -292,6 +295,7 @@ class LabResearchActivity : BaseActivity() {
             isVisible = false
             rankingSearch = EditText(this@LabResearchActivity).apply {
                 hint = getString(R.string.r10_table_search)
+                tag = "lab-ranking-search"
                 isSingleLine = true
                 contentDescription = hint
                 doAfterTextChanged {
@@ -345,7 +349,7 @@ class LabResearchActivity : BaseActivity() {
                 right.button(R.string.r2_history) { showHistory() }
             }
         }.also { ui.add(rankingSection, it, 8) }
-        form = column().also(panel::addView)
+        form = column().also(panel::addView).apply { tag = "lab-research-form" }
         val prefs = getPreferences()
         chosenProfile = formState?.getString("profile")
             ?.let { runCatching { gson.fromJson(it, ResearchProfile::class.java) }.getOrNull() }
@@ -369,10 +373,12 @@ class LabResearchActivity : BaseActivity() {
             tag = "lab-settings-mode"
             simpleMode = MaterialButton(this@LabResearchActivity).apply {
                 setText(R.string.r10_unified_simple)
+                tag = "lab-simple-toggle"
                 setOnClickListener { setExpertMode(false) }
             }
             expertMode = MaterialButton(this@LabResearchActivity).apply {
                 setText(R.string.r3_professional)
+                tag = "lab-expert-toggle"
                 setOnClickListener { setExpertMode(true) }
             }
             ui.equal(this, simpleMode)
@@ -527,6 +533,7 @@ class LabResearchActivity : BaseActivity() {
         updateObjectiveLabel()
         startButton = form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
         styleResearchSelection(startButton, true)
+        startButton.tag = "lab-start"
         ui.add(form, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r2_history)) { showHistory() }, 9)
         goalField.doAfterTextChanged { updateSmartMetrics() }
         durationField.doAfterTextChanged { updateSmartMetrics() }
@@ -1395,6 +1402,7 @@ class LabResearchActivity : BaseActivity() {
             val active = column == rankingSort
             val cell = rankCell(index, text + if (active) if (rankingDescending) " ↓" else " ↑" else "",
                 header = true, tint = if (active) R.color.lab_accent else R.color.lab_muted)
+            if (column != null) cell.tag = "lab-sort-${column.name}"
             if (column != null) ui.clickable(cell) {
                 rankingDescending = if (active) !rankingDescending else column in setOf(RankingColumn.STABILITY,
                     RankingColumn.RATING, RankingColumn.COVERAGE, RankingColumn.TRIALS)
@@ -1419,12 +1427,6 @@ class LabResearchActivity : BaseActivity() {
             }
             val detail = ui.column().apply {
                 setPadding(dp(10), 0, dp(10), dp(8))
-                // The table scrolls horizontally; expanded controls must remain
-                // reachable in its first viewport on a narrow device.
-                val contentWidth = (resources.configuration.screenWidthDp -
-                    if (resources.configuration.screenWidthDp >= 1200 && resources.configuration.fontScale <= 1.15f) 194 else 32)
-                    .coerceAtLeast(240)
-                maximumWidthForDetails(this, contentWidth)
                 ui.add(this, ui.label(row.command, 14).apply {
                     typeface = android.graphics.Typeface.MONOSPACE
                     setTextIsSelectable(true)
@@ -1449,6 +1451,7 @@ class LabResearchActivity : BaseActivity() {
             val select = head.rankCell(0, if (row.selected) "✓ ${row.rank}" else row.rank.toString(),
                 tint = if (row.selected || row.featured) R.color.lab_accent else R.color.lab_text)
             select.isSelected = row.selected
+            select.tag = "lab-select-${row.rank}"
             select.contentDescription = getString(R.string.r10_table_select, row.rank)
             ui.clickable(select) {
                 if (!rankingSelected.add(row.key)) rankingSelected.remove(row.key)
@@ -1496,10 +1499,6 @@ class LabResearchActivity : BaseActivity() {
                 if (resources.configuration.screenWidthDp >= 1200 && resources.configuration.fontScale <= 1.15f) 194 else 32)
                 .coerceAtLeast(240)), -2).apply { topMargin = dp(3) })
         }
-
-    private fun maximumWidthForDetails(view: LinearLayout, widthDp: Int) {
-        view.minimumWidth = dp(widthDp)
-    }
 
     private val pendingStrategySaves = mutableSetOf<Pair<String, String>>()
 
@@ -1930,7 +1929,7 @@ class LabResearchActivity : BaseActivity() {
         }
         val left = column()
         val right = column()
-        if (compactControls && !workspaceTop) {
+        if (compactControls) {
             row.orientation = LinearLayout.VERTICAL
             row.addView(left, LinearLayout.LayoutParams(-1, -2))
             row.addView(right, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
