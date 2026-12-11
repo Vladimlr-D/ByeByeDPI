@@ -52,4 +52,6 @@
     <string name="r10_baseline_current">Current strategy</string>
     <string name="r10_baseline_top">From Top 10 results</string>
     <string name="r10_baseline_use">Use as baseline</string>
+    <string name="r10_table_selection_hint">Tap rank to select a row. Tap a column title to sort.</string>
+    <string name="r10_table_progress_line">Generation %1$s · probes %2$d · reserved %3$d</string>
 </resources>

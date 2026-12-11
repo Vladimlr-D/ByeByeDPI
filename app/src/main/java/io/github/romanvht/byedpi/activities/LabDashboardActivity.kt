@@ -507,7 +507,7 @@ class LabDashboardActivity : BaseActivity() {
     private fun showLab() {
         val actions = ui.row()
         ui.equal(actions, ui.tile(R.drawable.ne_flask, getText(R.string.r10_unified_research), true) {
-            openResearch(TestService.research.value.report?.takeIf { !it.isManual }?.plan?.improve ?: false)
+            openResearch(TestService.research.value.report?.takeIf { !it.isManual }?.plan?.improve ?: false, top = false)
         })
         ui.equal(actions, ui.tile(R.drawable.r2_latency, getText(R.string.r10_table_title)) {
             openResearch(TestService.research.value.report?.takeIf { !it.isManual }?.plan?.improve ?: false, top = true)
@@ -526,12 +526,12 @@ class LabDashboardActivity : BaseActivity() {
     }
 
     private fun openResearch(improve: Boolean, entry: ResearchEntry = if (improve) ResearchEntry.IMPROVE else ResearchEntry.CREATE,
-                             top: Boolean = false) {
+                             top: Boolean? = null) {
         val operation = java.util.UUID.randomUUID().toString()
         ReliabilityRuntime.mark(operation, entry, EntryMilestone.REQUESTED)
         startActivity(Intent(this, LabResearchActivity::class.java).putExtra("improve", improve)
             .putExtra(LabResearchActivity.ENTRY_ID, operation).putExtra(LabResearchActivity.ENTRY_ROUTE, entry.name)
-            .apply { if (top) putExtra(LabResearchActivity.EXTRA_TOP, true) })
+            .apply { if (top != null) putExtra(LabResearchActivity.EXTRA_TOP, top) })
     }
 
     private fun showTools() {

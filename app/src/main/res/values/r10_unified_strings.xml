@@ -52,4 +52,6 @@
     <string name="r10_baseline_current">Текущая стратегия</string>
     <string name="r10_baseline_top">Из результатов Top 10</string>
     <string name="r10_baseline_use">Взять за основу</string>
+    <string name="r10_table_selection_hint">Нажмите номер места, чтобы выбрать строку. Нажмите заголовок столбца для сортировки.</string>
+    <string name="r10_table_progress_line">Поколение %1$s · пробы %2$d · резерв %3$d</string>
 </resources>

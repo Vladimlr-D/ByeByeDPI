@@ -161,3 +161,5 @@ Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run 
 1852 settings WIP adds real score priorities, optional bounded probe/generation limits and per-series summary with no fictional ETA, preserving fixed8/confirmation. Next responsive workspace polish and visual/interaction tests. No APK. Remaining unsupported mockup controls should not be fabricated.
 
 1852 WIP workspace navigation and baseline selection implemented. Inspect compact/tablet layout and actual view interaction before final APK. All edits retained in PR #2. No APK, no acceptance promotion.
+
+1852 scoped palette/KPI/interaction polish saved. Still requires real host visual inspection, manual batch-save and design regression before APK. Current branch PR #2. No release.
