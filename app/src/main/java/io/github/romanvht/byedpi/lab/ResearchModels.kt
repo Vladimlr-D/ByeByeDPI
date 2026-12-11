@@ -384,6 +384,7 @@ internal data class ResearchStatus(
     val busyWorkers: Int = 0,
     val admittedWorkers: Int? = null,
     val workerAdmissionReason: String? = null,
+    val liveProgress: ResearchLiveProgress? = null,
 )
 
 /** Only fields consumed by creation/improvement screens. Raw worker events remain in the controller. */

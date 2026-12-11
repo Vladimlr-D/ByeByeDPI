@@ -727,6 +727,10 @@ class LabDashboardActivity : BaseActivity() {
         }
         ui.add(card, ui.label(getString(R.string.r2_generation_probes, research.generation, report.probesUsed),
             12, R.color.lab_muted), 7)
+        research.liveProgress?.let { live ->
+            ui.add(card, ui.label(getString(R.string.r10_live_progress, live.measuring, live.preparing, live.closing,
+                live.activeCompleted, live.activePlanned, live.observedSinceStart), 12, R.color.lab_muted), 4)
+        }
         research.phase?.let { phase ->
             val stage = when (phase) {
                 ResearchPhase.CONTROL -> R.string.r2_phase_control

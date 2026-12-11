@@ -185,6 +185,7 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var commandField: EditText
     private lateinit var operationProgress: LinearProgressIndicator
     private var lastRenderedStatus: ResearchStatus? = null
+    private var liveProgressLabel: TextView? = null
     private lateinit var seedField: EditText
     private lateinit var goalField: EditText
     private lateinit var durationField: EditText
@@ -1041,9 +1042,15 @@ class LabResearchActivity : BaseActivity() {
         // Worker readiness/PID/candidate-only events no longer rebuild cards or
         // restart the feedback animation. The service retains full telemetry.
         if (value == lastRenderedStatus) return
+        val previous = lastRenderedStatus
         lastRenderedStatus = value
+        if (previous != null && previous.copy(liveProgress = null) == value.copy(liveProgress = null)) {
+            updateLiveProgress(value.liveProgress)
+            return
+        }
         operationProgress.renderOperationProgress(value.running, 0, null)
         status.removeAllViews()
+        liveProgressLabel = null
         if (!workspaceExplicit && value.report != null) workspaceTop = true
         updateWorkspaceVisibility(value.running)
         createMode.isEnabled = !improve || !value.running && !preparing
@@ -1131,6 +1138,8 @@ class LabResearchActivity : BaseActivity() {
         }, 6)
         // A terminal/paused state remains textual; the persistent indicator
         // above is active only while the real controller is running.
+        liveProgressLabel = ui.label("", 12, R.color.lab_muted).also { ui.add(header, it, 4) }
+        updateLiveProgress(value.liveProgress)
         ui.add(status, header, 6)
         if (!workspaceTop) report.memoryShadow?.let { recommendation ->
             val detail = when (recommendation.reason) {
@@ -1214,6 +1223,14 @@ class LabResearchActivity : BaseActivity() {
             } else if (!report.issue.isNullOrBlank()) status.label(report.issue)
         }
         renderRanking(report, leaders)
+    }
+
+    private fun updateLiveProgress(live: ResearchLiveProgress?) {
+        liveProgressLabel?.apply {
+            isVisible = live != null
+            text = live?.let { getString(R.string.r10_live_progress, it.measuring, it.preparing, it.closing,
+                it.activeCompleted, it.activePlanned, it.observedSinceStart) }.orEmpty()
+        }
     }
 
     private fun refreshRankingFilters() {

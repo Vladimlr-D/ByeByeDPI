@@ -445,6 +445,15 @@ class TestService : Service() {
             var localControlAt: Long? = null
             lateinit var lease: NativeWorkerPool.Lease
             val activeWorkers = linkedMapOf<String, Int>()
+            val progressTracker = ResearchAttemptProgressTracker()
+            var lastLivePublishedAt = Long.MIN_VALUE
+            fun publishLiveProgress(force: Boolean = false) {
+                val now = SystemClock.elapsedRealtime()
+                if (!force && lastLivePublishedAt != Long.MIN_VALUE && now - lastLivePublishedAt < 500L) return
+                lastLivePublishedAt = now
+                val live = progressTracker.snapshot()
+                mutableResearch.value = research.value.copy(liveProgress = live, preflighting = live.checkingOnly)
+            }
             // Only the scheduler can authorize an actual retry, after durable reservation.
             val startingRetries = mutableSetOf<String>()
             fun taskKey(candidate: Candidate, phase: ResearchPhase, generation: Int) =
@@ -620,8 +629,10 @@ class TestService : Service() {
                         (localControlAt?.let { SystemClock.elapsedRealtime() - it >= 120_000L } ?: true)
                     var details = DiagnosticDetails(candidateId = candidateId, attemptId = attemptId,
                         phase = phase.name, planned = planned, retry = if (retry) 1 else 0)
+                    progressTracker.begin(attemptId, planned)
                     mutableResearch.value = research.value.copy(phase = phase, candidate = candidate.args.original,
-                        generation = generation, manualProgress = null, preflighting = preflight)
+                        generation = generation, manualProgress = null)
+                    publishLiveProgress(force = true)
                     val plan = initial.plan
                     try {
                         requireWorkerResources()
@@ -726,12 +737,16 @@ class TestService : Service() {
                                             .also { standardEndpoint = it.endpoint }
                                     } else null
                                     val batchStarted = SystemClock.elapsedRealtime()
+                                    progressTracker.stage(attemptId, LiveAttemptStage.MEASURING)
+                                    publishLiveProgress(force = true)
                                     val partial = mutableListOf<ResearchProbe>()
                                     terminalStage = ResearchPathStage.DESTINATION_HTTP
                                     val samples = client.measure(resources, profile,
                                         sharedPermits = sharedProbeBudget.takeIf { admission.count > 1 }) { probe ->
                                         observed++
                                         observedProbes.add(probe)
+                                        progressTracker.observed(attemptId)
+                                        publishLiveProgress()
                                         if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                                         if (phase == ResearchPhase.MANUAL) {
                                             partial.add(probe)
@@ -743,6 +758,8 @@ class TestService : Service() {
                                         }
                                     }
                                     val batchFinished = SystemClock.elapsedRealtime()
+                                    progressTracker.stage(attemptId, LiveAttemptStage.CLOSING)
+                                    publishLiveProgress(force = true)
                                     terminalStage = ResearchPathStage.CONTEXT
                                     val receipt = ResearchRouteReceipt(workerTask, measurementOrigin, plan.networkHandle,
                                         UUID.randomUUID().toString(), appliedHash)
@@ -874,8 +891,10 @@ class TestService : Service() {
                         workerId?.let(activeWorkers::remove)
                         recordDiagnostic(DiagnosticKind.CLEANUP, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                             stage = ResearchPathStage.CLEANUP.name, workerStopped = !cleanupFailed))
+                        progressTracker.finish(attemptId)
                         mutableResearch.value = research.value.copy(workerPid = activeWorkers.values.firstOrNull(),
-                            recovering = false, preflighting = false)
+                            recovering = false)
+                        publishLiveProgress(force = true)
                     }
                 },
             )
@@ -1039,7 +1058,8 @@ class TestService : Service() {
                     stopSelfResult(lastStartId)
                     mutableResearch.value = ResearchStatus(report = report.takeUnless { discarded },
                         resetting = research.value.resetting, stopConfirmed = stoppedCleanly,
-                        admittedWorkers = admission.count, workerAdmissionReason = latestIssue?.reason ?: admission.blocker ?: admission.notice)
+                        admittedWorkers = admission.count, workerAdmissionReason = latestIssue?.reason ?: admission.blocker ?: admission.notice,
+                        liveProgress = progressTracker.snapshot())
                 }
             }
         }

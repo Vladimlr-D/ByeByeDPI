@@ -112,6 +112,10 @@ internal object FullDiagnostics {
             "generation" to state.generation,
             "candidatesChecked" to report?.candidatesChecked, "completedMeasuredProbes" to report?.probesUsed,
             "reservedProbes" to report?.reservedProbes, "stopConfirmed" to state.stopConfirmed,
+            "liveProgress" to state.liveProgress?.let { live -> mapOf(
+                "preparing" to live.preparing, "measuring" to live.measuring, "closing" to live.closing,
+                "activeCompleted" to live.activeCompleted, "activePlanned" to live.activePlanned,
+                "observedSinceStart" to live.observedSinceStart) },
             "pairedFutilityShadow" to report?.pairedFutilityShadow)
         val terminal = timeline.lastOrNull { (_, event) -> event.kind == DiagnosticKind.CHECKPOINT &&
             event.details.runId != null && event.details.decision != null }
