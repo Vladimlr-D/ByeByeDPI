@@ -30,14 +30,14 @@ class DiagnosticResourceCountsTest {
     @Test fun matchesOnlyExactPublicTargetsAcrossCustomCategoriesAndSeparatesDeadlineStages() {
         val known = ResearchResource("https://public.fixture/path", "core")
         val edited = known.copy(category = "custom")
-        val private = edited.copy(url = "https://public.fixture/path?token=private")
+        val privateTarget = edited.copy(url = "https://public.fixture/path?token=private")
         val ambiguous = ResearchResource("https://shared.fixture", "custom")
-        val ids = diagnosticResourceIdentities(listOf(edited, private, ambiguous),
+        val ids = diagnosticResourceIdentities(listOf(edited, privateTarget, ambiguous),
             mapOf(known to "youtube_universal-1",
                 ambiguous.copy(category = "a") to "telegram_universal-1",
                 ambiguous.copy(category = "b") to "discord_universal-1"))
         assertEquals("youtube_universal-1", ids[edited]?.catalogRef)
-        assertNull(ids[private]?.catalogRef)
+        assertNull(ids[privateTarget]?.catalogRef)
         assertNull(ids[ambiguous]?.catalogRef)
         fun row(stage: ResearchPathStage, detail: String, reply: Int? = null,
                 failure: ProbeFailure = ProbeFailure.SOCKS) =

@@ -819,9 +819,10 @@ class TestService : Service() {
                                 probes, engine, applied.processId, expectedResources = resources,
                                 scoringVersion = ADAPTIVE_SCORING_VERSION, workerTask = workerTask, origin = measurementOrigin,
                                 routeReceipt = receipt, observedAtMs = System.currentTimeMillis())
-                            measurement.batchTransportIssue(configured, resources)?.let { throw ResearchBatchFault(it) }
+                            val scopedCore = measurement.screeningCoreEvidence(configured) != null
+                            if (!scopedCore) measurement.batchTransportIssue(configured, resources)?.let { throw ResearchBatchFault(it) }
                             val evidence = measurement.evidenceOutcomes(configured)
-                            if (EvidenceOutcome.INVALID in evidence || evidence.isEmpty()) {
+                            if (!measurement.acceptsEvidence(configured)) {
                                 val reason = if (measurement.routeEvidence(configured) == null) "EXTERNAL_ROUTE_UNATTESTED"
                                     else "SERIES_EVIDENCE_INCOMPLETE"
                                 throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.CONTEXT, reason,
@@ -834,8 +835,10 @@ class TestService : Service() {
                             val (records, omitted) = probeEvidence()
                             recordDiagnostic(DiagnosticKind.BATCH, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                                 completed = probes.size, successful = probes.count(ResearchProbe::success),
-                                invalid = 0, valid = probes.size,
+                                invalid = evidence.count { it == EvidenceOutcome.INVALID },
+                                valid = evidence.count { it != EvidenceOutcome.INVALID },
                                 decision = when {
+                                    scopedCore -> "SCREENING_CORE_PRELIMINARY_OPTIONAL_UNRESOLVED"
                                     lightweight -> "SCREENING_PRELIMINARY_ACCEPTED"
                                     mode == ResearchControlMode.STRICT -> "BATCH_ACCEPTED"
                                     else -> "STANDARD_BATCH_ACCEPTED"

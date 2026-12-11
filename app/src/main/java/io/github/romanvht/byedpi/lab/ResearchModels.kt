@@ -250,9 +250,10 @@ internal data class ResearchReport(
         ) {
             screeningResources(plan.resources, plan.seed, measurement.generation)
         } else plan.resources
-        val scoped = if (measurement.origin != null && measurement.routeEvidence(this) == null)
+        val coreOnly = measurement.screeningCoreEvidence(this) != null
+        val scoped = if (measurement.origin != null && measurement.routeEvidence(this) == null && !coreOnly)
             measurement.copy(routeReceipt = null) else measurement
-        return scoped.assessment(plan.expert ?: ResearchExpert(), expected)
+        return scoped.assessment(plan.expert ?: ResearchExpert(), expected, allowUnresolvedOptionalScreening = coreOnly)
     }
 
     fun ranking(measurement: ResearchMeasurement): Double {
@@ -307,12 +308,12 @@ internal data class ResearchReport(
         if (limit == 0) return emptyList()
         val latest = measurements.lastOrNull { it.phase == ResearchPhase.SCREENING && ranking(it).isFinite() }
             ?: return emptyList()
-        val scope = latest.routeEvidence(this)?.controlScope()
+        val scope = latest.rankingReceipt(this)?.controlScope()
         val resources = latest.expectedResources ?: plan.resources
         return measurements.asSequence().filter {
             it.phase == ResearchPhase.SCREENING && it.origin == latest.origin && it.profile == latest.profile &&
                 it.scoringVersion == latest.scoringVersion && (it.expectedResources ?: plan.resources) == resources &&
-                it.routeEvidence(this)?.controlScope() == scope
+                it.rankingReceipt(this)?.controlScope() == scope
         }.map { it to ranking(it) }.filter { (_, score) -> score.isFinite() }
             .sortedWith(compareByDescending<Pair<ResearchMeasurement, Double>> { it.second }
                 .thenBy { it.first.medianMs ?: Long.MAX_VALUE }.thenBy { it.first.command })
@@ -356,7 +357,8 @@ internal data class ResearchReport(
         const val CREATION_POOL_ALGORITHM = 8
         const val FULL_COVERAGE_ALGORITHM = 9
         const val PROGRESSIVE_DEPTH_ALGORITHM = 10
-        const val CURRENT_ALGORITHM = PROGRESSIVE_DEPTH_ALGORITHM
+        const val SCOPED_SCREENING_ALGORITHM = 11
+        const val CURRENT_ALGORITHM = SCOPED_SCREENING_ALGORITHM
     }
 }
 

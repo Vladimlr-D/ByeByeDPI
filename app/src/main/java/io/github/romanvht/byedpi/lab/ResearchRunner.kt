@@ -55,7 +55,7 @@ internal class ResearchRunner(
         val advanced = depth.validation
         fun belongsToCurrentEvidence(measurement: ResearchMeasurement): Boolean =
             currentMeasurementOrigin == null || measurement.origin == currentMeasurementOrigin &&
-                measurement.routeEvidence(report) != null && measurement.scoringVersion == ADAPTIVE_SCORING_VERSION
+                measurement.rankingReceipt(report) != null && measurement.scoringVersion == ADAPTIVE_SCORING_VERSION
 
         suspend fun persist() {
             report = prepareCheckpoint(report)
@@ -123,7 +123,7 @@ internal class ResearchRunner(
             }
             val result = measured.copy(expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION)
             if (currentMeasurementOrigin != null && (!belongsToCurrentEvidence(result) ||
-                    result.evidenceOutcomes(report).any { it == EvidenceOutcome.INVALID } || result.probes.isEmpty())) {
+                    !result.acceptsEvidence(report))) {
                 val issue = ResearchTransportIssue(ResearchPathStage.CONTEXT, "MEASUREMENT_EVIDENCE_REJECTED",
                     result.total, result.total, resources.size * profile.repeats, retryable = false)
                 val fault = ResearchBatchFault(issue)
@@ -136,7 +136,8 @@ internal class ResearchRunner(
             mergeReadyShadow()
             persist()
             if (phase == ResearchPhase.SCREENING) {
-                if (adaptive && !adaptiveShadowStarted && report.memoryEpoch != null) {
+                if (adaptive && !adaptiveShadowStarted && report.memoryEpoch != null &&
+                    result.routeEvidence(report) != null) {
                     adaptiveShadowStarted = true
                     recommendInShadow?.let { recommend ->
                         val snapshot = report

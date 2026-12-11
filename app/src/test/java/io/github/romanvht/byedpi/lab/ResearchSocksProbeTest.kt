@@ -303,6 +303,46 @@ class ResearchSocksProbeTest {
             .batchTransportIssue(adaptive, targets)!!.localBatchFailure)
         assertFalse(screening.copy(probes = listOf(timeout, success.copy(plannedOrdinal = 1)))
             .batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+
+        // Complete mandatory scope and an unresolved optional target, using the
+        // real socket deadline above. Full evidence and learning stay unavailable.
+        val optional = stalled.copy(category = "morphe-support")
+        val coreTargets = listOf(optional, working)
+        val newReport = adaptive.copy(plan = adaptive.plan.copy(resources = coreTargets),
+            algorithmVersion = ResearchReport.SCOPED_SCREENING_ALGORITHM, adaptiveFromSequence = 0)
+        val scoped = screening.copy(expectedResources = coreTargets,
+            probes = listOf(timeout.copy(category = optional.category), success),
+            command = raw.command, observedAtMs = 100L)
+        assertNotNull(scoped.screeningCoreEvidence(newReport))
+        assertNull(scoped.routeEvidence(newReport))
+        assertEquals(listOf(EvidenceOutcome.INVALID, EvidenceOutcome.PRELIMINARY), scoped.evidenceOutcomes(newReport))
+        assertTrue(scoped.acceptsEvidence(newReport))
+        val score = newReport.assessment(scoped)
+        assertEquals(MeasurementValidity.VALID, score.validity)
+        assertEquals(1, score.resourceCount)
+        assertEquals(1, score.totalProbes)
+        assertEquals(1, score.unresolvedOptionalProbes)
+        assertEquals(100.0, score.availability!!, 0.0)
+        assertNull(scoped.assessment().networkRating)
+        val saved = newReport.copy(measurements = listOf(scoped))
+        assertEquals(listOf(scoped), saved.preliminaryCandidates(10))
+        assertTrue(saved.confirmed.isEmpty())
+        assertTrue(saved.localHypothesesAt(0).isEmpty())
+        assertFalse(scoped.meetsTarget(newReport.plan))
+        assertFalse(scoped.acceptsEvidence(newReport.copy(algorithmVersion = ResearchReport.PROGRESSIVE_DEPTH_ALGORITHM)))
+        assertFalse(scoped.acceptsEvidence(newReport.copy(controlMode = ResearchControlMode.STANDARD)))
+        assertFalse(scoped.copy(phase = ResearchPhase.VALIDATION).acceptsEvidence(newReport))
+        assertFalse(scoped.copy(routeReceipt = null).acceptsEvidence(newReport))
+        assertFalse(scoped.copy(engine = "stale").acceptsEvidence(newReport))
+        assertFalse(scoped.copy(probes = listOf(scoped.probes.first().copy(pathStage = ResearchPathStage.SOCKS_GREETING), success))
+            .acceptsEvidence(newReport))
+        assertFalse(scoped.copy(probes = listOf(scoped.probes.first(), success.copy(plannedOrdinal = 1)))
+            .acceptsEvidence(newReport))
+        assertFalse(scoped.copy(probes = listOf(scoped.probes.first(), success.copy(success = false,
+            socksReplyCode = null, failure = ProbeFailure.SOCKS, pathStage = ResearchPathStage.SOCKS_CONNECT,
+            transportDetail = "PROBE_DEADLINE"))).acceptsEvidence(newReport))
+        assertFalse(scoped.copy(probes = listOf(scoped.probes.first(), success.copy(socksReplyCode = 4)))
+            .acceptsEvidence(newReport))
     }
 
     private suspend fun exchange(kind: String, response: String, expected: ResearchControlResponse? = null): ResearchProbe {
