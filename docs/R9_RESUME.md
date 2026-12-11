@@ -184,3 +184,5 @@ Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run 
 1853 WIP: corrected aggregate stage and live probe telemetry, no change to scoring or committed probe accounting. Next inline Top10 dashboard and removal of duplicate rail items. CI required, no APK yet.
 
 1853 WIP: all requested source changes now committed (port allocation, staged depth, localized timeout handling, live telemetry, inline dashboard, rail cleanup). Exact-head CI + screenshot inspection, resolve failures, sign APK with existing key. Device acceptance remains open and underlying resource29 timeout may persist. No APK yet.
+
+1853 exact candidate adds worker-exit select correction and separate per-resource rejected-probe diagnostics (initiative). Run final CI, inspect Huawei inline snapshot and sign only on success. Prior port/depth CI passed; no physical acceptance. MASTER_01 unchanged (24 PARTIAL, 0 COMPLETE/PASS). No APK yet.

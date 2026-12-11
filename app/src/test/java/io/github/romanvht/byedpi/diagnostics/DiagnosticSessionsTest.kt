@@ -121,6 +121,9 @@ class DiagnosticSessionsTest {
         assertEquals(24L, totals.fullBatchResources?.get(1)?.observed)
         assertEquals(12L, totals.fullBatchResources?.get(1)?.http404)
         assertEquals(6L, totals.fullBatchUntrackedProbes)
+        assertEquals(12L, totals.terminalResources?.get(1)?.observed)
+        assertEquals(6L, totals.terminalResources?.get(1)?.http404)
+        assertEquals(3L, totals.terminalUntrackedProbes)
         assertTrue(saved.events.all { it.details.resourceCounts == null })
     }
 

@@ -510,6 +510,15 @@ class TestService : Service() {
                     emptyMap()
                 }
             }
+            suspend fun applyCatalogIfReady() {
+                if (!catalogApplied && publicCatalog.isCompleted && !publicCatalog.isCancelled) {
+                    // Already completed; never wait for optional catalog work,
+                    // including in cancellation cleanup.
+                    val catalog = withContext(NonCancellable) { publicCatalog.await() }
+                    resourceIdentities = diagnosticResourceIdentities(initial.plan.resources, catalog)
+                    catalogApplied = true
+                }
+            }
             suspend fun recordDiagnostic(kind: DiagnosticKind, category: DiagnosticCategory, details: DiagnosticDetails) {
                 val id = diagnosticId ?: return
                 withContext(Dispatchers.IO + NonCancellable) {
@@ -729,7 +738,7 @@ class TestService : Service() {
                                 }, ::controlDiagnostic, retryClosingDirect = closingStarted != null)
                             }
                             val (probes, receipt) = supervisorScope {
-                                val exit = async { applied.awaitExit() }
+                                val exit = async { awaitWorkerExitSignal { applied.awaitExit() } }
                                 val measured = async {
                                     val signedBefore = if (contract != null) witness("BEFORE") else null
                                     val standardBefore = if (contract == null && !lightweight) {
@@ -819,10 +828,7 @@ class TestService : Service() {
                                     replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount()))
                             }
                             // A completed optional catalog lookup never delays a batch or worker.
-                            if (!catalogApplied && publicCatalog.isCompleted && !publicCatalog.isCancelled) {
-                                resourceIdentities = diagnosticResourceIdentities(initial.plan.resources, publicCatalog.await())
-                                catalogApplied = true
-                            }
+                            applyCatalogIfReady()
                             val (records, omitted) = probeEvidence()
                             recordDiagnostic(DiagnosticKind.BATCH, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                                 completed = probes.size, successful = probes.count(ResearchProbe::success),
@@ -853,12 +859,14 @@ class TestService : Service() {
                             else -> fault.issue
                         }
                         latestIssue = stats
+                        applyCatalogIfReady()
                         val (records, omitted) = probeEvidence()
                         recordDiagnostic(DiagnosticKind.TERMINAL, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                             stage = stats.stage.name, reason = stats.reason, planned = stats.planned, completed = stats.completed,
                             invalid = stats.completed, stageCounts = stats.stageCounts, replyCodes = stats.replyCodes,
                             httpCodes = observedProbes.mapNotNull(ResearchProbe::statusCode).groupingBy { it }.eachCount(),
                             probes = records, omittedProbeRecords = omitted,
+                            resourceCounts = diagnosticResourceCounts(observedProbes, resourceIdentities),
                             decision = when {
                                 stats.retryable && !retry -> "ATTEMPT_REJECTED_RETRY_ELIGIBLE"
                                 stats.localBatchFailure -> "LOCAL_ATTEMPT_REJECTED"
@@ -879,11 +887,14 @@ class TestService : Service() {
                         }
                         if (error !is CancellationException && error !is NetworkChanged) latestIssue =
                             ResearchTransportIssue(terminalStage, reason, observed, 0, planned, false)
+                        applyCatalogIfReady()
                         val (records, omitted) = probeEvidence()
                         recordDiagnostic(DiagnosticKind.TERMINAL,
                             if (error is CancellationException || error is NetworkChanged) DiagnosticCategory.ENGINE else DiagnosticCategory.EXCEPTION,
                             details.copy(pid = pid, stage = terminalStage.name, reason = reason, completed = observed,
-                                invalid = observed, probes = records, omittedProbeRecords = omitted, exceptionType = error.javaClass.simpleName,
+                                invalid = observed, probes = records, omittedProbeRecords = omitted,
+                                resourceCounts = diagnosticResourceCounts(observedProbes, resourceIdentities),
+                                exceptionType = error.javaClass.simpleName,
                                 exceptionData = "MESSAGE_WITHHELD_PRIVACY", decision = "STOP_RESEARCH",
                                 causes = error.diagnosticCauses().takeUnless { error is CancellationException || error is NetworkChanged }))
                         throw error

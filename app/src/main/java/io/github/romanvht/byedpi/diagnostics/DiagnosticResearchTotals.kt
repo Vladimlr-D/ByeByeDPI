@@ -15,6 +15,9 @@ internal data class DiagnosticResearchTotals(
     // Full control BATCH events only; never combined with terminal/rejected attempts.
     val fullBatchResources: Map<Int, DiagnosticResourceCounts>? = null,
     val fullBatchUntrackedProbes: Long = 0,
+    // Observed probes in rejected/cancelled attempts; never accepted evidence.
+    val terminalResources: Map<Int, DiagnosticResourceCounts>? = null,
+    val terminalUntrackedProbes: Long = 0,
 ) {
     fun record(event: DiagnosticEvent): DiagnosticResearchTotals {
         val d = event.details
@@ -40,8 +43,9 @@ internal data class DiagnosticResearchTotals(
         }
         val full = event.kind == DiagnosticKind.BATCH && phase in setOf("COMPARISON", "VALIDATION", "MANUAL", "CONTROL") &&
             d.decision in setOf("STANDARD_BATCH_ACCEPTED", "BATCH_ACCEPTED")
-        if (!full) return copy(byPhase = byPhase + (phase to after))
-        val resources = fullBatchResources.orEmpty().toMutableMap()
+        val terminal = event.kind == DiagnosticKind.TERMINAL && d.resourceCounts != null
+        if (!full && !terminal) return copy(byPhase = byPhase + (phase to after))
+        val resources = (if (terminal) terminalResources else fullBatchResources).orEmpty().toMutableMap()
         val accepted = d.resourceCounts.orEmpty().take(DIAGNOSTIC_RESOURCE_LIMIT).mapNotNull { it.sanitized() }
             .distinctBy { it.identity.ordinal }
         val completed = d.completed.nonnegative()
@@ -52,9 +56,11 @@ internal data class DiagnosticResearchTotals(
                 resources[ordinal] = resources[ordinal]?.plus(row) ?: row
             }
         }
-        return copy(byPhase = byPhase + (phase to after),
-            fullBatchResources = resources,
-            fullBatchUntrackedProbes = fullBatchUntrackedProbes + if (tracked <= completed) completed - tracked else completed)
+        val untracked = if (tracked <= completed) completed - tracked else completed
+        return if (terminal) copy(byPhase = byPhase + (phase to after),
+            terminalResources = resources, terminalUntrackedProbes = terminalUntrackedProbes + untracked)
+        else copy(byPhase = byPhase + (phase to after),
+            fullBatchResources = resources, fullBatchUntrackedProbes = fullBatchUntrackedProbes + untracked)
     }
 }
 
