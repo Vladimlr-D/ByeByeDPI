@@ -109,3 +109,6 @@ Cumulative diagnostic totals WIP: new RESEARCH sessions retain per-phase journal
 
 
 Search hot-path WIP: latest usable cohort assessment for production fixed-slot mode, duplicate raw commands parsed once per generation, old/experimental paths preserved. Verify reference-equivalence tests, retry and cumulative journal tests on latest CI. Need full resource contract qualification, paired validation cost investigation and Huawei proof; no APK issued, acceptance unchanged.
+
+
+Draft PR #2 https://github.com/Vladimlr-D/ByeByeDPI/pull/2 tracks `netevolve/r10-1850-lifecycle-guard` against shared 1850 base. Local helper harness 6009 assertions passed with stand-in models (not repository integration); no current-source CI visible. New read-only memory diagnostics distinguishes actual L1/L2 counts from attributed external observations and historical unavailable tables. Verify exact latest CI and host SQLite tests; if no run, dispatch existing Android Lab through authorized UI/CLI rather than rerunning older commits. No merge or APK issued. Next local work: resource contract qualification, actual SOCKS fault RCA (archive missing detailed fault samples), paired validation efficiency without proof weakening. Physical and Evolution Gate pending.

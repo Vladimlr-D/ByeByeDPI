@@ -777,6 +777,12 @@ class AndroidAuditFlowsTest {
         assertEquals(3, memory.localSummary().observations)
         assertEquals(1, memory.localSummary().revalidated)
         assertEquals(0, memory.summary().observations)
+        val diagnostics = checkNotNull(memory.readExistingEvidenceSummary())
+        assertEquals(4, diagnostics.databaseSchema)
+        assertEquals(3, diagnostics.localHypotheses?.observations)
+        assertEquals(1, diagnostics.localHypotheses?.revalidated)
+        assertEquals(0, diagnostics.totals.observations)
+        assertEquals(0, diagnostics.routeVerified)
         assertEquals(io.github.romanvht.byedpi.lab.MemoryWriteResult.ROUTE_UNVERIFIED,
             memory.record(screen, report, 0, epoch))
         val next = fixture.report(epoch = epoch)
@@ -788,6 +794,9 @@ class AndroidAuditFlowsTest {
         assertFalse(memory.ingestLocal(report, epoch))
         assertEquals(0, memory.localSummary().observations)
         assertEquals(0, memory.localSummary().revalidated)
+        val cleared = checkNotNull(memory.readExistingEvidenceSummary())
+        assertEquals(0, cleared.localHypotheses?.observations)
+        assertEquals(0, cleared.localHypotheses?.revalidated)
     }
 
     @Test fun conflictingKnowledgeIdentityCannotChangeMemoryInMergeOrReplace() = runBlocking {
@@ -841,6 +850,10 @@ class AndroidAuditFlowsTest {
         }
         val memory = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore(context)
         val before = checkNotNull(memory.readExistingEvidenceSummary())
+        assertEquals(version, before.databaseSchema)
+        assertNull(before.localHypotheses)
+        android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { db -> assertEquals(version, db.version) }
         assertEquals(if (version == 2) 0 else 1, before.localWithoutProvenance)
         assertEquals(if (version == 2) 1 else 0, before.routeVerified)
         assertEquals(before.totals.observations, memory.evidenceSummary().totals.observations)

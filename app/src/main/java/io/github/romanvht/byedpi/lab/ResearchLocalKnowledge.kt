@@ -108,4 +108,5 @@ internal fun ResearchReport.localHypothesesAt(sequence: Int): List<LocalHypothes
     return observations
 }
 
+@androidx.annotation.Keep
 internal data class LocalMemorySummary(val observations: Int, val revalidated: Int)
