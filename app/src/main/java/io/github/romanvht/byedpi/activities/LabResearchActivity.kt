@@ -320,7 +320,7 @@ class LabResearchActivity : BaseActivity() {
             ui.add(this, rankingSearch)
             ui.add(this, ui.label(getText(R.string.r10_table_selection_hint), 12, R.color.lab_muted), 2)
             ui.add(this, (if (compactControls) ui.column() else ui.row()).apply {
-                val liveSwitch = MaterialSwitch(this@LabResearchActivity).apply {
+                val liveSwitch = laboratorySwitch().apply {
                     setText(R.string.r10_table_live)
                     isChecked = true
                     setOnCheckedChangeListener { _, checked ->
@@ -456,7 +456,7 @@ class LabResearchActivity : BaseActivity() {
             addView(guideHelp(this@LabResearchActivity, "targets"), LinearLayout.LayoutParams(dp(54), -2))
         })
         goals.pair { left, right ->
-            goalSwitch = MaterialSwitch(this).apply {
+            goalSwitch = laboratorySwitch().apply {
                 setText(R.string.r4_goal_enable)
                 isChecked = formState?.getBoolean("goal_enabled")
                     ?: prefs.getBoolean("r4_goal_enabled_$improve", true)
@@ -465,7 +465,7 @@ class LabResearchActivity : BaseActivity() {
             goalField = left.field(R.string.r4_stability_target,
                 formState?.getString("goal") ?: prefs.getString("r3_last_goal_$improve", "90").orEmpty())
             goalField.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            durationSwitch = MaterialSwitch(this).apply {
+            durationSwitch = laboratorySwitch().apply {
                 setText(R.string.r4_time_enable)
                 isChecked = formState?.getBoolean("time_enabled")
                     ?: prefs.getBoolean("r4_time_enabled_$improve", true)
@@ -1948,6 +1948,15 @@ class LabResearchActivity : BaseActivity() {
 
     private fun copy(text: String) {
         (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("NetEvolve", text))
+    }
+
+    /** The external label is the switch's only text. Explicitly disable the
+     * internal thumb label layout, including on older vendor Android builds
+     * where null transformed ON/OFF text can crash SwitchCompat.makeLayout. */
+    private fun laboratorySwitch() = MaterialSwitch(this).apply {
+        setShowText(false)
+        textOn = ""
+        textOff = ""
     }
 
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

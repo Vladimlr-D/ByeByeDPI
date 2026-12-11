@@ -59,6 +59,43 @@ import java.util.UUID
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidAuditFlowsTest {
+    @Test
+    @Config(sdk = [29, 34])
+    fun laboratorySwitchesMeasureWithoutInternalThumbTextInBothModes() {
+        val context = RuntimeEnvironment.getApplication()
+        for (improve in listOf(false, true)) {
+            val intent = Intent(context, LabResearchActivity::class.java).putExtra("improve", improve)
+            Robolectric.buildActivity(LabResearchActivity::class.java, intent).setup().use { controller ->
+                val activity = controller.get()
+                val root = activity.window.decorView
+                val switches = descendants(root)
+                    .filterIsInstance<com.google.android.material.materialswitch.MaterialSwitch>().toList()
+                val labels = listOf(R.string.r10_table_live, R.string.r4_goal_enable, R.string.r4_time_enable)
+                    .map { activity.getString(it) }.toSet()
+                val laboratory = switches.filter { it.text.toString() in labels }
+                assertEquals(labels, laboratory.map { it.text.toString() }.toSet())
+                assertEquals(3, laboratory.size)
+                for (switch in laboratory) {
+                    assertFalse(switch.showText)
+                    val old = switch.isChecked
+                    for (checked in listOf(false, true)) {
+                        switch.isChecked = checked
+                        switch.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.AT_MOST),
+                            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                        assertTrue(switch.measuredWidth > 0)
+                        assertTrue(switch.measuredHeight > 0)
+                        assertEquals(checked, switch.isChecked)
+                    }
+                    switch.isChecked = old
+                }
+                root.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY))
+                root.layout(0, 0, 720, 1280)
+                assertFalse(TestService.isRunning)
+            }
+        }
+    }
+
     @Test fun laboratoryHidesWorkerAndManualControlChoiceInBothModes() {
         val context = RuntimeEnvironment.getApplication()
         for (improve in listOf(false, true)) {
