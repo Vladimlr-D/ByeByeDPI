@@ -55,6 +55,45 @@ class DiagnosticSessionsTest {
     private fun store(build: DiagnosticBuild = currentBuild, owner: String = "operator") =
         DiagnosticSessions(folder.root, build, { now }, { ++now }, { DiagnosticSnapshot("wifi", "VPN", false, false) }, owner)
 
+    @Test fun researchTotalsSurviveEventEvictionAndExportWithoutMixingPhases() {
+        val journal = store()
+        val session = journal.begin(DiagnosticOrigin.RESEARCH)
+        val id = session.sessionId
+        val attempt = UUID.randomUUID().toString()
+        repeat(210) { i ->
+            val phase = if (i % 2 == 0) "SCREENING" else "VALIDATION"
+            assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.ATTEMPT,
+                DiagnosticDetails(phase = phase, attemptId = attempt, retry = if (i % 3 == 0) 1 else 0)))
+            assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH,
+                DiagnosticDetails(phase = phase, attemptId = attempt, completed = 12, successful = 3)))
+        }
+        assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.TERMINAL,
+            DiagnosticDetails(phase = "VALIDATION", attemptId = attempt, completed = 4)))
+        val saved = checkNotNull(journal.close(id))
+        assertTrue(saved.omittedEvents > 0)
+        assertEquals(400, saved.events.size)
+        val totals = checkNotNull(saved.researchTotals).byPhase
+        assertEquals(setOf("SCREENING", "VALIDATION"), totals.keys)
+        assertEquals(DiagnosticPhaseTotals(105, 35, 105, 1260, 315, 0, 0), totals.getValue("SCREENING"))
+        assertEquals(DiagnosticPhaseTotals(105, 35, 105, 1260, 315, 1, 4), totals.getValue("VALIDATION"))
+        val entries = unzip(archive(listOf(saved), emptyList()))
+        val exported = JsonParser.parseString(entries.getValue("reliability/sessions.json").decodeToString())
+            .asJsonArray[0].asJsonObject.getAsJsonObject("researchTotals").getAsJsonObject("byPhase")
+        assertEquals(1260L, exported.getAsJsonObject("VALIDATION").get("batchReportedProbes").asLong)
+    }
+
+    @Test fun oldResearchJournalDoesNotPretendToHaveCompleteTotals() {
+        val journal = store()
+        val session = journal.begin(DiagnosticOrigin.RESEARCH)
+        val file = folder.root.resolve("${session.sessionId}.json")
+        file.writeText(benchmarkJson.toJson(session.copy(researchTotals = null)))
+        assertNull(journal.read(session.sessionId)?.researchTotals)
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH,
+            DiagnosticDetails(phase = "SCREENING", attemptId = UUID.randomUUID().toString(), completed = 12)))
+        assertNull(journal.read(session.sessionId)?.researchTotals)
+        assertNull(journal.current().researchTotals)
+    }
+
     @Test fun explicitBulkCleanupBlocksActiveOwnersAndKeepsFreshAppSession() {
         val journal = store()
         val app = journal.current()

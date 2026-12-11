@@ -78,6 +78,8 @@ internal data class DiagnosticSession(
     val protected: Boolean = origin != DiagnosticOrigin.APP,
     val byteLimitOmissions: Int = 0,
     val stagedAppSession: Boolean = false,
+    // Null for historical journals: never reconstruct full-run totals from a retained window.
+    val researchTotals: DiagnosticResearchTotals? = null,
 )
 
 internal data class DiagnosticSelection(val categories: Set<DiagnosticCategory>, val events: Int, val bytes: Int,
@@ -185,7 +187,8 @@ internal class DiagnosticSessions(
 
     private fun initial(origin: DiagnosticOrigin, relatedRunId: String?, level: DiagnosticLevel, sessionId: String) =
         DiagnosticSession(1, sessionId, origin, owner, build, safe(relatedRunId),
-            benchmarkUtc(wall()), monotonic(), operationState(), level)
+            benchmarkUtc(wall()), monotonic(), operationState(), level,
+            researchTotals = DiagnosticResearchTotals().takeIf { origin == DiagnosticOrigin.RESEARCH })
             .add(DiagnosticCategory.GENERAL, DiagnosticKind.OPENED, DiagnosticDetails(runId = safe(relatedRunId)))
 
     @Synchronized fun close(id: String, reason: String = "FINISHED", endResearchRunning: Boolean? = null): DiagnosticSession? {
@@ -361,7 +364,8 @@ internal class DiagnosticSessions(
             events.lastOrNull()?.elapsedMs ?: 0L
         val next = DiagnosticEvent("$sessionId-$nextSeq", nextSeq, benchmarkUtc(wall()), elapsed, category, kind, details,
             build = this@DiagnosticSessions.build, segmentId = owner)
-        val updated = copy(events = events + next, nextSeq = nextSeq + 1)
+        val updated = copy(events = events + next, nextSeq = nextSeq + 1,
+            researchTotals = researchTotals?.record(next))
         val overflow = updated.events.size - EVENT_LIMIT
         return if (overflow > 0) updated.withoutEvents(updated.evictionOrder().take(overflow).toSet()) else updated
     }

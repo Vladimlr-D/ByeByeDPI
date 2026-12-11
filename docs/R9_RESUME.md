@@ -103,3 +103,6 @@ Durable-reset follow-up: inactive/restored requests now check the latest durable
 
 
 Retry attribution WIP on `netevolve/r10-1850-lifecycle-guard`: scheduler owns actual retry start, no stale pending marker from a paired/nonexecuted retry. Verify new CI, including serial/parallel retry and budget denial. Prior three lifecycle CIs successful; 3e936a8 no visible run at start. Continue cumulative diagnostic statistics and bounded search hot path; preserve paired evidence and hard stops. Last delivered 1849; no new APK yet.
+
+
+Cumulative diagnostic totals WIP: new RESEARCH sessions retain per-phase journaled event/probe counts across eviction in current metadata export; old sessions remain null, no fabricated backfill, no score changes. Verify new CI, including eviction/export and legacy null. Continue safe search hot-path optimization and resource qualification. Retry trace and diagnostic sampling included in branch. No APK issued.
