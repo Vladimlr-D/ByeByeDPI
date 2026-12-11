@@ -425,6 +425,8 @@ class AndroidAuditFlowsTest {
                 assertNotNull(leader)
                 assertNotNull(activity.window.decorView.findViewWithTag<View>("rank-table-header"))
                 assertNotNull(label(R.string.r10_table_rating))
+                assertTrue(checkNotNull(leader.findViewWithTag<View>("lab-rank-toggle")).performClick())
+                assertTrue(checkNotNull(label(R.string.r10_candidate_recheck)).isShown)
                 assertTrue(checkNotNull(label(R.string.r10_candidate_recheck)).performClick())
                 val intent = shadowOf(activity).nextStartedActivity
                 assertEquals(TestActivity::class.java.name, intent.component?.className)

@@ -12,4 +12,9 @@
     <string name="r10_table_evidence">Доказательность</string>
     <string name="r10_table_confirmed">Подтверждена</string>
     <string name="r10_table_preliminary">Предварительная</string>
+    <string name="r10_table_all">Все</string>
+    <string name="r10_table_confirmed_plural">Подтверждённые</string>
+    <string name="r10_table_preliminary_plural">Предварительные</string>
+    <string name="r10_table_empty_filter">Нет кандидатов с выбранным статусом</string>
+    <string name="r10_table_single_repeat">Один повтор: стабильность не подтверждена, доступность и рейтинг предварительные.</string>
 </resources>

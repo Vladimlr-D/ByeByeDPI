@@ -89,6 +89,12 @@ class LabResearchActivity : BaseActivity() {
 
     private fun setExpertMode(enabled: Boolean) {
         advanced.isVisible = enabled
+        if (expertSideBySide) {
+            (advanced.layoutParams as LinearLayout.LayoutParams).also {
+                it.marginStart = if (enabled) dp(8) else 0
+                advanced.layoutParams = it
+            }
+        }
         ui.styleR3Button(simpleMode, primary = !enabled)
         ui.styleR3Button(expertMode, primary = enabled)
         simpleMode.isSelected = !enabled
@@ -105,6 +111,10 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var form: LinearLayout
     private lateinit var status: LinearLayout
     private lateinit var rankingPanel: LinearLayout
+    private lateinit var rankingFilters: LinearLayout
+    private var rankingFilter = 0
+    private val rankingFilterButtons = mutableListOf<MaterialButton>()
+    private var expertSideBySide = false
     private var rankingRunId: String? = null
     private var rankingReport: ResearchReport? = null
     private val presentationCache = ResearchPresentationCache()
@@ -187,6 +197,27 @@ class LabResearchActivity : BaseActivity() {
             contentDescription = getString(R.string.r2_research_title)
         }.also { ui.add(panel, it, 4) }
         status = column().also(panel::addView)
+        rankingFilters = ui.row().apply {
+            isVisible = false
+            listOf(R.string.r10_table_all, R.string.r10_table_confirmed_plural,
+                R.string.r10_table_preliminary_plural).forEachIndexed { index, title ->
+                val button = MaterialButton(this@LabResearchActivity).apply {
+                    setText(title)
+                    isAllCaps = false
+                    ui.styleR3Button(this, primary = index == rankingFilter)
+                    setOnClickListener {
+                        if (rankingFilter == index) return@setOnClickListener
+                        rankingFilter = index
+                        refreshRankingFilters()
+                        val report = rankingReport ?: return@setOnClickListener
+                        rankingReport = null
+                        renderRanking(report, presentationCache.summary(report).leaders)
+                    }
+                }
+                rankingFilterButtons.add(button)
+                ui.equal(this, button, if (index == 0) 0 else 4)
+            }
+        }.also { ui.add(panel, it, 4) }
         rankingPanel = column().apply {
             isVisible = false
             tag = "lab-analytical-table"
@@ -201,8 +232,10 @@ class LabResearchActivity : BaseActivity() {
         chosenProfile = formState?.getString("profile")
             ?.let { runCatching { gson.fromJson(it, ResearchProfile::class.java) }.getOrNull() }
         testProfileOverride = formState?.getBoolean("test_profile_override") ?: false
-        targetPackage = formState?.getString("target_package") ?: prefs.getString("r3_last_target_$improve", null)
-        operatorProfileId = formState?.getString("operator_profile") ?: prefs.getString("r3_last_network_$improve", null)
+        targetPackage = if (formState?.containsKey("target_package") == true) formState.getString("target_package")
+            else prefs.getString("r3_last_target_$improve", null)
+        operatorProfileId = if (formState?.containsKey("operator_profile") == true) formState.getString("operator_profile")
+            else prefs.getString("r3_last_network_$improve", null)
         expert = formState?.getString("expert")?.let {
             runCatching { gson.fromJson(it, ResearchExpert::class.java) }.getOrNull()
         }
@@ -316,6 +349,24 @@ class LabResearchActivity : BaseActivity() {
         ui.add(advanced, ui.label(getText(R.string.r10_adaptive_control_info), 12, R.color.lab_muted), 6)
         ui.add(advanced, ui.label(getText(R.string.r2_metric_contract), 12, R.color.lab_muted), 6)
         advanced.button(R.string.audit_history_retention) { editRetention() }
+        // Tablet: the actual form and advanced controls share the available
+        // width; compact screens keep their ordinary vertical reading order.
+        if (resources.configuration.screenWidthDp >= 840 && resources.configuration.fontScale <= 1.15f) {
+            val main = ui.column()
+            val children = (1 until form.childCount - 1).map { form.getChildAt(it) }
+            children.forEach { child ->
+                val params = child.layoutParams
+                form.removeView(child)
+                main.addView(child, params)
+            }
+            form.removeView(advanced)
+            ui.add(form, ui.row().apply {
+                gravity = android.view.Gravity.TOP
+                addView(main, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(advanced, LinearLayout.LayoutParams(0, -2, 1f))
+            }, 6)
+            expertSideBySide = true
+        }
         setExpertMode(advanced.isVisible)
         startButton = form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
         ui.add(form, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r2_history)) { showHistory() }, 9)
@@ -646,6 +697,7 @@ class LabResearchActivity : BaseActivity() {
         if (report == null) {
             rankingPanel.removeAllViews()
             rankingPanel.isVisible = false
+            rankingFilters.isVisible = false
             rankingViews.clear()
             expandedRankingKeys.clear()
             rankingRunId = null
@@ -774,6 +826,13 @@ class LabResearchActivity : BaseActivity() {
         renderRanking(report, leaders)
     }
 
+    private fun refreshRankingFilters() {
+        rankingFilterButtons.forEachIndexed { index, button ->
+            ui.styleR3Button(button, primary = index == rankingFilter)
+            button.isSelected = index == rankingFilter
+        }
+    }
+
     /** Preserve unchanged row views and expansion state; no fabricated placeholders. */
     private fun renderRanking(report: ResearchReport, leaders: List<ResearchMeasurement>) {
         if (rankingReport?.samePresentationEvidence(report) == true) return
@@ -782,13 +841,15 @@ class LabResearchActivity : BaseActivity() {
             rankingPanel.removeAllViews()
             rankingViews.clear()
             expandedRankingKeys.clear()
+            rankingFilter = 0
+            refreshRankingFilters()
             rankingRunId = report.id
         }
         rankingReport = report
         val confirmed = leaders.distinctBy(ResearchMeasurement::presentationStrategyKey).take(10)
         val preliminary = report.preliminaryCandidates(10 - confirmed.size,
             confirmed.map(ResearchMeasurement::presentationStrategyKey).toSet())
-        val rows = (confirmed.map { it to true } + preliminary.map { it to false }).mapNotNull { (candidate, proven) ->
+        val allRows = (confirmed.map { it to true } + preliminary.map { it to false }).mapNotNull { (candidate, proven) ->
             val assessment = report.assessment(candidate)
             val measuredRate = assessment.successfulTrialRate ?: return@mapNotNull null
             val eligibleResources = report.plan.resources.count { resource ->
@@ -796,7 +857,8 @@ class LabResearchActivity : BaseActivity() {
             }
             RankedRow(candidate.presentationStrategyKey(), 0, proven, false,
                 proven && candidate.routeEvidence(report)?.controlScope()?.mode == ResearchControlMode.STANDARD, candidate.command,
-                assessment.stability?.let(::localizedResearchPercent) ?: "—",
+                if (!proven && candidate.profile.repeats == 1) "—" else
+                    assessment.stability?.let(::localizedResearchPercent) ?: "—",
                 assessmentLabel(candidate, report),
                 getString(R.string.r2_leader, assessment.successfulProbes, assessment.totalProbes, measuredRate),
                 getString(R.string.r10_candidate_coverage, assessment.resourceCount, eligibleResources, candidate.profile.repeats),
@@ -806,6 +868,8 @@ class LabResearchActivity : BaseActivity() {
                 if (eligibleResources > 0) (assessment.resourceCount.toFloat() / eligibleResources).coerceIn(0f, 1f) else 0f,
                 (measuredRate / 100).toFloat().coerceIn(0f, 1f), assessment.latencyP95LowConfidence)
         }.mapIndexed { index, row -> row.copy(rank = index + 1, featured = index == 0) }
+        val rows = allRows.filter { rankingFilter == 0 || it.confirmed == (rankingFilter == 1) }
+        rankingFilters.isVisible = allRows.isNotEmpty()
         val wanted = rows.mapTo(mutableSetOf()) { it.key }
         (rankingViews.keys - wanted).forEach { key ->
             rankingViews.remove(key)?.let { rankingPanel.removeView(it.view) }
@@ -820,6 +884,7 @@ class LabResearchActivity : BaseActivity() {
         desired.add(heading("rank-title", R.string.r2_best_candidates))
         if (confirmed.isEmpty()) desired.add(heading("rank-no-confirmed", R.string.r2_no_confirmed))
         if (rows.isNotEmpty()) desired.add(rankingPanel.findViewWithTag<View>("rank-table-header") ?: rankingTableHeader())
+        else if (allRows.isNotEmpty()) desired.add(heading("rank-filter-empty", R.string.r10_table_empty_filter))
         rows.forEachIndexed { index, row ->
             if (!row.confirmed && (index == 0 || rows[index - 1].confirmed)) {
                 desired.add(heading("rank-preliminary", R.string.r10_preliminary_candidates))
@@ -846,7 +911,7 @@ class LabResearchActivity : BaseActivity() {
 
     // Shared column widths keep the header and all rows aligned. On narrow
     // screens the single horizontal viewport preserves readable type size.
-    private val rankingWidths = listOf(44, 238, 150, 100, 100, 130, 120, 82, 82, 146, 54)
+    private val rankingWidths: List<Int> get() = listOf(40, 205, 124, 84, 84, 110, 108, 72, 72, 134, 48)
 
     private fun LinearLayout.rankCell(index: Int, text: CharSequence, header: Boolean = false,
                                       tint: Int = R.color.lab_text, mono: Boolean = false): TextView =
@@ -887,6 +952,8 @@ class LabResearchActivity : BaseActivity() {
                     setTextIsSelectable(true)
                 }, 4)
                 ui.add(this, ui.label(row.details, 12, R.color.lab_muted), 4)
+                if (row.score == "—" && !row.confirmed) ui.add(this,
+                    ui.label(getText(R.string.r10_table_single_repeat), 12, R.color.lab_muted), 4)
                 pair { left, right ->
                     left.button(R.string.r2_copy) { copy(row.command) }
                     right.button(R.string.r2_save_strategy) { saveRankedStrategy(report, row.command) }
@@ -895,7 +962,7 @@ class LabResearchActivity : BaseActivity() {
                     startActivity(Intent(this@LabResearchActivity, TestActivity::class.java)
                         .putExtra(TestActivity.EXTRA_COMMAND_DRAFT, row.command))
                 }
-                isVisible = row.featured || row.key in expandedRankingKeys
+                isVisible = row.key in expandedRankingKeys
             }
             val head = ui.row()
             head.rankCell(0, row.rank.toString(), tint = if (row.featured) R.color.lab_accent else R.color.lab_text)
@@ -928,6 +995,7 @@ class LabResearchActivity : BaseActivity() {
                 detail.isVisible = open
                 disclosure.text = if (open) "−" else "+"
             }
+            head.tag = "lab-rank-toggle"
             ui.clickable(head, ::toggle)
             ui.add(this, head)
             ui.add(this, detail, 3)

@@ -151,3 +151,5 @@ Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run 
 1852 WIP unified laboratory entry and Simple/Expert form saved. Verify both mode navigation, draft restoration and existing lifecycle host regressions. Table redesign next. No APK yet.
 
 1852 WIP analytical table and unified form complete first implementation pass. Exact-source Android CI required; inspect host test evidence, fix failures before signing. Reference styling adapted to existing theme and scrollable compact layout. Filters/sort and additional expert controls not yet implemented. No APK yet.
+
+1852 WIP first UI iteration: filters, compact table, tablet two-column expert layout, single-repeat stability disclosure. Exact current HEAD CI in progress; inspect regression and screenshots before issuing APK. No APK issued. Remaining visual refinement and additional real goal/budget/compare actions after CI/owner testing.

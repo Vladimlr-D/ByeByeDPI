@@ -12,4 +12,9 @@
     <string name="r10_table_evidence">Evidence</string>
     <string name="r10_table_confirmed">Confirmed</string>
     <string name="r10_table_preliminary">Preliminary</string>
+    <string name="r10_table_all">All</string>
+    <string name="r10_table_confirmed_plural">Confirmed</string>
+    <string name="r10_table_preliminary_plural">Preliminary</string>
+    <string name="r10_table_empty_filter">No candidates with this status</string>
+    <string name="r10_table_single_repeat">One repeat: stability is not established; availability and rating are preliminary.</string>
 </resources>
