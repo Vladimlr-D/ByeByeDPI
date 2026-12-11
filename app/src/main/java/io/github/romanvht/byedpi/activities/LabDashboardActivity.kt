@@ -17,6 +17,7 @@ import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
@@ -56,6 +57,11 @@ import io.github.romanvht.byedpi.lab.weakestCategoryReachability
 import io.github.romanvht.byedpi.lab.ResearchProfile
 import io.github.romanvht.byedpi.lab.ResearchPhase
 import io.github.romanvht.byedpi.lab.ResearchStatus
+import io.github.romanvht.byedpi.lab.ResearchReport
+import io.github.romanvht.byedpi.lab.ResearchPresentationCache
+import io.github.romanvht.byedpi.lab.ResearchLiveProgress
+import io.github.romanvht.byedpi.lab.samePresentationEvidence
+import io.github.romanvht.byedpi.ui.LaboratoryWindowLayout
 import io.github.romanvht.byedpi.services.NativeEngine
 import io.github.romanvht.byedpi.services.ServiceManager
 import io.github.romanvht.byedpi.services.ServiceManager.ConnectionPhase
@@ -103,6 +109,11 @@ class LabDashboardActivity : BaseActivity() {
     private var latencyMetric: R2MetricRing? = null
     private var latencyColumn: View? = null
     private var researchPanel: LinearLayout? = null
+    private var inlineRankingPanel: LinearLayout? = null
+    private var inlineRankingReport: ResearchReport? = null
+    private val labPresentation = ResearchPresentationCache()
+    private var lastDashboardResearch: ResearchStatus? = null
+    private var dashboardLiveLabel: TextView? = null
     private val networkManager by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -247,6 +258,11 @@ class LabDashboardActivity : BaseActivity() {
         latencyMetric = null
         latencyColumn = null
         researchPanel = null
+        inlineRankingPanel = null
+        inlineRankingReport = null
+        lastDashboardResearch = null
+        dashboardLiveLabel = null
+        labPresentation.clear()
         content.removeAllViews()
         val dnsHost = findViewById<View>(R.id.r2_embedded_tab)
         val isDns = section == R.id.ne_dns_tab
@@ -509,16 +525,14 @@ class LabDashboardActivity : BaseActivity() {
         ui.equal(actions, ui.tile(R.drawable.ne_flask, getText(R.string.r10_unified_research), true) {
             openResearch(TestService.research.value.report?.takeIf { !it.isManual }?.plan?.improve ?: false, top = false)
         })
-        ui.equal(actions, ui.tile(R.drawable.r2_latency, getText(R.string.r10_table_title)) {
-            openResearch(TestService.research.value.report?.takeIf { !it.isManual }?.plan?.improve ?: false, top = true)
-        }, 6)
         ui.equal(actions, ui.tile(R.drawable.ic_check, getText(R.string.r3_manual_title)) {
             startActivity(Intent(this, TestActivity::class.java))
         }, 6)
         ui.equal(actions, ui.tile(R.drawable.ic_folder, getText(R.string.domain_lists)) { openCatalog() }, 6)
         ui.add(content, actions)
         researchPanel = ui.column().also { ui.add(content, it, 8) }
-
+        inlineRankingPanel = ui.column().apply { tag = "lab-dashboard-leaderboard" }
+            .also { ui.add(content, it, 8) }
     }
 
     private fun openCatalog() {
@@ -641,11 +655,25 @@ class LabDashboardActivity : BaseActivity() {
 
     private fun renderResearchStatus(snapshot: TestState, research: ResearchStatus) {
         val target = researchPanel ?: return
-        target.removeAllViews()
+        val visibleReport = research.report?.takeUnless { it.isManual || it.id == research.lastResetId }
+        renderInlineLeaderboard(visibleReport)
         if (research.report != null && (!snapshot.isRunning || research.running)) {
-            ui.add(target, researchCard(research))
+            // Candidate/PID and live probe events must not rebuild the table or summary.
+            val projection = research.copy(candidate = null, workerPid = null, manualProgress = null,
+                activeWorkers = 0, readyWorkers = 0, busyWorkers = 0)
+            if (lastDashboardResearch?.copy(liveProgress = null) == projection.copy(liveProgress = null)) {
+                updateDashboardLive(research.liveProgress)
+                return
+            }
+            lastDashboardResearch = projection
+            target.removeAllViews()
+            dashboardLiveLabel = null
+            ui.add(target, researchCard(projection))
             return
         }
+        lastDashboardResearch = null
+        dashboardLiveLabel = null
+        target.removeAllViews()
         val state = when {
             snapshot.isStopping -> R.string.r2_stopping
             snapshot.isRunning -> R.string.r2_running
@@ -669,10 +697,107 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(target, card)
     }
 
+    /** Overview uses the same measured cohort as the detailed table; no new
+     * ranking engine, no mixing of reports or promotion of single-repeat results. */
+    private fun renderInlineLeaderboard(report: ResearchReport?) {
+        val target = inlineRankingPanel ?: return
+        if (report != null && inlineRankingReport?.samePresentationEvidence(report) == true) return
+        if (report == null && inlineRankingReport == null && target.childCount > 0) return
+        inlineRankingReport = report
+        target.removeAllViews()
+        val card = ui.panel(padding = 4).apply { tag = "lab-dashboard-top10" }
+        ui.add(target, card)
+        val title = ui.row().apply {
+            addView(ui.label(getText(R.string.r10_table_title), 17, bold = true),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            if (report != null) addView(MaterialButton(this@LabDashboardActivity).apply {
+                setText(R.string.r2_research_details)
+                isAllCaps = false
+                ui.styleR3Button(this, primary = false)
+                setOnClickListener { openResearch(report.plan.improve, ResearchEntry.REPORT, top = true) }
+            })
+        }
+        ui.add(card, title)
+        val rows = report?.let { labPresentation.ranking(it) }.orEmpty()
+        if (rows.isEmpty()) {
+            ui.add(card, ui.label(getText(R.string.r10_table_no_results), 13, R.color.lab_muted), 4)
+            return
+        }
+        if (rows.none { it.confirmed }) ui.add(card, ui.label(getText(R.string.r2_no_confirmed), 12, R.color.lab_muted))
+        val layout = LaboratoryWindowLayout(resources.configuration.screenWidthDp, resources.configuration.fontScale, allowRail = false)
+        val widths = layout.rankingWidths
+        fun cell(row: LinearLayout, index: Int, label: CharSequence, header: Boolean = false,
+                 color: Int = R.color.lab_text): TextView = ui.label(label, if (header) 12 else 13,
+            color, bold = header || index in 3..4).apply {
+            gravity = if (index in listOf(1, 2, 9)) Gravity.START else Gravity.CENTER
+            setPadding(ui.dp(4), ui.dp(6), ui.dp(4), ui.dp(6))
+            if (index == 1) {
+                typeface = android.graphics.Typeface.MONOSPACE
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            row.addView(this, LinearLayout.LayoutParams(ui.dp(widths[index]), -2))
+        }
+        val table = ui.column()
+        val header = ui.row().apply { background = ui.surface() }
+        val titles = listOf("#", getString(R.string.r10_table_command), getString(R.string.r10_table_status),
+            getString(R.string.r10_rank_stability), getString(R.string.r10_table_rating), getString(R.string.r10_table_coverage),
+            getString(R.string.r10_table_trials), "P50", "P95", getString(R.string.r10_table_evidence), "⋯")
+        titles.forEachIndexed { index, text -> cell(header, index, text, true, R.color.lab_muted) }
+        ui.add(table, header)
+        rows.forEachIndexed { index, entry ->
+            val sample = entry.measurement
+            val score = entry.assessment
+            val row = ui.row().apply {
+                tag = "lab-dashboard-rank-${index + 1}"
+                background = ui.surface(emphasized = index == 0 && entry.confirmed)
+            }
+            val percent = { value: Double? -> value?.let(::localizedResearchPercent) ?: "—" }
+            val milliseconds = { value: Long? -> value?.let { getString(R.string.r2_milliseconds, it) } ?: "—" }
+            cell(row, 0, (index + 1).toString())
+            cell(row, 1, sample.command)
+            cell(row, 2, getText(if (entry.confirmed) R.string.r10_table_confirmed else R.string.r10_table_preliminary),
+                color = if (entry.confirmed) R.color.lab_success else R.color.r2_diag_warning)
+            cell(row, 3, percent(entry.displayStability))
+            cell(row, 4, percent(score.networkRating), color = R.color.lab_accent)
+            cell(row, 5, getString(R.string.r10_candidate_coverage, score.resourceCount, entry.eligibleResources, sample.profile.repeats))
+            cell(row, 6, getString(R.string.r2_leader, score.successfulProbes, score.totalProbes, score.successfulTrialRate ?: 0.0))
+            cell(row, 7, milliseconds(score.latencyP50Ms))
+            cell(row, 8, milliseconds(score.latencyP95Ms) + if (score.latencyP95LowConfidence) "*" else "")
+            cell(row, 9, getText(when {
+                !entry.confirmed -> R.string.r10_preliminary_candidate
+                entry.localVerified -> R.string.r10_local_confirmed_candidate
+                else -> R.string.r10_confirmed_candidate
+            }), color = R.color.lab_muted)
+            cell(row, 10, "⧉", color = R.color.lab_accent).apply {
+                contentDescription = getString(R.string.r2_copy)
+                ui.clickable(this) { ClipboardUtils.copy(this@LabDashboardActivity, sample.command, getString(R.string.r2_best_candidates)) }
+            }
+            ui.add(table, row, 2)
+        }
+        ui.add(card, HorizontalScrollView(this).apply {
+            isFillViewport = true
+            addView(table, FrameLayout.LayoutParams(-2, -2))
+        }, 4)
+        ui.add(card, ui.label(getText(R.string.r10_dashboard_rank_hint), 11, R.color.lab_muted), 3)
+    }
+
+    private fun updateDashboardLive(live: ResearchLiveProgress?) {
+        dashboardLiveLabel?.apply {
+            isVisible = live != null
+            text = live?.let { getString(R.string.r10_live_progress, it.measuring, it.preparing, it.closing,
+                it.activeCompleted, it.activePlanned, it.observedSinceStart) }.orEmpty()
+        }
+    }
+
     private fun researchCard(research: ResearchStatus): View {
         val report = checkNotNull(research.report)
         val card = ui.panel(padding = 10, emphasized = research.running)
-        val mode = if (report.plan.improve) R.string.ne_improve else R.string.ne_create
+        val mode = when {
+            report.isManual -> R.string.r3_manual_title
+            report.plan.improve -> R.string.ne_improve
+            else -> R.string.ne_create
+        }
         val title = ui.row()
         title.addView(ui.icon(R.drawable.ne_flask),
             LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)).apply { marginEnd = ui.dp(8) })
@@ -680,6 +805,8 @@ class LabDashboardActivity : BaseActivity() {
         val status = when {
             research.stopping -> R.string.r2_stopping
             research.pausing -> R.string.r4_pausing
+            research.recovering -> R.string.r7_research_recovery
+            research.preflighting -> R.string.r7_research_preflight
             research.running -> R.string.r2_running
             report.outcome == ResearchOutcome.INFRASTRUCTURE -> R.string.r2_failed
             report.outcome == ResearchOutcome.INTERRUPTED -> R.string.r2_interrupted
@@ -694,7 +821,8 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(card, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 3)
         if (report.controlMode == ResearchControlMode.STANDARD)
             ui.add(card, ui.label(getText(R.string.r10_control_standard), 12, R.color.lab_muted), 3)
-        val best = report.confirmed.firstOrNull()
+        val summary = labPresentation.summary(report)
+        val best = summary.leaders.firstOrNull()
         val elapsedSeconds = report.elapsedMs.coerceAtLeast(0) / 1000
         val bestText = best?.weakestCategoryReachability()?.let { java.text.NumberFormat.getPercentInstance().format(it / 100.0) }
             ?: getString(R.string.r2_metric_empty)
@@ -705,7 +833,7 @@ class LabDashboardActivity : BaseActivity() {
             gravity = Gravity.TOP
             ui.equal(this, researchMetric(getText(R.string.audit_weakest_category), bestText))
             ui.equal(this, researchMetric(getText(R.string.r2_goal), targetText), 4)
-            ui.equal(this, researchMetric(getText(R.string.r2_checked_candidates), report.candidatesChecked.toString()), 4)
+            ui.equal(this, researchMetric(getText(R.string.r2_checked_candidates), summary.candidatesChecked.toString()), 4)
             ui.equal(this, researchMetric(getText(R.string.r2_elapsed), duration), 4)
         }
         ui.add(card, stat, 8)
@@ -725,11 +853,16 @@ class LabDashboardActivity : BaseActivity() {
             ui.add(card, ui.label(elapsedProgress.contentDescription, 12, R.color.lab_muted), 7)
             ui.add(card, elapsedProgress, 4)
         }
-        ui.add(card, ui.label(getString(R.string.r2_generation_probes, research.generation, report.probesUsed),
-            12, R.color.lab_muted), 7)
-        research.liveProgress?.let { live ->
-            ui.add(card, ui.label(getString(R.string.r10_live_progress, live.measuring, live.preparing, live.closing,
-                live.activeCompleted, live.activePlanned, live.observedSinceStart), 12, R.color.lab_muted), 4)
+        val generation = research.generation.takeIf { it > 0 } ?: report.measurements.maxOfOrNull { it.generation } ?: 0
+        ui.add(card, ui.label(getString(R.string.r10_table_progress_line, generation.toString(), summary.probesUsed,
+            report.reservedProbes), 12, R.color.lab_muted), 5)
+        ui.add(card, ui.label(getString(R.string.r10_dashboard_stats, report.plan.resources.size,
+            summary.leaders.size, research.admittedWorkers?.toString() ?: "—",
+            summary.bestStability?.let(::localizedResearchPercent) ?: "—"), 12, R.color.lab_muted), 4)
+        dashboardLiveLabel = ui.label("", 12, R.color.lab_muted).also { ui.add(card, it, 4) }
+        updateDashboardLive(research.liveProgress)
+        if (!research.running && report.outcome == ResearchOutcome.INFRASTRUCTURE) {
+            report.lastTransportIssue?.reason?.let { ui.add(card, ui.label(it, 12, R.color.r2_danger), 4) }
         }
         research.phase?.let { phase ->
             val stage = when (phase) {
@@ -741,58 +874,19 @@ class LabDashboardActivity : BaseActivity() {
             }
             ui.add(card, ui.label(getText(stage), 13, bold = true), 4)
         }
-        research.candidate?.takeIf(String::isNotBlank)?.let {
-            ui.add(card, ui.label(it, 12, R.color.lab_muted).apply {
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-            }, 4)
-        }
-        val pending = mutableMapOf<Triple<String, Int, ResearchProfile>, Double>()
-        val confirmedTrend = mutableListOf<Float>()
-        var highScore = 0.0
-        for (measurement in report.measurements.filter {
-            it.phase == ResearchPhase.VALIDATION && it.profile == report.comparisonProfile
-        }) {
-            val rating = report.assessment(measurement).networkRating ?: continue
-            val key = Triple(measurement.command, measurement.generation, measurement.profile)
-            val preceding = pending.remove(key)
-            if (preceding == null) {
-                pending[key] = rating
-                continue
-            }
-            highScore = maxOf(highScore, minOf(preceding, rating))
-            confirmedTrend += (highScore / 100.0).toFloat()
-        }
-        if (confirmedTrend.size >= 2) {
-            ui.add(card, ui.label(getText(R.string.r2_confirmed_trend), 12, R.color.lab_muted), 8)
-            card.addView(R2TrendView(this, confirmedTrend), LinearLayout.LayoutParams(-1, ui.dp(52)))
-        }
-        if (report.confirmed.isNotEmpty()) {
-            ui.add(card, ui.label(getText(R.string.r2_best_candidates), 14, bold = true), 8)
-            for (measurement in report.confirmed.take(3)) {
-                val rating = report.assessment(measurement).networkRating
-                val score = rating?.let {
-                    getString(R.string.audit_network_rating, java.text.NumberFormat.getNumberInstance().apply {
-                        maximumFractionDigits = 1
-                    }.format(it))
-                } ?: getString(R.string.audit_rating_unavailable)
-                ui.add(card, ui.actionRow(
-                    R.drawable.baseline_content_copy_24,
-                    getString(R.string.r2_metric_result, score, "${measurement.successes}/${measurement.total}"),
-                    measurement.command.ifBlank { getString(R.string.r2_phase_control) },
-                    "",
-                ) { ClipboardUtils.copy(this, measurement.command, getString(R.string.r2_best_candidates)) }, 4)
-            }
+        // Only confirmed, comparable observations may feed the trend.
+        // The dashboard table below is the complete Top10; no duplicate cards.
+        if (summary.trend.size >= 2) {
+            var high = 0.0
+            val points = summary.trend.map { high = maxOf(high, it); (high / 100).toFloat() }
+            ui.add(card, ui.label(getText(R.string.r2_confirmed_trend), 12, R.color.lab_muted), 4)
+            card.addView(R2TrendView(this, points), LinearLayout.LayoutParams(-1, ui.dp(36)))
         }
         if (research.running) {
             val stop = ui.actionRow(R.drawable.ic_close, getText(R.string.r2_safe_stop), trailing = "", danger = true) {
                 if (!research.stopping) TestService.stop()
             }.apply { isEnabled = !research.stopping }
             ui.add(card, stop, 9)
-        } else {
-            ui.add(card, ui.actionRow(R.drawable.ic_description, getText(R.string.r2_research_details)) {
-                openResearch(report.plan.improve, ResearchEntry.REPORT)
-            }, 7)
         }
         return card
     }

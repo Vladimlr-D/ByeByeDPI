@@ -5,9 +5,9 @@ import kotlin.math.ceil
 /** Size the workspace by available Android dp and font scale, never model name
  * or physical pixels. Preserve metric readability on medium tablets.
  */
-internal data class LaboratoryWindowLayout(val widthDp: Int, val fontScale: Float) {
+internal data class LaboratoryWindowLayout(val widthDp: Int, val fontScale: Float, val allowRail: Boolean = true) {
     private val scale = fontScale.takeIf { it.isFinite() && it >= 1f } ?: 1f
-    val railDp = if (widthDp >= 1200 && scale <= 1.15f) 154 else 0
+    val railDp = if (allowRail && widthDp >= 1200 && scale <= 1.15f) 154 else 0
     val contentDp = (widthDp - 24 - if (railDp > 0) railDp + 8 else 0).coerceAtLeast(0)
     val splitSettings = contentDp >= 816 && scale <= 1.15f
     val compactControls = contentDp / scale < 456f

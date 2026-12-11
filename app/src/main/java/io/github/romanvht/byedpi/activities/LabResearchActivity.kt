@@ -634,7 +634,6 @@ class LabResearchActivity : BaseActivity() {
             tag = "lab-workspace-rail"
             ui.add(this, ui.label(getString(R.string.app_name), 18, bold = true))
             ui.add(this, ui.label("R10 · ${io.github.romanvht.byedpi.BuildConfig.VERSION_CODE}", 12, R.color.lab_muted), 3)
-            button(R.string.r10_workspace_overview) { finish() }
             // Move the existing two section buttons, not duplicate them.
             workspaceTabs.removeView(workspaceResearch)
             workspaceTabs.removeView(workspaceLeaders)
@@ -644,7 +643,6 @@ class LabResearchActivity : BaseActivity() {
             button(R.string.r7_diagnostic_details, 6) {
                 startActivity(Intent(this@LabResearchActivity, DiagnosticSessionsActivity::class.java))
             }
-            button(R.string.title_settings, 6) { selectWorkspace(false); setExpertMode(true) }
         }
         workspaceTabs.isVisible = false
         workspace.addView(ScrollView(this).apply {
@@ -1347,19 +1345,16 @@ class LabResearchActivity : BaseActivity() {
             refreshRankingFilters()
         }
         rankingReport = report
-        val confirmed = leaders.distinctBy(ResearchMeasurement::presentationStrategyKey).take(10)
-        val preliminary = report.preliminaryCandidates(10 - confirmed.size,
-            confirmed.map(ResearchMeasurement::presentationStrategyKey).toSet())
-        val allRows = (confirmed.map { it to true } + preliminary.map { it to false }).mapNotNull { (candidate, proven) ->
-            val assessment = report.assessment(candidate)
+        val projected = presentationCache.ranking(report, leaders)
+        val allRows = projected.mapNotNull { entry ->
+            val candidate = entry.measurement
+            val proven = entry.confirmed
+            val assessment = entry.assessment
             val measuredRate = assessment.successfulTrialRate ?: return@mapNotNull null
-            val eligibleResources = report.plan.resources.count { resource ->
-                (candidate.scoringVersion ?: 0) < 3 || !resource.category.isOptionalResearchCategory()
-            }
+            val eligibleResources = entry.eligibleResources
             RankedRow(candidate.presentationStrategyKey(), 0, proven, false,
-                proven && candidate.routeEvidence(report)?.controlScope()?.mode == ResearchControlMode.STANDARD, candidate.command,
-                if (!proven && candidate.profile.repeats == 1) "—" else
-                    assessment.stability?.let(::localizedResearchPercent) ?: "—",
+                entry.localVerified, candidate.command,
+                entry.displayStability?.let(::localizedResearchPercent) ?: "—",
                 assessmentLabel(candidate, report),
                 getString(R.string.r2_leader, assessment.successfulProbes, assessment.totalProbes, measuredRate),
                 getString(R.string.r10_candidate_coverage, assessment.resourceCount, eligibleResources, candidate.profile.repeats),
@@ -1369,7 +1364,7 @@ class LabResearchActivity : BaseActivity() {
                 if (eligibleResources > 0) (assessment.resourceCount.toFloat() / eligibleResources).coerceIn(0f, 1f) else 0f,
                 (measuredRate / 100).toFloat().coerceIn(0f, 1f), assessment.latencyP95LowConfidence,
                 RankingSortValue(0, candidate.command, proven,
-                    assessment.stability.takeUnless { !proven && candidate.profile.repeats == 1 },
+                    entry.displayStability,
                     assessment.networkRating, if (eligibleResources > 0) assessment.resourceCount * 100.0 / eligibleResources else 0.0,
                     measuredRate, assessment.latencyP50Ms, assessment.latencyP95Ms))
         }.mapIndexed { index, row -> row.copy(rank = index + 1, featured = index == 0,
@@ -1397,7 +1392,7 @@ class LabResearchActivity : BaseActivity() {
             (rankingPanel.findViewWithTag<TextView>(tag) ?: ui.label(getText(title), 14, bold = true).apply {
                 this.tag = tag
             })
-        if (confirmed.isEmpty()) desired.add(heading("rank-no-confirmed", R.string.r2_no_confirmed))
+        if (projected.none { it.confirmed }) desired.add(heading("rank-no-confirmed", R.string.r2_no_confirmed))
         if (rows.isNotEmpty()) desired.add(rankingTableHeader())
         else if (allRows.isNotEmpty()) desired.add(heading("rank-filter-empty", R.string.r10_table_empty_filter))
         rows.forEachIndexed { index, row ->

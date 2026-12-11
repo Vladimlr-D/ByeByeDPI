@@ -230,6 +230,12 @@ class AndroidUiSnapshotTest {
                 assertEquals(columns, activity.window.decorView.findViewWithTag<android.view.View>("lab-settings-columns") != null)
                 assertTrue(view("lab-start").height >= 48)
                 assertEquals(name == "wide", activity.window.decorView.findViewWithTag<android.view.View>("lab-workspace-rail") != null)
+                if (name == "wide") {
+                    val rail = view("lab-workspace-rail") as android.view.ViewGroup
+                    val text = (0 until rail.childCount).map(rail::getChildAt).filterIsInstance<android.widget.TextView>()
+                    assertTrue(text.none { it.text == activity.getText(R.string.r10_workspace_overview) ||
+                        it.text == activity.getText(R.string.title_settings) })
+                }
                 assertTrue(view("lab-workspace-top").performClick())
                 awaitBenchmark { activity.window.decorView.findViewWithTag<android.view.View>("rank-table-header") != null }
                 captureView(activity, "1852-$name-top-fixture", width, height)
@@ -264,6 +270,15 @@ class AndroidUiSnapshotTest {
                 assertTrue(view("lab-expert-settings").isShown)
                 assertTrue(view("lab-simple-toggle").performClick())
                 assertTrue(!view("lab-expert-settings").isShown)
+            }
+            if (name == "huawei") Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+                val activity = controller.get()
+                activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_tools
+                awaitBenchmark { activity.window.decorView.findViewWithTag<android.view.View>("lab-dashboard-rank-10") != null }
+                captureView(activity, "1853-huawei-inline-top", width, height)
+                assertTrue(activity.window.decorView.findViewWithTag<android.view.View>("lab-dashboard-top10").isShown)
+                assertTrue(activity.window.decorView.findViewWithTag<android.view.View>("lab-dashboard-rank-1").isShown)
+                assertTrue(activity.window.decorView.findViewWithTag<android.view.View>("lab-dashboard-rank-10").isShown)
             }
         } finally {
             flow.value = previous
