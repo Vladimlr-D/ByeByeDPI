@@ -95,3 +95,8 @@ Working candidate `netevolve/r10-1850-lifecycle-guard`, based on `3d34a79c3df76c
 Follow-up: guard resume at the TestService boundary and after disk load, not only when drawing controls; check lastResetId and current same-mode identity/outcome. Verify CI for the latest branch SHA; 48610922202 covers initial guard only. No new delivery or criterion promotion.
 
 Durable-reset follow-up: inactive/restored requests now check the latest durable checkpoint under the ResearchStore lock, do not advance marker on stale selection, and return failure through the existing service path. Active owner does not rescan history. Verify new Android host regression plus existing marker/replay/retention tests, and CI on exact latest source. Earlier local policy harness 54 assertions at 912d530c (model stand-ins, not integration); 48611176725 is its CI. No new APK delivered. Reserve monotonic versionCode against actual most recent delivery, including other active branches, before release.
+
+
+### Huawei diagnostics #18 and diagnostic sampling checkpoint
+
+1849 field evidence analyzed and aggregate-only record saved in R9_PROGRESS. 8/8 local preflight 929 ms, all local controls 1944 ms; long run INFRASTRUCTURE after 6h48m, 32405 measured probes, final 4/145 SOCKS failures, 3315 retained-window omissions. Fix diagnostic sampling: preserve actual protocol failures within 24 detail rows and retain ordinal identity; new JVM tests. Prior lifecycle WIP 934880e passed Android Lab 48611816926. Verify latest CI, investigate retry admission/paired exclusion and validation cost with no Evidence Gate weakening, improve aggregate diagnostic retention and qualify resource contracts. No APK issued here. Physical full acceptance remains open.

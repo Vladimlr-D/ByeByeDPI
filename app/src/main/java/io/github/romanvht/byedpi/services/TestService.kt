@@ -563,10 +563,7 @@ class TestService : Service() {
                     var observed = 0
                     val observedProbes = mutableListOf<ResearchProbe>()
                     fun probeEvidence(): Pair<List<DiagnosticProbe>, Int> {
-                        val indexed = observedProbes.withIndex()
-                        val selected = if (observedProbes.size <= 24) indexed.toList()
-                            else indexed.sortedByDescending { !it.value.success }
-                                .take(24).sortedBy { it.index }
+                        val selected = selectResearchDiagnosticProbes(observedProbes)
                         return selected.map { (index, probe) ->
                             DiagnosticProbe("$attemptId-${probe.plannedOrdinal ?: index + 1}", probe.pathStage?.name,
                                 probe.socksReplyCode, probe.elapsedMs, probe.statusCode,
