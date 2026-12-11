@@ -109,6 +109,7 @@ class ResearchRunnerTest {
             val attempts = mutableMapOf<Pair<ResearchPhase, String>, Int>()
             var affectedCandidate: String? = null
             var recoveries = 0
+            val retryStarts = mutableListOf<Pair<ResearchPhase, String>>()
             val initial = report().copy(plan = plan.copy(maxProbes = 40,
                 resources = plan.resources + ResearchResource("https://other.invalid/", "web")))
             val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
@@ -121,12 +122,14 @@ class ResearchRunnerTest {
                 }
                 ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
                     resources.map { ResearchProbe(it.url, it.category, 3, true) }, "fixture", 321)
-            }, save = {}, runRouteControl = true, recoverTransport = { recoveries++ })
+            }, save = {}, runRouteControl = true, recoverTransport = { recoveries++ },
+                onRetryStarted = { candidate, phase, _ -> retryStarts.add(phase to candidate.args.original) })
             val result = runner.run(initial, screeningWorkers = workers)
             assertEquals(ResearchOutcome.TARGET, result.outcome)
             assertEquals(2, attempts.getValue(ResearchPhase.CONTROL to ""))
             assertEquals(2, attempts.getValue(ResearchPhase.SCREENING to checkNotNull(affectedCandidate)))
             assertEquals(2, recoveries)
+            assertEquals(listOf(ResearchPhase.CONTROL to "", ResearchPhase.SCREENING to checkNotNull(affectedCandidate)), retryStarts)
             assertTrue(result.measurements.none { it.phase == ResearchPhase.CONTROL || it.command == affectedCandidate })
             assertEquals(result.probesUsed + 8, result.reservedProbes)
             assertEquals("SOCKS_BATCH", result.lastTransportIssue?.reason)
@@ -571,6 +574,25 @@ class ResearchRunnerTest {
             assertEquals(3, result.reservedProbes)
             assertEquals(3, result.probesUsed)
         }
+    }
+
+    @Test fun retryEligibilityDoesNotMarkAnAttemptWhenTheRetryBudgetIsExhausted() = runBlocking {
+        var attempts = 0
+        var retryStarts = 0
+        var recoveries = 0
+        val initial = report().copy(controlMode = ResearchControlMode.ADAPTIVE,
+            plan = plan.copy(maxProbes = 1))
+        val runner = ResearchRunner({ 0L }, { _, _, _, _, _ ->
+            attempts++
+            throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.SOCKS_CONNECT,
+                "SOCKS_BATCH", 1, 1, 1, true, isolatedConnectTimeout = true))
+        }, save = {}, recoverTransport = { recoveries++ }, onRetryStarted = { _, _, _ -> retryStarts++ })
+        val result = runner.run(initial)
+        assertEquals(ResearchOutcome.BUDGET, result.outcome)
+        assertEquals(1, attempts)
+        assertEquals(1, recoveries)
+        assertEquals(0, retryStarts)
+        assertEquals(1, result.reservedProbes)
     }
 
     @Test fun failedWaveReservationNeverStartsAnyWorker() = runBlocking {

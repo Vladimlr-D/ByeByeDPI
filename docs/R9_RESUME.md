@@ -100,3 +100,6 @@ Durable-reset follow-up: inactive/restored requests now check the latest durable
 ### Huawei diagnostics #18 and diagnostic sampling checkpoint
 
 1849 field evidence analyzed and aggregate-only record saved in R9_PROGRESS. 8/8 local preflight 929 ms, all local controls 1944 ms; long run INFRASTRUCTURE after 6h48m, 32405 measured probes, final 4/145 SOCKS failures, 3315 retained-window omissions. Fix diagnostic sampling: preserve actual protocol failures within 24 detail rows and retain ordinal identity; new JVM tests. Prior lifecycle WIP 934880e passed Android Lab 48611816926. Verify latest CI, investigate retry admission/paired exclusion and validation cost with no Evidence Gate weakening, improve aggregate diagnostic retention and qualify resource contracts. No APK issued here. Physical full acceptance remains open.
+
+
+Retry attribution WIP on `netevolve/r10-1850-lifecycle-guard`: scheduler owns actual retry start, no stale pending marker from a paired/nonexecuted retry. Verify new CI, including serial/parallel retry and budget denial. Prior three lifecycle CIs successful; 3e936a8 no visible run at start. Continue cumulative diagnostic statistics and bounded search hot path; preserve paired evidence and hard stops. Last delivered 1849; no new APK yet.

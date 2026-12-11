@@ -21,6 +21,7 @@ internal class ResearchRunner(
     private val trialAdaptiveMutation: Boolean = false,
     private val recommendInShadow: (suspend (ResearchReport, ResearchMeasurement, ResearchProfile) -> MemoryShadow?)? = null,
     private val shadowContextCurrent: (ResearchReport) -> Boolean = { true },
+    private val onRetryStarted: (Candidate, ResearchPhase, Int) -> Unit = { _, _, _ -> },
     private val prepareCheckpoint: suspend (ResearchReport) -> ResearchReport = { it },
 ) {
     var current: ResearchReport? = null
@@ -152,6 +153,7 @@ internal class ResearchRunner(
                 recovery(fault.issue)
                 reserveBatch(profile, resources, phase)
                 try {
+                    onRetryStarted(candidate, phase, generation)
                     measure(candidate, profile, phase, generation, resources)
                 } catch (repeated: ResearchBatchFault) {
                     checkpointFault(repeated)
@@ -215,6 +217,7 @@ internal class ResearchRunner(
                                 val attempt = pending.removeFirst()
                                 running[attempt] = async {
                                     try {
+                                        if (attempt.isRetry) onRetryStarted(attempt.candidate, phase, generation)
                                         Result.success(measure(attempt.candidate, screen, phase, generation, resources))
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled

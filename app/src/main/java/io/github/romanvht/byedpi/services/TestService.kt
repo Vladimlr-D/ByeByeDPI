@@ -443,7 +443,10 @@ class TestService : Service() {
             var localControlAt: Long? = null
             lateinit var lease: NativeWorkerPool.Lease
             val activeWorkers = linkedMapOf<String, Int>()
-            val pendingRetries = mutableSetOf<String>()
+            // Only the scheduler can authorize an actual retry, after durable reservation.
+            val startingRetries = mutableSetOf<String>()
+            fun taskKey(candidate: Candidate, phase: ResearchPhase, generation: Int) =
+                "$generation:${phase.name}:${candidate.args.original}"
             fun requireWorkerResources() {
                 val resources = workerResources(this@TestService)
                 val needed = if (policy.fixed) policy.requested else 1
@@ -551,9 +554,12 @@ class TestService : Service() {
                     if (!destroyed) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
                         .notify(NOTIFICATION_ID, notification())
                 },
+                onRetryStarted = { candidate, phase, generation ->
+                    check(startingRetries.add(taskKey(candidate, phase, generation)))
+                },
                 measure = { candidate, profile, phase, generation, resources ->
-                    val task = "$generation:${phase.name}:${candidate.args.original}"
-                    val retry = pendingRetries.remove(task)
+                    val task = taskKey(candidate, phase, generation)
+                    val retry = startingRetries.remove(task)
                     val candidateId = UUID.nameUUIDFromBytes((diagnosticContext + task).toByteArray()).toString()
                     val attemptId = UUID.randomUUID().toString()
                     var workerId: String? = null
@@ -788,7 +794,6 @@ class TestService : Service() {
                                 isolatedStandardControl = false)
                             else -> fault.issue
                         }
-                        if (stats.retryable && !retry) pendingRetries.add(task)
                         latestIssue = stats
                         val (records, omitted) = probeEvidence()
                         recordDiagnostic(DiagnosticKind.TERMINAL, DiagnosticCategory.ENGINE, details.copy(pid = pid,
@@ -797,9 +802,9 @@ class TestService : Service() {
                             httpCodes = observedProbes.mapNotNull(ResearchProbe::statusCode).groupingBy { it }.eachCount(),
                             probes = records, omittedProbeRecords = omitted,
                             decision = when {
-                                stats.retryable && !retry -> "STOP_WORKER_BEFORE_RETRY"
-                                stats.localBatchFailure -> "BATCH_EXCLUDED_AFTER_RETRY"
-                                else -> "STOP_RESEARCH"
+                                stats.retryable && !retry -> "ATTEMPT_REJECTED_RETRY_ELIGIBLE"
+                                stats.localBatchFailure -> "LOCAL_ATTEMPT_REJECTED"
+                                else -> "ATTEMPT_REJECTED"
                             }))
                         if (cleanupFailed) throw ResearchBatchFault(stats).also { it.addSuppressed(fault) }
                         if (contextLost) throw NetworkChanged()
