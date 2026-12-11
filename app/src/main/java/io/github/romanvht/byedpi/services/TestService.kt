@@ -857,6 +857,7 @@ class TestService : Service() {
                         val reason = when (error) {
                             is NetworkChanged -> "NETWORK_CHANGED"
                             is CancellationException -> "CANCELLED"
+                            is NativeWorkerUnavailable -> error.code
                             else -> if (terminalStage == ResearchPathStage.WORKER_START) "WORKER_START_FAILED" else "WORKER_OR_PROBE_FAILED"
                         }
                         if (error !is CancellationException && error !is NetworkChanged) latestIssue =

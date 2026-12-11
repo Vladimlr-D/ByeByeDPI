@@ -74,13 +74,18 @@ internal fun ResearchMeasurement.batchTransportIssue(report: ResearchReport, res
     val knownAttempt = issue.retryable && profile.repeats > 0 && resources.toSet().size == resources.size &&
         repliesTimedOut && boundRouteReceipt(report)?.controlScope()?.let { it.mode != ResearchControlMode.ADAPTIVE } == true &&
         hasCompleteTrialIdentity(probes.groupBy { ResearchResource(it.url, it.category) }.values, resources)
-    // Adaptive full batches have independent direct/worker controls before and after.
-    // A mixed partial greeting/connect timeout is still invalid evidence, but can
-    // be isolated to this attempt if no protocol contradiction is present.
+    // A complete mixed timeout batch is never scoreable. For adaptive screening,
+    // a bound local preflight and unchanged network permit only a bounded fresh
+    // attempt, just as a full comparison uses its independent standard controls.
+    val adaptiveScope = boundRouteReceipt(report)?.controlScope()?.mode
+    val timeoutScope = when (phase) {
+        ResearchPhase.SCREENING -> adaptiveScope == ResearchControlMode.ADAPTIVE
+        ResearchPhase.COMPARISON, ResearchPhase.VALIDATION -> adaptiveScope == ResearchControlMode.STANDARD
+        else -> false
+    }
     val adaptiveTimeout = report.controlMode == ResearchControlMode.ADAPTIVE &&
-        !report.isManual && phase in setOf(ResearchPhase.COMPARISON, ResearchPhase.VALIDATION) &&
+        !report.isManual && timeoutScope &&
         issue.retryable && profile.repeats > 0 && resources.toSet().size == resources.size &&
-        boundRouteReceipt(report)?.controlScope()?.mode == ResearchControlMode.STANDARD &&
         probes.all { probe ->
             probe.elapsedMs >= 0 && probe.plannedOrdinal != null && when (probe.failure) {
                 ProbeFailure.SOCKS -> !probe.success && probe.socksReplyCode == null &&

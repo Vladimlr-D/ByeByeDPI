@@ -287,6 +287,22 @@ class ResearchSocksProbeTest {
             timeout.copy(url = working.url, plannedOrdinal = 2), success.copy(url = mixedTargets[2].url, plannedOrdinal = 3)))
         assertTrue(mixed.batchTransportIssue(mixedReport, mixedTargets)!!.isolatedAdaptiveSocksTimeout)
         assertTrue(mixed.evidenceOutcomes(mixedReport).all { it == EvidenceOutcome.INVALID })
+        // Reproduces diagnostic #20: a complete preliminary batch with one
+        // unanswered SOCKS CONNECT is retryable, but not scored or learned.
+        val screening = bound.copy(phase = ResearchPhase.SCREENING,
+            routeReceipt = ResearchRouteReceipt(task, origin, 22L, id(), raw.appliedStrategyHash(),
+                screening = ResearchScreeningControlTrail(id(), task.workerInstanceId, 321, 10, 12, 14,
+                    22L, true, 200, 0, "CONTROL_BODY_VERIFIED")))
+        assertTrue(screening.batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        assertTrue(screening.evidenceOutcomes(adaptive).all { it == EvidenceOutcome.INVALID })
+        assertNull(adaptive.assessment(screening).networkRating)
+        assertFalse(screening.copy(routeReceipt = null).batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        assertFalse(screening.copy(probes = listOf(timeout.copy(transportDetail = "INVALID_GREETING"), success))
+            .batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        assertFalse(screening.copy(probes = listOf(timeout, timeout.copy(url = working.url, plannedOrdinal = 2)))
+            .batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        assertFalse(screening.copy(probes = listOf(timeout, success.copy(plannedOrdinal = 1)))
+            .batchTransportIssue(adaptive, targets)!!.localBatchFailure)
     }
 
     private suspend fun exchange(kind: String, response: String, expected: ResearchControlResponse? = null): ResearchProbe {

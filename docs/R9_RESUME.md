@@ -178,3 +178,5 @@ Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run 
 1853 WIP: #20 port reuse root defect corrected in pool reservation; bounded allocation retry before process start, tests pending CI. Next mandatory one-repeat screening for all profiles with algorithm versioning; preserve strict confirmation. Then live dashboard and stage/progress fixes. Branch netevolve/r10-1850-lifecycle-guard, PR #2. No APK yet; physical acceptance unchanged.
 
 1853 WIP: algorithm 10 progressive depth and version reservation saved; port retry earlier. Next localized screening transport handling, live progress and dashboard inline Top10. CI on exact latest source required before signing. Old checkpoints retain original algorithm; start new research to exercise 10.
+
+1853 WIP: adaptive screening mixed SOCKS timeouts now use existing bounded local retry/exclusion path without accepting invalid evidence. All-invalid safeguards retained; persistent resource 29 requires physical evidence. Next live per-attempt progress and inline dashboard. No APK yet.
