@@ -153,3 +153,5 @@ Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run 
 1852 WIP analytical table and unified form complete first implementation pass. Exact-source Android CI required; inspect host test evidence, fix failures before signing. Reference styling adapted to existing theme and scrollable compact layout. Filters/sort and additional expert controls not yet implemented. No APK yet.
 
 1852 WIP first UI iteration: filters, compact table, tablet two-column expert layout, single-repeat stability disclosure. Exact current HEAD CI in progress; inspect regression and screenshots before issuing APK. No APK issued. Remaining visual refinement and additional real goal/budget/compare actions after CI/owner testing.
+
+1852 exact candidate adds comparison-scope safeguard for full-catalog adaptive screening. Push CI for earlier UI checkpoints was observed running; require latest exact-source push CI and signed APK verification. MASTER_01 remains 24 PARTIAL / 0 COMPLETE/PASS (19 NOT_RUN, 3 FAIL, 2 BLOCKED).

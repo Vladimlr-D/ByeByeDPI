@@ -411,7 +411,10 @@ internal class ResearchRunner(
                     val (candidate, measured) = entry
                     if (report.assessment(measured).successfulTrialRate?.let { it > 0 } != true) continue
                     val selection = plan.profile ?: ResearchProfile.balanced
-                    val precheck = if (selection == screen && screenResources == plan.resources) measured
+                    // Full-catalog screening is still a preliminary control scope.
+                    // Identical profile and catalog do not make it a STANDARD comparison.
+                    val precheck = if (selection == screen && screenResources == plan.resources &&
+                        !(fullCoverage && adaptive)) measured
                         else withoutRejectedLocalBatch { cached(candidate, selection, ResearchPhase.COMPARISON, generation) } ?: continue
                     if (report.assessment(precheck).successfulTrialRate?.let { it > 0 } != true ||
                         target != null && !precheck.meetsTarget(plan) && (rank != 0 || report.confirmed.isNotEmpty())

@@ -483,6 +483,28 @@ class ResearchRunnerTest {
         }
     }
 
+    @Test fun fullCoverageAdaptiveScreenDoesNotReplaceControlComparison() = runBlocking {
+        for (improve in listOf(false, true)) {
+            val phases = mutableListOf<ResearchPhase>()
+            val testPlan = plan.copy(improve = improve, baseline = if (improve) "-s2" else "",
+                stopRules = ResearchStopRules(null, null))
+            val runner = ResearchRunner({ 0L }, { candidate, actual, phase, generation, selected ->
+                phases.add(phase)
+                if (phase == ResearchPhase.COMPARISON) throw CancellationException("control comparison reached")
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, actual,
+                    selected.flatMap { resource -> List(actual.repeats) { ResearchProbe(resource.url, resource.category, 9L, true) } },
+                    "fixture", 100)
+            }, {})
+            val failure = runCatching { runner.run(report().copy(plan = testPlan,
+                algorithmVersion = ResearchReport.FULL_COVERAGE_ALGORITHM,
+                controlMode = ResearchControlMode.ADAPTIVE)) }.exceptionOrNull()
+            assertTrue(failure is CancellationException)
+            assertTrue(phases.contains(ResearchPhase.SCREENING))
+            assertEquals(ResearchPhase.COMPARISON, phases.last())
+            assertFalse(ResearchPhase.VALIDATION in phases)
+        }
+    }
+
     @Test fun pauseSavesCompletedBatchAndResumeDoesNotRepeatIt() = runBlocking {
         var requested = false
         var controlCalls = 0
