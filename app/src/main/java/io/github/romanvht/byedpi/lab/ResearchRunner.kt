@@ -41,7 +41,8 @@ internal class ResearchRunner(
         val initialElapsed = checkpoint.elapsedMs
         val deadline = plan.timeLimitSeconds?.times(1000L)
         val started = now()
-        var report = checkpoint.copy(outcome = null, issue = null, memoryShadow = null, informationGainShadow = null)
+        var report = checkpoint.copy(outcome = null, issue = null, memoryShadow = null, informationGainShadow = null,
+            pairedFutilityShadow = null)
         current = report
         val shadow = ResearchShadowRead<MemoryShadow>(this)
         val adaptive = checkpoint.controlMode == ResearchControlMode.ADAPTIVE && !checkpoint.isManual
@@ -299,7 +300,20 @@ internal class ResearchRunner(
                     rows += record(if (original) baseline else candidate, profile, ResearchPhase.VALIDATION,
                         generation, plan.resources, allowRetry = false, pair = ResearchPairMember(design, block, original))
                 }
-                if (block == design.rejectionLook && report.evaluatePairs(design, rows).earlyRejection) return null
+                if (block == design.rejectionLook) {
+                    val interim = report.evaluatePairs(design, rows)
+                    if (interim.earlyRejection) return null
+                    if (adaptive) {
+                        val advice = pairedFutilityAdvice(design, interim,
+                            plan.resources.count { !it.category.isOptionalResearchCategory() })
+                        if (advice != null) {
+                            report = report.copy(pairedFutilityShadow = advice)
+                            // The next durable reservation (or final save) carries the advice.
+                            // No extra write, no new look, no early stop.
+                            current = report
+                        }
+                    }
+                }
             }
             if (report.evaluatePairs(design, rows).verdict != PairedVerdict.IMPROVED) return null
             return rows.filter { it.pair?.baseline == false }

@@ -115,3 +115,6 @@ Draft PR #2 https://github.com/Vladimlr-D/ByeByeDPI/pull/2 tracks `netevolve/r10
 
 
 Adaptive finalist fault isolation WIP: only complete partial batches with explicitly timed-out SOCKS greeting/connect and valid STANDARD boundaries can be local failures in ADAPTIVE comparison/validation. No score/Memory eligibility or paired retry relaxation. Verify mixed/negative regression and exact source CI, Huawei short test before long load. #18 exact timeout reasons not established. Continue resource diagnostics and paired cost analysis.
+
+
+Paired futility shadow WIP: deterministic optimistic final lower-bound ceiling at the existing registered interim look, reports when IMPROVED is impossible and remaining batch count, no scheduler behavior change. Verify randomized bound, valid/invalid look and existing paired tests, then assess real field shadow evidence. Do not equate impossibility of IMPROVED with proof of DEGRADED; no early stop/learning change without approval of validated policy. Current branch PR #2; new CI not visible. Resource qualification remains open.
