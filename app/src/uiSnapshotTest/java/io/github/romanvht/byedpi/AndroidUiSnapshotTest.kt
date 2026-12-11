@@ -252,6 +252,8 @@ class AndroidUiSnapshotTest {
                     assertTrue("Full landscape table fits the medium tablet viewport",
                         header.width <= viewport.width)
                     assertTrue(!viewport.canScrollHorizontally(1))
+                    assertTrue("At least the first ranked row is visible without vertical scrolling",
+                        absoluteBottom(rows.first()) <= height)
                 }
                 assertTrue(view("lab-sort-P50").performClick())
                 assertTrue(view("lab-select-1").performClick())

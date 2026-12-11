@@ -251,8 +251,8 @@ class LabResearchActivity : BaseActivity() {
             ui.equal(this, workspaceResearch)
             ui.equal(this, workspaceLeaders, 6)
         }.also { ui.add(panel, it, 4) }
-        modePanel = ui.panel(padding = 8).apply {
-            ui.add(this, ui.label(getText(R.string.r10_unified_mode), 14, bold = true))
+        modePanel = ui.panel(padding = 4).apply {
+            contentDescription = getString(R.string.r10_unified_mode)
             pair { left, right ->
                 createMode = left.button(R.string.ne_create) { switchLaboratory(false) }
                 improveMode = right.button(R.string.ne_improve) { switchLaboratory(true) }
@@ -262,6 +262,15 @@ class LabResearchActivity : BaseActivity() {
                 improveMode.isSelected = improve
             }
         }.also { ui.add(panel, it, 4) }
+        if (windowLayout.contentDp >= 816 && !compactControls && windowLayout.railDp == 0) {
+            // At medium tablet widths both selectors fit on a single row.
+            panel.removeView(workspaceTabs)
+            panel.removeView(modePanel)
+            ui.add(panel, ui.row().apply {
+                ui.equal(this, workspaceTabs)
+                ui.equal(this, modePanel, 6)
+            }, 4)
+        }
         dependencyPanel = column().also(panel::addView)
         operationProgress = LinearProgressIndicator(this).apply {
             isVisible = false
@@ -269,7 +278,7 @@ class LabResearchActivity : BaseActivity() {
         }.also { ui.add(panel, it, 4) }
         status = column().also(panel::addView)
         rankingSection = ui.column().also { ui.add(panel, it, 8) }.apply { tag = "lab-ranking-section" }
-        ui.add(rankingSection, ui.label(getText(R.string.r10_table_title), 22, bold = true))
+        if (windowLayout.railDp > 0) ui.add(rankingSection, ui.label(getText(R.string.r10_table_title), 20, bold = true))
         rankingMeta = ui.column().also { ui.add(rankingSection, it, 6) }
         rankingEmpty = ui.label(getText(R.string.r10_table_no_results), 14, R.color.lab_muted)
             .also { ui.add(rankingSection, it, 8) }
@@ -330,7 +339,7 @@ class LabResearchActivity : BaseActivity() {
                     ui.equal(this, rankingUpdate, 6)
                 }
             }, 4)
-        }.also { ui.add(rankingSection, it, 4) }
+        }
         rankingPanel = column().apply {
             isVisible = false
             tag = "lab-analytical-table"
@@ -352,6 +361,9 @@ class LabResearchActivity : BaseActivity() {
                 right.button(R.string.r2_history) { showHistory() }
             }
         }.also { ui.add(rankingSection, it, 8) }
+        // Search and live-update controls remain functional, but no longer
+        // push every strategy below the initial viewport.
+        ui.add(rankingSection, rankingTools, 4)
         form = column().also(panel::addView).apply { tag = "lab-research-form" }
         val prefs = getPreferences()
         chosenProfile = formState?.getString("profile")
@@ -587,6 +599,17 @@ class LabResearchActivity : BaseActivity() {
     private fun updateWorkspaceVisibility(running: Boolean) {
         form.isVisible = !workspaceTop && !running
         rankingSection.isVisible = workspaceTop
+        // When configuring a new run, put the previous checkpoint below
+        // the settings rather than occupying the first screen.
+        val before = panel.indexOfChild(status)
+        val after = panel.indexOfChild(form)
+        if (!workspaceTop && !running && before < after ||
+            (workspaceTop || running) && before > panel.indexOfChild(rankingSection)) {
+            val params = status.layoutParams
+            panel.removeView(status)
+            val index = if (!workspaceTop && !running) panel.childCount else panel.indexOfChild(rankingSection)
+            panel.addView(status, index, params)
+        }
         if (workspaceResearch.isSelected != !workspaceTop || workspaceLeaders.isSelected != workspaceTop) {
             styleResearchSelection(workspaceResearch, !workspaceTop)
             ui.styleR3Button(workspaceLeaders, primary = workspaceTop)
@@ -1066,17 +1089,18 @@ class LabResearchActivity : BaseActivity() {
             value.running -> R.string.r2_running
             else -> outcomeString(report.outcome)
         }
-        val header = ui.panel(padding = 10, emphasized = true)
+        val header = ui.panel(padding = if (workspaceTop) 6 else 10, emphasized = true)
+        val context = listOfNotNull(mode, report.plan.networkLabel, report.plan.context?.networkProfileName,
+            report.plan.context?.targetPackage?.let(::appName)).joinToString(" · ")
         ui.add(header, ui.row().apply {
             addView(ui.icon(R.drawable.ne_flask), LinearLayout.LayoutParams(dp(26), dp(26)))
-            addView(ui.label(getText(R.string.r2_research_title), 17, bold = true),
+            addView(ui.label(if (workspaceTop) context else getText(R.string.r2_research_title),
+                if (workspaceTop) 12 else 17, bold = true),
                 LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
             addView(ui.label(getText(state), 12, R.color.lab_accent, bold = true))
         })
-        val context = listOfNotNull(mode, report.plan.networkLabel, report.plan.context?.networkProfileName,
-            report.plan.context?.targetPackage?.let(::appName)).joinToString(" · ")
-        ui.add(header, ui.label(context, 12, R.color.lab_muted), 6)
-        if (report.plan.listNames.isNotEmpty()) {
+        if (!workspaceTop) ui.add(header, ui.label(context, 12, R.color.lab_muted), 6)
+        if (!workspaceTop && report.plan.listNames.isNotEmpty()) {
             ui.add(header, ui.label(report.plan.listNames.joinToString(" · "), 12, R.color.lab_muted), 3)
         }
         if (!workspaceTop) ui.add(header, ui.row().apply {
@@ -1098,7 +1122,7 @@ class LabResearchActivity : BaseActivity() {
         if (workspaceTop) ui.add(header, ui.label(
             getString(R.string.r2_elapsed_budget, time,
                 limit?.let { android.text.format.DateUtils.formatElapsedTime(it.toLong()) } ?: "∞") +
-                (phase?.let { " · $it" } ?: ""), 12, R.color.lab_muted), 4)
+                (phase?.let { " · $it" } ?: ""), 12, R.color.lab_muted), 2)
         if (limit != null) ui.add(header, LinearProgressIndicator(this).apply {
             max = limit
             progress = (report.elapsedMs / 1000L).toInt().coerceIn(0, max)
@@ -1151,20 +1175,29 @@ class LabResearchActivity : BaseActivity() {
                     LinearLayout.LayoutParams(-1, dp(85)))
             }, 6)
         }
+        // A stopped checkpoint still exposes Resume and Reset; on a wide
+        // leaderboard the controls sit beside the compact status header.
+        val controls = if (workspaceTop && windowLayout.contentDp >= 816) ui.column().also { actions ->
+            status.removeView(header)
+            ui.add(status, ui.row().apply {
+                ui.equal(this, header)
+                ui.equal(this, actions, 6)
+            }, 4)
+        } else status
         if (value.running) {
-            status.pair { left, right ->
+            controls.pair { left, right ->
                 left.button(R.string.test_stop) { TestService.stop() }.isEnabled = !value.stopping && !value.resetting
                 right.button(R.string.r5_research_reset) { confirmReset(report) }
                     .isEnabled = !value.stopping && !value.resetting && TestService.research.value.report?.id == report.id
             }
         } else {
             if (value.canResumeLaboratory(improve)) {
-                status.pair { left, right ->
+                controls.pair { left, right ->
                     left.button(R.string.r2_resume) { resumeResearch(report) }.isEnabled = !preparing
                     right.button(R.string.r5_research_reset) { confirmReset(report) }.isEnabled = !preparing
                 }
             } else {
-                status.button(R.string.r5_research_reset) { confirmReset(report) }.isEnabled = !value.resetting
+                controls.button(R.string.r5_research_reset) { confirmReset(report) }.isEnabled = !value.resetting
             }
             val fault = report.lastTransportIssue?.takeIf { report.outcome == ResearchOutcome.INFRASTRUCTURE }
             if (fault != null) {
