@@ -30,7 +30,8 @@ internal data class DiagnosticSnapshot(val network: String, val mode: String?, v
 internal data class DiagnosticProbe(val probeId: String, val stage: String?, val socksCode: Int?,
     val elapsedMs: Long?, val responseCode: Int?, val outcome: String, val resourceId: String? = null,
     val plannedOrdinal: Int? = null, val completionOrdinal: Int? = null, val repeatOrdinal: Int? = null,
-    val deadlineMs: Int? = null, val transportDetail: String? = null)
+    val deadlineMs: Int? = null, val transportDetail: String? = null,
+    val resourceOrdinal: Int? = null)
 
 @Keep
 internal data class DiagnosticFrame(val symbol: String, val line: Int?)
@@ -59,6 +60,8 @@ internal data class DiagnosticDetails(
     val exceptionType: String? = null, val exceptionData: String? = null,
     val probes: List<DiagnosticProbe>? = null, val omittedProbeRecords: Int? = null,
     val causes: List<DiagnosticCause>? = null,
+    // Input to cumulative research totals, not stored in every timeline event.
+    val resourceCounts: List<DiagnosticResourceCounts>? = null,
 )
 
 @Keep
@@ -220,7 +223,8 @@ internal class DiagnosticSessions(
                 val probeId = safe(probe.probeId) ?: return@mapNotNull null
                 probe.copy(probeId = probeId, stage = safe(probe.stage),
                     outcome = safe(probe.outcome) ?: "UNKNOWN", resourceId = safe(probe.resourceId),
-                    transportDetail = safe(probe.transportDetail))
+                    transportDetail = safe(probe.transportDetail),
+                    resourceOrdinal = probe.resourceOrdinal?.takeIf { it in 1..DIAGNOSTIC_RESOURCE_LIMIT })
             },
         )
         save(session.add(category, kind, sanitized))
@@ -364,7 +368,7 @@ internal class DiagnosticSessions(
             events.lastOrNull()?.elapsedMs ?: 0L
         val next = DiagnosticEvent("$sessionId-$nextSeq", nextSeq, benchmarkUtc(wall()), elapsed, category, kind, details,
             build = this@DiagnosticSessions.build, segmentId = owner)
-        val updated = copy(events = events + next, nextSeq = nextSeq + 1,
+        val updated = copy(events = events + next.copy(details = details.copy(resourceCounts = null)), nextSeq = nextSeq + 1,
             researchTotals = researchTotals?.record(next))
         val overflow = updated.events.size - EVENT_LIMIT
         return if (overflow > 0) updated.withoutEvents(updated.evictionOrder().take(overflow).toSet()) else updated

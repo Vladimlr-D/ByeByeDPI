@@ -118,3 +118,6 @@ Adaptive finalist fault isolation WIP: only complete partial batches with explic
 
 
 Paired futility shadow WIP: deterministic optimistic final lower-bound ceiling at the existing registered interim look, reports when IMPROVED is impossible and remaining batch count, no scheduler behavior change. Verify randomized bound, valid/invalid look and existing paired tests, then assess real field shadow evidence. Do not equate impossibility of IMPROVED with proof of DEGRADED; no early stop/learning change without approval of validated policy. Current branch PR #2; new CI not visible. Resource qualification remains open.
+
+
+Resource attribution WIP: full-control BATCH resource aggregate for first 128 frozen targets, exact public factory asset ordinal when available, custom targets anonymous. No raw target export or HTTP success rule change. Verify aggregate, privacy and Android compilation; actual endpoint qualification requires new field evidence. PR #2. Keep version 1850 WIP, no APK.

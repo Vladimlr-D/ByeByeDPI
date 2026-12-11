@@ -12,6 +12,9 @@ import io.github.romanvht.byedpi.lab.ResearchPhase
 @Keep
 internal data class DiagnosticResearchTotals(
     val byPhase: Map<String, DiagnosticPhaseTotals> = emptyMap(),
+    // Full control BATCH events only; never combined with terminal/rejected attempts.
+    val fullBatchResources: Map<Int, DiagnosticResourceCounts>? = null,
+    val fullBatchUntrackedProbes: Long = 0,
 ) {
     fun record(event: DiagnosticEvent): DiagnosticResearchTotals {
         val d = event.details
@@ -35,7 +38,23 @@ internal data class DiagnosticResearchTotals(
             )
             else -> return this
         }
-        return copy(byPhase = byPhase + (phase to after))
+        val full = event.kind == DiagnosticKind.BATCH && phase in setOf("COMPARISON", "VALIDATION", "MANUAL", "CONTROL") &&
+            d.decision in setOf("STANDARD_BATCH_ACCEPTED", "BATCH_ACCEPTED")
+        if (!full) return copy(byPhase = byPhase + (phase to after))
+        val resources = fullBatchResources.orEmpty().toMutableMap()
+        val accepted = d.resourceCounts.orEmpty().take(DIAGNOSTIC_RESOURCE_LIMIT).mapNotNull { it.sanitized() }
+            .distinctBy { it.identity.ordinal }
+        val completed = d.completed.nonnegative()
+        val tracked = accepted.sumOf { it.observed }
+        if (tracked <= completed) {
+            for (row in accepted) {
+                val ordinal = row.identity.ordinal
+                resources[ordinal] = resources[ordinal]?.plus(row) ?: row
+            }
+        }
+        return copy(byPhase = byPhase + (phase to after),
+            fullBatchResources = resources,
+            fullBatchUntrackedProbes = fullBatchUntrackedProbes + if (tracked <= completed) completed - tracked else completed)
     }
 }
 

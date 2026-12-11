@@ -466,7 +466,27 @@ class TestService : Service() {
             var externalControl: Result<ResearchExternalControl?> = Result.success(null)
             var configured = initial
             var standardEndpoint: ResearchControlEndpoint? = null
-            val resourceIds = initial.plan.resources.associate { it.url to UUID.randomUUID().toString() }
+            val resourceIds = initial.plan.resources.associateWith { UUID.randomUUID().toString() }
+            var resourceIdentities = diagnosticResourceIdentities(initial.plan.resources, emptyMap())
+            // Read only exact shipped public catalog entries, off the worker startup path.
+            val publicCatalog = async(Dispatchers.IO) {
+                buildMap<ResearchResource, String> {
+                    for (id in DomainListUtils.factoryNames.keys.filter { it in initial.plan.context?.selectedListIds.orEmpty() }) {
+                        val entries = runCatching {
+                            assets.open("proxytest_$id.sites").bufferedReader().useLines { lines ->
+                                lines.map(String::trim).filter(String::isNotEmpty).distinct().toList()
+                            }
+                        }.getOrNull() ?: continue
+                        val list = io.github.romanvht.byedpi.data.DomainList(id, id, entries, isBuiltIn = true)
+                        // Ordinal in the raw factory list, not in the filtered selected run.
+                        entries.forEachIndexed { index, entry ->
+                            list.copy(domains = listOf(entry)).researchResources().forEach { resource ->
+                                putIfAbsent(resource, "$id-${index + 1}")
+                            }
+                        }
+                    }
+                }
+            }
             suspend fun recordDiagnostic(kind: DiagnosticKind, category: DiagnosticCategory, details: DiagnosticDetails) {
                 val id = diagnosticId ?: return
                 withContext(Dispatchers.IO + NonCancellable) {
@@ -574,9 +594,10 @@ class TestService : Service() {
                             DiagnosticProbe("$attemptId-${probe.plannedOrdinal ?: index + 1}", probe.pathStage?.name,
                                 probe.socksReplyCode, probe.elapsedMs, probe.statusCode,
                                 probe.failure?.name ?: if (probe.success) "SUCCESS" else "UNKNOWN",
-                                resourceId = resourceIds[probe.url], plannedOrdinal = probe.plannedOrdinal,
+                                resourceId = resourceIds[ResearchResource(probe.url, probe.category)], plannedOrdinal = probe.plannedOrdinal,
                                 completionOrdinal = index + 1, repeatOrdinal = probe.repeatOrdinal,
-                                deadlineMs = probe.deadlineMs, transportDetail = probe.transportDetail)
+                                deadlineMs = probe.deadlineMs, transportDetail = probe.transportDetail,
+                                resourceOrdinal = resourceIdentities[ResearchResource(probe.url, probe.category)]?.ordinal)
                         } to (observedProbes.size - selected.size)
                     }
                     var terminalStage = ResearchPathStage.WORKER_START
@@ -766,6 +787,10 @@ class TestService : Service() {
                                     stageCounts = probes.groupingBy { it.pathStage?.name ?: "UNKNOWN" }.eachCount(),
                                     replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount()))
                             }
+                            // A completed optional catalog lookup never delays a batch or worker.
+                            if (publicCatalog.isCompleted && !publicCatalog.isCancelled) {
+                                resourceIdentities = diagnosticResourceIdentities(initial.plan.resources, publicCatalog.await())
+                            }
                             val (records, omitted) = probeEvidence()
                             recordDiagnostic(DiagnosticKind.BATCH, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                                 completed = probes.size, successful = probes.count(ResearchProbe::success),
@@ -778,7 +803,8 @@ class TestService : Service() {
                                 stageCounts = probes.groupingBy { it.pathStage?.name ?: "UNKNOWN" }.eachCount(),
                                 replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount(),
                                 httpCodes = probes.mapNotNull(ResearchProbe::statusCode).groupingBy { it }.eachCount(),
-                                probes = records, omittedProbeRecords = omitted))
+                                probes = records, omittedProbeRecords = omitted,
+                                resourceCounts = if (lightweight) null else diagnosticResourceCounts(probes, resourceIdentities)))
                             measurement
                         }
                     } catch (fault: ResearchBatchFault) {
@@ -984,6 +1010,7 @@ class TestService : Service() {
                     withTimeoutOrNull(500L) { localMemoryWriter?.join() }
                     localMemoryWriter?.cancel()
                     pendingMemoryEpoch?.cancel()
+                    publicCatalog.cancel()
                     recordDiagnostic(DiagnosticKind.CHECKPOINT, DiagnosticCategory.ENGINE,
                         DiagnosticDetails(decision = outcome.name, checkpointSaved = persisted, workerStopped = stoppedCleanly,
                             completed = report.probesUsed))

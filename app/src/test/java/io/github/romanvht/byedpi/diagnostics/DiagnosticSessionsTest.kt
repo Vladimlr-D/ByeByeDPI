@@ -82,6 +82,26 @@ class DiagnosticSessionsTest {
         assertEquals(1260L, exported.getAsJsonObject("VALIDATION").get("batchReportedProbes").asLong)
     }
 
+    @Test fun fullBatchResourceTotalsAreCumulativeButNeverIncludePreliminaryOrRejectedRows() {
+        val journal = store()
+        val id = journal.begin(DiagnosticOrigin.RESEARCH).sessionId
+        val attempt = UUID.randomUUID().toString()
+        val counts = DiagnosticResourceCounts(DiagnosticResourceIdentity(1, "youtube_universal-4"),
+            observed = 12, successful = 2, http400 = 3, http404 = 6, otherHttp = 2, withoutHttpStatus = 1)
+        val details = DiagnosticDetails(phase = "VALIDATION", attemptId = attempt, completed = 15,
+            successful = 2, decision = "STANDARD_BATCH_ACCEPTED", resourceCounts = listOf(counts))
+        repeat(2) { assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH, details)) }
+        assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH,
+            details.copy(phase = "SCREENING", decision = "SCREENING_PRELIMINARY_ACCEPTED")))
+        assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.TERMINAL, details))
+        val saved = checkNotNull(journal.close(id))
+        val totals = checkNotNull(saved.researchTotals)
+        assertEquals(24L, totals.fullBatchResources?.get(1)?.observed)
+        assertEquals(12L, totals.fullBatchResources?.get(1)?.http404)
+        assertEquals(6L, totals.fullBatchUntrackedProbes)
+        assertTrue(saved.events.all { it.details.resourceCounts == null })
+    }
+
     @Test fun oldResearchJournalDoesNotPretendToHaveCompleteTotals() {
         val journal = store()
         val session = journal.begin(DiagnosticOrigin.RESEARCH)
