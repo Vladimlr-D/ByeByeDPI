@@ -94,6 +94,30 @@ class AndroidAuditFlowsTest {
         }
     }
 
+    @Test fun unifiedLaboratorySwitchKeepsModeAndUnsubmittedDraft() {
+        val app = RuntimeEnvironment.getApplication()
+        val entry = Intent(app, LabResearchActivity::class.java).putExtra("improve", true).putExtra("command", "-s2")
+        Robolectric.buildActivity(LabResearchActivity::class.java, entry).setup().use { first ->
+            val activity = first.get()
+            fun label(id: Int) = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                .first { it.text.toString() == activity.getString(id) && it.isClickable }
+            assertTrue(label(R.string.ne_create).performClick())
+            val next = shadowOf(activity).nextStartedActivity
+            assertFalse(next.getBooleanExtra("improve", true))
+            assertEquals("-s2", next.getBundleExtra("laboratory_draft_true")?.getString("command"))
+            Robolectric.buildActivity(LabResearchActivity::class.java, next).setup().use { second ->
+                val create = second.get()
+                val improve = descendants(create.window.decorView).filterIsInstance<TextView>()
+                    .first { it.text.toString() == create.getString(R.string.ne_improve) && it.isClickable }
+                assertTrue(improve.performClick())
+                val back = shadowOf(create).nextStartedActivity
+                assertTrue(back.getBooleanExtra("improve", false))
+                assertEquals("-s2", back.getBundleExtra("laboratory_draft_true")?.getString("command"))
+                assertFalse(TestService.isRunning)
+            }
+        }
+    }
+
     @Test fun safeStartupKeepsAutomaticPreferenceAndDiagnosticsWithoutStartingConnection() {
         val context = RuntimeEnvironment.getApplication()
         val prefs = context.getPreferences()
@@ -347,7 +371,7 @@ class AndroidAuditFlowsTest {
         Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { dashboard ->
             val activity = dashboard.get()
             activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_tools
-            for (resource in listOf(R.string.ne_create, R.string.r2_research_details)) {
+            for (resource in listOf(R.string.r10_unified_research, R.string.r2_research_details)) {
                 fun label() = descendants(activity.window.decorView).filterIsInstance<TextView>()
                     .firstOrNull { it.text.toString() == activity.getString(resource) }
                 awaitUi { label() != null }
@@ -502,7 +526,7 @@ class AndroidAuditFlowsTest {
             val activity = dashboard.get()
             activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_tools
             val tileLabel = descendants(activity.window.decorView).filterIsInstance<TextView>()
-                .first { it.text.toString() == activity.getString(R.string.ne_create) }
+                .first { it.text.toString() == activity.getString(R.string.r10_unified_research) }
             assertTrue(generateSequence<View>(tileLabel) { it.parent as? View }.first { it.isClickable }.performClick())
             val intent = shadowOf(activity).nextStartedActivity
             assertEquals(LabResearchActivity::class.java.name, intent.component?.className)

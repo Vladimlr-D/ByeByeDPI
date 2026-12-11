@@ -147,3 +147,5 @@ Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run 
 
 
 1852 WIP: full-coverage algorithm 9 and owner-approved redesign contract saved. Previous 1851 delivered; do not reinterpret historical algorithm 8 screening. Next unified laboratory mode selector and settings layout, analytical Top10, tests, exact-source CI and signing. No APK yet.
+
+1852 WIP unified laboratory entry and Simple/Expert form saved. Verify both mode navigation, draft restoration and existing lifecycle host regressions. Table redesign next. No APK yet.

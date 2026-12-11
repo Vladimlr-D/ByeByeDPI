@@ -1,0 +1,7 @@
+<resources>
+    <string name="r10_unified_research">Исследование стратегии</string>
+    <string name="r10_unified_mode">Режим исследования</string>
+    <string name="r10_unified_simple">Просто</string>
+    <string name="r10_unified_resources">Ресурсы и профиль проверки</string>
+    <string name="r10_unified_full_coverage">Новые исследования: полный список ресурсов. Автоматический профиль увеличивает глубину проверки от скрининга к подтверждению.</string>
+</resources>

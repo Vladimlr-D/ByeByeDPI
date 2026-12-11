@@ -69,6 +69,30 @@ class LabResearchActivity : BaseActivity() {
     }
     private var boundFirstReport = false
     private val improve by lazy { intent.getBooleanExtra("improve", false) }
+    private lateinit var createMode: MaterialButton
+    private lateinit var improveMode: MaterialButton
+    private lateinit var simpleMode: MaterialButton
+    private lateinit var expertMode: MaterialButton
+    private fun draftKey(mode: Boolean) = "laboratory_draft_$mode"
+
+    private fun switchLaboratory(mode: Boolean) {
+        if (mode == improve || preparing || TestService.isRunning) return
+        val draft = Bundle().also(::saveFormState)
+        val next = Intent(this, LabResearchActivity::class.java)
+            .putExtra("improve", mode)
+            .putExtra(draftKey(improve), draft)
+        intent.getBundleExtra(draftKey(mode))?.let { next.putExtra(draftKey(mode), it) }
+        startActivity(next)
+        finish()
+    }
+
+    private fun setExpertMode(enabled: Boolean) {
+        advanced.isVisible = enabled
+        ui.styleR3Button(simpleMode, primary = !enabled)
+        ui.styleR3Button(expertMode, primary = enabled)
+        simpleMode.isSelected = !enabled
+        expertMode.isSelected = enabled
+    }
     private val ui by lazy { R2Ui(this) }
     private lateinit var advanced: LinearLayout
     private lateinit var summaryGoal: TextView
@@ -137,12 +161,24 @@ class LabResearchActivity : BaseActivity() {
         setContentView(R.layout.activity_lab)
         findViewById<View>(R.id.lab_navigation).isVisible = false
         findViewById<MaterialToolbar>(R.id.toolbar).apply {
-            setTitle(if (improve) R.string.ne_improve else R.string.ne_create)
+            setTitle(R.string.r10_unified_research)
             setNavigationIcon(R.drawable.ic_close)
             setNavigationContentDescription(android.R.string.cancel)
             setNavigationOnClickListener { finish() }
         }
         panel = findViewById(R.id.lab_content)
+        val formState = savedInstanceState ?: intent.getBundleExtra(draftKey(improve))
+        ui.add(panel, ui.panel(padding = 8).apply {
+            ui.add(this, ui.label(getText(R.string.r10_unified_mode), 14, bold = true))
+            pair { left, right ->
+                createMode = left.button(R.string.ne_create) { switchLaboratory(false) }
+                improveMode = right.button(R.string.ne_improve) { switchLaboratory(true) }
+                ui.styleR3Button(createMode, primary = !improve)
+                ui.styleR3Button(improveMode, primary = improve)
+                createMode.isSelected = !improve
+                improveMode.isSelected = improve
+            }
+        }, 4)
         dependencyPanel = column().also(panel::addView)
         operationProgress = LinearProgressIndicator(this).apply {
             isVisible = false
@@ -155,24 +191,44 @@ class LabResearchActivity : BaseActivity() {
         }
         form = column().also(panel::addView)
         val prefs = getPreferences()
-        chosenProfile = savedInstanceState?.getString("profile")
+        chosenProfile = formState?.getString("profile")
             ?.let { runCatching { gson.fromJson(it, ResearchProfile::class.java) }.getOrNull() }
-        testProfileOverride = savedInstanceState?.getBoolean("test_profile_override") ?: false
-        targetPackage = savedInstanceState?.getString("target_package") ?: prefs.getString("r3_last_target_$improve", null)
-        operatorProfileId = savedInstanceState?.getString("operator_profile") ?: prefs.getString("r3_last_network_$improve", null)
-        expert = savedInstanceState?.getString("expert")?.let {
+        testProfileOverride = formState?.getBoolean("test_profile_override") ?: false
+        targetPackage = formState?.getString("target_package") ?: prefs.getString("r3_last_target_$improve", null)
+        operatorProfileId = formState?.getString("operator_profile") ?: prefs.getString("r3_last_network_$improve", null)
+        expert = formState?.getString("expert")?.let {
             runCatching { gson.fromJson(it, ResearchExpert::class.java) }.getOrNull()
         }
-        selectedLists = savedInstanceState?.getStringArrayList("lists")?.toCollection(linkedSetOf())
+        selectedLists = formState?.getStringArrayList("lists")?.toCollection(linkedSetOf())
             ?: prefs.getString("r2_last_lists", "youtube_universal").orEmpty().split(',').toCollection(linkedSetOf())
         val intro = ui.panel()
         ui.add(intro, ui.label(getText(R.string.r3_smart_intro), 15, bold = true))
         connectionLine = ui.label("", 13, R.color.lab_muted)
         ui.add(intro, connectionLine, 5)
+        ui.add(form, ui.row().apply {
+            simpleMode = MaterialButton(this@LabResearchActivity).apply {
+                setText(R.string.r10_unified_simple)
+                setOnClickListener { setExpertMode(false) }
+            }
+            expertMode = MaterialButton(this@LabResearchActivity).apply {
+                setText(R.string.r3_professional)
+                setOnClickListener { setExpertMode(true) }
+            }
+            ui.equal(this, simpleMode)
+            ui.equal(this, expertMode, 6)
+        }, 8)
         ui.add(form, intro, 8)
         appButton = form.button(R.string.audit_target_app) { chooseTargetApplication() }
         exclusions = ui.label("", 12, R.color.lab_muted).apply { isVisible = false }
         ui.add(form, exclusions, 4)
+        val resourceCard = ui.panel(padding = 10)
+        ui.add(resourceCard, ui.label(getText(R.string.r10_unified_resources), 15, bold = true))
+        resourceCard.pair { left, right ->
+            listButton = left.button(R.string.r2_resource_lists) { chooseLists() }
+            profileButton = right.button(R.string.r2_profile_auto) { chooseProfile() }
+        }
+        ui.add(resourceCard, ui.label(getText(R.string.r10_unified_full_coverage), 12, R.color.lab_muted), 4)
+        ui.add(form, resourceCard, 8)
         ui.add(form, ui.row().apply {
             ui.equal(this, smartMetric(R.string.r2_goal, { summaryGoal = it }) { goalSwitch.requestFocus() })
             ui.equal(this, smartMetric(R.string.r2_duration_minutes, { summaryTime = it }) { durationSwitch.requestFocus() }, 6)
@@ -180,7 +236,7 @@ class LabResearchActivity : BaseActivity() {
         }, 8)
         if (improve) {
             val baselineCard = ui.panel()
-            commandField = baselineCard.field(R.string.r2_baseline, savedInstanceState?.getString("command")
+            commandField = baselineCard.field(R.string.r2_baseline, formState?.getString("command")
                 ?: intent.getStringExtra("command") ?: getPreferences().getCmdArgs(), numeric = false)
             baselineCard.pair { left, right ->
                 left.button(R.string.r8_picker_title) { chooseCommand() }
@@ -201,21 +257,21 @@ class LabResearchActivity : BaseActivity() {
         goals.pair { left, right ->
             goalSwitch = MaterialSwitch(this).apply {
                 setText(R.string.r4_goal_enable)
-                isChecked = savedInstanceState?.getBoolean("goal_enabled")
+                isChecked = formState?.getBoolean("goal_enabled")
                     ?: prefs.getBoolean("r4_goal_enabled_$improve", true)
                 ui.add(left, this)
             }
             goalField = left.field(R.string.r4_stability_target,
-                savedInstanceState?.getString("goal") ?: prefs.getString("r3_last_goal_$improve", "90").orEmpty())
+                formState?.getString("goal") ?: prefs.getString("r3_last_goal_$improve", "90").orEmpty())
             goalField.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             durationSwitch = MaterialSwitch(this).apply {
                 setText(R.string.r4_time_enable)
-                isChecked = savedInstanceState?.getBoolean("time_enabled")
+                isChecked = formState?.getBoolean("time_enabled")
                     ?: prefs.getBoolean("r4_time_enabled_$improve", true)
                 ui.add(right, this)
             }
             durationField = right.field(R.string.r2_duration_minutes,
-                savedInstanceState?.getString("duration") ?: prefs.getString("r3_last_duration_$improve", "10").orEmpty())
+                formState?.getString("duration") ?: prefs.getString("r3_last_duration_$improve", "10").orEmpty())
         }
         ui.add(goals, ui.row().apply {
             for ((index, minutes) in listOf(10, 30, 60, 180).withIndex()) {
@@ -234,39 +290,27 @@ class LabResearchActivity : BaseActivity() {
         goalSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
         durationSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
         ui.add(form, goals, 8)
-        startButton = form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
-        ui.add(form, ui.actionRow(R.drawable.baseline_settings_24, getText(R.string.r3_professional)) {
-            advanced.animate().cancel()
-            advanced.alpha = 1f
-            advanced.isVisible = !advanced.isVisible
-            if (advanced.isVisible && operationMotionEnabled()) {
-                advanced.alpha = 0f
-                advanced.animate().alpha(1f).setDuration(180L).start()
-            }
-        }, 9)
         advanced = ui.panel().also { ui.add(form, it, 8) }.apply {
-            isVisible = savedInstanceState?.getBoolean("advanced") ?: false
+            isVisible = formState?.getBoolean("advanced") ?: false
         }
         networkButton = advanced.button(R.string.audit_operator_profiles) { chooseNetworkProfile() }
-        advanced.pair { left, right ->
-            listButton = left.button(R.string.r2_resource_lists) { chooseLists() }
-            bindButton = right.button(R.string.audit_bind_lists) { bindApplicationLists() }
-        }
+        bindButton = advanced.button(R.string.audit_bind_lists) { bindApplicationLists() }
         advanced.pair { left, right ->
             left.button(R.string.domain_lists) {
                 startActivity(Intent(this, TestSettingsActivity::class.java).putExtra("open_fragment", "domain_lists"))
             }
             right.button(R.string.r2_profile_manage) { manageProfiles() }
         }
-        profileButton = advanced.button(R.string.r2_profile_auto) { chooseProfile() }
         advanced.pair { left, right ->
-            seedField = left.field(R.string.ne_seed, savedInstanceState?.getString("seed").orEmpty(), signed = true)
+            seedField = left.field(R.string.ne_seed, formState?.getString("seed").orEmpty(), signed = true)
             right.button(R.string.r2_random_seed) { seedField.setText(Random.nextLong().toString()) }
         }
         advanced.button(R.string.audit_expert) { editExpert() }
         ui.add(advanced, ui.label(getText(R.string.r10_adaptive_control_info), 12, R.color.lab_muted), 6)
         ui.add(advanced, ui.label(getText(R.string.r2_metric_contract), 12, R.color.lab_muted), 6)
         advanced.button(R.string.audit_history_retention) { editRetention() }
+        setExpertMode(advanced.isVisible)
+        startButton = form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
         ui.add(form, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r2_history)) { showHistory() }, 9)
         goalField.doAfterTextChanged { updateSmartMetrics() }
         durationField.doAfterTextChanged { updateSmartMetrics() }
@@ -365,6 +409,11 @@ class LabResearchActivity : BaseActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        saveFormState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun saveFormState(outState: Bundle) {
         outState.putStringArrayList("lists", ArrayList(selectedLists))
         outState.putBoolean("advanced", advanced.isVisible)
         outState.putString("target_package", targetPackage)
@@ -378,7 +427,6 @@ class LabResearchActivity : BaseActivity() {
         outState.putString("duration", durationField.text.toString())
         outState.putBoolean("goal_enabled", goalSwitch.isChecked)
         outState.putBoolean("time_enabled", durationSwitch.isChecked)
-        super.onSaveInstanceState(outState)
     }
 
     private fun chooseCommand() {
@@ -585,6 +633,8 @@ class LabResearchActivity : BaseActivity() {
         operationProgress.renderOperationProgress(value.running, 0, null)
         status.removeAllViews()
         form.isVisible = !value.running
+        createMode.isEnabled = !improve || !value.running && !preparing
+        improveMode.isEnabled = improve || !value.running && !preparing
         val report = value.report
         if (report == null) {
             rankingPanel.removeAllViews()

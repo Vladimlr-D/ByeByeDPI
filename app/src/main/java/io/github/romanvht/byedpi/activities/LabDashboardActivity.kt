@@ -506,8 +506,9 @@ class LabDashboardActivity : BaseActivity() {
 
     private fun showLab() {
         val actions = ui.row()
-        ui.equal(actions, ui.tile(R.drawable.ne_flask, getText(R.string.ne_create), true) { openResearch(false) })
-        ui.equal(actions, ui.tile(R.drawable.r2_latency, getText(R.string.ne_improve)) { openResearch(true) }, 6)
+        ui.equal(actions, ui.tile(R.drawable.ne_flask, getText(R.string.r10_unified_research), true) {
+            openResearch(TestService.research.value.report?.takeIf { !it.isManual }?.plan?.improve ?: false)
+        })
         ui.equal(actions, ui.tile(R.drawable.ic_check, getText(R.string.r3_manual_title)) {
             startActivity(Intent(this, TestActivity::class.java))
         }, 6)

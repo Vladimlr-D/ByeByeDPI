@@ -1,0 +1,7 @@
+<resources>
+    <string name="r10_unified_research">Strategy research</string>
+    <string name="r10_unified_mode">Research mode</string>
+    <string name="r10_unified_simple">Simple</string>
+    <string name="r10_unified_resources">Resources and test profile</string>
+    <string name="r10_unified_full_coverage">New runs cover the full resource list. Automatic profiles increase test depth from screening to confirmation.</string>
+</resources>
