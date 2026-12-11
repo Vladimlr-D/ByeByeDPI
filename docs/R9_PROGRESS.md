@@ -420,3 +420,8 @@ Replace stable three-priority sort and repeated reverse boundary searches with t
 
 
 Diagnostic scope follow-up: even when the requested run owns a session, exclude explicitly foreign run IDs from that projection and remove whole-session aggregates when any event was filtered. Untagged session boundaries retained for owning run; non-owner still receives only matching events. Tests cover both directions; no persistent mutation. Local standalone Kotlin harness compiled copies of the new measurement-index and eviction helpers against stand-in data models: 16000 index assertions over 2000 incremental/replaced-history steps and 4000 eviction assertions over 2000 randomly generated histories, total 20000 PASS. Repository JUnit/Android tests not run; no SDK and direct GitHub DNS fails. New-source CI remains unverified. MASTER_01 unchanged: 24 PARTIAL, 0 COMPLETE/PASS, 19 NOT_RUN, 3 FAIL, 2 BLOCKED. No 1851 APK issued.
+
+
+### 1851 · manual CI artifact parity (2026-12-11)
+
+Owner requested the latest APK again, now including scheduler index and diagnostic retention fixes through da39c23. No current-source Actions run visible. Local environment rechecked: Java/git present, Android SDK/NDK/Gradle/adb/apksigner/gh absent, direct GitHub DNS unavailable, no local APK. Existing Android Lab supports workflow_dispatch, but public build-tools packaging/upload previously ran on push only. Allow both push and manual dispatch, not PR, for the two signing-tool artifact steps. No key/secret or delivery-policy change. Full test/build and identity checks remain mandatory. No APK produced, no new acceptance proof. If manual run is necessary, select current branch and verify head SHA before signing.
