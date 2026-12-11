@@ -26,7 +26,13 @@ internal data class DiagnosticResourceCounts(
     fun plus(other: DiagnosticResourceCounts): DiagnosticResourceCounts {
         require(identity.ordinal == other.identity.ordinal)
         return DiagnosticResourceCounts(
-            identity.copy(catalogRef = identity.catalogRef.takeIf { it == other.identity.catalogRef }),
+            // Catalog discovery may finish after the first batch; a later exact
+            // public match can attribute that same frozen ordinal.
+            identity.copy(catalogRef = when {
+                identity.catalogRef == null -> other.identity.catalogRef
+                other.identity.catalogRef == null || identity.catalogRef == other.identity.catalogRef -> identity.catalogRef
+                else -> null
+            }),
             observed + other.observed, successful + other.successful,
             http400 + other.http400, http404 + other.http404, redirects + other.redirects,
             otherHttp + other.otherHttp, withoutHttpStatus + other.withoutHttpStatus,

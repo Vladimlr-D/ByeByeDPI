@@ -468,23 +468,35 @@ class TestService : Service() {
             var standardEndpoint: ResearchControlEndpoint? = null
             val resourceIds = initial.plan.resources.associateWith { UUID.randomUUID().toString() }
             var resourceIdentities = diagnosticResourceIdentities(initial.plan.resources, emptyMap())
+            var catalogApplied = false
             // Read only exact shipped public catalog entries, off the worker startup path.
+            // This optional diagnostic must not fail the research coroutine.
             val publicCatalog = async(Dispatchers.IO) {
-                buildMap<ResearchResource, String> {
-                    for (id in DomainListUtils.factoryNames.keys.filter { it in initial.plan.context?.selectedListIds.orEmpty() }) {
-                        val entries = runCatching {
-                            assets.open("proxytest_$id.sites").bufferedReader().useLines { lines ->
-                                lines.map(String::trim).filter(String::isNotEmpty).distinct().toList()
+                try {
+                    buildMap<ResearchResource, String> {
+                        for (id in DomainListUtils.factoryNames.keys.filter { it in initial.plan.context?.selectedListIds.orEmpty() }) {
+                            val entries = try {
+                                assets.open("proxytest_$id.sites").bufferedReader().useLines { lines ->
+                                    lines.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                continue
                             }
-                        }.getOrNull() ?: continue
-                        val list = io.github.romanvht.byedpi.data.DomainList(id, id, entries, isBuiltIn = true)
-                        // Ordinal in the raw factory list, not in the filtered selected run.
-                        entries.forEachIndexed { index, entry ->
-                            list.copy(domains = listOf(entry)).researchResources().forEach { resource ->
-                                putIfAbsent(resource, "$id-${index + 1}")
+                            val list = io.github.romanvht.byedpi.data.DomainList(id, id, entries, isBuiltIn = true)
+                            // Ordinal in the normalized factory list, not the selected run.
+                            entries.forEachIndexed { index, entry ->
+                                list.copy(domains = listOf(entry)).researchResources().forEach { resource ->
+                                    putIfAbsent(resource, "$id-${index + 1}")
+                                }
                             }
                         }
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyMap()
                 }
             }
             suspend fun recordDiagnostic(kind: DiagnosticKind, category: DiagnosticCategory, details: DiagnosticDetails) {
@@ -788,8 +800,9 @@ class TestService : Service() {
                                     replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount()))
                             }
                             // A completed optional catalog lookup never delays a batch or worker.
-                            if (publicCatalog.isCompleted && !publicCatalog.isCancelled) {
+                            if (!catalogApplied && publicCatalog.isCompleted && !publicCatalog.isCancelled) {
                                 resourceIdentities = diagnosticResourceIdentities(initial.plan.resources, publicCatalog.await())
+                                catalogApplied = true
                             }
                             val (records, omitted) = probeEvidence()
                             recordDiagnostic(DiagnosticKind.BATCH, DiagnosticCategory.ENGINE, details.copy(pid = pid,
