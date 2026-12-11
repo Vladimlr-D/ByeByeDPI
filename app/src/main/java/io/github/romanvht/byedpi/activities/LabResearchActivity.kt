@@ -870,9 +870,10 @@ class LabResearchActivity : BaseActivity() {
         if (!::depthSummary.isInitialized) return
         val size = selectedResources().size
         val profile = effectiveTestProfile(selectedNetworkProfile(TestService.researchNetwork(this)))
-        val screening = profile?.repeats ?: 1
-        val comparison = profile?.repeats ?: 3
-        val validation = profile?.repeats ?: 5
+        val depth = ResearchDepthPolicy.resolve(profile, ResearchReport.CURRENT_ALGORITHM, staged = true)
+        val screening = depth.screening.repeats
+        val comparison = depth.comparison.repeats
+        val validation = depth.validation.repeats
         depthSummary.text = getString(R.string.r10_depth_summary, size, screening, size * screening,
             comparison, size * comparison, validation, size * validation)
     }

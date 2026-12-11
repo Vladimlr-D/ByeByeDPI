@@ -483,6 +483,33 @@ class ResearchRunnerTest {
         }
     }
 
+    @Test fun progressiveDepthAlwaysScreensOnceBeforeSelectedProfileInBothModes() = runBlocking {
+        val targets = (1..29).map { ResearchResource("https://example.org/$it", "web") }
+        val custom = ResearchProfile("fixture", 0, 7, 6, 9, "fixture.test")
+        for (improve in listOf(false, true)) for (profile in listOf(null) + ResearchProfile.builtIns + custom) {
+            val stages = mutableListOf<Pair<ResearchPhase, ResearchProfile>>()
+            val testPlan = plan.copy(improve = improve, baseline = if (improve) "-s2" else "",
+                resources = targets, profile = profile, stopRules = ResearchStopRules(null, null))
+            val runner = ResearchRunner({ 0L }, { candidate, actual, phase, generation, selected ->
+                assertEquals(targets, selected)
+                stages += phase to actual
+                if (phase == ResearchPhase.VALIDATION) throw CancellationException("validation fixture")
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, actual,
+                    selected.flatMap { resource -> List(actual.repeats) { ResearchProbe(resource.url, resource.category, 9L, true) } },
+                    "fixture", 100)
+            }, {})
+            val failure = runCatching { runner.run(report().copy(plan = testPlan,
+                algorithmVersion = ResearchReport.PROGRESSIVE_DEPTH_ALGORITHM,
+                controlMode = ResearchControlMode.ADAPTIVE)) }.exceptionOrNull()
+            assertTrue(failure is CancellationException)
+            assertTrue(stages.any { it.first == ResearchPhase.SCREENING })
+            assertTrue(stages.filter { it.first == ResearchPhase.SCREENING }.all { it.second == (profile ?: ResearchProfile.quick).copy(repeats = 1) })
+            assertEquals((profile ?: ResearchProfile.balanced).repeats.coerceAtMost(3),
+                stages.first { it.first == ResearchPhase.COMPARISON }.second.repeats)
+            assertEquals(profile ?: ResearchProfile.precise, stages.last().second)
+        }
+    }
+
     @Test fun fullCoverageAdaptiveScreenDoesNotReplaceControlComparison() = runBlocking {
         for (improve in listOf(false, true)) {
             val phases = mutableListOf<ResearchPhase>()

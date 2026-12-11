@@ -50,8 +50,9 @@ internal class ResearchRunner(
         var adaptiveShadowStarted = false
         val staged = checkpoint.algorithmVersion >= ResearchReport.STRATIFIED_ALGORITHM && plan.stopRules != null
         val fullCoverage = checkpoint.algorithmVersion >= ResearchReport.FULL_COVERAGE_ALGORITHM
-        val screen = plan.profile ?: if (staged && !fullCoverage) ResearchProfile.quick.copy(repeats = 2) else ResearchProfile.quick
-        val advanced = plan.profile ?: ResearchProfile.precise
+        val depth = ResearchDepthPolicy.resolve(plan.profile, checkpoint.algorithmVersion, staged, checkpoint.isManual)
+        val screen = depth.screening
+        val advanced = depth.validation
         fun belongsToCurrentEvidence(measurement: ResearchMeasurement): Boolean =
             currentMeasurementOrigin == null || measurement.origin == currentMeasurementOrigin &&
                 measurement.routeEvidence(report) != null && measurement.scoringVersion == ADAPTIVE_SCORING_VERSION
@@ -412,7 +413,7 @@ internal class ResearchRunner(
                 for ((rank, entry) in ranked.take(expert.finalistCount).withIndex()) {
                     val (candidate, measured) = entry
                     if (report.assessment(measured).successfulTrialRate?.let { it > 0 } != true) continue
-                    val selection = plan.profile ?: ResearchProfile.balanced
+                    val selection = depth.comparison
                     // Full-catalog screening is still a preliminary control scope.
                     // Identical profile and catalog do not make it a STANDARD comparison.
                     val precheck = if (selection == screen && screenResources == plan.resources &&

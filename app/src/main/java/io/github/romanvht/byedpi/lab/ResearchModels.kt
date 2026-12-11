@@ -355,7 +355,8 @@ internal data class ResearchReport(
         const val CONFIRMED_IMPROVEMENT_ALGORITHM = 7
         const val CREATION_POOL_ALGORITHM = 8
         const val FULL_COVERAGE_ALGORITHM = 9
-        const val CURRENT_ALGORITHM = FULL_COVERAGE_ALGORITHM
+        const val PROGRESSIVE_DEPTH_ALGORITHM = 10
+        const val CURRENT_ALGORITHM = PROGRESSIVE_DEPTH_ALGORITHM
     }
 }
 
