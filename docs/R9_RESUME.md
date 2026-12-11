@@ -171,3 +171,6 @@ Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run 
 1852 owner tablet requirement fixed: responsive layout policy and API31 Huawei-like host checks (1024×674 landscape, 674×1024 portrait), no hardcoded device model. Exact device dp/font scale unknown. Verify latest CI, screenshots and compatible signed APK; do not claim physical acceptance.
 
 1852 final visual fix: prior host screenshot revealed no ranked rows above fold and stale checkpoint crowding settings. Compact tablet header and reposition controls, first-row viewport assertion. Build latest exact source before release; older ee5f1ba CI is not sufficient. No APK issued yet.
+
+
+1852 signed test APK issued in chat: source 398ea47e97aefa40891a67f112cf8ac34b765272, CI 48724100135 SUCCESS, 270/270 tests; SHA256 fdc8eba4aa5634beca186b2f5b4be45d14c8bc7d738fc7cf084876e5a1a9522a, 10592740 bytes, same permanent signer as 1851. See R9_PROGRESS for binary/visual verification. Next physical acceptance on Huawei: both orientations, Simple/Expert, table selection/sorting/save, short creation/improvement, resume/reset, diagnostic archive. Old checkpoints retain old screening policy; new run uses full catalog. Next version >=1853. Acceptance remains open; no production promotion.
