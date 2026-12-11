@@ -261,7 +261,8 @@ internal class DiagnosticSessions(
                         if (runId == null || session.relatedRunId == runId) rows.add(session) else {
                             val events = session.events.filter { it.details.runId == runId }
                             excluded[session.sessionId] = session.events.size - events.size
-                            rows.add(session.copy(events = events))
+                            // A mixed-run session cannot attribute its whole-session aggregates to this run.
+                            rows.add(session.copy(events = events, researchTotals = null))
                         }
                         continue
                     }
@@ -374,18 +375,8 @@ internal class DiagnosticSessions(
         return if (overflow > 0) updated.withoutEvents(updated.evictionOrder().take(overflow).toSet()) else updated
     }
 
-    private fun DiagnosticSession.evictionOrder(): List<Int> {
-        val newestBoundaries = boundaryEvents.mapNotNull { kind ->
-            events.indexOfLast { it.kind == kind }.takeIf { it >= 0 }
-        }.toSet()
-        return (1 until events.lastIndex).sortedBy { index ->
-            when {
-                events[index].kind !in boundaryEvents -> 0
-                index !in newestBoundaries -> 1
-                else -> 2
-            }
-        }
-    }
+    private fun DiagnosticSession.evictionOrder(): List<Int> =
+        diagnosticEvictionOrder(events, boundaryEvents)
 
     private fun DiagnosticSession.withoutEvents(indices: Set<Int>, byteLimit: Boolean = false): DiagnosticSession {
         if (indices.isEmpty()) return this

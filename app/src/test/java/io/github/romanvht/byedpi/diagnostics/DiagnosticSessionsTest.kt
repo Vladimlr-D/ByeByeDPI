@@ -49,6 +49,24 @@ class DiagnosticSessionsTest {
         assertEquals(2, scoped.excludedEvents[app.sessionId])
         assertTrue(scoped.omitted.isEmpty())
     }
+    @Test fun filteredMixedRunExportDoesNotLeakWholeSessionResearchTotals() {
+        val journal = store()
+        val firstRun = UUID.randomUUID().toString()
+        val secondRun = UUID.randomUUID().toString()
+        val session = journal.begin(DiagnosticOrigin.RESEARCH, firstRun)
+        val attempt = UUID.randomUUID().toString()
+        fun details(run: String) = DiagnosticDetails(runId = run, phase = "VALIDATION",
+            attemptId = attempt, decision = "STANDARD_BATCH_ACCEPTED", completed = 12)
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH, details(firstRun)))
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH, details(secondRun)))
+        val scoped = journal.recentForExport(byteLimit = FullDiagnostics.SESSION_BYTES, runId = secondRun)
+        val filtered = scoped.rows.single()
+        assertEquals(secondRun, filtered.events.single().details.runId)
+        assertNull(filtered.researchTotals)
+        assertEquals(24L, journal.read(session.sessionId)?.researchTotals?.byPhase?.get("VALIDATION")?.batchReportedProbes)
+        assertEquals(2, scoped.excludedEvents[session.sessionId])
+    }
+
     @get:Rule val folder = TemporaryFolder()
     private val currentBuild = DiagnosticBuild("1.8.2-test", 1830, "source", "core", 2, 1)
     private var now = 100L

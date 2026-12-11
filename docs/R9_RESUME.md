@@ -133,3 +133,5 @@ Local Memory projection WIP: cache validated assessment+proof only within immuta
 
 
 1851 WIP scheduler index: incremental attempt/phase/profile/generation lookup and max paired ordinal; checkpoint remains authoritative, rebuild on list replacement. Verify new index tests plus existing resume/replay/paired tests; CI absent. No release or criterion promotion. Next optimize diagnostic eviction without altering retention/atomic durability.
+
+Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run filtered export removes non-attributable aggregate totals. Verify random order/byte-limit/retention/privacy tests. No durability/limit change. Current 1851 candidate not delivered.

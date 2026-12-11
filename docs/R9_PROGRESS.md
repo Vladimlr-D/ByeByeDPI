@@ -412,3 +412,8 @@ Owner requested the latest APK. Checked remote branch versions: max reserved 185
 ### R10 · scheduler measurement index (2026-12-11)
 
 01-A06/A09/A12: ResearchRunner repeated full-history scans for attempt replay checks, task cache lookup, validation row lookup and paired comparison ordinal. Add an ephemeral owner-coroutine index over immutable checkpoint rows; append incrementally and rebuild when the checkpoint list identity is replaced. Preserve history order, current Evidence Gate/assessment predicates, original cache resource check, paired ordinal and full replay exclusion across restored rows. No persisted index, no change to generation rules, reservation, proof or result schema. Extra RAM is O(number of measurement rows) references/keys, not probe payload copies. Added deterministic ordered-index and replaced-checkpoint regressions. CI for 1851 still unavailable; no APK issued, no acceptance promotion.
+
+
+### R10 · diagnostic retention hot path and run-scoped aggregate safety (2026-12-11)
+
+Replace stable three-priority sort and repeated reverse boundary searches with two linear passes over bounded event window. Same exact eviction order (first/last retained, routine before older boundary before latest boundary, chronology within tiers), limits and atomic durability unchanged. Reduces retention CPU work, does not reduce required disk writes. For run-filtered mixed sessions, whole-session cumulative totals must not be presented as totals for another run; now null on the filtered projection, original durable file untouched. Added 2000 random order-equivalence fixtures and mixed-run aggregate exclusion regression. Full Android CI pending, no physical performance claim.
