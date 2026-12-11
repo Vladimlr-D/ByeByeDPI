@@ -49,7 +49,8 @@ internal class ResearchRunner(
         val adaptive = checkpoint.controlMode == ResearchControlMode.ADAPTIVE && !checkpoint.isManual
         var adaptiveShadowStarted = false
         val staged = checkpoint.algorithmVersion >= ResearchReport.STRATIFIED_ALGORITHM && plan.stopRules != null
-        val screen = plan.profile ?: if (staged) ResearchProfile.quick.copy(repeats = 2) else ResearchProfile.quick
+        val fullCoverage = checkpoint.algorithmVersion >= ResearchReport.FULL_COVERAGE_ALGORITHM
+        val screen = plan.profile ?: if (staged && !fullCoverage) ResearchProfile.quick.copy(repeats = 2) else ResearchProfile.quick
         val advanced = plan.profile ?: ResearchProfile.precise
         fun belongsToCurrentEvidence(measurement: ResearchMeasurement): Boolean =
             currentMeasurementOrigin == null || measurement.origin == currentMeasurementOrigin &&
@@ -386,7 +387,7 @@ internal class ResearchRunner(
                     continue
                 }
                 dryGenerations = 0
-                val screenResources = if (staged) screeningResources(plan.resources, plan.seed, generation) else plan.resources
+                val screenResources = if (staged && !fullCoverage) screeningResources(plan.resources, plan.seed, generation) else plan.resources
                 val ranked = screenGeneration(candidates, generation, screenResources)
                     .map { it to report.assessment(it.second) }
                     .sortedWith(compareByDescending<Pair<Pair<Candidate, ResearchMeasurement>, ResearchAssessment>> {

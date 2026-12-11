@@ -144,3 +144,6 @@ Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run 
 
 
 1851 delivered: source e0f4b2aa9a6304936a72db219aa11b6ab14c3ffd, CI 48704966813 SUCCESS, 255 tests pass, signed APK SHA256 de109b5872cebf7ce5b51d0a830047e42a4ae9528c3563437d013e1ba501f246, 10519012 bytes, permanent signer 871bacfa9c2573f398d073d4863f7b2c1f9cce7416ff2c2aedb16b4ebd889b8a. See R9_PROGRESS for exact verification. Next build >=1852 with previousDistributedVersionCode=1851. Owner physical test: short creation/improvement, resume/reset, diagnostic archive, then longer workload; no acceptance closure yet. Actions restored. PR #2 stays draft.
+
+
+1852 WIP: full-coverage algorithm 9 and owner-approved redesign contract saved. Previous 1851 delivered; do not reinterpret historical algorithm 8 screening. Next unified laboratory mode selector and settings layout, analytical Top10, tests, exact-source CI and signing. No APK yet.

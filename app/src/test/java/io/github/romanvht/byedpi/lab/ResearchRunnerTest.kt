@@ -453,13 +453,34 @@ class ResearchRunnerTest {
             ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
                 samples, "test engine", 12)
         }, {})
-        val result = runner.run(report().copy(plan = testPlan))
+        val result = runner.run(report().copy(plan = testPlan, algorithmVersion = ResearchReport.CREATION_POOL_ALGORITHM))
         assertEquals(ResearchOutcome.TARGET, result.outcome)
         val quick = byPhase.getValue(ResearchPhase.SCREENING)
         assertTrue(quick.all { it.size == 6 && it.map(ResearchResource::category).toSet() == categories.toSet() })
         assertTrue(quick.all { it == screeningResources(resources, testPlan.seed, 1) })
         assertTrue(byPhase.getValue(ResearchPhase.COMPARISON).all { it == resources })
         assertEquals(listOf(resources, resources), byPhase.getValue(ResearchPhase.VALIDATION))
+    }
+
+    @Test fun fullCoverageScreeningUsesEveryResourceInBothModesAndRespectsExplicitProfile() = runBlocking {
+        val targets = (1..29).map { ResearchResource("https://example.org/$it", "web") }
+        for (improve in listOf(false, true)) for (profile in listOf(null, ResearchProfile.precise)) {
+            val seen = mutableListOf<Pair<List<ResearchResource>, ResearchProfile>>()
+            val testPlan = plan.copy(improve = improve, baseline = if (improve) "-s2" else "",
+                resources = targets, profile = profile, stopRules = ResearchStopRules(null, null))
+            val runner = ResearchRunner({ 0L }, { candidate, actual, phase, generation, selected ->
+                if (phase == ResearchPhase.SCREENING) {
+                    seen += selected to actual
+                    throw CancellationException("screening fixture")
+                }
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, actual,
+                    selected.flatMap { resource -> List(actual.repeats) { ResearchProbe(resource.url, resource.category, 9L, true) } },
+                    "fixture", 100)
+            }, {})
+            assertTrue(runCatching { runner.run(report().copy(plan = testPlan, algorithmVersion = ResearchReport.FULL_COVERAGE_ALGORITHM)) }
+                .exceptionOrNull() is CancellationException)
+            assertEquals(listOf(targets to (profile ?: ResearchProfile.quick)), seen)
+        }
     }
 
     @Test fun pauseSavesCompletedBatchAndResumeDoesNotRepeatIt() = runBlocking {

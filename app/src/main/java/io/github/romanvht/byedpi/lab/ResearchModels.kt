@@ -240,7 +240,7 @@ internal data class ResearchReport(
 ) {
     fun assessment(measurement: ResearchMeasurement): ResearchAssessment {
         val expected = measurement.expectedResources ?: if (
-            measurement.phase == ResearchPhase.SCREENING && algorithmVersion >= STRATIFIED_ALGORITHM && plan.stopRules != null
+            measurement.phase == ResearchPhase.SCREENING && algorithmVersion in STRATIFIED_ALGORITHM until FULL_COVERAGE_ALGORITHM && plan.stopRules != null
         ) {
             screeningResources(plan.resources, plan.seed, measurement.generation)
         } else plan.resources
@@ -348,7 +348,8 @@ internal data class ResearchReport(
         const val STRATIFIED_ALGORITHM = 5
         const val CONFIRMED_IMPROVEMENT_ALGORITHM = 7
         const val CREATION_POOL_ALGORITHM = 8
-        const val CURRENT_ALGORITHM = CREATION_POOL_ALGORITHM
+        const val FULL_COVERAGE_ALGORITHM = 9
+        const val CURRENT_ALGORITHM = FULL_COVERAGE_ALGORITHM
     }
 }
 
