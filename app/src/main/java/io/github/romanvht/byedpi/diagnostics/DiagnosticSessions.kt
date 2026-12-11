@@ -258,11 +258,17 @@ internal class DiagnosticSessions(
                     val session = scoped ?: read(id)
                     if (session != null) {
                         remaining -= bytes
-                        if (runId == null || session.relatedRunId == runId) rows.add(session) else {
-                            val events = session.events.filter { it.details.runId == runId }
-                            excluded[session.sessionId] = session.events.size - events.size
-                            // A mixed-run session cannot attribute its whole-session aggregates to this run.
-                            rows.add(session.copy(events = events, researchTotals = null))
+                        if (runId == null) rows.add(session) else {
+                            val ownSession = session.relatedRunId == runId
+                            val events = session.events.filter {
+                                it.details.runId == runId || ownSession && it.details.runId == null
+                            }
+                            if (ownSession && events.size == session.events.size) rows.add(session)
+                            else {
+                                excluded[session.sessionId] = session.events.size - events.size
+                                // No attribution of cumulative whole-session counters to a filtered run.
+                                rows.add(session.copy(events = events, researchTotals = null))
+                            }
                         }
                         continue
                     }

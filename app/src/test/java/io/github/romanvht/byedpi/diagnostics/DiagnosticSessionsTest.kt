@@ -65,6 +65,10 @@ class DiagnosticSessionsTest {
         assertNull(filtered.researchTotals)
         assertEquals(24L, journal.read(session.sessionId)?.researchTotals?.byPhase?.get("VALIDATION")?.batchReportedProbes)
         assertEquals(2, scoped.excludedEvents[session.sessionId])
+        val ownerScoped = journal.recentForExport(byteLimit = FullDiagnostics.SESSION_BYTES, runId = firstRun)
+        assertTrue(ownerScoped.rows.single().events.all { it.details.runId == firstRun })
+        assertNull(ownerScoped.rows.single().researchTotals)
+        assertEquals(1, ownerScoped.excludedEvents[session.sessionId])
     }
 
     @get:Rule val folder = TemporaryFolder()
