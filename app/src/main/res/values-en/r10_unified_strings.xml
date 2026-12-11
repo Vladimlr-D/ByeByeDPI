@@ -46,4 +46,10 @@
     <string name="r10_depth_title">Depth and batch cost</string>
     <string name="r10_depth_summary">Resources: %1$d · screening ×%2$d = %3$d · comparison ×%4$d = %5$d · validation ×%6$d = %7$d probes</string>
     <string name="r10_depth_explain">Requests per batch, excluding controls and additional independent checks. Runtime is not guaranteed.</string>
+    <string name="r10_table_title">Top 10 strategies</string>
+    <string name="r10_table_no_results">No results yet. Start research or select another mode.</string>
+    <string name="r10_workspace_overview">Overview</string>
+    <string name="r10_baseline_current">Current strategy</string>
+    <string name="r10_baseline_top">From Top 10 results</string>
+    <string name="r10_baseline_use">Use as baseline</string>
 </resources>

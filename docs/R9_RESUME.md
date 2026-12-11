@@ -159,3 +159,5 @@ Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run 
 1852 design-first WIP: table interactions/sort/search/selection/CSV/live/save implemented; prior c574ada CI passed. No APK until design complete. Next refine tablet layout and actual expert settings, add host tests and final regression. MASTER_01 unchanged.
 
 1852 settings WIP adds real score priorities, optional bounded probe/generation limits and per-series summary with no fictional ETA, preserving fixed8/confirmation. Next responsive workspace polish and visual/interaction tests. No APK. Remaining unsupported mockup controls should not be fabricated.
+
+1852 WIP workspace navigation and baseline selection implemented. Inspect compact/tablet layout and actual view interaction before final APK. All edits retained in PR #2. No APK, no acceptance promotion.

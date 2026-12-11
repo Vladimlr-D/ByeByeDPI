@@ -509,6 +509,9 @@ class LabDashboardActivity : BaseActivity() {
         ui.equal(actions, ui.tile(R.drawable.ne_flask, getText(R.string.r10_unified_research), true) {
             openResearch(TestService.research.value.report?.takeIf { !it.isManual }?.plan?.improve ?: false)
         })
+        ui.equal(actions, ui.tile(R.drawable.r2_latency, getText(R.string.r10_table_title)) {
+            openResearch(TestService.research.value.report?.takeIf { !it.isManual }?.plan?.improve ?: false, top = true)
+        }, 6)
         ui.equal(actions, ui.tile(R.drawable.ic_check, getText(R.string.r3_manual_title)) {
             startActivity(Intent(this, TestActivity::class.java))
         }, 6)
@@ -522,11 +525,13 @@ class LabDashboardActivity : BaseActivity() {
         startActivity(Intent(this, TestSettingsActivity::class.java).putExtra("open_fragment", "domain_lists"))
     }
 
-    private fun openResearch(improve: Boolean, entry: ResearchEntry = if (improve) ResearchEntry.IMPROVE else ResearchEntry.CREATE) {
+    private fun openResearch(improve: Boolean, entry: ResearchEntry = if (improve) ResearchEntry.IMPROVE else ResearchEntry.CREATE,
+                             top: Boolean = false) {
         val operation = java.util.UUID.randomUUID().toString()
         ReliabilityRuntime.mark(operation, entry, EntryMilestone.REQUESTED)
         startActivity(Intent(this, LabResearchActivity::class.java).putExtra("improve", improve)
-            .putExtra(LabResearchActivity.ENTRY_ID, operation).putExtra(LabResearchActivity.ENTRY_ROUTE, entry.name))
+            .putExtra(LabResearchActivity.ENTRY_ID, operation).putExtra(LabResearchActivity.ENTRY_ROUTE, entry.name)
+            .apply { if (top) putExtra(LabResearchActivity.EXTRA_TOP, true) })
     }
 
     private fun showTools() {
