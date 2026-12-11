@@ -764,7 +764,9 @@ class LabDashboardActivity : BaseActivity() {
             cell(row, 6, getString(R.string.r2_leader, score.successfulProbes, score.totalProbes, score.successfulTrialRate ?: 0.0))
             cell(row, 7, milliseconds(score.latencyP50Ms))
             cell(row, 8, milliseconds(score.latencyP95Ms) + if (score.latencyP95LowConfidence) "*" else "")
-            cell(row, 9, getText(when {
+            cell(row, 9, if (score.unresolvedOptionalProbes > 0)
+                getString(R.string.r10_optional_unresolved_short, score.unresolvedOptionalProbes)
+            else getText(when {
                 !entry.confirmed -> R.string.r10_preliminary_candidate
                 entry.localVerified -> R.string.r10_local_confirmed_candidate
                 else -> R.string.r10_confirmed_candidate

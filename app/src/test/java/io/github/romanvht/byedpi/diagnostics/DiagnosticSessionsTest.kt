@@ -127,6 +127,24 @@ class DiagnosticSessionsTest {
         assertTrue(saved.events.all { it.details.resourceCounts == null })
     }
 
+    @Test fun scopedPreliminaryResourceTotalsAreSeparateFromFullAndRejectedEvidence() {
+        val journal = store()
+        val id = journal.begin(DiagnosticOrigin.RESEARCH).sessionId
+        val attempt = UUID.randomUUID().toString()
+        val counts = DiagnosticResourceCounts(DiagnosticResourceIdentity(2, "youtube_universal-29"),
+            observed = 1, withoutHttpStatus = 1, socksFailures = 1, socksConnectDeadlines = 1)
+        val details = DiagnosticDetails(phase = "SCREENING", attemptId = attempt, completed = 2, valid = 1, invalid = 1,
+            successful = 1, decision = "SCREENING_CORE_PRELIMINARY_OPTIONAL_UNRESOLVED", resourceCounts = listOf(counts))
+        assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH, details))
+        val totals = checkNotNull(journal.close(id)?.researchTotals)
+        assertNull(totals.fullBatchResources)
+        assertNull(totals.terminalResources)
+        assertEquals(1L, totals.screeningCoreResources?.get(2)?.socksConnectDeadlines)
+        assertEquals(1L, totals.screeningCoreUntrackedProbes)
+        assertEquals(1L, totals.byPhase["SCREENING"]?.batchReportedInvalidProbes)
+        assertEquals(1L, totals.byPhase["SCREENING"]?.scopedCoreBatchEvents)
+    }
+
     @Test fun oldResearchJournalDoesNotPretendToHaveCompleteTotals() {
         val journal = store()
         val session = journal.begin(DiagnosticOrigin.RESEARCH)

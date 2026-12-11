@@ -18,6 +18,9 @@ internal data class DiagnosticResearchTotals(
     // Observed probes in rejected/cancelled attempts; never accepted evidence.
     val terminalResources: Map<Int, DiagnosticResourceCounts>? = null,
     val terminalUntrackedProbes: Long = 0,
+    // Mandatory-only preliminary results; optional invalid probes remain visible.
+    val screeningCoreResources: Map<Int, DiagnosticResourceCounts>? = null,
+    val screeningCoreUntrackedProbes: Long = 0,
 ) {
     fun record(event: DiagnosticEvent): DiagnosticResearchTotals {
         val d = event.details
@@ -34,6 +37,10 @@ internal data class DiagnosticResearchTotals(
                 batchReportedProbes = before.batchReportedProbes + d.completed.nonnegative(),
                 batchReportedSuccesses = before.batchReportedSuccesses +
                     minOf(d.successful.nonnegative(), d.completed.nonnegative()),
+                batchReportedInvalidProbes = before.batchReportedInvalidProbes +
+                    minOf(d.invalid.nonnegative(), d.completed.nonnegative()),
+                scopedCoreBatchEvents = before.scopedCoreBatchEvents +
+                    if (phase == "SCREENING" && d.decision == "SCREENING_CORE_PRELIMINARY_OPTIONAL_UNRESOLVED") 1 else 0,
             )
             DiagnosticKind.TERMINAL -> before.copy(
                 terminalEvents = before.terminalEvents + 1,
@@ -44,8 +51,14 @@ internal data class DiagnosticResearchTotals(
         val full = event.kind == DiagnosticKind.BATCH && phase in setOf("COMPARISON", "VALIDATION", "MANUAL", "CONTROL") &&
             d.decision in setOf("STANDARD_BATCH_ACCEPTED", "BATCH_ACCEPTED")
         val terminal = event.kind == DiagnosticKind.TERMINAL && d.resourceCounts != null
-        if (!full && !terminal) return copy(byPhase = byPhase + (phase to after))
-        val resources = (if (terminal) terminalResources else fullBatchResources).orEmpty().toMutableMap()
+        val core = event.kind == DiagnosticKind.BATCH && phase == "SCREENING" &&
+            d.decision == "SCREENING_CORE_PRELIMINARY_OPTIONAL_UNRESOLVED"
+        if (!full && !terminal && !core) return copy(byPhase = byPhase + (phase to after))
+        val resources = (when {
+            terminal -> terminalResources
+            core -> screeningCoreResources
+            else -> fullBatchResources
+        }).orEmpty().toMutableMap()
         val accepted = d.resourceCounts.orEmpty().take(DIAGNOSTIC_RESOURCE_LIMIT).mapNotNull { it.sanitized() }
             .distinctBy { it.identity.ordinal }
         val completed = d.completed.nonnegative()
@@ -59,6 +72,8 @@ internal data class DiagnosticResearchTotals(
         val untracked = if (tracked <= completed) completed - tracked else completed
         return if (terminal) copy(byPhase = byPhase + (phase to after),
             terminalResources = resources, terminalUntrackedProbes = terminalUntrackedProbes + untracked)
+        else if (core) copy(byPhase = byPhase + (phase to after),
+            screeningCoreResources = resources, screeningCoreUntrackedProbes = screeningCoreUntrackedProbes + untracked)
         else copy(byPhase = byPhase + (phase to after),
             fullBatchResources = resources, fullBatchUntrackedProbes = fullBatchUntrackedProbes + untracked)
     }
@@ -73,6 +88,8 @@ internal data class DiagnosticPhaseTotals(
     val batchReportedSuccesses: Long = 0,
     val terminalEvents: Long = 0,
     val terminalReportedProbes: Long = 0,
+    val batchReportedInvalidProbes: Long = 0,
+    val scopedCoreBatchEvents: Long = 0,
 )
 
 private fun Int?.nonnegative(): Long = (this ?: 0).coerceAtLeast(0).toLong()

@@ -167,7 +167,8 @@ class LabResearchActivity : BaseActivity() {
         val featured: Boolean, val localVerified: Boolean, val command: String, val score: String, val details: String,
         val trials: String, val coverage: String, val latency: String, val p95: String,
         val rating: String, val coverageFraction: Float, val probeFraction: Float, val lowTailConfidence: Boolean,
-        val sortValue: RankingSortValue, val selected: Boolean = false)
+        val sortValue: RankingSortValue, val selected: Boolean = false,
+        val unresolvedOptionalProbes: Int = 0, val optionalProbes: Int = 0)
     private data class RankedView(val row: RankedRow, val view: View)
     private val rankingViews = linkedMapOf<String, RankedView>()
     private val expandedRankingKeys = mutableSetOf<String>()
@@ -1267,11 +1268,17 @@ class LabResearchActivity : BaseActivity() {
         if (rows.isEmpty()) return
         fun csv(value: Any?): String = "\"" + value.toString().replace("\"", "\"\"") + "\""
         val output = buildString {
-            appendLine("run_id,rank,command,status,stability,network_rating,coverage,successful_trial_rate,p50_ms,p95_ms")
+            appendLine("run_id,rank,command,status,stability,network_rating,coverage,successful_trial_rate,p50_ms,p95_ms,optional_probes,unresolved_optional_probes")
             rows.forEach { row ->
                 val x = row.sortValue
-                appendLine(listOf(report.id, row.rank, row.command, if (row.confirmed) "confirmed" else "preliminary",
-                    x.stability ?: "", x.rating ?: "", x.coverage, x.trials, x.p50 ?: "", x.p95 ?: "").joinToString(",") { csv(it) })
+                val status = when {
+                    row.confirmed -> "confirmed"
+                    row.unresolvedOptionalProbes > 0 -> "preliminary_core"
+                    else -> "preliminary"
+                }
+                appendLine(listOf(report.id, row.rank, row.command, status,
+                    x.stability ?: "", x.rating ?: "", x.coverage, x.trials, x.p50 ?: "", x.p95 ?: "",
+                    row.optionalProbes, row.unresolvedOptionalProbes).joinToString(",") { csv(it) })
             }
         }
         rankingExport = output
@@ -1366,7 +1373,8 @@ class LabResearchActivity : BaseActivity() {
                 RankingSortValue(0, candidate.command, proven,
                     entry.displayStability,
                     assessment.networkRating, if (eligibleResources > 0) assessment.resourceCount * 100.0 / eligibleResources else 0.0,
-                    measuredRate, assessment.latencyP50Ms, assessment.latencyP95Ms))
+                    measuredRate, assessment.latencyP50Ms, assessment.latencyP95Ms),
+                unresolvedOptionalProbes = assessment.unresolvedOptionalProbes, optionalProbes = assessment.optionalServiceProbes)
         }.mapIndexed { index, row -> row.copy(rank = index + 1, featured = index == 0,
             sortValue = row.sortValue.copy(rank = index + 1)) }
         rankingSelected.retainAll(allRows.map { it.key }.toSet())
@@ -1464,7 +1472,9 @@ class LabResearchActivity : BaseActivity() {
     private fun createRankedCard(report: ResearchReport, row: RankedRow): View =
         ui.panel(padding = 0, emphasized = row.featured && row.confirmed).apply {
             tag = if (row.featured) "lab-ranked-leader" else "lab-ranked-row"
-            val evidence = getText(when {
+            val evidence = if (row.unresolvedOptionalProbes > 0)
+                getString(R.string.r10_optional_unresolved_short, row.unresolvedOptionalProbes)
+            else getText(when {
                 !row.confirmed -> R.string.r10_preliminary_candidate
                 row.localVerified -> R.string.r10_local_confirmed_candidate
                 else -> R.string.r10_confirmed_candidate
@@ -1909,6 +1919,11 @@ class LabResearchActivity : BaseActivity() {
                 appendLine()
                 val mandatory = report.plan.resources.count { !it.category.isOptionalResearchCategory() }
                 append(getString(R.string.r10_scoring_v5_evidence, result.resourceCount, mandatory, measurement.profile.repeats))
+            }
+            if (result.unresolvedOptionalProbes > 0) {
+                appendLine()
+                append(getString(R.string.r10_optional_unresolved_detail,
+                    result.unresolvedOptionalProbes, result.optionalServiceProbes))
             }
             if (result.latencyP95LowConfidence) {
                 appendLine()

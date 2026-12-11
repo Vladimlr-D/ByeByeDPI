@@ -60,4 +60,6 @@
     <string name="r10_live_progress">Measuring: %1$d · preparing: %2$d · closing: %3$d · active probes %4$d/%5$d · observed since start: %6$d</string>
     <string name="r10_dashboard_stats">Resources: %1$d · confirmed: %2$d · admitted workers: %3$s · best confirmed stability: %4$s</string>
     <string name="r10_dashboard_rank_hint">* P95 from a small sample. Tap copy or open details to compare and save.</string>
+    <string name="r10_optional_unresolved_short">Core; optional ? %1$d</string>
+    <string name="r10_optional_unresolved_detail">Optional probes without a SOCKS reply: %1$d of %2$d. Core-resource rating only; not confirmed.</string>
 </resources>

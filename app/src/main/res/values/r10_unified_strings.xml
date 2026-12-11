@@ -60,4 +60,6 @@
     <string name="r10_live_progress">Измеряют: %1$d · готовятся: %2$d · завершают: %3$d · активные пробы %4$d/%5$d · наблюдалось с запуска: %6$d</string>
     <string name="r10_dashboard_stats">Ресурсы: %1$d · подтверждено: %2$d · допущено исполнителей: %3$s · лучшая подтверждённая стабильность: %4$s</string>
     <string name="r10_dashboard_rank_hint">* P95 на малой выборке. Нажмите значок копирования или откройте подробности для сравнения и сохранения.</string>
+    <string name="r10_optional_unresolved_short">Основные; доп. ? %1$d</string>
+    <string name="r10_optional_unresolved_detail">Дополнительные пробы без ответа SOCKS: %1$d из %2$d. Рейтинг только по основным ресурсам; подтверждение не пройдено.</string>
 </resources>
