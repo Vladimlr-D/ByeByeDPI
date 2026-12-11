@@ -18,6 +18,7 @@ import androidx.core.view.isVisible
 import androidx.core.view.doOnPreDraw
 import androidx.core.widget.doAfterTextChanged
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.LaboratoryWindowLayout
 import io.github.romanvht.byedpi.ui.guideHelp
 import io.github.romanvht.byedpi.ui.R2MetricRing
 import io.github.romanvht.byedpi.ui.R2TrendView
@@ -83,7 +84,9 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var rankingMeta: LinearLayout
     private lateinit var rankingEmpty: TextView
     private lateinit var rankingFooter: LinearLayout
-    private val compactControls: Boolean get() = resources.configuration.screenWidthDp / resources.configuration.fontScale.coerceAtLeast(1f) < 480f
+    private val windowLayout: LaboratoryWindowLayout get() = LaboratoryWindowLayout(
+        resources.configuration.screenWidthDp, resources.configuration.fontScale)
+    private val compactControls: Boolean get() = windowLayout.compactControls
     private var workspaceTop = false
     private var workspaceExplicit = false
     private fun draftKey(mode: Boolean) = "laboratory_draft_$mode"
@@ -506,7 +509,7 @@ class LabResearchActivity : BaseActivity() {
         advanced.button(R.string.audit_history_retention) { editRetention() }
         // Tablet: the actual form and advanced controls share the available
         // width; compact screens keep their ordinary vertical reading order.
-        if (resources.configuration.screenWidthDp >= 840 && resources.configuration.fontScale <= 1.15f) {
+        if (windowLayout.splitSettings) {
             val main = ui.column()
             val children = (1 until form.childCount - 1).map { form.getChildAt(it) }
             children.forEach { child ->
@@ -595,7 +598,8 @@ class LabResearchActivity : BaseActivity() {
     /** Keep the existing Activity and controller. Reparent the existing scroll
      * view only; do not instantiate a second lab or duplicate settings. */
     private fun installWideNavigation() {
-        if (resources.configuration.screenWidthDp < 1200 || resources.configuration.fontScale > 1.15f) return
+        val railWidth = windowLayout.railDp
+        if (railWidth == 0) return
         val scroll = findViewById<View>(R.id.lab_scroll)
         val parent = scroll.parent as? LinearLayout ?: return
         val index = parent.indexOfChild(scroll)
@@ -622,7 +626,7 @@ class LabResearchActivity : BaseActivity() {
         workspace.addView(ScrollView(this).apply {
             isFillViewport = true
             addView(rail, android.widget.FrameLayout.LayoutParams(-1, -2))
-        }, LinearLayout.LayoutParams(dp(154), -1).apply { marginEnd = dp(8) })
+        }, LinearLayout.LayoutParams(dp(railWidth), -1).apply { marginEnd = dp(8) })
         workspace.addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
         parent.addView(workspace, index, oldParams)
     }
@@ -1371,8 +1375,7 @@ class LabResearchActivity : BaseActivity() {
 
     // Shared column widths keep the header and all rows aligned. On narrow
     // screens the single horizontal viewport preserves readable type size.
-    private val rankingWidths: List<Int> get() = listOf(48, 172, 106, 76, 80, 98, 96, 66, 66, 108, 48)
-        .map { (it * resources.configuration.fontScale.coerceAtLeast(1f)).toInt() }
+    private val rankingWidths: List<Int> get() = windowLayout.rankingWidths
 
     private fun LinearLayout.rankCell(index: Int, text: CharSequence, header: Boolean = false,
                                       tint: Int = R.color.lab_text, mono: Boolean = false): TextView =
@@ -1495,9 +1498,7 @@ class LabResearchActivity : BaseActivity() {
             head.tag = "lab-rank-toggle"
             ui.clickable(head, ::toggle)
             ui.add(this, head)
-            addView(detail, LinearLayout.LayoutParams(dp((resources.configuration.screenWidthDp -
-                if (resources.configuration.screenWidthDp >= 1200 && resources.configuration.fontScale <= 1.15f) 194 else 32)
-                .coerceAtLeast(240)), -2).apply { topMargin = dp(3) })
+            addView(detail, LinearLayout.LayoutParams(dp(windowLayout.detailDp), -2).apply { topMargin = dp(3) })
         }
 
     private val pendingStrategySaves = mutableSetOf<Pair<String, String>>()

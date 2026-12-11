@@ -168,6 +168,14 @@ class AndroidUiSnapshotTest {
     fun laboratoryHuaweiLandscape() = captureLaboratoryWorkspace("huawei", 1024, 674, "dark", true)
 
     @Test
+    @Config(sdk = [31], qualifiers = "ru-w1024dp-h674dp-land-notnight-mdpi")
+    fun laboratoryHuaweiApi31Light() = captureLaboratoryWorkspace("huawei-api31-light", 1024, 674, "light", true)
+
+    @Test
+    @Config(sdk = [31], qualifiers = "ru-w674dp-h1024dp-port-night-mdpi")
+    fun laboratoryHuaweiApi31Portrait() = captureLaboratoryWorkspace("huawei-api31-portrait", 674, 1024, "dark", false)
+
+    @Test
     @Config(qualifiers = "ru-w1280dp-h840dp-land-night-mdpi")
     fun laboratoryWideLandscape() = captureLaboratoryWorkspace("wide", 1280, 840, "dark", true)
 
@@ -237,7 +245,14 @@ class AndroidUiSnapshotTest {
                     assertEquals(header.childCount, cells.childCount)
                     for (i in 0 until header.childCount) assertEquals(header.getChildAt(i).width, cells.getChildAt(i).width)
                 }
-                if (name == "phone" || name == "large-font") assertTrue(viewport.canScrollHorizontally(1))
+                if (name == "phone" || name == "large-font" || name == "huawei-api31-portrait") {
+                    assertTrue(viewport.canScrollHorizontally(1))
+                }
+                if (name == "huawei" || name == "huawei-api31-light") {
+                    assertTrue("Full landscape table fits the medium tablet viewport",
+                        header.width <= viewport.width)
+                    assertTrue(!viewport.canScrollHorizontally(1))
+                }
                 assertTrue(view("lab-sort-P50").performClick())
                 assertTrue(view("lab-select-1").performClick())
                 assertTrue(view("lab-select-2").performClick())

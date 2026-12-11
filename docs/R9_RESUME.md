@@ -167,3 +167,5 @@ Diagnostic retention WIP: stable linear eviction, exact former order; mixed-run 
 1852 responsive/explicit manual batch-save refinements saved. Next exact-source host visual and regression checks, then compatible signed APK. Physical device acceptance still pending.
 
 1852 candidate: responsive layout and functional interaction fixtures added, CI requested on exact source. Inspect host snapshots and tests before release. If visual or test defects remain, fix rather than deliver. Physical validation remains open.
+
+1852 owner tablet requirement fixed: responsive layout policy and API31 Huawei-like host checks (1024×674 landscape, 674×1024 portrait), no hardcoded device model. Exact device dp/font scale unknown. Verify latest CI, screenshots and compatible signed APK; do not claim physical acceptance.
