@@ -4,6 +4,7 @@ import androidx.annotation.Keep
 import io.github.romanvht.byedpi.lab.ResearchProbe
 import io.github.romanvht.byedpi.lab.ResearchResource
 import io.github.romanvht.byedpi.lab.ProbeFailure
+import io.github.romanvht.byedpi.lab.ResearchPathStage
 
 internal const val DIAGNOSTIC_RESOURCE_LIMIT = 128
 
@@ -22,6 +23,9 @@ internal data class DiagnosticResourceCounts(
     val otherHttp: Long = 0,
     val withoutHttpStatus: Long = 0,
     val socksFailures: Long = 0,
+    val socksConnectDeadlines: Long = 0,
+    val socksGreetingDeadlines: Long = 0,
+    val destinationHostUnreachable: Long = 0,
 ) {
     fun plus(other: DiagnosticResourceCounts): DiagnosticResourceCounts {
         require(identity.ordinal == other.identity.ordinal)
@@ -37,6 +41,9 @@ internal data class DiagnosticResourceCounts(
             http400 + other.http400, http404 + other.http404, redirects + other.redirects,
             otherHttp + other.otherHttp, withoutHttpStatus + other.withoutHttpStatus,
             socksFailures + other.socksFailures,
+            socksConnectDeadlines + other.socksConnectDeadlines,
+            socksGreetingDeadlines + other.socksGreetingDeadlines,
+            destinationHostUnreachable + other.destinationHostUnreachable,
         )
     }
 
@@ -44,6 +51,9 @@ internal data class DiagnosticResourceCounts(
         if (identity.ordinal !in 1..DIAGNOSTIC_RESOURCE_LIMIT || observed <= 0 ||
             listOf(successful, http400, http404, redirects, otherHttp, withoutHttpStatus, socksFailures).any { it !in 0..observed } ||
             observed > Int.MAX_VALUE ||
+            socksConnectDeadlines !in 0..socksFailures || socksGreetingDeadlines !in 0..socksFailures ||
+            socksConnectDeadlines + socksGreetingDeadlines > socksFailures ||
+            destinationHostUnreachable !in 0..observed ||
             http400 + http404 + redirects + otherHttp + withoutHttpStatus != observed) return null
         return copy(identity = identity.copy(catalogRef = identity.catalogRef?.takeIf {
             it.matches(Regex("(youtube|telegram|discord|instagram|speedtest|cloudflare)_universal-[1-9][0-9]{0,4}"))
@@ -56,7 +66,13 @@ internal fun diagnosticResourceIdentities(
     publicCatalog: Map<ResearchResource, String>,
 ): Map<ResearchResource, DiagnosticResourceIdentity> = buildMap {
     resources.take(DIAGNOSTIC_RESOURCE_LIMIT).forEachIndexed { index, resource ->
-        putIfAbsent(resource, DiagnosticResourceIdentity(index + 1, publicCatalog[resource]))
+        // A unique exact public URL match is also useful for an edited/custom
+        // category. This identifies a shipped target, not the user's source list.
+        // Never export arbitrary URLs or infer a match from the hostname alone.
+        val exact = publicCatalog[resource]
+        val publicUrlMatch = if (exact == null) publicCatalog.asSequence()
+            .filter { it.key.url == resource.url }.map { it.value }.distinct().toList().singleOrNull() else null
+        putIfAbsent(resource, DiagnosticResourceIdentity(index + 1, exact ?: publicUrlMatch))
     }
 }
 
@@ -71,5 +87,10 @@ internal fun diagnosticResourceCounts(
             count { it.statusCode == 400 }, count { it.statusCode == 404 },
             count { it.statusCode in 300..399 },
             count { it.statusCode != null && it.statusCode !in 300..399 && it.statusCode != 400 && it.statusCode != 404 },
-            count { it.statusCode == null }, count { it.failure == ProbeFailure.SOCKS })
+            count { it.statusCode == null }, count { it.failure == ProbeFailure.SOCKS },
+            count { it.failure == ProbeFailure.SOCKS && it.socksReplyCode == null &&
+                it.pathStage == ResearchPathStage.SOCKS_CONNECT && it.transportDetail in setOf("PROBE_DEADLINE", "SOCKET_TIMEOUT") },
+            count { it.failure == ProbeFailure.SOCKS && it.socksReplyCode == null &&
+                it.pathStage == ResearchPathStage.SOCKS_GREETING && it.transportDetail in setOf("PROBE_DEADLINE", "SOCKET_TIMEOUT") },
+            count { it.failure == ProbeFailure.CONNECT && it.pathStage == ResearchPathStage.SOCKS_CONNECT && it.socksReplyCode == 4 })
     }.sortedBy { it.identity.ordinal }

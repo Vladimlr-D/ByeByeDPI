@@ -27,6 +27,38 @@ class DiagnosticResourceCountsTest {
         assertTrue(counts.none { it.toString().contains("fixture") })
     }
 
+    @Test fun matchesOnlyExactPublicTargetsAcrossCustomCategoriesAndSeparatesDeadlineStages() {
+        val known = ResearchResource("https://public.fixture/path", "core")
+        val edited = known.copy(category = "custom")
+        val private = edited.copy(url = "https://public.fixture/path?token=private")
+        val ambiguous = ResearchResource("https://shared.fixture", "custom")
+        val ids = diagnosticResourceIdentities(listOf(edited, private, ambiguous),
+            mapOf(known to "youtube_universal-1",
+                ambiguous.copy(category = "a") to "telegram_universal-1",
+                ambiguous.copy(category = "b") to "discord_universal-1"))
+        assertEquals("youtube_universal-1", ids[edited]?.catalogRef)
+        assertNull(ids[private]?.catalogRef)
+        assertNull(ids[ambiguous]?.catalogRef)
+        fun row(stage: ResearchPathStage, detail: String, reply: Int? = null,
+                failure: ProbeFailure = ProbeFailure.SOCKS) =
+            ResearchProbe(edited.url, edited.category, 9L, false, failure = failure,
+                pathStage = stage, socksReplyCode = reply, transportDetail = detail)
+        val rows = listOf(
+            row(ResearchPathStage.SOCKS_CONNECT, "PROBE_DEADLINE"),
+            row(ResearchPathStage.SOCKS_GREETING, "SOCKET_TIMEOUT"),
+            row(ResearchPathStage.SOCKS_GREETING, "INVALID_GREETING"),
+            row(ResearchPathStage.SOCKS_CONNECT, "DESTINATION_HOST_UNREACHABLE", 4, ProbeFailure.CONNECT))
+        val counts = diagnosticResourceCounts(rows, ids).single()
+        assertEquals(3L, counts.socksFailures)
+        assertEquals(1L, counts.socksConnectDeadlines)
+        assertEquals(1L, counts.socksGreetingDeadlines)
+        assertEquals(1L, counts.destinationHostUnreachable)
+        assertEquals(2L, counts.plus(counts).socksConnectDeadlines)
+        assertNotNull(counts.sanitized())
+        assertNull(counts.copy(socksConnectDeadlines = 3).sanitized())
+        assertFalse(counts.toString().contains("fixture"))
+    }
+
     @Test fun boundedIdentityAndSanitization() {
         val resources = List(140) { ResearchResource("https://fixture.invalid/$it", "web") }
         val ids = diagnosticResourceIdentities(resources, emptyMap())

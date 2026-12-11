@@ -485,7 +485,9 @@ class TestService : Service() {
             val publicCatalog = async(Dispatchers.IO) {
                 try {
                     buildMap<ResearchResource, String> {
-                        for (id in DomainListUtils.factoryNames.keys.filter { it in initial.plan.context?.selectedListIds.orEmpty() }) {
+                        // Match against the small shipped public catalog, even when a frozen or custom
+                        // selection has no factory list IDs. Exact resource matching below preserves privacy.
+                        for (id in DomainListUtils.factoryNames.keys) {
                             val entries = try {
                                 assets.open("proxytest_$id.sites").bufferedReader().useLines { lines ->
                                     lines.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
