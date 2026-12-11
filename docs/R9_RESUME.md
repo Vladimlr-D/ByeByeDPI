@@ -106,3 +106,6 @@ Retry attribution WIP on `netevolve/r10-1850-lifecycle-guard`: scheduler owns ac
 
 
 Cumulative diagnostic totals WIP: new RESEARCH sessions retain per-phase journaled event/probe counts across eviction in current metadata export; old sessions remain null, no fabricated backfill, no score changes. Verify new CI, including eviction/export and legacy null. Continue safe search hot-path optimization and resource qualification. Retry trace and diagnostic sampling included in branch. No APK issued.
+
+
+Search hot-path WIP: latest usable cohort assessment for production fixed-slot mode, duplicate raw commands parsed once per generation, old/experimental paths preserved. Verify reference-equivalence tests, retry and cumulative journal tests on latest CI. Need full resource contract qualification, paired validation cost investigation and Huawei proof; no APK issued, acceptance unchanged.
