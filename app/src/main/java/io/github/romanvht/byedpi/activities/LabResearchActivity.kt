@@ -113,6 +113,30 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var rankingPanel: LinearLayout
     private lateinit var rankingFilters: LinearLayout
     private var rankingFilter = 0
+    private var rankingSort = RankingColumn.RANK
+    private var rankingDescending = false
+    private var rankingQuery = ""
+    private var rankingLive = true
+    private var rankingPending: ResearchReport? = null
+    private var rankingRows: List<RankedRow> = emptyList()
+    private val rankingSelected = linkedSetOf<String>()
+    private lateinit var rankingTools: LinearLayout
+    private lateinit var rankingSearch: EditText
+    private lateinit var rankingCompare: MaterialButton
+    private lateinit var rankingSave: MaterialButton
+    private lateinit var rankingUpdate: TextView
+    private var rankingExport: String? = null
+    private val exportTop = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val snapshot = rankingExport
+        rankingExport = null
+        if (uri != null && snapshot != null) lifecycleScope.launch {
+            val success = withContext(Dispatchers.IO) {
+                try { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(snapshot) } != null }
+                catch (_: IOException) { false }
+            }
+            Toast.makeText(this@LabResearchActivity, if (success) R.string.r10_table_export_done else R.string.r10_table_export_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
     private val rankingFilterButtons = mutableListOf<MaterialButton>()
     private var expertSideBySide = false
     private var rankingRunId: String? = null
@@ -121,7 +145,8 @@ class LabResearchActivity : BaseActivity() {
     private data class RankedRow(val key: String, val rank: Int, val confirmed: Boolean,
         val featured: Boolean, val localVerified: Boolean, val command: String, val score: String, val details: String,
         val trials: String, val coverage: String, val latency: String, val p95: String,
-        val rating: String, val coverageFraction: Float, val probeFraction: Float, val lowTailConfidence: Boolean)
+        val rating: String, val coverageFraction: Float, val probeFraction: Float, val lowTailConfidence: Boolean,
+        val sortValue: RankingSortValue, val selected: Boolean = false)
     private data class RankedView(val row: RankedRow, val view: View)
     private val rankingViews = linkedMapOf<String, RankedView>()
     private val expandedRankingKeys = mutableSetOf<String>()
@@ -209,13 +234,48 @@ class LabResearchActivity : BaseActivity() {
                         if (rankingFilter == index) return@setOnClickListener
                         rankingFilter = index
                         refreshRankingFilters()
-                        val report = rankingReport ?: return@setOnClickListener
-                        rankingReport = null
-                        renderRanking(report, presentationCache.summary(report).leaders)
+                        refreshRankingProjection()
                     }
                 }
                 rankingFilterButtons.add(button)
                 ui.equal(this, button, if (index == 0) 0 else 4)
+            }
+        }.also { ui.add(panel, it, 4) }
+        rankingTools = ui.column().apply {
+            isVisible = false
+            rankingSearch = EditText(this@LabResearchActivity).apply {
+                hint = getString(R.string.r10_table_search)
+                isSingleLine = true
+                contentDescription = hint
+                doAfterTextChanged {
+                    rankingQuery = it?.toString()?.trim().orEmpty()
+                    refreshRankingProjection()
+                }
+            }
+            ui.add(this, rankingSearch)
+            ui.add(this, ui.row().apply {
+                ui.equal(this, MaterialSwitch(this@LabResearchActivity).apply {
+                    setText(R.string.r10_table_live)
+                    isChecked = true
+                    setOnCheckedChangeListener { _, checked ->
+                        rankingLive = checked
+                        if (checked) {
+                            val pending = rankingPending
+                            rankingPending = null
+                            if (pending != null) renderRanking(pending, presentationCache.summary(pending).leaders)
+                        }
+                    }
+                })
+                rankingUpdate = ui.label("", 12, R.color.lab_muted)
+                ui.equal(this, rankingUpdate, 6)
+            }, 4)
+            pair { left, right ->
+                rankingCompare = left.button(R.string.r10_table_compare) { compareSelected() }
+                rankingSave = right.button(R.string.r10_table_save_top) { saveSelectedTop() }
+            }
+            pair { left, right ->
+                left.button(R.string.r10_table_export) { exportVisibleTop() }
+                right.button(R.string.r2_history) { showHistory() }
             }
         }.also { ui.add(panel, it, 4) }
         rankingPanel = column().apply {
@@ -698,6 +758,10 @@ class LabResearchActivity : BaseActivity() {
             rankingPanel.removeAllViews()
             rankingPanel.isVisible = false
             rankingFilters.isVisible = false
+            rankingTools.isVisible = false
+            rankingRows = emptyList()
+            rankingSelected.clear()
+            rankingPending = null
             rankingViews.clear()
             expandedRankingKeys.clear()
             rankingRunId = null
@@ -833,15 +897,100 @@ class LabResearchActivity : BaseActivity() {
         }
     }
 
+    private fun refreshRankingProjection() {
+        val report = rankingReport ?: return
+        rankingReport = null
+        renderRanking(report, presentationCache.summary(report).leaders, forceProjection = true)
+    }
+
+    private fun updateRankingActions() {
+        val count = rankingRows.count { it.key in rankingSelected }
+        rankingCompare.text = getString(R.string.r10_table_compare_count, count)
+        rankingCompare.isEnabled = count >= 2
+        rankingSave.isEnabled = rankingRows.isNotEmpty()
+    }
+
+    private fun compareSelected() {
+        val rows = rankingRows.filter { it.key in rankingSelected }
+        if (rows.size < 2) return
+        val body = rows.joinToString("\n\n") { row ->
+            "#${row.rank} · ${row.command}\n${row.details}\n${row.coverage}\n${row.trials}"
+        }
+        AlertDialog.Builder(this).setTitle(R.string.r10_table_compare)
+            .setMessage(getString(R.string.r10_table_compare_warning) + "\n\n" + body)
+            .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    private fun exportVisibleTop() {
+        val report = rankingReport ?: return
+        val rows = rankingRows
+        if (rows.isEmpty()) return
+        fun csv(value: Any?): String = "\"" + value.toString().replace("\"", "\"\"") + "\""
+        val output = buildString {
+            appendLine("run_id,rank,command,status,stability,network_rating,coverage,successful_trial_rate,p50_ms,p95_ms")
+            rows.forEach { row ->
+                val x = row.sortValue
+                appendLine(listOf(report.id, row.rank, row.command, if (row.confirmed) "confirmed" else "preliminary",
+                    x.stability ?: "", x.rating ?: "", x.coverage, x.trials, x.p50 ?: "", x.p95 ?: "").joinToString(",") { csv(it) })
+            }
+        }
+        rankingExport = output
+        exportTop.launch("NetEvolve-top-${report.id.take(8)}.csv")
+    }
+
+    private fun saveSelectedTop() {
+        val report = rankingReport ?: return
+        val rows = rankingRows.filter { rankingSelected.isEmpty() || it.key in rankingSelected }
+        if (rows.isEmpty()) return
+        AlertDialog.Builder(this).setTitle(R.string.r10_table_save_top)
+            .setMessage(getString(R.string.r10_table_save_confirm, rows.size))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                lifecycleScope.launch {
+                    val library = HistoryUtils(this@LabResearchActivity)
+                    val operator = report.plan.operatorFolderName()
+                    if (operator == null || !library.autoSaveByOperator) {
+                        // Explicit user folder selection; do not silently save to an unrelated operator.
+                        val body = rows.map { it.command }.joinToString("\n")
+                        AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.r10_table_manual_save)
+                            .setItems(rows.map { it.command }.toTypedArray()) { _, index ->
+                                startActivity(StrategyLibraryActivity.saveIntent(this@LabResearchActivity, rows[index].command))
+                            }.setNeutralButton(R.string.r2_copy) { _, _ -> copy(body) }
+                            .setNegativeButton(android.R.string.cancel, null).show()
+                        return@launch
+                    }
+                    val result = withContext(Dispatchers.IO) {
+                        var saved = 0
+                        for (row in rows) {
+                            try { if (library.saveResearchStrategy(operator, row.command) != null) saved++ }
+                            catch (_: Exception) { break }
+                        }
+                        saved
+                    }
+                    Toast.makeText(this@LabResearchActivity, getString(R.string.r10_table_save_result, result, rows.size), Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
     /** Preserve unchanged row views and expansion state; no fabricated placeholders. */
-    private fun renderRanking(report: ResearchReport, leaders: List<ResearchMeasurement>) {
-        if (rankingReport?.samePresentationEvidence(report) == true) return
+    private fun renderRanking(report: ResearchReport, leaders: List<ResearchMeasurement>, forceProjection: Boolean = false) {
+        if (rankingReport?.samePresentationEvidence(report) == true && !forceProjection) return
         val newRun = rankingRunId != report.id
+        if (!newRun && !rankingLive && !forceProjection) {
+            rankingPending = report
+            return
+        }
         if (newRun) {
             rankingPanel.removeAllViews()
             rankingViews.clear()
             expandedRankingKeys.clear()
             rankingFilter = 0
+            rankingSelected.clear()
+            rankingPending = null
+            rankingSort = RankingColumn.RANK
+            rankingDescending = false
+            rankingQuery = ""
+            rankingSearch.setText("")
             refreshRankingFilters()
             rankingRunId = report.id
         }
@@ -866,10 +1015,23 @@ class LabResearchActivity : BaseActivity() {
                 assessment.latencyP95Ms?.let { getString(R.string.r2_milliseconds, it) } ?: "—",
                 assessment.networkRating?.let(::localizedResearchPercent) ?: "—",
                 if (eligibleResources > 0) (assessment.resourceCount.toFloat() / eligibleResources).coerceIn(0f, 1f) else 0f,
-                (measuredRate / 100).toFloat().coerceIn(0f, 1f), assessment.latencyP95LowConfidence)
-        }.mapIndexed { index, row -> row.copy(rank = index + 1, featured = index == 0) }
-        val rows = allRows.filter { rankingFilter == 0 || it.confirmed == (rankingFilter == 1) }
+                (measuredRate / 100).toFloat().coerceIn(0f, 1f), assessment.latencyP95LowConfidence,
+                RankingSortValue(0, candidate.command, proven,
+                    assessment.stability.takeUnless { !proven && candidate.profile.repeats == 1 },
+                    assessment.networkRating, if (eligibleResources > 0) assessment.resourceCount * 100.0 / eligibleResources else 0.0,
+                    measuredRate, assessment.latencyP50Ms, assessment.latencyP95Ms))
+        }.mapIndexed { index, row -> row.copy(rank = index + 1, featured = index == 0,
+            sortValue = row.sortValue.copy(rank = index + 1)) }
+        rankingSelected.retainAll(allRows.map { it.key }.toSet())
+        val filtered = allRows.filter { (rankingFilter == 0 || it.confirmed == (rankingFilter == 1)) &&
+            it.command.contains(rankingQuery, ignoreCase = true) }
+        val rows = sortRankingRows(filtered, rankingSort, rankingDescending) { it.sortValue }
+            .map { it.copy(selected = it.key in rankingSelected) }
+        rankingRows = rows
         rankingFilters.isVisible = allRows.isNotEmpty()
+        rankingTools.isVisible = allRows.isNotEmpty()
+        rankingUpdate.text = getString(R.string.r10_table_updated, java.text.DateFormat.getTimeInstance().format(Date()))
+        updateRankingActions()
         val wanted = rows.mapTo(mutableSetOf()) { it.key }
         (rankingViews.keys - wanted).forEach { key ->
             rankingViews.remove(key)?.let { rankingPanel.removeView(it.view) }
@@ -883,7 +1045,7 @@ class LabResearchActivity : BaseActivity() {
             })
         desired.add(heading("rank-title", R.string.r2_best_candidates))
         if (confirmed.isEmpty()) desired.add(heading("rank-no-confirmed", R.string.r2_no_confirmed))
-        if (rows.isNotEmpty()) desired.add(rankingPanel.findViewWithTag<View>("rank-table-header") ?: rankingTableHeader())
+        if (rows.isNotEmpty()) desired.add(rankingTableHeader())
         else if (allRows.isNotEmpty()) desired.add(heading("rank-filter-empty", R.string.r10_table_empty_filter))
         rows.forEachIndexed { index, row ->
             if (!row.confirmed && (index == 0 || rows[index - 1].confirmed)) {
@@ -911,7 +1073,7 @@ class LabResearchActivity : BaseActivity() {
 
     // Shared column widths keep the header and all rows aligned. On narrow
     // screens the single horizontal viewport preserves readable type size.
-    private val rankingWidths: List<Int> get() = listOf(40, 205, 124, 84, 84, 110, 108, 72, 72, 134, 48)
+    private val rankingWidths = listOf(48, 205, 124, 84, 84, 110, 108, 72, 72, 134, 48)
 
     private fun LinearLayout.rankCell(index: Int, text: CharSequence, header: Boolean = false,
                                       tint: Int = R.color.lab_text, mono: Boolean = false): TextView =
@@ -933,8 +1095,21 @@ class LabResearchActivity : BaseActivity() {
             getString(R.string.r10_rank_stability), getString(R.string.r10_table_rating),
             getString(R.string.r10_table_coverage), getString(R.string.r10_table_trials),
             "P50", "P95", getString(R.string.r10_table_evidence), "⋯")
-        titles.forEachIndexed { index, text -> rankCell(index, text, header = true,
-            tint = if (index == 4) R.color.lab_accent else R.color.lab_muted) }
+        val columns = mapOf(0 to RankingColumn.RANK, 1 to RankingColumn.COMMAND,
+            3 to RankingColumn.STABILITY, 4 to RankingColumn.RATING, 5 to RankingColumn.COVERAGE,
+            6 to RankingColumn.TRIALS, 7 to RankingColumn.P50, 8 to RankingColumn.P95)
+        titles.forEachIndexed { index, text ->
+            val column = columns[index]
+            val active = column == rankingSort
+            val cell = rankCell(index, text + if (active) if (rankingDescending) " ↓" else " ↑" else "",
+                header = true, tint = if (active) R.color.lab_accent else R.color.lab_muted)
+            if (column != null) ui.clickable(cell) {
+                rankingDescending = if (active) !rankingDescending else column in setOf(RankingColumn.STABILITY,
+                    RankingColumn.RATING, RankingColumn.COVERAGE, RankingColumn.TRIALS)
+                rankingSort = column
+                refreshRankingProjection()
+            }
+        }
     }
 
     private fun createRankedCard(report: ResearchReport, row: RankedRow): View =
@@ -965,7 +1140,16 @@ class LabResearchActivity : BaseActivity() {
                 isVisible = row.key in expandedRankingKeys
             }
             val head = ui.row()
-            head.rankCell(0, row.rank.toString(), tint = if (row.featured) R.color.lab_accent else R.color.lab_text)
+            val select = android.widget.CheckBox(this@LabResearchActivity).apply {
+                text = row.rank.toString()
+                isChecked = row.selected
+                contentDescription = getString(R.string.r10_table_select, row.rank)
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) rankingSelected.add(row.key) else rankingSelected.remove(row.key)
+                    updateRankingActions()
+                }
+            }
+            head.addView(select, LinearLayout.LayoutParams(dp(rankingWidths[0]), -2))
             head.rankCell(1, row.command, mono = true)
             head.rankCell(2, getText(if (row.confirmed) R.string.r10_table_confirmed else R.string.r10_table_preliminary),
                 tint = if (row.confirmed) R.color.lab_success else R.color.lab_muted)

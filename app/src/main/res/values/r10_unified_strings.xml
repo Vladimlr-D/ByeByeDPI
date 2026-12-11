@@ -17,4 +17,18 @@
     <string name="r10_table_preliminary_plural">Предварительные</string>
     <string name="r10_table_empty_filter">Нет кандидатов с выбранным статусом</string>
     <string name="r10_table_single_repeat">Один повтор: стабильность не подтверждена, доступность и рейтинг предварительные.</string>
+    <string name="r10_table_search">Поиск по команде</string>
+    <string name="r10_table_live">Автообновление</string>
+    <string name="r10_table_compare">Сравнить выбранные</string>
+    <string name="r10_table_compare_count">Сравнить (%1$d)</string>
+    <string name="r10_table_compare_warning">Сравнение показанных серий, не доказательство превосходства. Разные профили и статусы могут быть несопоставимы.</string>
+    <string name="r10_table_save_top">Сохранить топ</string>
+    <string name="r10_table_save_confirm">Сохранить %1$d стратегий?</string>
+    <string name="r10_table_manual_save">Выберите стратегию для ручного сохранения</string>
+    <string name="r10_table_save_result">Обработано стратегий: %1$d из %2$d</string>
+    <string name="r10_table_export">Экспорт CSV</string>
+    <string name="r10_table_export_done">Таблица экспортирована</string>
+    <string name="r10_table_export_failed">Не удалось экспортировать таблицу</string>
+    <string name="r10_table_updated">Обновлено: %1$s</string>
+    <string name="r10_table_select">Выбрать место %1$d</string>
 </resources>

@@ -17,4 +17,18 @@
     <string name="r10_table_preliminary_plural">Preliminary</string>
     <string name="r10_table_empty_filter">No candidates with this status</string>
     <string name="r10_table_single_repeat">One repeat: stability is not established; availability and rating are preliminary.</string>
+    <string name="r10_table_search">Search commands</string>
+    <string name="r10_table_live">Live updates</string>
+    <string name="r10_table_compare">Compare selected</string>
+    <string name="r10_table_compare_count">Compare (%1$d)</string>
+    <string name="r10_table_compare_warning">Comparison of displayed measurements, not proof of improvement. Profiles and evidence may differ.</string>
+    <string name="r10_table_save_top">Save top</string>
+    <string name="r10_table_save_confirm">Save %1$d strategies?</string>
+    <string name="r10_table_manual_save">Choose a strategy to save manually</string>
+    <string name="r10_table_save_result">Strategies processed: %1$d of %2$d</string>
+    <string name="r10_table_export">Export CSV</string>
+    <string name="r10_table_export_done">Table exported</string>
+    <string name="r10_table_export_failed">Could not export table</string>
+    <string name="r10_table_updated">Updated: %1$s</string>
+    <string name="r10_table_select">Select rank %1$d</string>
 </resources>
