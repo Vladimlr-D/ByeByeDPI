@@ -45,6 +45,24 @@ internal fun interface ResearchDirectConnection {
     fun connect(socket: Socket, host: String, port: Int, remainingMs: () -> Int)
 }
 
+// A small allowance for dispatch and socket cleanup is not an extension of
+// the network deadline. Gross execution overruns are invalid infrastructure,
+// never negative observations about the candidate or the destination.
+internal const val PROBE_EXECUTION_DEADLINE_OVERRUN = "PROBE_EXECUTION_DEADLINE_OVERRUN"
+private const val PROBE_EXECUTION_GRACE_MS = 1_000L
+
+internal fun ResearchProbe.enforceExecutionDeadline(deadlineMs: Int, completionElapsedMs: Long): ResearchProbe {
+    val totalElapsed = maxOf(elapsedMs, completionElapsedMs)
+    if (totalElapsed > deadlineMs.toLong() + PROBE_EXECUTION_GRACE_MS) {
+        return copy(elapsedMs = totalElapsed, success = false, failure = ProbeFailure.IO,
+            transportDetail = PROBE_EXECUTION_DEADLINE_OVERRUN)
+    }
+    if (success && elapsedMs > deadlineMs) {
+        return copy(success = false, failure = ProbeFailure.TIMEOUT, transportDetail = "PROBE_DEADLINE")
+    }
+    return this
+}
+
 internal class ResearchProbeClient(
     private val port: Int,
     private val listenerHost: String = "127.0.0.1",
@@ -112,13 +130,13 @@ internal class ResearchProbeClient(
         val sampled = withTimeoutOrNull(timeoutMs.toLong()) {
             probe(resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct)
         }
-        if (sampled?.success == true && sampled.elapsedMs > timeoutMs)
-            return sampled.copy(success = false, failure = ProbeFailure.TIMEOUT, transportDetail = "PROBE_DEADLINE")
-        return sampled ?: ResearchProbe(resource.url, resource.category, now() - started, false,
+        val completionElapsed = now() - started
+        val result = sampled ?: ResearchProbe(resource.url, resource.category, completionElapsed, false,
             failure = when (progress.stage) {
                 ResearchPathStage.DESTINATION_TLS, ResearchPathStage.DESTINATION_HTTP, ResearchPathStage.CONTEXT -> ProbeFailure.TIMEOUT
                 else -> ProbeFailure.SOCKS
             }, bytes = progress.bytes, pathStage = progress.stage, socksReplyCode = progress.reply, transportDetail = "PROBE_DEADLINE")
+        return result.enforceExecutionDeadline(timeoutMs, completionElapsed)
     }
 
     private class ProbeProgress {

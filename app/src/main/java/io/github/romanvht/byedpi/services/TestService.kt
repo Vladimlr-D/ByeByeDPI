@@ -440,6 +440,7 @@ class TestService : Service() {
             var admission = WorkerAdmission(0, "WORKER_ADMISSION_PENDING")
             val owner = coroutineContext.job
             val startedAt = SystemClock.elapsedRealtime()
+            val startedUptime = SystemClock.uptimeMillis()
             var stoppedCleanly = true
             var latestIssue = initial.lastTransportIssue
             var localControlAt: Long? = null
@@ -523,9 +524,16 @@ class TestService : Service() {
             }
             suspend fun recordDiagnostic(kind: DiagnosticKind, category: DiagnosticCategory, details: DiagnosticDetails) {
                 val id = diagnosticId ?: return
-                withContext(Dispatchers.IO + NonCancellable) {
-                    runCatching { diagnostics.append(id, category, kind, details.copy(runId = initial.id, contextId = diagnosticContext)) }
-                        .onFailure { Log.w(TAG, "Research diagnostic checkpoint unavailable", it) }
+                val suspendMs = researchCpuSuspendMs(SystemClock.elapsedRealtime() - startedAt,
+                    SystemClock.uptimeMillis() - startedUptime)
+                // Switching back from IO must not rethrow the cancelled caller's
+                // job before its cleanup/final-state bookkeeping has completed.
+                withContext(NonCancellable) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { diagnostics.append(id, category, kind, details.copy(runId = initial.id,
+                            contextId = diagnosticContext, cpuSuspendSinceRunStartMs = suspendMs)) }
+                            .onFailure { Log.w(TAG, "Research diagnostic checkpoint unavailable", it) }
+                    }
                 }
             }
             suspend fun attachReadyMemoryEpoch(checkpoint: ResearchReport): ResearchReport {
@@ -759,6 +767,14 @@ class TestService : Service() {
                                         progressTracker.observed(attemptId)
                                         publishLiveProgress()
                                         if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
+                                        // Loss of execution timing integrity is a shared infrastructure
+                                        // fault, not a bad strategy. Keep the observed probe in diagnostics
+                                        // and abort the affected research without spending a fresh batch.
+                                        if (probe.transportDetail == PROBE_EXECUTION_DEADLINE_OVERRUN) {
+                                            throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.CONTEXT,
+                                                PROBE_EXECUTION_DEADLINE_OVERRUN, observed, observed, planned,
+                                                retryable = false))
+                                        }
                                         if (phase == ResearchPhase.MANUAL) {
                                             partial.add(probe)
                                             val progress = ResearchMeasurement(candidate.args.original, null, generation, phase,
@@ -905,12 +921,13 @@ class TestService : Service() {
                         throw error
                     } finally {
                         workerId?.let(activeWorkers::remove)
-                        recordDiagnostic(DiagnosticKind.CLEANUP, DiagnosticCategory.ENGINE, details.copy(pid = pid,
-                            stage = ResearchPathStage.CLEANUP.name, workerStopped = !cleanupFailed))
+                        // No suspension before removal from transient active counters.
                         progressTracker.finish(attemptId)
                         mutableResearch.value = research.value.copy(workerPid = activeWorkers.values.firstOrNull(),
                             recovering = false)
                         publishLiveProgress(force = true)
+                        recordDiagnostic(DiagnosticKind.CLEANUP, DiagnosticCategory.ENGINE, details.copy(pid = pid,
+                            stage = ResearchPathStage.CLEANUP.name, workerStopped = !cleanupFailed))
                     }
                 },
             )
@@ -996,9 +1013,13 @@ class TestService : Service() {
                         }
                     }
                 }
-                outcome = NativeWorkerPool.use(this@TestService, admission.count, onState = { ready, busy ->
-                    mutableResearch.value = research.value.copy(readyWorkers = ready, busyWorkers = busy, activeWorkers = ready)
+                outcome = withResearchCpuWakeLease(this@TestService, onState = { state ->
+                    recordDiagnostic(DiagnosticKind.RUN_STATE, DiagnosticCategory.PERFORMANCE,
+                        DiagnosticDetails(stage = "CONTEXT", decision = state))
                 }) {
+                    NativeWorkerPool.use(this@TestService, admission.count, onState = { ready, busy ->
+                        mutableResearch.value = research.value.copy(readyWorkers = ready, busyWorkers = busy, activeWorkers = ready)
+                    }) {
                     lease = it
                     if (policy.fixed) {
                         mutableResearch.value = research.value.copy(preflighting = true)
@@ -1019,6 +1040,7 @@ class TestService : Service() {
                         if (policy.fixed) admission.count else ResearchWorkerPolicy.certificationLevels
                             .lastOrNull { level -> level <= minOf(admission.count, workerRuntimeLimit(this@TestService)) } ?: 0
                     }).outcome ?: ResearchOutcome.INFRASTRUCTURE
+                    }
                 }
             } catch (_: CheckpointDiscarded) {
                 discarded = true

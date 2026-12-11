@@ -62,6 +62,9 @@ internal data class DiagnosticDetails(
     val causes: List<DiagnosticCause>? = null,
     // Input to cumulative research totals, not stored in every timeline event.
     val resourceCounts: List<DiagnosticResourceCounts>? = null,
+    // elapsedRealtime minus uptime delta, system-wide deep-sleep duration
+    // during the current research only; absent in historical journals.
+    val cpuSuspendSinceRunStartMs: Long? = null,
 )
 
 @Keep
@@ -214,6 +217,7 @@ internal class DiagnosticSessions(
             replyCodes = details.replyCodes?.filterKeys { it in 0..255 }?.entries?.take(32)?.associate { it.toPair() },
             httpCodes = details.httpCodes?.filterKeys { it in 100..599 }?.entries?.take(32)?.associate { it.toPair() },
             exceptionType = safe(details.exceptionType), exceptionData = safe(details.exceptionData),
+            cpuSuspendSinceRunStartMs = details.cpuSuspendSinceRunStartMs?.takeIf { it >= 0 },
             causes = details.causes?.take(4)?.mapNotNull { cause ->
                 val type = cause.type.takeIf(::safeSymbol) ?: return@mapNotNull null
                 val frames = cause.frames.take(24).filter { safeSymbol(it.symbol) }
