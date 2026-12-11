@@ -44,6 +44,7 @@ internal class ResearchRunner(
         var report = checkpoint.copy(outcome = null, issue = null, memoryShadow = null, informationGainShadow = null,
             pairedFutilityShadow = null)
         current = report
+        val measurementIndex = ResearchMeasurementIndex()
         val shadow = ResearchShadowRead<MemoryShadow>(this)
         val adaptive = checkpoint.controlMode == ResearchControlMode.ADAPTIVE && !checkpoint.isManual
         var adaptiveShadowStarted = false
@@ -113,7 +114,7 @@ internal class ResearchRunner(
             check(measured.command == candidate.args.original && measured.profile == profile &&
                 measured.phase == phase && measured.generation == generation) { "Measurement does not belong to its task" }
             measured.workerTask?.let { task ->
-                check(task.runId == report.id && report.measurements.none { it.workerTask?.attemptId == task.attemptId }) {
+                check(task.runId == report.id && !measurementIndex.containsAttempt(report.measurements, task.attemptId)) {
                     "Worker attempt is stale or already committed"
                 }
             }
@@ -126,7 +127,9 @@ internal class ResearchRunner(
                 checkpointFault(fault)
                 throw fault
             }
-            report = report.copy(measurements = report.measurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
+            val previousMeasurements = report.measurements
+            report = report.copy(measurements = previousMeasurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
+            measurementIndex.appended(previousMeasurements, report.measurements, result)
             mergeReadyShadow()
             persist()
             if (phase == ResearchPhase.SCREENING) {
@@ -169,10 +172,10 @@ internal class ResearchRunner(
         fun cachedResult(
             candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
             resources: List<ResearchResource> = plan.resources,
-        ): ResearchMeasurement? = report.measurements.lastOrNull {
-            it.command == candidate.args.original && it.profile == profile && it.phase == phase && it.generation == generation &&
+        ): ResearchMeasurement? = measurementIndex.matching(report.measurements, candidate.args.original, profile, phase, generation)
+            .lastOrNull {
                 belongsToCurrentEvidence(it) && (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID)
-        }?.takeIf { it.expectedResources == null || it.expectedResources == resources }
+            }?.takeIf { it.expectedResources == null || it.expectedResources == resources }
 
         suspend fun cached(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
                            resources: List<ResearchResource> = plan.resources): ResearchMeasurement =
@@ -272,9 +275,10 @@ internal class ResearchRunner(
         }
 
         suspend fun validate(candidate: Candidate, profile: ResearchProfile, generation: Int): List<ResearchMeasurement> {
-            val validations = report.measurements.filter { it.phase == ResearchPhase.VALIDATION &&
-                it.command == candidate.args.original && it.generation == generation && it.profile == profile &&
-                    belongsToCurrentEvidence(it) && (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID) }.toMutableList()
+            val validations = measurementIndex.matching(report.measurements, candidate.args.original, profile,
+                ResearchPhase.VALIDATION, generation).filter {
+                belongsToCurrentEvidence(it) && (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID)
+            }.toMutableList()
             repeat((2 - validations.size).coerceAtLeast(0)) {
                 val result = record(candidate, profile, ResearchPhase.VALIDATION, generation, plan.resources)
                 if (!verifyImprovement || report.assessment(result).validity == MeasurementValidity.VALID) {
@@ -286,7 +290,7 @@ internal class ResearchRunner(
 
         suspend fun confirmPaired(candidate: Candidate, baseline: Candidate, profile: ResearchProfile, generation: Int):
             List<ResearchMeasurement>? {
-            val comparisonOrdinal = (report.measurements.maxOfOrNull { it.pair?.design?.comparisonOrdinal ?: 0 } ?: 0) + 1
+            val comparisonOrdinal = measurementIndex.maxComparisonOrdinal(report.measurements) + 1
             val design = ResearchPairDesign(candidate.args.original, comparisonOrdinal,
                 plannedBlocks = expert.confirmationBlocks ?: 32, margin = (expert.pairedMarginBasisPoints ?: 500) / 10_000.0)
             val rows = mutableListOf<ResearchMeasurement>()

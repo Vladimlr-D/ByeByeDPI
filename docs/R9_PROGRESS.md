@@ -407,3 +407,8 @@ Local standalone Kotlin numerical/resource checks on helper copies with stand-in
 ### 1851 candidate · requested APK build (2026-12-11)
 
 Owner requested the latest APK. Checked remote branch versions: max reserved 1850, last documented delivery 1849. Reserve 1851 in Gradle and APK contract atomically, retaining both public signer fingerprints and previous distributed version. Candidate includes all lifecycle, retry, diagnostic, cohort, Memory and mixed-timeout changes through 37e9eef. No Android Lab run for that SHA or intermediate WIP yet visible; workflow is active. No SDK/NDK/Gradle or direct GitHub DNS in local execution environment. Require exact new HEAD CI, fix regressions before signing, verify final bytes/package/version/source SHA/ABIs/signature/zipalign, then deliver only compatible update or explicitly labeled migration candidate under owner authorization. No APK issued and no acceptance change.
+
+
+### R10 · scheduler measurement index (2026-12-11)
+
+01-A06/A09/A12: ResearchRunner repeated full-history scans for attempt replay checks, task cache lookup, validation row lookup and paired comparison ordinal. Add an ephemeral owner-coroutine index over immutable checkpoint rows; append incrementally and rebuild when the checkpoint list identity is replaced. Preserve history order, current Evidence Gate/assessment predicates, original cache resource check, paired ordinal and full replay exclusion across restored rows. No persisted index, no change to generation rules, reservation, proof or result schema. Extra RAM is O(number of measurement rows) references/keys, not probe payload copies. Added deterministic ordered-index and replaced-checkpoint regressions. CI for 1851 still unavailable; no APK issued, no acceptance promotion.
