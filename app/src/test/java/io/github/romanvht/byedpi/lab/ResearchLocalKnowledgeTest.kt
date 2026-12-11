@@ -70,6 +70,24 @@ class ResearchLocalKnowledgeTest {
         assertEquals(listOf(1), report.copy(measurements = listOf(first, otherContext)).localHypothesesAt(1).map { it.level })
     }
 
+    @Test fun projectedCountsAndScopeStayExactAcrossPositiveNegativeAndVersionedRows() {
+        val report = fixture.report()
+        val origin = fixture.origin()
+        val first = fixture.row(report, origin, ResearchPhase.VALIDATION, success = false)
+        val second = fixture.row(report, origin, ResearchPhase.VALIDATION, success = true)
+        val snapshot = report.copy(measurements = listOf(first, second))
+        val entries = snapshot.localHypothesesAt(1)
+        assertEquals(listOf(1, 2), entries.map { it.level })
+        assertEquals(listOf(1, 1), entries.map { it.successfulProbes })
+        assertEquals(listOf(1, 2), entries.map { it.totalProbes })
+        assertEquals(listOf(true, false), entries.map { it.positive })
+        assertEquals(listOf(100.0, 0.0), entries.map { it.stability })
+        assertTrue(entries.all { it.scope == snapshot.localKnowledgeScope(second) })
+        assertEquals(entries, snapshot.localHypothesesAt(1))
+        val old = first.copy(scoringVersion = LEGACY_ADAPTIVE_SCORING_VERSION)
+        assertEquals(listOf(1), snapshot.copy(measurements = listOf(old, second)).localHypothesesAt(1).map { it.level })
+    }
+
     @Test fun unknownNetworkDoesNotShareScopeAcrossRuns() {
         val a = fixture.report(false)
         val b = fixture.report(false)

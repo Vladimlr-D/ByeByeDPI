@@ -123,3 +123,5 @@ Paired futility shadow WIP: deterministic optimistic final lower-bound ceiling a
 Resource attribution WIP: full-control BATCH resource aggregate for first 128 frozen targets, exact public factory asset ordinal when available, custom targets anonymous. No raw target export or HTTP success rule change. Verify aggregate, privacy and Android compilation; actual endpoint qualification requires new field evidence. PR #2. Keep version 1850 WIP, no APK.
 
 Resource catalog follow-up: optional parser guarded, one-time map projection, later exact match for same ordinal. Verify Android compilation and diagnostic regression on latest HEAD.
+
+Local Memory projection WIP: cache validated assessment+proof only within immutable localHypothesesAt call and same-report versioned scope, preserve all gates/identity and negative knowledge. New regression; 192902 standalone assertions for paired bound/resource helper copies passed, not Android CI. PR #2, latest source requires full CI; resource attribution and mixed-timeout fixes await Huawei. No APK issued.

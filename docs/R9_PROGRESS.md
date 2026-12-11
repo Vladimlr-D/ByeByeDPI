@@ -395,3 +395,10 @@ Resource identity was random and URL-only; #18 HTTP 400/404 could not be tied to
 
 
 Resource diagnostic hardening: optional catalog parser errors fall back to anonymous identities without cancelling the research; cancellation still propagates. Apply catalog result once rather than rebuilding the identity map on each batch. Later exact public match can attribute earlier counts for the same frozen ordinal. No mandatory external dependency.
+
+
+### R10 · local Memory projection hot path (2026-12-11)
+
+Repeated localProof/evidenceOutcomes/assessment and scope serialization per single measurement and per confirmation member caused redundant scorer and hash work during asynchronous ingestion. Introduce projection-local identity cache for validated receipt+assessment, reuse scope by scoring version within the same immutable report; localEvidence uses the same bound receipt/nonempty valid assessment predicates as evidenceOutcomes, without materializing another per-probe list or recalculating it. Preserve proof mode, sequence boundary, candidate validity, independent pairing, negative knowledge, score version isolation and original scope serialization. No persistent cache, no cross-report reuse or promotion. Regression covers exact counts, negative L2, scope/identity determinism and mixed scoring versions; existing historical/invalid/independence tests retained. Full CI pending.
+
+Local standalone Kotlin numerical/resource checks on helper copies with stand-in ResearchProbe types: 192902 assertions PASS (20000 random bound completions including optimistic +1 suffix, 1000 randomized resource batches plus bounds/privacy/attribution checks). Actual repository JUnit/Android tests not run here. In fixture N=32, 29 mandatory resources, comparison ordinal 1, interim mean 0, optimistic final lower ceiling=-0.2556295729, insufficient for -0.05 noninferiority. No real network performance or time savings claimed. Current-source CI not visible; no compatible new APK built. MASTER_01 24 PARTIAL, 0 complete, 19 NOT_RUN, 3 FAIL, 2 BLOCKED.
