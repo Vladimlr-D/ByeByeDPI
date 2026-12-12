@@ -27,6 +27,9 @@ internal data class LocalSocksResult(
  * isolation is not a transient fault. No result or score may be derived from it.
  */
 internal fun LocalSocksResult.preflightIssue(adaptiveIsolated: Boolean): ResearchTransportIssue? {
+    probe.executionFault?.let {
+        return ResearchTransportIssue(ResearchPathStage.CONTEXT, it, 1, 1, 1, retryable = false)
+    }
     if (matched && probe.success) return null
     val stage = probe.pathStage ?: ResearchPathStage.LISTENER_TCP
     val isolated = adaptiveIsolated && !matched && !probe.success &&

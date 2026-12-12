@@ -21,7 +21,7 @@ android {
         minSdk = 21
         //noinspection OldTargetApi
         targetSdk = 34
-        versionCode = 1850
+        versionCode = 1857
         versionName = "1.8.2-netevolve-r10"
 
         val sourceCommit = providers.gradleProperty("netevolveSourceCommit").orNull
@@ -132,6 +132,10 @@ tasks.preBuild {
 
 if (snapshotTests) {
     tasks.withType<Test>().configureEach {
+        // Multiple Robolectric SDK sandboxes coexist with the bounded 8 MiB
+        // import regression. Size the host test JVM, not the Android process.
+        maxHeapSize = "1536m"
+        maxParallelForks = 1
         systemProperty("robolectric.dependency.repo.url",
             if (System.getenv("NETEVOLVE_CI_MAVEN_MIRROR") == "google")
                 "https://maven-central.storage-download.googleapis.com/maven2/"

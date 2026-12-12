@@ -77,6 +77,27 @@ class HistoryUtils(context: Context) {
         return result
     }
 
+    /** Explicit folder selection, exact-command deduplication and one durable write. */
+    internal fun saveResearchBatch(folderId: String?, commands: List<String>): Int {
+        require(commands.size in 1..10 && commands.all(StrategyLibraryFormat::validArguments))
+        val added = synchronized(lock) {
+            check(folderId == null || readFolders().any { it.id == folderId }) { "Selected folder no longer exists" }
+            val history = getHistory()
+            val existing = history.filter { it.folderId == folderId && it.isPermanent }.mapTo(hashSetOf()) { it.text }
+            val now = System.currentTimeMillis()
+            val fresh = commands.distinct().filter { existing.add(it) }.map {
+                Command(text = it, folderId = folderId, id = StrategyLibraryFormat.newId(),
+                    createdAtMillis = now, modifiedAtMillis = now, saved = true)
+            }
+            if (fresh.isNotEmpty()) check(preferences.edit().putString(HISTORY_KEY, gson.toJson(fresh + history)).commit()) {
+                "Strategy library write failed"
+            }
+            fresh.size
+        }
+        if (added > 0) updateShortcuts()
+        return added
+    }
+
     fun editStrategy(id: String, name: String?, description: String?, text: String, tags: List<String>?) {
         val time = System.currentTimeMillis()
         updateCommand(id) { it.withArguments(text, time).copy(name = name, description = description, tags = tags, saved = true) }

@@ -49,11 +49,113 @@ class DiagnosticSessionsTest {
         assertEquals(2, scoped.excludedEvents[app.sessionId])
         assertTrue(scoped.omitted.isEmpty())
     }
+    @Test fun filteredMixedRunExportDoesNotLeakWholeSessionResearchTotals() {
+        val journal = store()
+        val firstRun = UUID.randomUUID().toString()
+        val secondRun = UUID.randomUUID().toString()
+        val session = journal.begin(DiagnosticOrigin.RESEARCH, firstRun)
+        val attempt = UUID.randomUUID().toString()
+        fun details(run: String) = DiagnosticDetails(runId = run, phase = "VALIDATION",
+            attemptId = attempt, decision = "STANDARD_BATCH_ACCEPTED", completed = 12)
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH, details(firstRun)))
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH, details(secondRun)))
+        val scoped = journal.recentForExport(byteLimit = FullDiagnostics.SESSION_BYTES, runId = secondRun)
+        val filtered = scoped.rows.single()
+        assertEquals(secondRun, filtered.events.single().details.runId)
+        assertNull(filtered.researchTotals)
+        assertEquals(24L, journal.read(session.sessionId)?.researchTotals?.byPhase?.get("VALIDATION")?.batchReportedProbes)
+        assertEquals(2, scoped.excludedEvents[session.sessionId])
+        val ownerScoped = journal.recentForExport(byteLimit = FullDiagnostics.SESSION_BYTES, runId = firstRun)
+        assertTrue(ownerScoped.rows.single().events.all { it.details.runId == firstRun })
+        assertNull(ownerScoped.rows.single().researchTotals)
+        assertEquals(1, ownerScoped.excludedEvents[session.sessionId])
+    }
+
     @get:Rule val folder = TemporaryFolder()
     private val currentBuild = DiagnosticBuild("1.8.2-test", 1830, "source", "core", 2, 1)
     private var now = 100L
     private fun store(build: DiagnosticBuild = currentBuild, owner: String = "operator") =
         DiagnosticSessions(folder.root, build, { now }, { ++now }, { DiagnosticSnapshot("wifi", "VPN", false, false) }, owner)
+
+    @Test fun researchTotalsSurviveEventEvictionAndExportWithoutMixingPhases() {
+        val journal = store()
+        val session = journal.begin(DiagnosticOrigin.RESEARCH)
+        val id = session.sessionId
+        val attempt = UUID.randomUUID().toString()
+        repeat(210) { i ->
+            val phase = if (i % 2 == 0) "SCREENING" else "VALIDATION"
+            assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.ATTEMPT,
+                DiagnosticDetails(phase = phase, attemptId = attempt, retry = if (i % 3 == 0) 1 else 0)))
+            assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH,
+                DiagnosticDetails(phase = phase, attemptId = attempt, completed = 12, successful = 3)))
+        }
+        assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.TERMINAL,
+            DiagnosticDetails(phase = "VALIDATION", attemptId = attempt, completed = 4)))
+        val saved = checkNotNull(journal.close(id))
+        assertTrue(saved.omittedEvents > 0)
+        assertEquals(400, saved.events.size)
+        val totals = checkNotNull(saved.researchTotals).byPhase
+        assertEquals(setOf("SCREENING", "VALIDATION"), totals.keys)
+        assertEquals(DiagnosticPhaseTotals(105, 35, 105, 1260, 315, 0, 0), totals.getValue("SCREENING"))
+        assertEquals(DiagnosticPhaseTotals(105, 35, 105, 1260, 315, 1, 4), totals.getValue("VALIDATION"))
+        val entries = unzip(archive(listOf(saved), emptyList()))
+        val exported = JsonParser.parseString(entries.getValue("reliability/sessions.json").decodeToString())
+            .asJsonArray[0].asJsonObject.getAsJsonObject("researchTotals").getAsJsonObject("byPhase")
+        assertEquals(1260L, exported.getAsJsonObject("VALIDATION").get("batchReportedProbes").asLong)
+    }
+
+    @Test fun fullBatchResourceTotalsAreCumulativeButNeverIncludePreliminaryOrRejectedRows() {
+        val journal = store()
+        val id = journal.begin(DiagnosticOrigin.RESEARCH).sessionId
+        val attempt = UUID.randomUUID().toString()
+        val counts = DiagnosticResourceCounts(DiagnosticResourceIdentity(1, "youtube_universal-4"),
+            observed = 12, successful = 2, http400 = 3, http404 = 6, otherHttp = 2, withoutHttpStatus = 1)
+        val details = DiagnosticDetails(phase = "VALIDATION", attemptId = attempt, completed = 15,
+            successful = 2, decision = "STANDARD_BATCH_ACCEPTED", resourceCounts = listOf(counts))
+        repeat(2) { assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH, details)) }
+        assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH,
+            details.copy(phase = "SCREENING", decision = "SCREENING_PRELIMINARY_ACCEPTED")))
+        assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.TERMINAL, details))
+        val saved = checkNotNull(journal.close(id))
+        val totals = checkNotNull(saved.researchTotals)
+        assertEquals(24L, totals.fullBatchResources?.get(1)?.observed)
+        assertEquals(12L, totals.fullBatchResources?.get(1)?.http404)
+        assertEquals(6L, totals.fullBatchUntrackedProbes)
+        assertEquals(12L, totals.terminalResources?.get(1)?.observed)
+        assertEquals(6L, totals.terminalResources?.get(1)?.http404)
+        assertEquals(3L, totals.terminalUntrackedProbes)
+        assertTrue(saved.events.all { it.details.resourceCounts == null })
+    }
+
+    @Test fun scopedPreliminaryResourceTotalsAreSeparateFromFullAndRejectedEvidence() {
+        val journal = store()
+        val id = journal.begin(DiagnosticOrigin.RESEARCH).sessionId
+        val attempt = UUID.randomUUID().toString()
+        val counts = DiagnosticResourceCounts(DiagnosticResourceIdentity(2, "youtube_universal-29"),
+            observed = 1, withoutHttpStatus = 1, socksFailures = 1, socksConnectDeadlines = 1)
+        val details = DiagnosticDetails(phase = "SCREENING", attemptId = attempt, completed = 2, valid = 1, invalid = 1,
+            successful = 1, decision = "SCREENING_CORE_PRELIMINARY_OPTIONAL_UNRESOLVED", resourceCounts = listOf(counts))
+        assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH, details))
+        val totals = checkNotNull(journal.close(id)?.researchTotals)
+        assertNull(totals.fullBatchResources)
+        assertNull(totals.terminalResources)
+        assertEquals(1L, totals.screeningCoreResources?.get(2)?.socksConnectDeadlines)
+        assertEquals(1L, totals.screeningCoreUntrackedProbes)
+        assertEquals(1L, totals.byPhase["SCREENING"]?.batchReportedInvalidProbes)
+        assertEquals(1L, totals.byPhase["SCREENING"]?.scopedCoreBatchEvents)
+    }
+
+    @Test fun oldResearchJournalDoesNotPretendToHaveCompleteTotals() {
+        val journal = store()
+        val session = journal.begin(DiagnosticOrigin.RESEARCH)
+        val file = folder.root.resolve("${session.sessionId}.json")
+        file.writeText(benchmarkJson.toJson(session.copy(researchTotals = null)))
+        assertNull(journal.read(session.sessionId)?.researchTotals)
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH,
+            DiagnosticDetails(phase = "SCREENING", attemptId = UUID.randomUUID().toString(), completed = 12)))
+        assertNull(journal.read(session.sessionId)?.researchTotals)
+        assertNull(journal.current().researchTotals)
+    }
 
     @Test fun explicitBulkCleanupBlocksActiveOwnersAndKeepsFreshAppSession() {
         val journal = store()

@@ -1,16 +1,11 @@
 package io.github.romanvht.byedpi.lab
 
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.IOException
@@ -24,8 +19,6 @@ import javax.net.ssl.SSLException
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /** Definition from a trusted control catalog, separate from ordinary user-entered probe targets. */
 internal data class ResearchControlResponse(val bytes: Int, val sha256: String, val status: Int = 200) {
@@ -43,6 +36,34 @@ internal data class ResearchControlResponse(val bytes: Int, val sha256: String, 
 
 internal fun interface ResearchDirectConnection {
     fun connect(socket: Socket, host: String, port: Int, remainingMs: () -> Int)
+}
+
+// A small allowance for dispatch and socket cleanup is not an extension of
+// the network deadline. Gross execution overruns are invalid infrastructure,
+// never negative observations about the candidate or the destination.
+internal const val PROBE_EXECUTION_DEADLINE_OVERRUN = "PROBE_EXECUTION_DEADLINE_OVERRUN"
+internal const val PROBE_IO_CLEANUP_UNVERIFIED = "PROBE_IO_CLEANUP_UNVERIFIED"
+internal const val PROBE_EXECUTION_CAPACITY_UNAVAILABLE = "PROBE_EXECUTION_CAPACITY_UNAVAILABLE"
+private const val PROBE_EXECUTION_GRACE_MS = 1_000L
+
+internal fun isProbeExecutionFault(reason: String?): Boolean = when (reason) {
+    PROBE_EXECUTION_DEADLINE_OVERRUN, PROBE_IO_CLEANUP_UNVERIFIED, PROBE_EXECUTION_CAPACITY_UNAVAILABLE -> true
+    else -> false
+}
+
+internal val ResearchProbe.executionFault: String? get() = transportDetail?.takeIf(::isProbeExecutionFault)
+
+internal fun ResearchProbe.enforceExecutionDeadline(deadlineMs: Int, completionElapsedMs: Long): ResearchProbe {
+    val totalElapsed = maxOf(elapsedMs, completionElapsedMs)
+    if (executionFault != null) return copy(elapsedMs = totalElapsed, success = false, failure = ProbeFailure.IO)
+    if (totalElapsed > deadlineMs.toLong() + PROBE_EXECUTION_GRACE_MS) {
+        return copy(elapsedMs = totalElapsed, success = false, failure = ProbeFailure.IO,
+            transportDetail = PROBE_EXECUTION_DEADLINE_OVERRUN)
+    }
+    if (success && elapsedMs > deadlineMs) {
+        return copy(success = false, failure = ProbeFailure.TIMEOUT, transportDetail = "PROBE_DEADLINE")
+    }
+    return this
 }
 
 internal class ResearchProbeClient(
@@ -109,16 +130,23 @@ internal class ResearchProbeClient(
                               direct: ResearchDirectConnection? = null): ResearchProbe {
         val started = now()
         val progress = ProbeProgress()
-        val sampled = withTimeoutOrNull(timeoutMs.toLong()) {
-            probe(resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct)
+        val execution = researchSocketExecutor.execute(timeoutMs.toLong()) { socket ->
+            probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct)
         }
-        if (sampled?.success == true && sampled.elapsedMs > timeoutMs)
-            return sampled.copy(success = false, failure = ProbeFailure.TIMEOUT, transportDetail = "PROBE_DEADLINE")
-        return sampled ?: ResearchProbe(resource.url, resource.category, now() - started, false,
-            failure = when (progress.stage) {
+        val completionElapsed = now() - started
+        fun rejected(detail: String, failure: ProbeFailure) = ResearchProbe(resource.url, resource.category,
+            completionElapsed, false, failure = failure, bytes = progress.bytes,
+            pathStage = progress.stage, socksReplyCode = progress.reply, transportDetail = detail)
+        val result = when (execution) {
+            is ResearchSocketResult.Completed -> execution.result.getOrThrow()
+            ResearchSocketResult.Deadline -> rejected("PROBE_DEADLINE", when (progress.stage) {
                 ResearchPathStage.DESTINATION_TLS, ResearchPathStage.DESTINATION_HTTP, ResearchPathStage.CONTEXT -> ProbeFailure.TIMEOUT
                 else -> ProbeFailure.SOCKS
-            }, bytes = progress.bytes, pathStage = progress.stage, socksReplyCode = progress.reply, transportDetail = "PROBE_DEADLINE")
+            })
+            ResearchSocketResult.CleanupUnverified -> rejected(PROBE_IO_CLEANUP_UNVERIFIED, ProbeFailure.IO)
+            ResearchSocketResult.Unavailable -> rejected(PROBE_EXECUTION_CAPACITY_UNAVAILABLE, ProbeFailure.IO)
+        }
+        return result.enforceExecutionDeadline(timeoutMs, completionElapsed)
     }
 
     private class ProbeProgress {
@@ -126,25 +154,6 @@ internal class ResearchProbeClient(
         @Volatile var reply: Int? = null
         @Volatile var bytes = 0
     }
-
-    private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse?, started: Long,
-                              progress: ProbeProgress, numericLoopback: Boolean,
-                              checkAttestation: ((String) -> Boolean)?,
-                              direct: ResearchDirectConnection?): ResearchProbe = suspendCancellableCoroutine { continuation ->
-            val owner = ProbeSocket()
-            continuation.invokeOnCancellation { owner.cancel() }
-            CoroutineScope(continuation.context).launch(Dispatchers.IO) {
-                val socket = Socket()
-                if (!owner.acquire(socket)) return@launch
-                try {
-                    continuation.resume(probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct))
-                } catch (exception: Exception) {
-                    if (continuation.isActive) continuation.resumeWithException(exception)
-                } finally {
-                    owner.release(socket)
-                }
-            }
-        }
 
     private fun probe(socket: Socket, resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse?,
                       started: Long, progress: ProbeProgress, numericLoopback: Boolean,

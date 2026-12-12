@@ -209,6 +209,35 @@ class ResearchPairedScoringTest {
         assertTrue(stopped.measurements.none { it.pair != null })
     }
 
+    @Test fun optimisticBoundCannotRejectAnActuallyImprovedCompletion() {
+        val random = kotlin.random.Random(21)
+        repeat(1000) {
+            val n = random.nextInt(4, 130)
+            val k = n / 2
+            val alpha = 0.05 / random.nextInt(1, 1000)
+            val prefix = List(k) { random.nextInt(-5, 6) / 5.0 }
+            val full = prefix + List(n - k) { random.nextInt(-5, 6) / 5.0 }
+            val ceiling = optimisticFinalLowerBound(prefix.average(), k, n, alpha)
+            assertTrue(boundedMeanInterval(full, alpha).lower <= ceiling)
+        }
+    }
+
+    @Test fun futilityAdviceIsConservativeAndDoesNotMakeAStatisticalVerdict() {
+        val design = ResearchPairDesign("-s2", 1, 32)
+        val same = samples(design) { _, _ -> true }
+        val interim = report.evaluatePairs(design, same.take(32))
+        val advice = checkNotNull(pairedFutilityAdvice(design, interim, targets.size))
+        assertTrue(advice.improvementImpossible)
+        assertEquals(32, advice.remainingBatches)
+        assertEquals(PairedVerdict.INSUFFICIENT_EVIDENCE, interim.verdict)
+        val better = samples(design) { baseline, _ -> !baseline }
+        assertFalse(checkNotNull(pairedFutilityAdvice(design, report.evaluatePairs(design, better.take(32)), targets.size)).improvementImpossible)
+        assertEquals(PairedVerdict.IMPROVED, report.evaluatePairs(design, better).verdict)
+        assertNull(pairedFutilityAdvice(design, report.evaluatePairs(design, same), targets.size))
+        assertNull(pairedFutilityAdvice(design, interim.copy(excludedBlocks = 1), targets.size))
+        assertNull(pairedFutilityAdvice(design, interim, 3))
+    }
+
     @Test fun informationGainAdvisesAnUnsampledMandatoryResourceOnlyAfterValidScreening() {
         val design = ResearchPairDesign("-s2", 1, 64)
         val sample = samples(design) { baseline, _ -> !baseline }.last()

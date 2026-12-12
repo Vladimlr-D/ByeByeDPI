@@ -260,6 +260,89 @@ class ResearchSocksProbeTest {
         assertFalse(bound.copy(probes = listOf(timeout, timeout.copy(url = working.url, plannedOrdinal = 2)))
             .batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
         assertFalse(bound.copy(engine = "stale").batchTransportIssue(report, targets)!!.isolatedConnectTimeout)
+        val adaptive = report.copy(controlMode = ResearchControlMode.ADAPTIVE)
+        val greeting = timeout.copy(pathStage = ResearchPathStage.SOCKS_GREETING, transportDetail = "SOCKET_TIMEOUT")
+        val validation = bound.copy(phase = ResearchPhase.VALIDATION, probes = listOf(greeting, success))
+        val local = checkNotNull(validation.batchTransportIssue(adaptive, targets))
+        assertTrue(local.isolatedAdaptiveSocksTimeout)
+        assertTrue(local.localBatchFailure)
+        assertEquals(List(2) { EvidenceOutcome.INVALID }, validation.evidenceOutcomes(adaptive))
+        assertNull(adaptive.assessment(validation).networkRating)
+        assertFalse(validation.batchTransportIssue(report, targets)!!.localBatchFailure)
+        for (invalid in listOf(
+            greeting.copy(transportDetail = "INVALID_GREETING"),
+            greeting.copy(transportDetail = "UNEXPECTED_EOF"),
+            greeting.copy(socksReplyCode = 0),
+            greeting.copy(plannedOrdinal = 2),
+        )) {
+            assertFalse(validation.copy(probes = listOf(invalid, success))
+                .batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        }
+        assertFalse(validation.copy(routeReceipt = null).batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        assertFalse(validation.copy(probes = listOf(greeting, greeting.copy(url = working.url, plannedOrdinal = 2)))
+            .batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        val mixedTargets = listOf(stalled, working, ResearchResource("http://third.fixture.test/", "core"))
+        val mixedReport = adaptive.copy(plan = adaptive.plan.copy(resources = mixedTargets))
+        val mixed = validation.copy(expectedResources = mixedTargets, probes = listOf(greeting,
+            timeout.copy(url = working.url, plannedOrdinal = 2), success.copy(url = mixedTargets[2].url, plannedOrdinal = 3)))
+        assertTrue(mixed.batchTransportIssue(mixedReport, mixedTargets)!!.isolatedAdaptiveSocksTimeout)
+        assertTrue(mixed.evidenceOutcomes(mixedReport).all { it == EvidenceOutcome.INVALID })
+        // Reproduces diagnostic #20: a complete preliminary batch with one
+        // unanswered SOCKS CONNECT is retryable, but not scored or learned.
+        val screening = bound.copy(phase = ResearchPhase.SCREENING,
+            routeReceipt = ResearchRouteReceipt(task, origin, 22L, id(), raw.appliedStrategyHash(),
+                screening = ResearchScreeningControlTrail(id(), task.workerInstanceId, 321, 10, 12, 14,
+                    22L, true, 200, 0, "CONTROL_BODY_VERIFIED")))
+        assertTrue(screening.batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        assertTrue(screening.evidenceOutcomes(adaptive).all { it == EvidenceOutcome.INVALID })
+        assertNull(adaptive.assessment(screening).networkRating)
+        assertFalse(screening.copy(routeReceipt = null).batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        assertFalse(screening.copy(probes = listOf(timeout.copy(transportDetail = "INVALID_GREETING"), success))
+            .batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        assertFalse(screening.copy(probes = listOf(timeout, timeout.copy(url = working.url, plannedOrdinal = 2)))
+            .batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+        assertFalse(screening.copy(probes = listOf(timeout, success.copy(plannedOrdinal = 1)))
+            .batchTransportIssue(adaptive, targets)!!.localBatchFailure)
+
+        // Complete mandatory scope and an unresolved optional target, using the
+        // real socket deadline above. Full evidence and learning stay unavailable.
+        val optional = stalled.copy(category = "morphe-support")
+        val coreTargets = listOf(optional, working)
+        val newReport = adaptive.copy(plan = adaptive.plan.copy(resources = coreTargets),
+            algorithmVersion = ResearchReport.SCOPED_SCREENING_ALGORITHM, adaptiveFromSequence = 0)
+        val scoped = screening.copy(expectedResources = coreTargets,
+            probes = listOf(timeout.copy(category = optional.category), success),
+            command = raw.command, observedAtMs = 100L)
+        assertNotNull(scoped.screeningCoreEvidence(newReport))
+        assertNull(scoped.routeEvidence(newReport))
+        assertEquals(listOf(EvidenceOutcome.INVALID, EvidenceOutcome.PRELIMINARY), scoped.evidenceOutcomes(newReport))
+        assertTrue(scoped.acceptsEvidence(newReport))
+        val score = newReport.assessment(scoped)
+        assertEquals(MeasurementValidity.VALID, score.validity)
+        assertEquals(1, score.resourceCount)
+        assertEquals(1, score.totalProbes)
+        assertEquals(1, score.unresolvedOptionalProbes)
+        assertEquals(100.0, score.availability!!, 0.0)
+        assertNull(scoped.assessment().networkRating)
+        val saved = newReport.copy(measurements = listOf(scoped))
+        assertEquals(listOf(scoped), saved.preliminaryCandidates(10))
+        assertTrue(saved.confirmed.isEmpty())
+        assertTrue(saved.localHypothesesAt(0).isEmpty())
+        assertFalse(scoped.meetsTarget(newReport.plan))
+        assertFalse(scoped.acceptsEvidence(newReport.copy(algorithmVersion = ResearchReport.PROGRESSIVE_DEPTH_ALGORITHM)))
+        assertFalse(scoped.acceptsEvidence(newReport.copy(controlMode = ResearchControlMode.STANDARD)))
+        assertFalse(scoped.copy(phase = ResearchPhase.VALIDATION).acceptsEvidence(newReport))
+        assertFalse(scoped.copy(routeReceipt = null).acceptsEvidence(newReport))
+        assertFalse(scoped.copy(engine = "stale").acceptsEvidence(newReport))
+        assertFalse(scoped.copy(probes = listOf(scoped.probes.first().copy(pathStage = ResearchPathStage.SOCKS_GREETING), success))
+            .acceptsEvidence(newReport))
+        assertFalse(scoped.copy(probes = listOf(scoped.probes.first(), success.copy(plannedOrdinal = 1)))
+            .acceptsEvidence(newReport))
+        assertFalse(scoped.copy(probes = listOf(scoped.probes.first(), success.copy(success = false,
+            socksReplyCode = null, failure = ProbeFailure.SOCKS, pathStage = ResearchPathStage.SOCKS_CONNECT,
+            transportDetail = "PROBE_DEADLINE"))).acceptsEvidence(newReport))
+        assertFalse(scoped.copy(probes = listOf(scoped.probes.first(), success.copy(socksReplyCode = 4)))
+            .acceptsEvidence(newReport))
     }
 
     private suspend fun exchange(kind: String, response: String, expected: ResearchControlResponse? = null): ResearchProbe {

@@ -40,36 +40,41 @@ internal class ResearchStore private constructor(private val directory: File, pr
     suspend fun readHistory(
         improve: Boolean?, activeId: String? = null, manual: Boolean = false, currentOnly: Boolean = false,
     ): History = withContext(Dispatchers.IO) {
-        synchronized(lock) {
-            val files = directory.listFiles().orEmpty().map { it.name.removeSuffix(".bak") }
-                .filter { it.endsWith(".json") }.distinct()
-            val now = System.currentTimeMillis()
-            val reset = if (manual) emptyMap() else (improve?.let(::listOf) ?: listOf(false, true)).associateWith(::marker)
-            var unreadable = 0
-            val reports = files.mapNotNull { name ->
-                val id = name.removeSuffix(".json")
-                if (reportIdPattern.matches(id) && (discardedFile(id).exists() || reset.values.any { it?.discarded == id })) {
-                    return@mapNotNull null
+        synchronized(lock) { readHistoryLocked(improve, activeId, manual, currentOnly, pruneExpired = true) }
+    }
+
+    /** Caller holds the same store lock used by write/reset. Validation alone must not prune history. */
+    private fun readHistoryLocked(
+        improve: Boolean?, activeId: String?, manual: Boolean, currentOnly: Boolean, pruneExpired: Boolean,
+    ): History {
+        val files = directory.listFiles().orEmpty().map { it.name.removeSuffix(".bak") }
+            .filter { it.endsWith(".json") }.distinct()
+        val now = System.currentTimeMillis()
+        val reset = if (manual) emptyMap() else (improve?.let(::listOf) ?: listOf(false, true)).associateWith(::marker)
+        var unreadable = 0
+        val reports = files.mapNotNull { name ->
+            val id = name.removeSuffix(".json")
+            if (reportIdPattern.matches(id) && (discardedFile(id).exists() || reset.values.any { it?.discarded == id })) {
+                return@mapNotNull null
+            }
+            val file = AtomicFile(File(directory, name))
+            val report = readReport(file, name)
+            if (report == null) {
+                unreadable++
+                return@mapNotNull null
+            }
+            if (report.isManual != manual || improve != null && report.plan.improve != improve) return@mapNotNull null
+            val boundary = reset[report.plan.improve]
+            when {
+                report.id != activeId && report.isExpired(now, if (manual) 30 else preferences?.retentionDays(report.plan.improve) ?: 0) -> {
+                    if (pruneExpired) file.delete()
+                    null
                 }
-                val file = AtomicFile(File(directory, name))
-                val report = readReport(file, name)
-                if (report == null) {
-                    unreadable++
-                    return@mapNotNull null
-                }
-                if (report.isManual != manual || improve != null && report.plan.improve != improve) return@mapNotNull null
-                val boundary = reset[report.plan.improve]
-                when {
-                    report.id != activeId && report.isExpired(now, if (manual) 30 else preferences?.retentionDays(report.plan.improve) ?: 0) -> {
-                        file.delete()
-                        null
-                    }
-                    currentOnly && boundary != null && (report.updatedAt ?: report.createdAt) <= boundary.through -> null
-                    else -> report
-                }
-            }.sortedByDescending { it.createdAt }
-            History(reports, unreadable)
-        }
+                currentOnly && boundary != null && (report.updatedAt ?: report.createdAt) <= boundary.through -> null
+                else -> report
+            }
+        }.sortedByDescending { it.createdAt }
+        return History(reports, unreadable)
     }
 
     private fun readReport(file: AtomicFile, name: String): ResearchReport? = try {
@@ -90,13 +95,22 @@ internal class ResearchStore private constructor(private val directory: File, pr
     }
 
     /** Completed reports stay in history. A resumable draft is hidden durably before unlinking it. */
-    suspend fun resetCurrent(report: ResearchReport, now: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+    suspend fun resetCurrent(
+        report: ResearchReport, now: Long = System.currentTimeMillis(), requireCurrentOnDisk: Boolean = true,
+    ): Boolean = withContext(Dispatchers.IO) {
         require(!report.isManual)
         synchronized(lock) {
             check(directory.isDirectory || directory.mkdirs())
             val mode = report.plan.improve
             val priorMarker = marker(mode)
-            val discard = report.canResume || report.outcome == ResearchOutcome.INFRASTRUCTURE
+            // An inactive/restored report must still be the current durable checkpoint.
+            // A stale dialog must never advance the marker across a newer run.
+            val selected = if (requireCurrentOnDisk) {
+                val current = readHistoryLocked(mode, null, false, currentOnly = true, pruneExpired = false).reports.firstOrNull()
+                if (current?.id != report.id) return@synchronized false
+                current
+            } else report
+            val discard = selected.canResume || selected.outcome == ResearchOutcome.INFRASTRUCTURE
             // Preserve a legacy marker before the next reset can displace it. Old writers only know that marker.
             priorMarker?.discarded?.let { previous ->
                 ensureDiscarded(previous)
@@ -104,8 +118,9 @@ internal class ResearchStore private constructor(private val directory: File, pr
                 AtomicFile(previousFile).delete()
                 check(!previousFile.exists())
             }
-            writeAtomically(markerFile(mode), ResetMarker(maxOf(now, priorMarker?.through ?: 0), report.id.takeIf { discard }))
-            if (discard) AtomicFile(reportFile(report.id)).delete()
+            writeAtomically(markerFile(mode), ResetMarker(maxOf(now, priorMarker?.through ?: 0), selected.id.takeIf { discard }))
+            if (discard) AtomicFile(reportFile(selected.id)).delete()
+            true
         }
     }
 

@@ -53,7 +53,7 @@ jobs:
           set -o pipefail
           "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
       - name: Package official local signing and verification tools
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
           cd "$ANDROID_HOME/build-tools/35.0.0"
           files=(apksigner lib/apksigner.jar aapt zipalign)
@@ -61,7 +61,7 @@ jobs:
           tar -czf "$RUNNER_TEMP/netevolve-signing-tools.tar.gz" "${files[@]}"
           sha256sum "$RUNNER_TEMP/netevolve-signing-tools.tar.gz"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         with:
           name: NetEvolve-local-signing-tools
           path: ${{ runner.temp }}/netevolve-signing-tools.tar.gz

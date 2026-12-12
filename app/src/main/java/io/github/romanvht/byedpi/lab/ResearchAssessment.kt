@@ -58,10 +58,61 @@ private fun ResearchMeasurement.boundRouteReceipt(report: ResearchReport): Resea
 }
 
 internal fun ResearchMeasurement.routeEvidence(report: ResearchReport): ResearchRouteReceipt? =
-    boundRouteReceipt(report)?.takeIf { probes.all { it.plannedOrdinal != null && it.socksReplyCode != null } }
+    boundRouteReceipt(report)?.takeIf { probes.all {
+        it.plannedOrdinal != null && it.socksReplyCode != null &&
+            it.executionFault == null
+    } }
+
+private fun ResearchProbe.unresolvedOptionalConnect(): Boolean =
+    category.isOptionalResearchCategory() && failure == ProbeFailure.SOCKS && !success &&
+        statusCode == null && socksReplyCode == null && pathStage == ResearchPathStage.SOCKS_CONNECT &&
+        transportDetail in setOf("PROBE_DEADLINE", "SOCKET_TIMEOUT")
+
+/**
+ * A separately scoped preliminary core observation, never a full route receipt.
+ * Optional service CONNECT timeouts remain INVALID, not network failures or
+ * successful probes. Every mandatory resource and every trial identity must be
+ * present and technically valid. Only new algorithm runs opt into this scope.
+ */
+internal fun ResearchMeasurement.screeningCoreEvidence(report: ResearchReport): ResearchRouteReceipt? {
+    if (report.algorithmVersion < ResearchReport.SCOPED_SCREENING_ALGORITHM ||
+        report.controlMode != ResearchControlMode.ADAPTIVE || report.isManual ||
+        phase != ResearchPhase.SCREENING || profile.repeats != 1 ||
+        scoringVersion != ADAPTIVE_SCORING_VERSION) return null
+    val resources = expectedResources ?: return null
+    if (resources != report.plan.resources || resources.toSet().size != resources.size ||
+        probes.size != resources.size || resources.none { !it.category.isOptionalResearchCategory() } ||
+        probes.none { it.unresolvedOptionalConnect() }) return null
+    val proof = boundRouteReceipt(report)?.takeIf { it.controlScope()?.mode == ResearchControlMode.ADAPTIVE }
+        ?: return null
+    if (!probes.all { probe ->
+        probe.elapsedMs >= 0 && probe.plannedOrdinal != null &&
+            probe.executionFault == null && (
+            probe.unresolvedOptionalConnect() ||
+                probe.failure !in setOf(ProbeFailure.SOCKS, ProbeFailure.IO) &&
+                probe.socksReplyCode?.let { it in 0..8 } == true &&
+                (!probe.success || probe.failure == null && probe.socksReplyCode == 0)
+            )
+        } || !hasCompleteTrialIdentity(probes.groupBy { ResearchResource(it.url, it.category) }.values, resources)) return null
+    return proof
+}
+
+/** Ranking/ordinary search only. Never substitute this for full evidence in Memory or paired proof. */
+internal fun ResearchMeasurement.rankingReceipt(report: ResearchReport): ResearchRouteReceipt? =
+    routeEvidence(report) ?: screeningCoreEvidence(report)
+
+internal fun ResearchMeasurement.acceptsEvidence(report: ResearchReport): Boolean {
+    val outcomes = evidenceOutcomes(report)
+    return outcomes.isNotEmpty() && (EvidenceOutcome.INVALID !in outcomes ||
+        screeningCoreEvidence(report) != null && outcomes.any { it == EvidenceOutcome.PRELIMINARY })
+}
 
 /** Localizes a rejected attempt. Its samples remain unavailable to scoring and learning. */
 internal fun ResearchMeasurement.batchTransportIssue(report: ResearchReport, resources: List<ResearchResource>): ResearchTransportIssue? {
+    val executionFaults = probes.mapNotNull(ResearchProbe::executionFault)
+    if (executionFaults.isNotEmpty()) return ResearchTransportIssue(ResearchPathStage.CONTEXT,
+        executionFaults.first(), probes.size, probes.size, resources.size * profile.repeats,
+        retryable = false)
     val issue = transportIssue(probes, resources.size * profile.repeats) ?: return null
     val repliesTimedOut = issue.stage == ResearchPathStage.SOCKS_CONNECT && probes.all { probe ->
         when (probe.failure) {
@@ -74,7 +125,30 @@ internal fun ResearchMeasurement.batchTransportIssue(report: ResearchReport, res
     val knownAttempt = issue.retryable && profile.repeats > 0 && resources.toSet().size == resources.size &&
         repliesTimedOut && boundRouteReceipt(report)?.controlScope()?.let { it.mode != ResearchControlMode.ADAPTIVE } == true &&
         hasCompleteTrialIdentity(probes.groupBy { ResearchResource(it.url, it.category) }.values, resources)
-    return issue.copy(isolatedConnectTimeout = knownAttempt)
+    // Mixed timeout batches are rejected as full evidence. Scoped mandatory
+    // screening eligibility is checked separately, before this fault is raised.
+    // For adaptive screening,
+    // a bound local preflight and unchanged network permit only a bounded fresh
+    // attempt, just as a full comparison uses its independent standard controls.
+    val adaptiveScope = boundRouteReceipt(report)?.controlScope()?.mode
+    val timeoutScope = when (phase) {
+        ResearchPhase.SCREENING -> adaptiveScope == ResearchControlMode.ADAPTIVE
+        ResearchPhase.COMPARISON, ResearchPhase.VALIDATION -> adaptiveScope == ResearchControlMode.STANDARD
+        else -> false
+    }
+    val adaptiveTimeout = report.controlMode == ResearchControlMode.ADAPTIVE &&
+        !report.isManual && timeoutScope &&
+        issue.retryable && profile.repeats > 0 && resources.toSet().size == resources.size &&
+        probes.all { probe ->
+            probe.elapsedMs >= 0 && probe.plannedOrdinal != null && when (probe.failure) {
+                ProbeFailure.SOCKS -> !probe.success && probe.socksReplyCode == null &&
+                    probe.pathStage in setOf(ResearchPathStage.SOCKS_GREETING, ResearchPathStage.SOCKS_CONNECT) &&
+                    probe.transportDetail in setOf("PROBE_DEADLINE", "SOCKET_TIMEOUT")
+                ProbeFailure.IO -> false
+                else -> probe.socksReplyCode?.let { it in 0..8 } == true && (!probe.success || probe.failure == null)
+            }
+        } && hasCompleteTrialIdentity(probes.groupBy { ResearchResource(it.url, it.category) }.values, resources)
+    return issue.copy(isolatedConnectTimeout = knownAttempt, isolatedAdaptiveSocksTimeout = adaptiveTimeout)
 }
 
 internal fun ResearchMeasurement.attestedExternalRoute(report: ResearchReport): ResearchRouteReceipt? =
@@ -92,12 +166,13 @@ internal fun ResearchReport.matchesControlPair(rows: List<ResearchMeasurement>):
 }
 
 internal fun ResearchMeasurement.evidenceOutcomes(report: ResearchReport): List<EvidenceOutcome> {
-    val proof = routeEvidence(report)
+    val partial = screeningCoreEvidence(report)
+    val proof = routeEvidence(report) ?: partial
     val valid = proof != null && report.assessment(this).validity == MeasurementValidity.VALID
     val screening = proof?.controlScope()?.mode == ResearchControlMode.ADAPTIVE
     return probes.map {
         when {
-            !valid -> EvidenceOutcome.INVALID
+            !valid || partial != null && it.unresolvedOptionalConnect() -> EvidenceOutcome.INVALID
             screening -> EvidenceOutcome.PRELIMINARY
             it.success -> EvidenceOutcome.VALID_SUCCESS
             else -> EvidenceOutcome.VALID_FAILURE
@@ -121,6 +196,7 @@ internal data class ResearchAssessment(
     val optionalServiceProbes: Int = 0,
     val successfulOptionalServiceProbes: Int = 0,
     val categoryScores: List<CategoryScoreV5> = emptyList(),
+    val unresolvedOptionalProbes: Int = 0,
 ) {
     val availability: Double? get() =
         if (validity == MeasurementValidity.VALID) reachedResources * 100.0 / resourceCount else null
@@ -136,6 +212,7 @@ internal data class ResearchAssessment(
 internal fun ResearchMeasurement.assessment(
     policy: ResearchExpert = ResearchExpert(),
     expected: List<ResearchResource>? = expectedResources,
+    allowUnresolvedOptionalScreening: Boolean = false,
 ): ResearchAssessment {
     val allResources = probes.groupBy { ResearchResource(it.url, it.category) }
     val core = scoredProbes()
@@ -143,8 +220,12 @@ internal fun ResearchMeasurement.assessment(
     val expectedSet = expected?.toSet()
     val validity = when {
         origin != null && routeReceipt == null ||
-            probes.any { it.failure == ProbeFailure.SOCKS || it.failure == ProbeFailure.IO ||
-            it.elapsedMs < 0 || it.success && it.failure != null } -> MeasurementValidity.INFRASTRUCTURE
+            probes.any { probe ->
+                !(allowUnresolvedOptionalScreening && probe.unresolvedOptionalConnect()) &&
+                    (probe.failure == ProbeFailure.SOCKS || probe.failure == ProbeFailure.IO ||
+                        probe.executionFault != null ||
+                        probe.elapsedMs < 0 || probe.success && probe.failure != null)
+            } -> MeasurementValidity.INFRASTRUCTURE
         probes.isEmpty() -> MeasurementValidity.EMPTY
         profile.repeats < 1 || allResources.values.any { it.size != profile.repeats } ||
             expectedSet != null && (allResources.keys != expectedSet || expectedSet.size != expected.size) ||
@@ -180,7 +261,8 @@ internal fun ResearchMeasurement.assessment(
     val rating = if (categories.isNotEmpty()) ratingV5(categories) else minOf(weakest, weighted)
     return ResearchAssessment(validity, resources.size, reached, stable, durations.size, core.size,
         p50, p95, receivedBytes, rating, weakest, optionalServiceProbes = optionalCount,
-        successfulOptionalServiceProbes = optionalSuccess, categoryScores = categories)
+        successfulOptionalServiceProbes = optionalSuccess, categoryScores = categories,
+        unresolvedOptionalProbes = if (allowUnresolvedOptionalScreening) probes.count { it.unresolvedOptionalConnect() } else 0)
 }
 
 private fun ResearchMeasurement.hasCompleteTrialIdentity(series: Collection<List<ResearchProbe>>,

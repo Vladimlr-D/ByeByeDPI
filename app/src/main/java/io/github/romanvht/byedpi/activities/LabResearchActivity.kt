@@ -11,12 +11,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.ScrollView
+import android.widget.HorizontalScrollView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
 import androidx.core.view.doOnPreDraw
 import androidx.core.widget.doAfterTextChanged
 import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.LaboratoryWindowLayout
 import io.github.romanvht.byedpi.ui.guideHelp
 import io.github.romanvht.byedpi.ui.R2MetricRing
 import io.github.romanvht.byedpi.ui.R2TrendView
@@ -61,6 +63,7 @@ class LabResearchActivity : BaseActivity() {
     internal companion object {
         const val ENTRY_ID = "research_entry_id"
         const val ENTRY_ROUTE = "research_entry_route"
+        const val EXTRA_TOP = "research_top_workspace"
     }
 
     private val entryId by lazy { intent.getStringExtra(ENTRY_ID)?.takeIf(::isCrashId) ?: UUID.randomUUID().toString() }
@@ -69,7 +72,56 @@ class LabResearchActivity : BaseActivity() {
     }
     private var boundFirstReport = false
     private val improve by lazy { intent.getBooleanExtra("improve", false) }
-    private val ui by lazy { R2Ui(this) }
+    private lateinit var createMode: MaterialButton
+    private lateinit var improveMode: MaterialButton
+    private lateinit var simpleMode: MaterialButton
+    private lateinit var expertMode: MaterialButton
+    private lateinit var modePanel: LinearLayout
+    private lateinit var workspaceTabs: LinearLayout
+    private lateinit var workspaceResearch: MaterialButton
+    private lateinit var workspaceLeaders: MaterialButton
+    private lateinit var rankingSection: LinearLayout
+    private lateinit var rankingMeta: LinearLayout
+    private lateinit var rankingEmpty: TextView
+    private lateinit var rankingFooter: LinearLayout
+    private val windowLayout: LaboratoryWindowLayout get() = LaboratoryWindowLayout(
+        resources.configuration.screenWidthDp, resources.configuration.fontScale)
+    private val compactControls: Boolean get() = windowLayout.compactControls
+    private var workspaceTop = false
+    private var workspaceExplicit = false
+    private fun draftKey(mode: Boolean) = "laboratory_draft_$mode"
+
+    private fun switchLaboratory(mode: Boolean, baseline: String? = null) {
+        if (mode == improve || preparing || TestService.isRunning) return
+        val draft = Bundle().also(::saveFormState)
+        val next = Intent(this, LabResearchActivity::class.java)
+            .putExtra("improve", mode)
+            .putExtra(draftKey(improve), draft)
+        val targetDraft = intent.getBundleExtra(draftKey(mode))
+        if (targetDraft != null) next.putExtra(draftKey(mode), Bundle(targetDraft).apply {
+            if (baseline != null) putString("command", baseline)
+        })
+        if (baseline != null) next.putExtra("command", baseline)
+        if (baseline != null) next.putExtra(EXTRA_TOP, false)
+        else if (workspaceExplicit) next.putExtra(EXTRA_TOP, workspaceTop)
+        startActivity(next)
+        finish()
+    }
+
+    private fun setExpertMode(enabled: Boolean) {
+        advanced.isVisible = enabled
+        if (expertSideBySide) {
+            (advanced.layoutParams as LinearLayout.LayoutParams).also {
+                it.marginStart = if (enabled) dp(8) else 0
+                advanced.layoutParams = it
+            }
+        }
+        styleResearchSelection(simpleMode, !enabled)
+        styleResearchSelection(expertMode, enabled)
+        simpleMode.isSelected = !enabled
+        expertMode.isSelected = enabled
+    }
+    private val ui by lazy { R2Ui(this, researchWorkspace = true) }
     private lateinit var advanced: LinearLayout
     private lateinit var summaryGoal: TextView
     private lateinit var summaryTime: TextView
@@ -80,12 +132,43 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var form: LinearLayout
     private lateinit var status: LinearLayout
     private lateinit var rankingPanel: LinearLayout
+    private lateinit var rankingFilters: LinearLayout
+    private var rankingFilter = 0
+    private var rankingSort = RankingColumn.RANK
+    private var rankingDescending = false
+    private var rankingQuery = ""
+    private var rankingLive = true
+    private var rankingPending: ResearchReport? = null
+    private var rankingRows: List<RankedRow> = emptyList()
+    private val rankingSelected = linkedSetOf<String>()
+    private lateinit var rankingTools: LinearLayout
+    private lateinit var rankingSearch: EditText
+    private lateinit var rankingCompare: MaterialButton
+    private lateinit var rankingSave: MaterialButton
+    private lateinit var rankingUpdate: TextView
+    private var rankingExport: String? = null
+    private val exportTop = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val snapshot = rankingExport
+        rankingExport = null
+        if (uri != null && snapshot != null) lifecycleScope.launch {
+            val success = withContext(Dispatchers.IO) {
+                try { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(snapshot) } != null }
+                catch (_: IOException) { false }
+            }
+            Toast.makeText(this@LabResearchActivity, if (success) R.string.r10_table_export_done else R.string.r10_table_export_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+    private val rankingFilterButtons = mutableListOf<MaterialButton>()
+    private var expertSideBySide = false
     private var rankingRunId: String? = null
     private var rankingReport: ResearchReport? = null
     private val presentationCache = ResearchPresentationCache()
     private data class RankedRow(val key: String, val rank: Int, val confirmed: Boolean,
         val featured: Boolean, val localVerified: Boolean, val command: String, val score: String, val details: String,
-        val trials: String, val coverage: String, val latency: String)
+        val trials: String, val coverage: String, val latency: String, val p95: String,
+        val rating: String, val coverageFraction: Float, val probeFraction: Float, val lowTailConfidence: Boolean,
+        val sortValue: RankingSortValue, val selected: Boolean = false,
+        val unresolvedOptionalProbes: Int = 0, val optionalProbes: Int = 0)
     private data class RankedView(val row: RankedRow, val view: View)
     private val rankingViews = linkedMapOf<String, RankedView>()
     private val expandedRankingKeys = mutableSetOf<String>()
@@ -103,12 +186,18 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var commandField: EditText
     private lateinit var operationProgress: LinearProgressIndicator
     private var lastRenderedStatus: ResearchStatus? = null
+    private var liveProgressLabel: TextView? = null
     private lateinit var seedField: EditText
     private lateinit var goalField: EditText
     private lateinit var durationField: EditText
     private lateinit var goalSwitch: MaterialSwitch
     private lateinit var durationSwitch: MaterialSwitch
     private lateinit var stopSummary: TextView
+    private lateinit var probeLimitField: EditText
+    private lateinit var generationLimitField: EditText
+    private lateinit var depthSummary: TextView
+    private lateinit var objectiveLabel: TextView
+    private var objective = 0
     private var selectedLists = linkedSetOf<String>()
     private var availableLists = emptyList<DomainList>()
     private var chosenProfile: ResearchProfile? = null
@@ -135,44 +224,195 @@ class LabResearchActivity : BaseActivity() {
         ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.ACTIVITY_CREATE)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_lab)
+        (findViewById<View>(R.id.lab_content).parent.parent as? View)?.setBackgroundColor(ui.color(R.color.lab_background))
         findViewById<View>(R.id.lab_navigation).isVisible = false
         findViewById<MaterialToolbar>(R.id.toolbar).apply {
-            setTitle(if (improve) R.string.ne_improve else R.string.ne_create)
+            setTitle(R.string.r10_unified_research)
             setNavigationIcon(R.drawable.ic_close)
             setNavigationContentDescription(android.R.string.cancel)
             setNavigationOnClickListener { finish() }
         }
         panel = findViewById(R.id.lab_content)
+        val formState = savedInstanceState ?: intent.getBundleExtra(draftKey(improve))
+        workspaceTop = savedInstanceState?.getBoolean("workspace_top") ?: intent.getBooleanExtra(EXTRA_TOP, false)
+        workspaceExplicit = savedInstanceState?.getBoolean("workspace_explicit") ?: intent.hasExtra(EXTRA_TOP)
+        rankingExport = savedInstanceState?.getString("ranking_export")
+        workspaceTabs = ui.row().apply {
+            workspaceResearch = MaterialButton(this@LabResearchActivity).apply {
+                setText(R.string.r10_unified_research)
+                tag = "lab-workspace-research"
+                isAllCaps = false
+                setOnClickListener { selectWorkspace(false) }
+            }
+            workspaceLeaders = MaterialButton(this@LabResearchActivity).apply {
+                setText(R.string.r10_table_title)
+                tag = "lab-workspace-top"
+                isAllCaps = false
+                setOnClickListener { selectWorkspace(true) }
+            }
+            ui.equal(this, workspaceResearch)
+            ui.equal(this, workspaceLeaders, 6)
+        }.also { ui.add(panel, it, 4) }
+        modePanel = ui.panel(padding = 4).apply {
+            contentDescription = getString(R.string.r10_unified_mode)
+            pair { left, right ->
+                createMode = left.button(R.string.ne_create) { switchLaboratory(false) }
+                improveMode = right.button(R.string.ne_improve) { switchLaboratory(true) }
+                styleResearchSelection(createMode, !improve)
+                styleResearchSelection(improveMode, improve)
+                createMode.isSelected = !improve
+                improveMode.isSelected = improve
+            }
+        }.also { ui.add(panel, it, 4) }
+        if (windowLayout.contentDp >= 816 && !compactControls && windowLayout.railDp == 0) {
+            // At medium tablet widths both selectors fit on a single row.
+            panel.removeView(workspaceTabs)
+            panel.removeView(modePanel)
+            ui.add(panel, ui.row().apply {
+                ui.equal(this, workspaceTabs)
+                ui.equal(this, modePanel, 6)
+            }, 4)
+        }
         dependencyPanel = column().also(panel::addView)
         operationProgress = LinearProgressIndicator(this).apply {
             isVisible = false
             contentDescription = getString(R.string.r2_research_title)
         }.also { ui.add(panel, it, 4) }
         status = column().also(panel::addView)
-        rankingPanel = column().also(panel::addView).apply {
+        rankingSection = ui.column().also { ui.add(panel, it, 8) }.apply { tag = "lab-ranking-section" }
+        if (windowLayout.railDp > 0) ui.add(rankingSection, ui.label(getText(R.string.r10_table_title), 20, bold = true))
+        rankingMeta = ui.column().also { ui.add(rankingSection, it, 6) }
+        rankingEmpty = ui.label(getText(R.string.r10_table_no_results), 14, R.color.lab_muted)
+            .also { ui.add(rankingSection, it, 8) }
+        rankingFilters = (if (compactControls) ui.column() else ui.row()).apply {
             isVisible = false
-            tag = "lab-leader-focus"
+            listOf(R.string.r10_table_all, R.string.r10_table_confirmed_plural,
+                R.string.r10_table_preliminary_plural).forEachIndexed { index, title ->
+                val button = MaterialButton(this@LabResearchActivity).apply {
+                    setText(title)
+                    tag = "lab-ranking-filter-$index"
+                    isAllCaps = false
+                    ui.styleR3Button(this, primary = index == rankingFilter)
+                    setOnClickListener {
+                        if (rankingFilter == index) return@setOnClickListener
+                        rankingFilter = index
+                        refreshRankingFilters()
+                        refreshRankingProjection()
+                    }
+                }
+                rankingFilterButtons.add(button)
+                if (compactControls) ui.add(this, button, if (index == 0) 0 else 4)
+                else ui.equal(this, button, if (index == 0) 0 else 4)
+            }
+        }.also { ui.add(rankingSection, it, 4) }
+        rankingTools = ui.column().apply {
+            isVisible = false
+            rankingSearch = EditText(this@LabResearchActivity).apply {
+                hint = getString(R.string.r10_table_search)
+                tag = "lab-ranking-search"
+                isSingleLine = true
+                contentDescription = hint
+                doAfterTextChanged {
+                    rankingQuery = it?.toString()?.trim().orEmpty()
+                    refreshRankingProjection()
+                }
+            }
+            ui.add(this, rankingSearch)
+            ui.add(this, ui.label(getText(R.string.r10_table_selection_hint), 12, R.color.lab_muted), 2)
+            ui.add(this, (if (compactControls) ui.column() else ui.row()).apply {
+                val liveSwitch = laboratorySwitch().apply {
+                    setText(R.string.r10_table_live)
+                    isChecked = true
+                    setOnCheckedChangeListener { _, checked ->
+                        rankingLive = checked
+                        if (checked) {
+                            val pending = rankingPending
+                            rankingPending = null
+                            if (pending != null) renderRanking(pending, presentationCache.summary(pending).leaders)
+                        }
+                    }
+                }
+                rankingUpdate = ui.label("", 12, R.color.lab_muted)
+                if (compactControls) {
+                    ui.add(this, liveSwitch)
+                    ui.add(this, rankingUpdate, 4)
+                } else {
+                    ui.equal(this, liveSwitch)
+                    ui.equal(this, rankingUpdate, 6)
+                }
+            }, 4)
         }
-        form = column().also(panel::addView)
+        rankingPanel = column().apply {
+            isVisible = false
+            tag = "lab-analytical-table"
+        }
+        ui.add(rankingSection, HorizontalScrollView(this).apply {
+            tag = "lab-table-viewport"
+            isFillViewport = true
+            isHorizontalScrollBarEnabled = true
+            addView(rankingPanel, android.widget.FrameLayout.LayoutParams(-2, -2))
+        }, 6)
+        rankingFooter = ui.panel(padding = 8).apply {
+            isVisible = false
+            pair { left, right ->
+                rankingCompare = left.button(R.string.r10_table_compare) { compareSelected() }
+                rankingSave = right.button(R.string.r10_table_save_top) { saveSelectedTop() }
+            }
+            pair { left, right ->
+                left.button(R.string.r10_table_export) { exportVisibleTop() }
+                right.button(R.string.r2_history) { showHistory() }
+            }
+        }.also { ui.add(rankingSection, it, 8) }
+        // Search and live-update controls remain functional, but no longer
+        // push every strategy below the initial viewport.
+        ui.add(rankingSection, rankingTools, 4)
+        form = column().also(panel::addView).apply { tag = "lab-research-form" }
         val prefs = getPreferences()
-        chosenProfile = savedInstanceState?.getString("profile")
+        chosenProfile = formState?.getString("profile")
             ?.let { runCatching { gson.fromJson(it, ResearchProfile::class.java) }.getOrNull() }
-        testProfileOverride = savedInstanceState?.getBoolean("test_profile_override") ?: false
-        targetPackage = savedInstanceState?.getString("target_package") ?: prefs.getString("r3_last_target_$improve", null)
-        operatorProfileId = savedInstanceState?.getString("operator_profile") ?: prefs.getString("r3_last_network_$improve", null)
-        expert = savedInstanceState?.getString("expert")?.let {
-            runCatching { gson.fromJson(it, ResearchExpert::class.java) }.getOrNull()
+        testProfileOverride = formState?.getBoolean("test_profile_override") ?: false
+        targetPackage = if (formState?.containsKey("target_package") == true) formState.getString("target_package")
+            else prefs.getString("r3_last_target_$improve", null)
+        operatorProfileId = if (formState?.containsKey("operator_profile") == true) formState.getString("operator_profile")
+            else prefs.getString("r3_last_network_$improve", null)
+        expert = (if (formState?.containsKey("expert") == true) formState.getString("expert")
+            else prefs.getString("r10_expert_$improve", null))?.let {
+            runCatching { gson.fromJson(it, ResearchExpert::class.java) }.getOrNull()?.takeIf(ResearchExpert::isValid)
         }
-        selectedLists = savedInstanceState?.getStringArrayList("lists")?.toCollection(linkedSetOf())
+        objective = (formState?.getInt("objective") ?: prefs.getInt("r10_objective_$improve", 0)).coerceIn(0, 4)
+        selectedLists = formState?.getStringArrayList("lists")?.toCollection(linkedSetOf())
             ?: prefs.getString("r2_last_lists", "youtube_universal").orEmpty().split(',').toCollection(linkedSetOf())
         val intro = ui.panel()
         ui.add(intro, ui.label(getText(R.string.r3_smart_intro), 15, bold = true))
         connectionLine = ui.label("", 13, R.color.lab_muted)
         ui.add(intro, connectionLine, 5)
+        ui.add(form, ui.row().apply {
+            tag = "lab-settings-mode"
+            simpleMode = MaterialButton(this@LabResearchActivity).apply {
+                setText(R.string.r10_unified_simple)
+                tag = "lab-simple-toggle"
+                setOnClickListener { setExpertMode(false) }
+            }
+            expertMode = MaterialButton(this@LabResearchActivity).apply {
+                setText(R.string.r3_professional)
+                tag = "lab-expert-toggle"
+                setOnClickListener { setExpertMode(true) }
+            }
+            ui.equal(this, simpleMode)
+            ui.equal(this, expertMode, 6)
+        }, 8)
         ui.add(form, intro, 8)
         appButton = form.button(R.string.audit_target_app) { chooseTargetApplication() }
         exclusions = ui.label("", 12, R.color.lab_muted).apply { isVisible = false }
         ui.add(form, exclusions, 4)
+        val resourceCard = ui.panel(padding = 10)
+        ui.add(resourceCard, ui.label(getText(R.string.r10_unified_resources), 15, bold = true))
+        resourceCard.pair { left, right ->
+            listButton = left.button(R.string.r2_resource_lists) { chooseLists() }
+            profileButton = right.button(R.string.r2_profile_auto) { chooseProfile() }
+        }
+        ui.add(resourceCard, ui.label(getText(R.string.r10_unified_full_coverage), 12, R.color.lab_muted), 4)
+        ui.add(form, resourceCard, 8)
         ui.add(form, ui.row().apply {
             ui.equal(this, smartMetric(R.string.r2_goal, { summaryGoal = it }) { goalSwitch.requestFocus() })
             ui.equal(this, smartMetric(R.string.r2_duration_minutes, { summaryTime = it }) { durationSwitch.requestFocus() }, 6)
@@ -180,7 +420,7 @@ class LabResearchActivity : BaseActivity() {
         }, 8)
         if (improve) {
             val baselineCard = ui.panel()
-            commandField = baselineCard.field(R.string.r2_baseline, savedInstanceState?.getString("command")
+            commandField = baselineCard.field(R.string.r2_baseline, formState?.getString("command")
                 ?: intent.getStringExtra("command") ?: getPreferences().getCmdArgs(), numeric = false)
             baselineCard.pair { left, right ->
                 left.button(R.string.r8_picker_title) { chooseCommand() }
@@ -189,33 +429,50 @@ class LabResearchActivity : BaseActivity() {
                     if (text != null) commandField.setText(text)
                 }
             }
+            baselineCard.pair { left, right ->
+                left.button(R.string.r10_baseline_current) { commandField.setText(getPreferences().getCmdArgs()) }
+                right.button(R.string.r10_baseline_top) { chooseBaselineFromTop() }
+            }
             baselineCard.button(R.string.r8_language_format) { previewStrategyFormat() }
             ui.add(form, baselineCard, 8)
         }
         val goals = ui.panel(padding = 10)
+        ui.add(goals, ui.label(getText(R.string.r10_objective_title), 15, bold = true))
+        objectiveLabel = ui.label("", 13, R.color.lab_accent, true)
+        ui.add(goals, objectiveLabel, 3)
+        val objectiveNames = listOf(R.string.r10_objective_balance, R.string.r10_objective_stability,
+            R.string.r10_objective_latency, R.string.r10_objective_target)
+        goals.pair { left, right ->
+            left.button(objectiveNames[0]) { setObjective(0) }
+            right.button(objectiveNames[1]) { setObjective(1) }
+        }
+        goals.pair { left, right ->
+            left.button(objectiveNames[2]) { setObjective(2) }
+            right.button(objectiveNames[3]) { setObjective(3) }
+        }
         ui.add(goals, ui.row().apply {
             addView(ui.label(getText(R.string.r4_research_conditions), 15, bold = true),
                 LinearLayout.LayoutParams(0, -2, 1f))
             addView(guideHelp(this@LabResearchActivity, "targets"), LinearLayout.LayoutParams(dp(54), -2))
         })
         goals.pair { left, right ->
-            goalSwitch = MaterialSwitch(this).apply {
+            goalSwitch = laboratorySwitch().apply {
                 setText(R.string.r4_goal_enable)
-                isChecked = savedInstanceState?.getBoolean("goal_enabled")
+                isChecked = formState?.getBoolean("goal_enabled")
                     ?: prefs.getBoolean("r4_goal_enabled_$improve", true)
                 ui.add(left, this)
             }
             goalField = left.field(R.string.r4_stability_target,
-                savedInstanceState?.getString("goal") ?: prefs.getString("r3_last_goal_$improve", "90").orEmpty())
+                formState?.getString("goal") ?: prefs.getString("r3_last_goal_$improve", "90").orEmpty())
             goalField.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            durationSwitch = MaterialSwitch(this).apply {
+            durationSwitch = laboratorySwitch().apply {
                 setText(R.string.r4_time_enable)
-                isChecked = savedInstanceState?.getBoolean("time_enabled")
+                isChecked = formState?.getBoolean("time_enabled")
                     ?: prefs.getBoolean("r4_time_enabled_$improve", true)
                 ui.add(right, this)
             }
             durationField = right.field(R.string.r2_duration_minutes,
-                savedInstanceState?.getString("duration") ?: prefs.getString("r3_last_duration_$improve", "10").orEmpty())
+                formState?.getString("duration") ?: prefs.getString("r3_last_duration_$improve", "10").orEmpty())
         }
         ui.add(goals, ui.row().apply {
             for ((index, minutes) in listOf(10, 30, 60, 180).withIndex()) {
@@ -234,44 +491,73 @@ class LabResearchActivity : BaseActivity() {
         goalSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
         durationSwitch.setOnCheckedChangeListener { _, _ -> updateSmartMetrics() }
         ui.add(form, goals, 8)
-        startButton = form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
-        ui.add(form, ui.actionRow(R.drawable.baseline_settings_24, getText(R.string.r3_professional)) {
-            advanced.animate().cancel()
-            advanced.alpha = 1f
-            advanced.isVisible = !advanced.isVisible
-            if (advanced.isVisible && operationMotionEnabled()) {
-                advanced.alpha = 0f
-                advanced.animate().alpha(1f).setDuration(180L).start()
-            }
-        }, 9)
         advanced = ui.panel().also { ui.add(form, it, 8) }.apply {
-            isVisible = savedInstanceState?.getBoolean("advanced") ?: false
+            tag = "lab-expert-settings"
+            isVisible = formState?.getBoolean("advanced") ?: false
         }
         networkButton = advanced.button(R.string.audit_operator_profiles) { chooseNetworkProfile() }
-        advanced.pair { left, right ->
-            listButton = left.button(R.string.r2_resource_lists) { chooseLists() }
-            bindButton = right.button(R.string.audit_bind_lists) { bindApplicationLists() }
-        }
+        bindButton = advanced.button(R.string.audit_bind_lists) { bindApplicationLists() }
         advanced.pair { left, right ->
             left.button(R.string.domain_lists) {
                 startActivity(Intent(this, TestSettingsActivity::class.java).putExtra("open_fragment", "domain_lists"))
             }
             right.button(R.string.r2_profile_manage) { manageProfiles() }
         }
-        profileButton = advanced.button(R.string.r2_profile_auto) { chooseProfile() }
         advanced.pair { left, right ->
-            seedField = left.field(R.string.ne_seed, savedInstanceState?.getString("seed").orEmpty(), signed = true)
+            seedField = left.field(R.string.ne_seed, formState?.getString("seed").orEmpty(), signed = true)
             right.button(R.string.r2_random_seed) { seedField.setText(Random.nextLong().toString()) }
         }
+        ui.add(advanced, ui.label(getText(R.string.r10_budget_title), 15, bold = true), 8)
+        advanced.pair { left, right ->
+            probeLimitField = left.field(R.string.r10_budget_probes,
+                formState?.getString("probe_limit") ?: prefs.getString("r10_probe_limit_$improve", "").orEmpty())
+            generationLimitField = right.field(R.string.r10_budget_generations,
+                formState?.getString("generation_limit") ?: prefs.getString("r10_generation_limit_$improve", "").orEmpty())
+        }
+        ui.add(advanced, ui.label(getText(R.string.r10_budget_explain), 12, R.color.lab_muted), 4)
         advanced.button(R.string.audit_expert) { editExpert() }
+        ui.add(advanced, ui.label(getText(R.string.r10_protection_title), 15, bold = true), 8)
+        ui.add(advanced, ui.label(getText(R.string.r10_protection_summary), 13, R.color.lab_success), 4)
         ui.add(advanced, ui.label(getText(R.string.r10_adaptive_control_info), 12, R.color.lab_muted), 6)
         ui.add(advanced, ui.label(getText(R.string.r2_metric_contract), 12, R.color.lab_muted), 6)
         advanced.button(R.string.audit_history_retention) { editRetention() }
+        // Tablet: the actual form and advanced controls share the available
+        // width; compact screens keep their ordinary vertical reading order.
+        if (windowLayout.splitSettings) {
+            val main = ui.column()
+            val children = (1 until form.childCount - 1).map { form.getChildAt(it) }
+            children.forEach { child ->
+                val params = child.layoutParams
+                form.removeView(child)
+                main.addView(child, params)
+            }
+            form.removeView(advanced)
+            ui.add(form, ui.row().apply {
+                tag = "lab-settings-columns"
+                gravity = android.view.Gravity.TOP
+                addView(main, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(advanced, LinearLayout.LayoutParams(0, -2, 1f))
+            }, 6)
+            expertSideBySide = true
+        }
+        setExpertMode(advanced.isVisible)
+        depthSummary = ui.label("", 13, R.color.lab_muted)
+        ui.add(form, ui.panel(padding = 10).apply {
+            ui.add(this, ui.label(getText(R.string.r10_depth_title), 15, bold = true))
+            ui.add(this, depthSummary, 5)
+            ui.add(this, ui.label(getText(R.string.r10_depth_explain), 12, R.color.lab_muted), 5)
+        }, 8)
+        updateObjectiveLabel()
+        startButton = form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
+        styleResearchSelection(startButton, true)
+        startButton.tag = "lab-start"
         ui.add(form, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r2_history)) { showHistory() }, 9)
         goalField.doAfterTextChanged { updateSmartMetrics() }
         durationField.doAfterTextChanged { updateSmartMetrics() }
         updateSmartMetrics()
         updateTargetLabels()
+        installWideNavigation()
+        updateWorkspaceVisibility(TestService.isRunning)
         ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.FORM_BOUND)
         panel.doOnPreDraw { ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.FIRST_DRAW) }
         lifecycleScope.launch {
@@ -282,11 +568,90 @@ class LabResearchActivity : BaseActivity() {
                         latest = state.report
                         renderStatus(state)
                     } else {
-                        renderStatus(ResearchStatus(latest, running = state.running, stopping = state.stopping, resetting = state.resetting))
+                        renderStatus(state.forInactiveLaboratory(latest))
                     }
                 }
             }
         }
+    }
+
+    private fun selectWorkspace(top: Boolean) {
+        workspaceExplicit = true
+        if (top == workspaceTop) return
+        workspaceTop = top
+        updateWorkspaceVisibility(TestService.isRunning)
+        lastRenderedStatus?.let { value ->
+            lastRenderedStatus = null
+            renderStatus(value)
+        }
+        findViewById<View>(R.id.lab_scroll).scrollTo(0, 0)
+    }
+
+    private fun styleResearchSelection(button: MaterialButton, selected: Boolean) {
+        ui.styleR3Button(button, primary = false)
+        if (!selected) return
+        val colors = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
+        button.backgroundTintList = android.content.res.ColorStateList(colors,
+            intArrayOf(ui.color(R.color.lab_surface), ui.color(R.color.r10_workspace_violet_surface)))
+        button.setTextColor(android.content.res.ColorStateList(colors,
+            intArrayOf(ui.color(R.color.lab_muted), ui.color(R.color.r10_workspace_violet))))
+        button.strokeColor = android.content.res.ColorStateList.valueOf(ui.color(R.color.r10_workspace_violet))
+    }
+
+    private fun updateWorkspaceVisibility(running: Boolean) {
+        form.isVisible = !workspaceTop && !running
+        rankingSection.isVisible = workspaceTop
+        // When configuring a new run, put the previous checkpoint below
+        // the settings rather than occupying the first screen.
+        val before = panel.indexOfChild(status)
+        val after = panel.indexOfChild(form)
+        if (!workspaceTop && !running && before < after ||
+            (workspaceTop || running) && before > panel.indexOfChild(rankingSection)) {
+            val params = status.layoutParams
+            panel.removeView(status)
+            val index = if (!workspaceTop && !running) panel.childCount else panel.indexOfChild(rankingSection)
+            panel.addView(status, index, params)
+        }
+        if (workspaceResearch.isSelected != !workspaceTop || workspaceLeaders.isSelected != workspaceTop) {
+            styleResearchSelection(workspaceResearch, !workspaceTop)
+            ui.styleR3Button(workspaceLeaders, primary = workspaceTop)
+            workspaceResearch.isSelected = !workspaceTop
+            workspaceLeaders.isSelected = workspaceTop
+        }
+    }
+
+    /** Keep the existing Activity and controller. Reparent the existing scroll
+     * view only; do not instantiate a second lab or duplicate settings. */
+    private fun installWideNavigation() {
+        val railWidth = windowLayout.railDp
+        if (railWidth == 0) return
+        val scroll = findViewById<View>(R.id.lab_scroll)
+        val parent = scroll.parent as? LinearLayout ?: return
+        val index = parent.indexOfChild(scroll)
+        val oldParams = scroll.layoutParams
+        parent.removeView(scroll)
+        val workspace = ui.row().apply { gravity = android.view.Gravity.TOP }
+        val rail = ui.panel(padding = 8).apply {
+            tag = "lab-workspace-rail"
+            ui.add(this, ui.label(getString(R.string.app_name), 18, bold = true))
+            ui.add(this, ui.label("R10 · ${io.github.romanvht.byedpi.BuildConfig.VERSION_CODE}", 12, R.color.lab_muted), 3)
+            // Move the existing two section buttons, not duplicate them.
+            workspaceTabs.removeView(workspaceResearch)
+            workspaceTabs.removeView(workspaceLeaders)
+            ui.add(this, workspaceResearch, 6)
+            ui.add(this, workspaceLeaders, 6)
+            button(R.string.r2_history, 6) { showHistory() }
+            button(R.string.r7_diagnostic_details, 6) {
+                startActivity(Intent(this@LabResearchActivity, DiagnosticSessionsActivity::class.java))
+            }
+        }
+        workspaceTabs.isVisible = false
+        workspace.addView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(rail, android.widget.FrameLayout.LayoutParams(-1, -2))
+        }, LinearLayout.LayoutParams(dp(railWidth), -1).apply { marginEnd = dp(8) })
+        workspace.addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
+        parent.addView(workspace, index, oldParams)
     }
 
     override fun onResume() {
@@ -347,9 +712,11 @@ class LabResearchActivity : BaseActivity() {
         val before = TestService.research.value
         val saved = readHistory(currentOnly = true) ?: return
         if (TestService.research.value !== before || TestService.isRunning) return
-        latest = before.report?.takeIf { !it.isManual && it.plan.improve == improve }
-            ?: saved.firstOrNull()?.afterProcessRestart()
-        renderStatus(ResearchStatus(latest))
+        val current = before.report?.takeIf { !it.isManual && it.plan.improve == improve }
+        latest = current ?: saved.firstOrNull()?.afterProcessRestart()
+        // The controller owns stop confirmation. Reading disk must not replace it
+        // with the default true value of a newly constructed status.
+        renderStatus(if (current != null) before else before.forInactiveLaboratory(latest))
     }
 
     private suspend fun readHistory(currentOnly: Boolean = false): List<ResearchReport>? = try {
@@ -363,11 +730,22 @@ class LabResearchActivity : BaseActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        saveFormState(outState)
+        outState.putBoolean("workspace_top", workspaceTop)
+        outState.putBoolean("workspace_explicit", workspaceExplicit)
+        outState.putString("ranking_export", rankingExport)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun saveFormState(outState: Bundle) {
         outState.putStringArrayList("lists", ArrayList(selectedLists))
         outState.putBoolean("advanced", advanced.isVisible)
         outState.putString("target_package", targetPackage)
         outState.putString("operator_profile", operatorProfileId)
         outState.putString("expert", expert?.let(gson::toJson))
+        outState.putInt("objective", objective)
+        outState.putString("probe_limit", probeLimitField.text.toString())
+        outState.putString("generation_limit", generationLimitField.text.toString())
         if (improve) outState.putString("command", commandField.text.toString())
         outState.putString("profile", chosenProfile?.let { gson.toJson(it) })
         outState.putBoolean("test_profile_override", testProfileOverride)
@@ -376,11 +754,47 @@ class LabResearchActivity : BaseActivity() {
         outState.putString("duration", durationField.text.toString())
         outState.putBoolean("goal_enabled", goalSwitch.isChecked)
         outState.putBoolean("time_enabled", durationSwitch.isChecked)
-        super.onSaveInstanceState(outState)
     }
 
     private fun chooseCommand() {
         showStrategyPicker(this, multiple = false) { selected, _ -> commandField.setText(selected.single()) }
+    }
+
+    private fun chooseBaselineFromTop() {
+        lifecycleScope.launch {
+            val reports = try {
+                store.readHistory(null, TestService.research.value.takeIf { it.running }?.report?.id).reports
+            } catch (_: ResearchStore.ResetMarkerUnavailable) {
+                Toast.makeText(this@LabResearchActivity, R.string.r8_research_checkpoint_unavailable, Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val candidates = withContext(Dispatchers.Default) {
+                reports.take(20).flatMap { report ->
+                    val confirmed = report.confirmed.take(10)
+                    (confirmed + report.preliminaryCandidates(10 - confirmed.size,
+                        confirmed.map(ResearchMeasurement::presentationStrategyKey).toSet()))
+                        .map { it.command }
+                }.distinct().take(30)
+            }
+            if (candidates.isEmpty()) {
+                Toast.makeText(this@LabResearchActivity, R.string.r10_table_no_results, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.r10_baseline_top)
+                .setItems(candidates.toTypedArray()) { _, index -> commandField.setText(candidates[index]) }
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }
+    }
+
+    private fun useAsBaseline(command: String) {
+        if (preparing || TestService.isRunning) {
+            Toast.makeText(this, R.string.ne_trial_busy, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (improve) {
+            commandField.setText(command)
+            selectWorkspace(false)
+        } else switchLaboratory(true, command)
     }
 
     private fun previewStrategyFormat() {
@@ -431,6 +845,7 @@ class LabResearchActivity : BaseActivity() {
         val excluded = availableLists.filter { it.id in selectedLists }.flatMap { unsupportedHttpControls(it) }.distinct()
         exclusions.isVisible = excluded.isNotEmpty()
         if (excluded.isNotEmpty()) exclusions.text = getString(R.string.r3_list_service_unsupported, excluded.joinToString(", "))
+        updateDepthSummary()
     }
 
     private fun selectedResources(): List<ResearchResource> = availableLists.filter { it.id in selectedLists }
@@ -448,6 +863,37 @@ class LabResearchActivity : BaseActivity() {
         val selected = effectiveTestProfile(network)
         profileButton.text = selected?.let { "${profileLabel(it)} · ${it.repeats} ×" } ?: getString(R.string.r2_profile_auto)
         summaryProfile.text = selected?.let(::profileLabel) ?: getString(R.string.r3_short_auto)
+        updateDepthSummary()
+    }
+
+    private fun updateDepthSummary() {
+        if (!::depthSummary.isInitialized) return
+        val size = selectedResources().size
+        val profile = effectiveTestProfile(selectedNetworkProfile(TestService.researchNetwork(this)))
+        val depth = ResearchDepthPolicy.resolve(profile, ResearchReport.CURRENT_ALGORITHM, staged = true)
+        val screening = depth.screening.repeats
+        val comparison = depth.comparison.repeats
+        val validation = depth.validation.repeats
+        depthSummary.text = getString(R.string.r10_depth_summary, size, screening, size * screening,
+            comparison, size * comparison, validation, size * validation)
+    }
+
+    private fun setObjective(index: Int) {
+        val old = expert ?: ResearchExpert()
+        expert = when (index) {
+            1 -> old.copy(availabilityWeight = 30, repeatabilityWeight = 60, latencyWeight = 10)
+            2 -> old.copy(availabilityWeight = 20, repeatabilityWeight = 30, latencyWeight = 50)
+            else -> old.copy(availabilityWeight = 45, repeatabilityWeight = 40, latencyWeight = 15)
+        }
+        objective = index
+        if (index == 3) goalSwitch.isChecked = true
+        updateObjectiveLabel()
+    }
+
+    private fun updateObjectiveLabel() {
+        val ids = listOf(R.string.r10_objective_balance, R.string.r10_objective_stability,
+            R.string.r10_objective_latency, R.string.r10_objective_target, R.string.r10_objective_custom)
+        objectiveLabel.setText(ids[objective])
     }
 
     private fun chooseProfile() {
@@ -520,7 +966,18 @@ class LabResearchActivity : BaseActivity() {
         val profile = effectiveTestProfile(selectedNetworkProfile)
         val templates = if (improve) emptyList() else HistoryUtils(this).getHistory().map { it.text } +
             assets.open("proxytest_strategies.list").bufferedReader().useLines { it.filter(String::isNotBlank).take(100).toList() }
-        val stopRules = ResearchStopRules(goalTenths?.takeIf { byGoal }, duration?.takeIf { byTime }?.times(60))
+        val probeText = probeLimitField.text.toString().trim()
+        val generationText = generationLimitField.text.toString().trim()
+        val probeLimit = probeText.toIntOrNull()
+        val generationLimit = generationText.toIntOrNull()
+        val stopRules = ResearchStopRules(goalTenths?.takeIf { byGoal }, duration?.takeIf { byTime }?.times(60),
+            probeLimit, generationLimit)
+        if (!stopRules.validExtraLimits() || probeText.isNotEmpty() && probeLimit == null ||
+            generationText.isNotEmpty() && generationLimit == null) {
+            setExpertMode(true)
+            Toast.makeText(this, R.string.r2_invalid, Toast.LENGTH_LONG).show()
+            return
+        }
         val plan = ResearchPlan(improve, baseline, seed, resources, options.map(DomainList::name), profile,
             goalTenths?.div(10) ?: 90, duration?.times(60) ?: 600, 0, network.label, network.handle, templates,
             DomainListUtils.hostListReferences(availableLists), profile?.sni ?: "google.com",
@@ -539,12 +996,17 @@ class LabResearchActivity : BaseActivity() {
                 val report = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(), plan)
                 val start = TestService.startResearch(this@LabResearchActivity, report)
                 if (start.message == null) {
+                    selectWorkspace(true)
                     getPreferences().edit().putString("r3_last_goal_$improve", goalField.text.toString())
                         .putString("r3_last_duration_$improve", durationField.text.toString())
                         .putBoolean("r4_goal_enabled_$improve", byGoal)
                         .putBoolean("r4_time_enabled_$improve", byTime)
                         .putString("r3_last_target_$improve", targetPackage)
                         .putString("r3_last_network_$improve", operatorProfileId)
+                        .putString("r10_probe_limit_$improve", probeText)
+                        .putString("r10_generation_limit_$improve", generationText)
+                        .putInt("r10_objective_$improve", objective)
+                        .putString("r10_expert_$improve", expert?.let(gson::toJson))
                         .putString("r2_last_lists", selectedLists.joinToString(",")).apply()
                 } else Toast.makeText(this@LabResearchActivity, start.message, Toast.LENGTH_SHORT).show()
             } finally {
@@ -579,14 +1041,31 @@ class LabResearchActivity : BaseActivity() {
         // Worker readiness/PID/candidate-only events no longer rebuild cards or
         // restart the feedback animation. The service retains full telemetry.
         if (value == lastRenderedStatus) return
+        val previous = lastRenderedStatus
         lastRenderedStatus = value
+        if (previous != null && previous.copy(liveProgress = null) == value.copy(liveProgress = null)) {
+            updateLiveProgress(value.liveProgress)
+            return
+        }
         operationProgress.renderOperationProgress(value.running, 0, null)
         status.removeAllViews()
-        form.isVisible = !value.running
+        liveProgressLabel = null
+        if (!workspaceExplicit && value.report != null) workspaceTop = true
+        updateWorkspaceVisibility(value.running)
+        createMode.isEnabled = !improve || !value.running && !preparing
+        improveMode.isEnabled = improve || !value.running && !preparing
         val report = value.report
         if (report == null) {
             rankingPanel.removeAllViews()
             rankingPanel.isVisible = false
+            rankingFilters.isVisible = false
+            rankingTools.isVisible = false
+            rankingFooter.isVisible = false
+            rankingMeta.removeAllViews()
+            rankingEmpty.isVisible = true
+            rankingRows = emptyList()
+            rankingSelected.clear()
+            rankingPending = null
             rankingViews.clear()
             expandedRankingKeys.clear()
             rankingRunId = null
@@ -617,20 +1096,21 @@ class LabResearchActivity : BaseActivity() {
             value.running -> R.string.r2_running
             else -> outcomeString(report.outcome)
         }
-        val header = ui.panel(padding = 10, emphasized = true)
+        val header = ui.panel(padding = if (workspaceTop) 6 else 10, emphasized = true)
+        val context = listOfNotNull(mode, report.plan.networkLabel, report.plan.context?.networkProfileName,
+            report.plan.context?.targetPackage?.let(::appName)).joinToString(" · ")
         ui.add(header, ui.row().apply {
             addView(ui.icon(R.drawable.ne_flask), LinearLayout.LayoutParams(dp(26), dp(26)))
-            addView(ui.label(getText(R.string.r2_research_title), 17, bold = true),
+            addView(ui.label(if (workspaceTop) context else getText(R.string.r2_research_title),
+                if (workspaceTop) 12 else 17, bold = true),
                 LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
             addView(ui.label(getText(state), 12, R.color.lab_accent, bold = true))
         })
-        val context = listOfNotNull(mode, report.plan.networkLabel, report.plan.context?.networkProfileName,
-            report.plan.context?.targetPackage?.let(::appName)).joinToString(" · ")
-        ui.add(header, ui.label(context, 12, R.color.lab_muted), 6)
-        if (report.plan.listNames.isNotEmpty()) {
+        if (!workspaceTop) ui.add(header, ui.label(context, 12, R.color.lab_muted), 6)
+        if (!workspaceTop && report.plan.listNames.isNotEmpty()) {
             ui.add(header, ui.label(report.plan.listNames.joinToString(" · "), 12, R.color.lab_muted), 3)
         }
-        ui.add(header, ui.row().apply {
+        if (!workspaceTop) ui.add(header, ui.row().apply {
             addView(R2MetricRing(this@LabResearchActivity).apply {
                 setMeasurement(best?.let(::localizedResearchPercent) ?: "—", best?.div(100.0)?.toFloat())
             }, LinearLayout.LayoutParams(dp(108), dp(108)))
@@ -646,6 +1126,10 @@ class LabResearchActivity : BaseActivity() {
                 ui.add(this, ui.label(getString(R.string.r7_research_scores, original, pending), 12, R.color.lab_muted), 4)
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
         }, 4)
+        if (workspaceTop) ui.add(header, ui.label(
+            getString(R.string.r2_elapsed_budget, time,
+                limit?.let { android.text.format.DateUtils.formatElapsedTime(it.toLong()) } ?: "∞") +
+                (phase?.let { " · $it" } ?: ""), 12, R.color.lab_muted), 2)
         if (limit != null) ui.add(header, LinearProgressIndicator(this).apply {
             max = limit
             progress = (report.elapsedMs / 1000L).toInt().coerceIn(0, max)
@@ -653,8 +1137,10 @@ class LabResearchActivity : BaseActivity() {
         }, 6)
         // A terminal/paused state remains textual; the persistent indicator
         // above is active only while the real controller is running.
+        liveProgressLabel = ui.label("", 12, R.color.lab_muted).also { ui.add(header, it, 4) }
+        updateLiveProgress(value.liveProgress)
         ui.add(status, header, 6)
-        report.memoryShadow?.let { recommendation ->
+        if (!workspaceTop) report.memoryShadow?.let { recommendation ->
             val detail = when (recommendation.reason) {
                 ShadowReason.RECHECK_GAIN -> R.string.r10_shadow_gain
                 ShadowReason.RECHECK_REGRESSION -> R.string.r10_shadow_regression
@@ -666,16 +1152,30 @@ class LabResearchActivity : BaseActivity() {
             ui.add(status, ui.label(getString(R.string.r10_shadow_trace, getText(detail), recommendation.independentRuns), 13,
                 R.color.lab_muted), 6)
         }
-        ui.add(status, ui.row().apply {
+        rankingMeta.removeAllViews()
+        if (workspaceTop) {
+            val metrics = listOf(
+                progressMetric(R.string.r10_table_coverage, report.plan.resources.size.toString()),
+                progressMetric(R.string.r2_checked_candidates, summary.candidatesChecked.toString()),
+                progressMetric(R.string.r10_table_confirmed_plural, leaders.size.toString()),
+                progressMetric(R.string.r4_best_stability, best?.let(::localizedResearchPercent) ?: "—"))
+            metrics.chunked(if (compactControls) 2 else 4).forEach { group ->
+                ui.add(rankingMeta, ui.row().apply {
+                    group.forEachIndexed { index, item -> ui.equal(this, item, if (index == 0) 0 else 6) }
+                }, 4)
+            }
+            ui.add(rankingMeta, ui.label(getString(R.string.r10_table_progress_line,
+                generation?.toString() ?: "—", summary.probesUsed, report.reservedProbes), 12, R.color.lab_muted), 4)
+        } else ui.add(status, ui.row().apply {
             ui.equal(this, progressMetric(R.string.r4_generation, generation?.toString() ?: "—"))
             ui.equal(this, progressMetric(R.string.r2_checked_candidates, summary.candidatesChecked.toString()), 6)
             ui.equal(this, progressMetric(R.string.r4_probes, summary.probesUsed.toString()), 6)
         }, 6)
-        ui.add(status, ui.row().apply {
+        if (!workspaceTop) ui.add(status, ui.row().apply {
             ui.equal(this, progressMetric(R.string.r4_reserve, report.reservedProbes.toString()))
         }, 6)
         val trend = summary.trend
-        if (trend.size >= 2) {
+        if (!workspaceTop && trend.size >= 2) {
             var highest = 0.0
             val points = trend.map { highest = maxOf(highest, it); (highest / 100.0).toFloat() }
             ui.add(status, ui.panel(padding = 10).apply {
@@ -684,20 +1184,29 @@ class LabResearchActivity : BaseActivity() {
                     LinearLayout.LayoutParams(-1, dp(85)))
             }, 6)
         }
+        // A stopped checkpoint still exposes Resume and Reset; on a wide
+        // leaderboard the controls sit beside the compact status header.
+        val controls = if (workspaceTop && windowLayout.contentDp >= 816) ui.column().also { actions ->
+            status.removeView(header)
+            ui.add(status, ui.row().apply {
+                ui.equal(this, header)
+                ui.equal(this, actions, 6)
+            }, 4)
+        } else status
         if (value.running) {
-            status.pair { left, right ->
+            controls.pair { left, right ->
                 left.button(R.string.test_stop) { TestService.stop() }.isEnabled = !value.stopping && !value.resetting
                 right.button(R.string.r5_research_reset) { confirmReset(report) }
                     .isEnabled = !value.stopping && !value.resetting && TestService.research.value.report?.id == report.id
             }
         } else {
             if (value.canResumeLaboratory(improve)) {
-                status.pair { left, right ->
+                controls.pair { left, right ->
                     left.button(R.string.r2_resume) { resumeResearch(report) }.isEnabled = !preparing
                     right.button(R.string.r5_research_reset) { confirmReset(report) }.isEnabled = !preparing
                 }
             } else {
-                status.button(R.string.r5_research_reset) { confirmReset(report) }.isEnabled = !value.resetting
+                controls.button(R.string.r5_research_reset) { confirmReset(report) }.isEnabled = !value.resetting
             }
             val fault = report.lastTransportIssue?.takeIf { report.outcome == ResearchOutcome.INFRASTRUCTURE }
             if (fault != null) {
@@ -715,34 +1224,171 @@ class LabResearchActivity : BaseActivity() {
         renderRanking(report, leaders)
     }
 
+    private fun updateLiveProgress(live: ResearchLiveProgress?) {
+        liveProgressLabel?.apply {
+            isVisible = live != null
+            text = live?.let { getString(R.string.r10_live_progress, it.measuring, it.preparing, it.closing,
+                it.activeCompleted, it.activePlanned, it.observedSinceStart) }.orEmpty()
+        }
+    }
+
+    private fun refreshRankingFilters() {
+        rankingFilterButtons.forEachIndexed { index, button ->
+            ui.styleR3Button(button, primary = index == rankingFilter)
+            button.isSelected = index == rankingFilter
+        }
+    }
+
+    private fun refreshRankingProjection() {
+        val report = rankingReport ?: return
+        renderRanking(report, presentationCache.summary(report).leaders, forceProjection = true)
+    }
+
+    private fun updateRankingActions() {
+        val count = rankingRows.count { it.key in rankingSelected }
+        rankingCompare.text = getString(R.string.r10_table_compare_count, count)
+        rankingCompare.isEnabled = count >= 2
+        rankingSave.isEnabled = rankingRows.isNotEmpty() && (rankingSelected.isEmpty() || count > 0)
+    }
+
+    private fun compareSelected() {
+        val rows = rankingRows.filter { it.key in rankingSelected }
+        if (rows.size < 2) return
+        val body = rows.joinToString("\n\n") { row ->
+            "#${row.rank} · ${row.command}\n${row.details}\n${row.coverage}\n${row.trials}"
+        }
+        AlertDialog.Builder(this).setTitle(R.string.r10_table_compare)
+            .setMessage(getString(R.string.r10_table_compare_warning) + "\n\n" + body)
+            .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    private fun exportVisibleTop() {
+        val report = rankingReport ?: return
+        val rows = rankingRows
+        if (rows.isEmpty()) return
+        fun csv(value: Any?): String = "\"" + value.toString().replace("\"", "\"\"") + "\""
+        val output = buildString {
+            appendLine("run_id,rank,command,status,stability,network_rating,coverage,successful_trial_rate,p50_ms,p95_ms,optional_probes,unresolved_optional_probes")
+            rows.forEach { row ->
+                val x = row.sortValue
+                val status = when {
+                    row.confirmed -> "confirmed"
+                    row.unresolvedOptionalProbes > 0 -> "preliminary_core"
+                    else -> "preliminary"
+                }
+                appendLine(listOf(report.id, row.rank, row.command, status,
+                    x.stability ?: "", x.rating ?: "", x.coverage, x.trials, x.p50 ?: "", x.p95 ?: "",
+                    row.optionalProbes, row.unresolvedOptionalProbes).joinToString(",") { csv(it) })
+            }
+        }
+        rankingExport = output
+        exportTop.launch("NetEvolve-top-${report.id.take(8)}.csv")
+    }
+
+    private fun saveSelectedTop() {
+        val report = rankingReport ?: return
+        val rows = rankingRows.filter { rankingSelected.isEmpty() || it.key in rankingSelected }
+        if (rows.isEmpty()) return
+        AlertDialog.Builder(this).setTitle(R.string.r10_table_save_top)
+            .setMessage(getString(R.string.r10_table_save_confirm, rows.size))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                lifecycleScope.launch {
+                    val library = HistoryUtils(this@LabResearchActivity)
+                    val operator = report.plan.operatorFolderName()
+                    if (operator == null || !library.autoSaveByOperator) {
+                        val folders = withContext(Dispatchers.IO) { library.readFolders() }
+                        val names = listOf(getString(R.string.r10_table_root_folder)) + folders.map { it.name }
+                        AlertDialog.Builder(this@LabResearchActivity).setTitle(R.string.r10_table_manual_save)
+                            .setItems(names.toTypedArray()) { _, index ->
+                                lifecycleScope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        try { library.saveResearchBatch(folders.getOrNull(index - 1)?.id, rows.map { it.command }) }
+                                        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                                        catch (_: Exception) { null }
+                                    }
+                                    val message = if (result == null) getString(R.string.r10_table_save_failed)
+                                        else getString(R.string.r10_table_batch_result, result, rows.map { it.command }.distinct().size)
+                                    Toast.makeText(this@LabResearchActivity, message, Toast.LENGTH_LONG).show()
+                                }
+                            }.setNegativeButton(android.R.string.cancel, null).show()
+                        return@launch
+                    }
+                    val result = withContext(Dispatchers.IO) {
+                        var saved = 0
+                        for (row in rows) {
+                            try { if (library.saveResearchStrategy(operator, row.command) != null) saved++ }
+                            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                            catch (_: Exception) { break }
+                        }
+                        saved
+                    }
+                    Toast.makeText(this@LabResearchActivity, getString(R.string.r10_table_save_result, result, rows.size), Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
     /** Preserve unchanged row views and expansion state; no fabricated placeholders. */
-    private fun renderRanking(report: ResearchReport, leaders: List<ResearchMeasurement>) {
-        if (rankingReport?.samePresentationEvidence(report) == true) return
+    private fun renderRanking(report: ResearchReport, leaders: List<ResearchMeasurement>, forceProjection: Boolean = false) {
+        if (rankingReport?.samePresentationEvidence(report) == true && !forceProjection) return
         val newRun = rankingRunId != report.id
+        if (!newRun && !rankingLive && !forceProjection) {
+            rankingPending = report
+            return
+        }
         if (newRun) {
             rankingPanel.removeAllViews()
             rankingViews.clear()
             expandedRankingKeys.clear()
+            rankingFilter = 0
+            rankingSelected.clear()
+            rankingPending = null
+            rankingSort = RankingColumn.RANK
+            rankingDescending = false
+            rankingQuery = ""
+            rankingReport = null
             rankingRunId = report.id
+            rankingSearch.setText("")
+            refreshRankingFilters()
         }
         rankingReport = report
-        val confirmed = leaders.distinctBy(ResearchMeasurement::presentationStrategyKey).take(10)
-        val preliminary = report.preliminaryCandidates(10 - confirmed.size,
-            confirmed.map(ResearchMeasurement::presentationStrategyKey).toSet())
-        val rows = (confirmed.map { it to true } + preliminary.map { it to false }).mapNotNull { (candidate, proven) ->
-            val assessment = report.assessment(candidate)
+        val projected = presentationCache.ranking(report, leaders)
+        val allRows = projected.mapNotNull { entry ->
+            val candidate = entry.measurement
+            val proven = entry.confirmed
+            val assessment = entry.assessment
             val measuredRate = assessment.successfulTrialRate ?: return@mapNotNull null
-            val eligibleResources = report.plan.resources.count { resource ->
-                (candidate.scoringVersion ?: 0) < 3 || !resource.category.isOptionalResearchCategory()
-            }
+            val eligibleResources = entry.eligibleResources
             RankedRow(candidate.presentationStrategyKey(), 0, proven, false,
-                proven && candidate.routeEvidence(report)?.controlScope()?.mode == ResearchControlMode.STANDARD, candidate.command,
-                assessment.stability?.let(::localizedResearchPercent) ?: "—",
+                entry.localVerified, candidate.command,
+                entry.displayStability?.let(::localizedResearchPercent) ?: "—",
                 assessmentLabel(candidate, report),
                 getString(R.string.r2_leader, assessment.successfulProbes, assessment.totalProbes, measuredRate),
                 getString(R.string.r10_candidate_coverage, assessment.resourceCount, eligibleResources, candidate.profile.repeats),
-                assessment.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: "—")
-        }.mapIndexed { index, row -> row.copy(rank = index + 1, featured = index == 0) }
+                assessment.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: "—",
+                assessment.latencyP95Ms?.let { getString(R.string.r2_milliseconds, it) } ?: "—",
+                assessment.networkRating?.let(::localizedResearchPercent) ?: "—",
+                if (eligibleResources > 0) (assessment.resourceCount.toFloat() / eligibleResources).coerceIn(0f, 1f) else 0f,
+                (measuredRate / 100).toFloat().coerceIn(0f, 1f), assessment.latencyP95LowConfidence,
+                RankingSortValue(0, candidate.command, proven,
+                    entry.displayStability,
+                    assessment.networkRating, if (eligibleResources > 0) assessment.resourceCount * 100.0 / eligibleResources else 0.0,
+                    measuredRate, assessment.latencyP50Ms, assessment.latencyP95Ms),
+                unresolvedOptionalProbes = assessment.unresolvedOptionalProbes, optionalProbes = assessment.optionalServiceProbes)
+        }.mapIndexed { index, row -> row.copy(rank = index + 1, featured = index == 0,
+            sortValue = row.sortValue.copy(rank = index + 1)) }
+        rankingSelected.retainAll(allRows.map { it.key }.toSet())
+        val filtered = allRows.filter { (rankingFilter == 0 || it.confirmed == (rankingFilter == 1)) &&
+            it.command.contains(rankingQuery, ignoreCase = true) }
+        val rows = sortRankingRows(filtered, rankingSort, rankingDescending) { it.sortValue }
+            .map { it.copy(selected = it.key in rankingSelected) }
+        rankingRows = rows
+        rankingFilters.isVisible = allRows.isNotEmpty()
+        rankingTools.isVisible = allRows.isNotEmpty()
+        rankingFooter.isVisible = allRows.isNotEmpty()
+        rankingEmpty.isVisible = allRows.isEmpty()
+        rankingUpdate.text = getString(R.string.r10_table_updated, java.text.DateFormat.getTimeInstance().format(Date()))
+        updateRankingActions()
         val wanted = rows.mapTo(mutableSetOf()) { it.key }
         (rankingViews.keys - wanted).forEach { key ->
             rankingViews.remove(key)?.let { rankingPanel.removeView(it.view) }
@@ -754,8 +1400,9 @@ class LabResearchActivity : BaseActivity() {
             (rankingPanel.findViewWithTag<TextView>(tag) ?: ui.label(getText(title), 14, bold = true).apply {
                 this.tag = tag
             })
-        desired.add(heading("rank-title", R.string.r2_best_candidates))
-        if (confirmed.isEmpty()) desired.add(heading("rank-no-confirmed", R.string.r2_no_confirmed))
+        if (projected.none { it.confirmed }) desired.add(heading("rank-no-confirmed", R.string.r2_no_confirmed))
+        if (rows.isNotEmpty()) desired.add(rankingTableHeader())
+        else if (allRows.isNotEmpty()) desired.add(heading("rank-filter-empty", R.string.r10_table_empty_filter))
         rows.forEachIndexed { index, row ->
             if (!row.confirmed && (index == 0 || rows[index - 1].confirmed)) {
                 desired.add(heading("rank-preliminary", R.string.r10_preliminary_candidates))
@@ -780,65 +1427,134 @@ class LabResearchActivity : BaseActivity() {
         rankingPanel.isVisible = true
     }
 
+    // Shared column widths keep the header and all rows aligned. On narrow
+    // screens the single horizontal viewport preserves readable type size.
+    private val rankingWidths: List<Int> get() = windowLayout.rankingWidths
+
+    private fun LinearLayout.rankCell(index: Int, text: CharSequence, header: Boolean = false,
+                                      tint: Int = R.color.lab_text, mono: Boolean = false): TextView =
+        ui.label(text, if (header) 12 else 13, tint, bold = header || index in 3..4).apply {
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            gravity = if (index == 1 || index == 2 || index == 9) android.view.Gravity.START else android.view.Gravity.CENTER
+            if (mono) typeface = android.graphics.Typeface.MONOSPACE
+            if (index == 1) {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            this@rankCell.addView(this, LinearLayout.LayoutParams(dp(rankingWidths[index]), -2))
+        }
+
+    private fun rankingTableHeader(): View = ui.row().apply {
+        tag = "rank-table-header"
+        background = ui.surface()
+        val titles = listOf("#", getString(R.string.r10_table_command), getString(R.string.r10_table_status),
+            getString(R.string.r10_rank_stability), getString(R.string.r10_table_rating),
+            getString(R.string.r10_table_coverage), getString(R.string.r10_table_trials),
+            "P50", "P95", getString(R.string.r10_table_evidence), "⋯")
+        val columns = mapOf(0 to RankingColumn.RANK, 1 to RankingColumn.COMMAND,
+            3 to RankingColumn.STABILITY, 4 to RankingColumn.RATING, 5 to RankingColumn.COVERAGE,
+            6 to RankingColumn.TRIALS, 7 to RankingColumn.P50, 8 to RankingColumn.P95)
+        titles.forEachIndexed { index, text ->
+            val column = columns[index]
+            val active = column == rankingSort
+            val cell = rankCell(index, text + if (active) if (rankingDescending) " ↓" else " ↑" else "",
+                header = true, tint = if (active) R.color.lab_accent else R.color.lab_muted)
+            if (column != null) cell.tag = "lab-sort-${column.name}"
+            if (column != null) ui.clickable(cell) {
+                rankingDescending = if (active) !rankingDescending else column in setOf(RankingColumn.STABILITY,
+                    RankingColumn.RATING, RankingColumn.COVERAGE, RankingColumn.TRIALS)
+                rankingSort = column
+                refreshRankingProjection()
+            }
+        }
+    }
+
     private fun createRankedCard(report: ResearchReport, row: RankedRow): View =
-        ui.panel(padding = if (row.featured) 12 else 9, emphasized = row.featured && row.confirmed).apply {
+        ui.panel(padding = 0, emphasized = row.featured && row.confirmed).apply {
             tag = if (row.featured) "lab-ranked-leader" else "lab-ranked-row"
-            val evidence = getText(when {
+            val evidence = if (row.unresolvedOptionalProbes > 0)
+                getString(R.string.r10_optional_unresolved_short, row.unresolvedOptionalProbes)
+            else getText(when {
                 !row.confirmed -> R.string.r10_preliminary_candidate
                 row.localVerified -> R.string.r10_local_confirmed_candidate
                 else -> R.string.r10_confirmed_candidate
             })
-            val head = ui.row()
-            val words = ui.column()
-            ui.add(words, ui.label(getString(R.string.r10_rank_position, row.rank), 13, R.color.lab_muted, true))
-            ui.add(words, ui.label(evidence, 12, R.color.lab_muted))
-            if (!row.featured) ui.add(words, ui.label(row.command, 13).apply {
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }, 3)
-            head.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
-            head.addView(ui.column().apply {
-                ui.add(this, ui.label(row.score, if (row.featured) 28 else 20,
-                    if (row.confirmed) R.color.lab_success else R.color.lab_accent, true))
-                ui.add(this, ui.label(getText(R.string.r10_rank_stability), 11, R.color.lab_muted))
-            })
-            ui.add(this, head)
+            if (!row.featured && row.rank % 2 == 0) background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(ui.color(R.color.r10_workspace_row_alt))
+                setStroke(dp(1), ui.color(R.color.lab_border))
+            }
             val detail = ui.column().apply {
-                ui.add(this, ui.label(row.trials, 13), 5)
-                ui.add(this, ui.label(row.coverage, 12, R.color.lab_muted), 3)
-                ui.add(this, ui.label(getString(R.string.r10_rank_latency, row.latency), 12, R.color.lab_muted), 3)
-                ui.add(this, ui.label(row.details, 12, R.color.lab_muted), 3)
+                setPadding(dp(10), 0, dp(10), dp(8))
                 ui.add(this, ui.label(row.command, 14).apply {
                     typeface = android.graphics.Typeface.MONOSPACE
                     setTextIsSelectable(true)
-                }, 6)
+                }, 4)
+                ui.add(this, ui.label(row.details, 12, R.color.lab_muted), 4)
+                if (row.score == "—" && !row.confirmed) ui.add(this,
+                    ui.label(getText(R.string.r10_table_single_repeat), 12, R.color.lab_muted), 4)
                 pair { left, right ->
                     left.button(R.string.r2_copy) { copy(row.command) }
                     right.button(R.string.r2_save_strategy) { saveRankedStrategy(report, row.command) }
                 }
-                button(R.string.r10_candidate_recheck) {
-                    startActivity(Intent(this@LabResearchActivity, TestActivity::class.java)
-                        .putExtra(TestActivity.EXTRA_COMMAND_DRAFT, row.command))
-                }
-            }
-            if (!row.featured) {
-                detail.isVisible = row.key in expandedRankingKeys
-                val disclosure = ui.label(if (detail.isVisible) "−" else "+", 22, R.color.lab_accent, true)
-                head.addView(disclosure, LinearLayout.LayoutParams(dp(32), -2).apply { marginStart = dp(5) })
-                ui.clickable(head) {
-                    val open = !detail.isVisible
-                    if (open) expandedRankingKeys.add(row.key) else expandedRankingKeys.remove(row.key)
-                    detail.animate().cancel()
-                    detail.alpha = 1f
-                    detail.isVisible = open
-                    disclosure.text = if (open) "−" else "+"
-                    if (open && operationMotionEnabled()) {
-                        detail.alpha = 0f
-                        detail.animate().alpha(1f).setDuration(160L).start()
+                pair { left, right ->
+                    left.button(R.string.r10_candidate_recheck) {
+                        startActivity(Intent(this@LabResearchActivity, TestActivity::class.java)
+                            .putExtra(TestActivity.EXTRA_COMMAND_DRAFT, row.command))
                     }
+                    right.button(R.string.r10_baseline_use) { useAsBaseline(row.command) }
                 }
+                isVisible = row.key in expandedRankingKeys
             }
-            ui.add(this, detail, 4)
+            val head = ui.row()
+            val select = head.rankCell(0, if (row.selected) "✓ ${row.rank}" else row.rank.toString(),
+                tint = if (row.selected || row.featured) R.color.lab_accent else R.color.lab_text)
+            select.isSelected = row.selected
+            select.tag = "lab-select-${row.rank}"
+            select.contentDescription = getString(R.string.r10_table_select, row.rank)
+            ui.clickable(select) {
+                if (!rankingSelected.add(row.key)) rankingSelected.remove(row.key)
+                select.isSelected = row.key in rankingSelected
+                select.text = if (select.isSelected) "✓ ${row.rank}" else row.rank.toString()
+                updateRankingActions()
+            }
+            head.rankCell(1, row.command, mono = true)
+            head.rankCell(2, getText(if (row.confirmed) R.string.r10_table_confirmed else R.string.r10_table_preliminary),
+                tint = if (row.confirmed) R.color.lab_success else R.color.r2_diag_warning).apply {
+                background = ui.surface(emphasized = row.confirmed)
+            }
+            head.rankCell(3, row.score)
+            head.rankCell(4, row.rating, tint = R.color.lab_accent).apply {
+                background = ui.surface(emphasized = rankingSort == RankingColumn.RATING)
+            }
+            fun meter(index: Int, text: String, fraction: Float) {
+                val cell = ui.column().apply {
+                    setPadding(dp(6), dp(5), dp(6), dp(5))
+                    ui.add(this, ui.label(text, 12))
+                    ui.add(this, LinearProgressIndicator(this@LabResearchActivity).apply {
+                        max = 100
+                        progress = (fraction * 100).toInt()
+                        contentDescription = text
+                    }, 3)
+                }
+                head.addView(cell, LinearLayout.LayoutParams(dp(rankingWidths[index]), -2))
+            }
+            meter(5, row.coverage, row.coverageFraction)
+            meter(6, row.trials, row.probeFraction)
+            head.rankCell(7, row.latency)
+            head.rankCell(8, row.p95 + if (row.lowTailConfidence) "*" else "")
+            head.rankCell(9, evidence, tint = R.color.lab_muted)
+            val disclosure = head.rankCell(10, if (detail.isVisible) "−" else "+", tint = R.color.lab_accent)
+            fun toggle() {
+                val open = !detail.isVisible
+                if (open) expandedRankingKeys.add(row.key) else expandedRankingKeys.remove(row.key)
+                detail.isVisible = open
+                disclosure.text = if (open) "−" else "+"
+            }
+            head.tag = "lab-rank-toggle"
+            ui.clickable(head, ::toggle)
+            ui.add(this, head)
+            addView(detail, LinearLayout.LayoutParams(dp(windowLayout.detailDp), -2).apply { topMargin = dp(3) })
         }
 
     private val pendingStrategySaves = mutableSetOf<Pair<String, String>>()
@@ -886,6 +1602,7 @@ class LabResearchActivity : BaseActivity() {
         if (preparing || TestService.isRunning ||
             lastRenderedStatus?.takeIf { it.report?.id == report.id }?.canResumeLaboratory(improve) != true) return
         val before = TestService.research.value
+        if (!before.canResumeSavedLaboratory(report)) return
         preparing = true
         // Refresh controls immediately; the guard also prevents concurrent start/reset taps.
         lastRenderedStatus?.let { current ->
@@ -900,12 +1617,12 @@ class LabResearchActivity : BaseActivity() {
                     Toast.makeText(this@LabResearchActivity, R.string.r10_research_start_busy, Toast.LENGTH_SHORT).show()
                     return@launch
                 }
-                if (saved?.id != report.id || !ResearchStatus(saved).canResumeLaboratory(improve)) {
+                if (saved?.id != report.id || !before.canResumeSavedLaboratory(saved)) {
                     Toast.makeText(this@LabResearchActivity, R.string.r2_resume_unavailable, Toast.LENGTH_LONG).show()
                     refreshCurrentCheckpoint()
                     return@launch
                 }
-                TestService.startResearch(this@LabResearchActivity, saved).message?.let {
+                TestService.resumeResearch(this@LabResearchActivity, saved).message?.let {
                     Toast.makeText(this@LabResearchActivity, it, Toast.LENGTH_LONG).show()
                 }
             } finally {
@@ -921,11 +1638,19 @@ class LabResearchActivity : BaseActivity() {
 
     private fun confirmReset(report: ResearchReport) {
         if (preparing) return
+        val wasRunning = TestService.research.value.running
         AlertDialog.Builder(this).setTitle(R.string.r5_research_reset)
             .setMessage(R.string.r5_research_reset_confirm)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.r5_research_reset) { _, _ ->
                 lifecycleScope.launch {
+                    // The dialog may outlive its report or a new resume action.
+                    val current = TestService.research.value
+                    if (preparing || lastRenderedStatus?.report?.id != report.id ||
+                        (!wasRunning && current.running) || !current.canResetLaboratory(report)) {
+                        Toast.makeText(this@LabResearchActivity, R.string.r5_research_reset_failed, Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
                     if (!TestService.resetResearch(this@LabResearchActivity, report)) {
                         Toast.makeText(this@LabResearchActivity, R.string.r5_research_reset_failed, Toast.LENGTH_LONG).show()
                     }
@@ -1136,7 +1861,7 @@ class LabResearchActivity : BaseActivity() {
         val margin = if (improve) column.field(R.string.r10_paired_margin, current.pairedMarginBasisPoints?.toString().orEmpty()) else null
         val dialog = AlertDialog.Builder(this).setTitle(R.string.audit_expert)
             .setView(ScrollView(this).apply { addView(column) })
-            .setNeutralButton(R.string.r2_profile_reset) { _, _ -> expert = null }
+            .setNeutralButton(R.string.r2_profile_reset) { _, _ -> expert = null; objective = 0; updateObjectiveLabel() }
             .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok, null)
             .create()
         dialog.setOnShowListener {
@@ -1151,6 +1876,8 @@ class LabResearchActivity : BaseActivity() {
                     return@setOnClickListener
                 }
                 expert = value
+                objective = 4
+                updateObjectiveLabel()
                 dialog.dismiss()
             }
         }
@@ -1193,6 +1920,11 @@ class LabResearchActivity : BaseActivity() {
                 val mandatory = report.plan.resources.count { !it.category.isOptionalResearchCategory() }
                 append(getString(R.string.r10_scoring_v5_evidence, result.resourceCount, mandatory, measurement.profile.repeats))
             }
+            if (result.unresolvedOptionalProbes > 0) {
+                appendLine()
+                append(getString(R.string.r10_optional_unresolved_detail,
+                    result.unresolvedOptionalProbes, result.optionalServiceProbes))
+            }
             if (result.latencyP95LowConfidence) {
                 appendLine()
                 append(getString(R.string.r5_p95_sample, result.successfulProbes))
@@ -1216,6 +1948,15 @@ class LabResearchActivity : BaseActivity() {
 
     private fun copy(text: String) {
         (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("NetEvolve", text))
+    }
+
+    /** The external label is the switch's only text. Explicitly disable the
+     * internal thumb label layout, including on older vendor Android builds
+     * where null transformed ON/OFF text can crash SwitchCompat.makeLayout. */
+    private fun laboratorySwitch() = MaterialSwitch(this).apply {
+        setShowText(false)
+        textOn = ""
+        textOff = ""
     }
 
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1259,8 +2000,14 @@ class LabResearchActivity : BaseActivity() {
         }
         val left = column()
         val right = column()
-        row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(right, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        if (compactControls) {
+            row.orientation = LinearLayout.VERTICAL
+            row.addView(left, LinearLayout.LayoutParams(-1, -2))
+            row.addView(right, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        } else {
+            row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(right, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        }
         addView(row, LinearLayout.LayoutParams(-1, -2))
         content(left, right)
     }

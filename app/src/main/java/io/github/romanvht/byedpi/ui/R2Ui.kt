@@ -27,10 +27,19 @@ import io.github.romanvht.byedpi.R
 import kotlin.math.PI
 import kotlin.math.sin
 
-internal class R2Ui(private val context: Context) {
+internal class R2Ui(private val context: Context, private val researchWorkspace: Boolean = false) {
     fun dp(value: Int): Int = (context.resources.displayMetrics.density * value + .5f).toInt()
 
-    fun color(@ColorRes id: Int): Int = ContextCompat.getColor(context, id)
+    fun color(@ColorRes id: Int): Int = ContextCompat.getColor(context, if (!researchWorkspace) id else when (id) {
+        R.color.lab_background -> R.color.r10_workspace_background
+        R.color.lab_surface -> R.color.r10_workspace_surface
+        R.color.lab_border -> R.color.r10_workspace_border
+        R.color.r2_card_top -> R.color.r10_workspace_card
+        R.color.r2_highlight_surface -> R.color.r10_workspace_selected
+        R.color.r2_highlight_border -> R.color.r10_workspace_accent
+        R.color.lab_accent, R.color.lab_success -> R.color.r10_workspace_accent
+        else -> id
+    })
 
     fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 

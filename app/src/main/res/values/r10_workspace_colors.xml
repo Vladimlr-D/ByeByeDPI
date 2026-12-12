@@ -1,0 +1,11 @@
+<resources>
+    <color name="r10_workspace_background">#EDF1F8</color>
+    <color name="r10_workspace_surface">#FFFFFF</color>
+    <color name="r10_workspace_border">#CDD5E3</color>
+    <color name="r10_workspace_card">#F7F9FD</color>
+    <color name="r10_workspace_selected">#E4F6EE</color>
+    <color name="r10_workspace_accent">#007B61</color>
+    <color name="r10_workspace_violet">#6044C7</color>
+    <color name="r10_workspace_violet_surface">#EDE7FC</color>
+    <color name="r10_workspace_row_alt">#F2F5FB</color>
+</resources>

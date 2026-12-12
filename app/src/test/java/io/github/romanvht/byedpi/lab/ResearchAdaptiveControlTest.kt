@@ -100,6 +100,44 @@ class ResearchAdaptiveControlTest {
     }
 
 
+    @Test fun scopedCoreCanCommitThroughRunnerInCreationAndImprovementWithoutLearningOrConfirmation() = runBlocking {
+        val optional = ResearchResource("https://optional.fixture.test/", "morphe-support")
+        for (improve in listOf(false, true)) {
+            val initial = report.copy(plan = plan.copy(improve = improve, baseline = if (improve) "-s2" else "",
+                resources = listOf(resource, optional)), algorithmVersion = ResearchReport.SCOPED_SCREENING_ALGORITHM,
+                adaptiveFromSequence = 0)
+            var pause = false
+            val runner = ResearchRunner(now = { 0L }, currentMeasurementOrigin = origin,
+                measure = { candidate, profile, phase, generation, resources ->
+                    assertEquals(ResearchPhase.SCREENING, phase)
+                    assertEquals(initial.plan.resources, resources)
+                    val task = ResearchWorkerTask(initial.id, id(), id(), id())
+                    val mandatory = ResearchProbe(resource.url, resource.category, 100, true, statusCode = 200,
+                        socksReplyCode = 0, plannedOrdinal = 1, repeatOrdinal = 1, deadlineMs = 3000)
+                    val missing = ResearchProbe(optional.url, optional.category, 3000, false, failure = ProbeFailure.SOCKS,
+                        pathStage = ResearchPathStage.SOCKS_CONNECT, plannedOrdinal = 2, repeatOrdinal = 1,
+                        deadlineMs = 3000, transportDetail = "PROBE_DEADLINE")
+                    val measured = ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                        listOf(mandatory, missing), "fixture argv", 321, resources, ADAPTIVE_SCORING_VERSION, task, origin,
+                        observedAtMs = 100L)
+                    val trail = ResearchScreeningControlTrail(id(), task.workerInstanceId, 321, 100, 101, 3200,
+                        22L, true, 200, 0, "CONTROL_BODY_VERIFIED")
+                    measured.copy(routeReceipt = ResearchRouteReceipt(task, origin, 22L, id(), measured.appliedStrategyHash(),
+                        screening = trail))
+                }, save = { pause = it.measurements.isNotEmpty() }, pauseRequested = { pause },
+                recoverTransport = { error("Scoped evidence must not enter transport recovery") })
+            val result = runner.run(initial, screeningWorkers = 8)
+            assertEquals(ResearchOutcome.PAUSED, result.outcome)
+            assertTrue(result.measurements.isNotEmpty())
+            assertTrue(result.preliminaryCandidates(10).isNotEmpty())
+            assertTrue(result.confirmed.isEmpty())
+            assertTrue(result.measurements.indices.all { result.localHypothesesAt(it).isEmpty() })
+            assertTrue(result.measurements.all { result.assessment(it).unresolvedOptionalProbes == 1 &&
+                it.evidenceOutcomes(result) == listOf(EvidenceOutcome.PRELIMINARY, EvidenceOutcome.INVALID) })
+            assertEquals(initial.plan.baseline, result.plan.baseline)
+        }
+    }
+
     @Test fun onlyAbsentTransientLocalExchangeCanBeRetried() {
         val probe = ResearchProbe("http://127.0.0.1/", "core", 100, false, failure = ProbeFailure.SOCKS,
             pathStage = ResearchPathStage.SOCKS_GREETING, transportDetail = "SOCKET_TIMEOUT")

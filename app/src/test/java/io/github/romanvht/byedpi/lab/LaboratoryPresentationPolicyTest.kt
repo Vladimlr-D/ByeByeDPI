@@ -70,10 +70,63 @@ class LaboratoryPresentationPolicyTest {
             assertFalse(state.copy(stopping = true).canResumeLaboratory(improve))
             assertFalse(state.copy(resetting = true).canResumeLaboratory(improve))
             assertFalse(state.copy(stopConfirmed = false).canResumeLaboratory(improve))
+            assertFalse(state.copy(recovering = true).canResumeLaboratory(improve))
+            assertFalse(state.copy(preflighting = true).canResumeLaboratory(improve))
             assertFalse(state.copy(report = report.copy(lastWorkerStopConfirmed = false)).canResumeLaboratory(improve))
             assertFalse(state.copy(report = report.copy(outcome = ResearchOutcome.TARGET)).canResumeLaboratory(improve))
             assertFalse(state.copy(report = report.copy(plan = plan(improve, null, listOf("fixture")))).canResumeLaboratory(improve))
             assertTrue(state.copy(report = report.copy(outcome = ResearchOutcome.INTERRUPTED)).canResumeLaboratory(improve))
+        }
+    }
+
+    @Test fun inactiveModeRetainsSafetyAndDoesNotResurrectResetReport() {
+        for (improve in listOf(false, true)) {
+            val saved = ResearchReport("saved", 0L, plan(improve, ResearchWorkerPolicy.laboratory),
+                outcome = ResearchOutcome.STOPPED)
+            val state = ResearchStatus(report = saved.copy(id = "other", plan = plan(!improve, null)),
+                stopConfirmed = false, recovering = true, phase = ResearchPhase.SCREENING)
+            val shown = state.forInactiveLaboratory(saved)
+            assertEquals(saved, shown.report)
+            assertNull(shown.phase)
+            assertFalse(shown.stopConfirmed)
+            assertTrue(shown.recovering)
+            assertFalse(shown.canResumeLaboratory(improve))
+            assertNull(state.copy(lastResetId = saved.id).forInactiveLaboratory(saved).report)
+        }
+    }
+
+    @Test fun resetRejectsStaleSameModeReportBeforeWritingMarker() {
+        for (improve in listOf(false, true)) {
+            val current = ResearchReport("current", 0L, plan(improve, ResearchWorkerPolicy.laboratory),
+                outcome = ResearchOutcome.STOPPED)
+            val old = current.copy(id = "old")
+            val state = ResearchStatus(current)
+            assertFalse(state.canResetLaboratory(old))
+            assertTrue(state.canResetLaboratory(current))
+            val other = old.copy(plan = plan(!improve, null))
+            assertTrue(state.canResetLaboratory(other))
+            assertFalse(state.copy(running = true).canResetLaboratory(other))
+            assertFalse(state.copy(resetting = true).canResetLaboratory(current))
+            assertFalse(state.canResetLaboratory(old.copy(plan = plan(improve, null, listOf("fixture")))))
+        }
+    }
+
+    @Test fun savedResumeRequiresCurrentOwnerAndDurableCheckpointToAgree() {
+        for (improve in listOf(false, true)) {
+            val saved = ResearchReport("saved", 0L, plan(improve, ResearchWorkerPolicy.laboratory),
+                outcome = ResearchOutcome.STOPPED)
+            val state = ResearchStatus(saved)
+            assertTrue(state.canResumeSavedLaboratory(saved))
+            assertTrue(ResearchStatus().canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(stopConfirmed = false).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(recovering = true).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(report = saved.copy(outcome = ResearchOutcome.TARGET)).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(report = saved.copy(id = "new")).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(lastResetId = saved.id).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(lastResetId = saved.id).canResetLaboratory(saved))
+            assertFalse(state.canResumeSavedLaboratory(saved.copy(lastWorkerStopConfirmed = false)))
+            assertTrue(ResearchStatus(saved.copy(id = "other", plan = plan(!improve, null)))
+                .canResumeSavedLaboratory(saved))
         }
     }
 
