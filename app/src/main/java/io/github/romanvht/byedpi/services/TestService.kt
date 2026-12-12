@@ -460,6 +460,9 @@ class TestService : Service() {
             fun taskKey(candidate: Candidate, phase: ResearchPhase, generation: Int) =
                 "$generation:${phase.name}:${candidate.args.original}"
             fun requireWorkerResources() {
+                if (researchSocketExecutor.hasUnverifiedCleanup) throw ResearchBatchFault(
+                    ResearchTransportIssue(ResearchPathStage.CONTEXT, PROBE_IO_CLEANUP_UNVERIFIED,
+                        0, 0, 0, retryable = false))
                 val resources = workerResources(this@TestService)
                 val needed = if (policy.fixed) policy.requested else 1
                 if (resources.hardLimit < needed) throw NativeWorkerUnavailable(resources.reason ?: "WORKER_HARD_LIMIT")
@@ -715,8 +718,10 @@ class TestService : Service() {
                             }
                             fun controlFault(label: String, probe: ResearchProbe? = null): ResearchBatchFault {
                                 val suffix = probe?.let { "_" + (it.transportDetail ?: it.failure?.name ?: "CONTROL_UNKNOWN") }.orEmpty()
-                                return ResearchBatchFault(ResearchTransportIssue(probe?.pathStage ?: ResearchPathStage.CONTEXT,
-                                    label + suffix, observed, observed, planned, retryable = false))
+                                val executionFault = probe?.executionFault
+                                return ResearchBatchFault(ResearchTransportIssue(
+                                    if (executionFault != null) ResearchPathStage.CONTEXT else probe?.pathStage ?: ResearchPathStage.CONTEXT,
+                                    executionFault ?: label + suffix, observed, observed, planned, retryable = false))
                             }
                             suspend fun witness(boundary: String): ResearchControlWitness {
                                 if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
@@ -770,10 +775,9 @@ class TestService : Service() {
                                         // Loss of execution timing integrity is a shared infrastructure
                                         // fault, not a bad strategy. Keep the observed probe in diagnostics
                                         // and abort the affected research without spending a fresh batch.
-                                        if (probe.transportDetail == PROBE_EXECUTION_DEADLINE_OVERRUN) {
+                                        probe.executionFault?.let { reason ->
                                             throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.CONTEXT,
-                                                PROBE_EXECUTION_DEADLINE_OVERRUN, observed, observed, planned,
-                                                retryable = false))
+                                                reason, observed, observed, planned, retryable = false))
                                         }
                                         if (phase == ResearchPhase.MANUAL) {
                                             partial.add(probe)
@@ -877,6 +881,11 @@ class TestService : Service() {
                             contextLost -> fault.issue.copy(stage = ResearchPathStage.CONTEXT,
                                 reason = "NETWORK_CHANGED", retryable = false, isolatedConnectTimeout = false,
                                 isolatedStandardControl = false, isolatedAdaptiveSocksTimeout = false)
+                            // Parallel callbacks may have completed after the first
+                            // failing sample but before the batch has unwound.
+                            // Freeze counts at terminal publication, not first throw.
+                            isProbeExecutionFault(fault.issue.reason) ->
+                                fault.issue.copy(completed = observedProbes.size, invalid = observedProbes.size)
                             else -> fault.issue
                         }
                         latestIssue = stats
@@ -895,6 +904,7 @@ class TestService : Service() {
                             }))
                         if (cleanupFailed) throw ResearchBatchFault(stats).also { it.addSuppressed(fault) }
                         if (contextLost) throw NetworkChanged()
+                        if (stats != fault.issue) throw ResearchBatchFault(stats).also { it.addSuppressed(fault) }
                         throw fault
                     } catch (error: Exception) {
                         cleanupFailed = (error is NativeWorkerUnavailable && error.code == "WORKER_CLEANUP_UNVERIFIED") ||
@@ -1013,6 +1023,7 @@ class TestService : Service() {
                         }
                     }
                 }
+                requireWorkerResources()
                 outcome = withResearchCpuWakeLease(this@TestService, onState = { state ->
                     recordDiagnostic(DiagnosticKind.RUN_STATE, DiagnosticCategory.PERFORMANCE,
                         DiagnosticDetails(stage = "CONTEXT", decision = state))
@@ -1053,6 +1064,9 @@ class TestService : Service() {
             } catch (exception: Exception) {
                 outcome = ResearchOutcome.INFRASTRUCTURE
                 issue = exception.message?.take(240) ?: exception.javaClass.simpleName
+                // Preserve the fatal selected fault; later sibling terminal
+                // events must not replace the cause of the run's stop.
+                if (exception is ResearchBatchFault) latestIssue = exception.issue
                 val code = (exception as? NativeWorkerUnavailable)?.code
                 if (code != null) {
                     if (code == "WORKER_CLEANUP_UNVERIFIED" ||

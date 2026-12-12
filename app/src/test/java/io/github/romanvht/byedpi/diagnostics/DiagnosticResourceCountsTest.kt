@@ -59,6 +59,17 @@ class DiagnosticResourceCountsTest {
         assertFalse(counts.toString().contains("fixture"))
     }
 
+    @Test fun actualFrozenOptionalRoleIsNotInferredFromFactoryUrl() {
+        val known = ResearchResource("https://public.fixture/", "morphe-support")
+        val edited = known.copy(category = "custom")
+        val ids = diagnosticResourceIdentities(listOf(known, edited), mapOf(known to "youtube_universal-29"))
+        assertEquals("youtube_universal-29", ids[known]?.catalogRef)
+        assertEquals("youtube_universal-29", ids[edited]?.catalogRef)
+        assertEquals(true, ids[known]?.optionalForScoring)
+        assertEquals(false, ids[edited]?.optionalForScoring)
+        assertNull(DiagnosticResourceIdentity(1).optionalForScoring)
+    }
+
     @Test fun boundedIdentityAndSanitization() {
         val resources = List(140) { ResearchResource("https://fixture.invalid/$it", "web") }
         val ids = diagnosticResourceIdentities(resources, emptyMap())

@@ -253,6 +253,9 @@ internal class ResearchRunner(
                         continue
                     }
                     checkpointFault(error)
+                    // Shared execution integrity failure is not a candidate-local
+                    // retry. Cancel and join siblings instead of draining more batches.
+                    if (isProbeExecutionFault(error.issue.reason)) throw error
                     val recover = recoverTransport
                     when {
                         !attempt.isRetry && error.issue.retryable && recover != null -> {

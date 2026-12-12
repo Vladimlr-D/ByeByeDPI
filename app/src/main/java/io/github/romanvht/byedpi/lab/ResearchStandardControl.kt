@@ -92,6 +92,10 @@ internal suspend fun readStandardBoundary(
             diagnostic("${label}_RETRY", probe, proof != null)
         }
         if (proof != null) return proof
+        probe.executionFault?.let {
+            throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.CONTEXT, it,
+                completed, completed, planned, retryable = false))
+        }
         val stage = probe.pathStage ?: ResearchPathStage.CONTEXT
         val reason = probe.transportDetail ?: probe.failure?.name ?: "CONTROL_UNKNOWN"
         val local = !direct && when (stage) {
@@ -126,6 +130,7 @@ internal suspend fun readStandardOpening(
             val (direct, worker) = boundary(endpoint)
             return ResearchStandardOpening(endpoint, direct, worker)
         } catch (error: ResearchBatchFault) {
+            if (isProbeExecutionFault(error.issue.reason)) throw error
             if (error.issue.isolatedStandardControl) localFault = error else fault = error
         }
     }

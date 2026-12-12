@@ -60,7 +60,7 @@ private fun ResearchMeasurement.boundRouteReceipt(report: ResearchReport): Resea
 internal fun ResearchMeasurement.routeEvidence(report: ResearchReport): ResearchRouteReceipt? =
     boundRouteReceipt(report)?.takeIf { probes.all {
         it.plannedOrdinal != null && it.socksReplyCode != null &&
-            it.transportDetail != PROBE_EXECUTION_DEADLINE_OVERRUN
+            it.executionFault == null
     } }
 
 private fun ResearchProbe.unresolvedOptionalConnect(): Boolean =
@@ -87,7 +87,7 @@ internal fun ResearchMeasurement.screeningCoreEvidence(report: ResearchReport): 
         ?: return null
     if (!probes.all { probe ->
         probe.elapsedMs >= 0 && probe.plannedOrdinal != null &&
-            probe.transportDetail != PROBE_EXECUTION_DEADLINE_OVERRUN && (
+            probe.executionFault == null && (
             probe.unresolvedOptionalConnect() ||
                 probe.failure !in setOf(ProbeFailure.SOCKS, ProbeFailure.IO) &&
                 probe.socksReplyCode?.let { it in 0..8 } == true &&
@@ -109,9 +109,9 @@ internal fun ResearchMeasurement.acceptsEvidence(report: ResearchReport): Boolea
 
 /** Localizes a rejected attempt. Its samples remain unavailable to scoring and learning. */
 internal fun ResearchMeasurement.batchTransportIssue(report: ResearchReport, resources: List<ResearchResource>): ResearchTransportIssue? {
-    val overrunCount = probes.count { it.transportDetail == PROBE_EXECUTION_DEADLINE_OVERRUN }
-    if (overrunCount > 0) return ResearchTransportIssue(ResearchPathStage.CONTEXT,
-        PROBE_EXECUTION_DEADLINE_OVERRUN, probes.size, overrunCount, resources.size * profile.repeats,
+    val executionFaults = probes.mapNotNull(ResearchProbe::executionFault)
+    if (executionFaults.isNotEmpty()) return ResearchTransportIssue(ResearchPathStage.CONTEXT,
+        executionFaults.first(), probes.size, probes.size, resources.size * profile.repeats,
         retryable = false)
     val issue = transportIssue(probes, resources.size * profile.repeats) ?: return null
     val repliesTimedOut = issue.stage == ResearchPathStage.SOCKS_CONNECT && probes.all { probe ->
@@ -223,7 +223,7 @@ internal fun ResearchMeasurement.assessment(
             probes.any { probe ->
                 !(allowUnresolvedOptionalScreening && probe.unresolvedOptionalConnect()) &&
                     (probe.failure == ProbeFailure.SOCKS || probe.failure == ProbeFailure.IO ||
-                        probe.transportDetail == PROBE_EXECUTION_DEADLINE_OVERRUN ||
+                        probe.executionFault != null ||
                         probe.elapsedMs < 0 || probe.success && probe.failure != null)
             } -> MeasurementValidity.INFRASTRUCTURE
         probes.isEmpty() -> MeasurementValidity.EMPTY

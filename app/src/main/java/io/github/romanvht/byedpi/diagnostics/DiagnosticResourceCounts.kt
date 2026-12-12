@@ -5,12 +5,16 @@ import io.github.romanvht.byedpi.lab.ResearchProbe
 import io.github.romanvht.byedpi.lab.ResearchResource
 import io.github.romanvht.byedpi.lab.ProbeFailure
 import io.github.romanvht.byedpi.lab.ResearchPathStage
+import io.github.romanvht.byedpi.lab.isOptionalResearchCategory
 
 internal const val DIAGNOSTIC_RESOURCE_LIMIT = 128
 
 /** A public asset match, or an anonymous ordinal in the frozen run plan. */
 @Keep
-internal data class DiagnosticResourceIdentity(val ordinal: Int, val catalogRef: String? = null)
+internal data class DiagnosticResourceIdentity(val ordinal: Int, val catalogRef: String? = null,
+    // Role of the actual frozen resource, not inferred from a public URL match.
+    // Null means the historical journal did not carry this field.
+    val optionalForScoring: Boolean? = null)
 
 @Keep
 internal data class DiagnosticResourceCounts(
@@ -35,6 +39,11 @@ internal data class DiagnosticResourceCounts(
             identity.copy(catalogRef = when {
                 identity.catalogRef == null -> other.identity.catalogRef
                 other.identity.catalogRef == null || identity.catalogRef == other.identity.catalogRef -> identity.catalogRef
+                else -> null
+            }, optionalForScoring = when {
+                identity.optionalForScoring == null -> other.identity.optionalForScoring
+                other.identity.optionalForScoring == null || identity.optionalForScoring == other.identity.optionalForScoring ->
+                    identity.optionalForScoring
                 else -> null
             }),
             observed + other.observed, successful + other.successful,
@@ -72,7 +81,8 @@ internal fun diagnosticResourceIdentities(
         val exact = publicCatalog[resource]
         val publicUrlMatch = if (exact == null) publicCatalog.asSequence()
             .filter { it.key.url == resource.url }.map { it.value }.distinct().toList().singleOrNull() else null
-        putIfAbsent(resource, DiagnosticResourceIdentity(index + 1, exact ?: publicUrlMatch))
+        putIfAbsent(resource, DiagnosticResourceIdentity(index + 1, exact ?: publicUrlMatch,
+            resource.category.isOptionalResearchCategory()))
     }
 }
 
