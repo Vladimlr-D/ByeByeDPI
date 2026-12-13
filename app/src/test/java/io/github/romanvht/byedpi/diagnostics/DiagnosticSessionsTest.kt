@@ -145,6 +145,28 @@ class DiagnosticSessionsTest {
         assertEquals(1L, totals.byPhase["SCREENING"]?.scopedCoreBatchEvents)
     }
 
+    @Test fun localAndReferenceControlCountsNeverInflateRejectedTargetTotals() {
+        val journal = store()
+        val id = journal.begin(DiagnosticOrigin.RESEARCH).sessionId
+        val attempt = UUID.randomUUID().toString()
+        val control = DiagnosticDetails(phase = "SCREENING", attemptId = attempt, planned = 1,
+            completed = 1, invalid = 1, decision = "LOCAL_SOCKS_REJECTED",
+            probes = listOf(DiagnosticProbe("local-control", "DESTINATION_HTTP", 0, 8, null, "RESPONSE")))
+        assertTrue(journal.append(id, DiagnosticCategory.NETWORK, DiagnosticKind.PREFLIGHT, control))
+        assertTrue(journal.append(id, DiagnosticCategory.NETWORK, DiagnosticKind.PREFLIGHT,
+            control.copy(decision = "NEUTRAL_SHAPE_REFERENCE_OK", invalid = 0,
+                probes = listOf(DiagnosticProbe("neutral-reference", "DESTINATION_HTTP", 0, 9, 200, "SUCCESS")))))
+        assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.TERMINAL,
+            DiagnosticDetails(phase = "SCREENING", attemptId = attempt, planned = 29, completed = 0, invalid = 0,
+                faultPlanned = 1, faultCompleted = 1, faultInvalid = 1, resourceCounts = emptyList())))
+        val totals = checkNotNull(journal.close(id)?.researchTotals)
+        val phase = checkNotNull(totals.byPhase["SCREENING"])
+        assertEquals(2L, phase.controlReportedProbes)
+        assertEquals(1L, phase.controlReportedInvalid)
+        assertEquals(0L, phase.terminalReportedProbes)
+        assertEquals(0L, totals.terminalUntrackedProbes)
+    }
+
     @Test fun oldResearchJournalDoesNotPretendToHaveCompleteTotals() {
         val journal = store()
         val session = journal.begin(DiagnosticOrigin.RESEARCH)

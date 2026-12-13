@@ -136,6 +136,34 @@ class ResearchRunnerTest {
         }
     }
 
+    @Test fun adaptiveScreeningSkipsOnlyReferenceVerifiedShapeRejectionWithoutRetry() = runBlocking {
+        for (workers in listOf(1, 2)) {
+            var affected: String? = null
+            var failures = 0
+            val initial = report().copy(controlMode = ResearchControlMode.ADAPTIVE,
+                plan = plan.copy(maxProbes = 100, expert = ResearchExpert(finalistCount = 2)))
+            val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+                if (phase == ResearchPhase.SCREENING) {
+                    if (affected == null) affected = candidate.args.original
+                    if (candidate.args.original == affected) {
+                        failures++
+                        throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.DESTINATION_HTTP,
+                            "LOCAL_CONTROL_SHAPE_REJECTED", 1, 1, 1, false,
+                            isolatedRequestShapeRejected = true))
+                    }
+                }
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                    resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, true) } },
+                    "fixture", 321)
+            }, save = {}, recoverTransport = { error("reference-verified rejection must not retry the candidate") })
+            val result = withTimeout(3_000) { runner.run(initial, screeningWorkers = workers) }
+            assertEquals(1, failures)
+            assertEquals(ResearchOutcome.TARGET, result.outcome)
+            assertTrue(result.measurements.none { it.command == affected })
+            assertTrue(result.measurements.any { it.phase == ResearchPhase.VALIDATION })
+        }
+    }
+
     @Test fun adaptiveScreeningSurvivesRepeatedIsolatedHttpControlInterruption() = runBlocking {
         var affected: String? = null
         var retries = 0

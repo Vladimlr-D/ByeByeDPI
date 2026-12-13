@@ -444,6 +444,10 @@ class TestService : Service() {
             var stoppedCleanly = true
             var latestIssue = initial.lastTransportIssue
             var localControlAt: Long? = null
+            // Local-only integrity checks are bounded independently of target
+            // probe reservations. Never add native slots beyond the fixed pool.
+            var shapeReferenceChecks = 0
+            val shapeReferenceMutex = Mutex()
             lateinit var lease: NativeWorkerPool.Lease
             val activeWorkers = linkedMapOf<String, Int>()
             val progressTracker = ResearchAttemptProgressTracker()
@@ -631,6 +635,7 @@ class TestService : Service() {
                     val planned = resources.size * profile.repeats
                     var pid: Int? = null
                     var cleanupFailed = false
+                    var shapeReferenceEligible = false
                     var observed = 0
                     val observedProbes = mutableListOf<ResearchProbe>()
                     fun probeEvidence(): Pair<List<DiagnosticProbe>, Int> {
@@ -685,13 +690,15 @@ class TestService : Service() {
                                 val localProbe = local.probe
                                 val localEvidence = io.github.romanvht.byedpi.diagnostics.DiagnosticLocalControl(
                                     local.endpointState.name, local.matched, local.endpointRxBytes, local.endpointTxBytes,
-                                    local.endpointError?.name, localProbe.bytes, localIssue?.retryable == true)
+                                    local.endpointError?.name, localProbe.bytes, localIssue?.retryable == true,
+                                    requestShape = local.requestShape?.name)
                                 val controlRecord = DiagnosticProbe("$attemptId-local-control", localProbe.pathStage?.name,
                                     localProbe.socksReplyCode, localProbe.elapsedMs, localProbe.statusCode,
                                     localProbe.failure?.name ?: if (localProbe.success) "SUCCESS" else "UNKNOWN",
                                     deadlineMs = localProbe.deadlineMs, transportDetail = localProbe.transportDetail,
                                     executionTiming = localProbe.executionTiming)
                                 if (localIssue != null) {
+                                    shapeReferenceEligible = lightweight && policy.fixed && local.mayVerifyShapeRejection()
                                     recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(pid = pid,
                                         stage = localIssue.stage.name, planned = 1, completed = 1, invalid = 1, valid = 0,
                                         decision = "LOCAL_SOCKS_REJECTED", reason = localProbe.transportDetail ?: localIssue.reason,
@@ -886,6 +893,67 @@ class TestService : Service() {
                     } catch (fault: ResearchBatchFault) {
                         cleanupFailed = fault.suppressed.any { it is NativeWorkerUnavailable && it.code == "WORKER_CLEANUP_UNVERIFIED" }
                         if (cleanupFailed) stoppedCleanly = false
+                        var shapeVerified = false
+                        // runAvailable has unwound here: the rejected worker
+                        // has stopped and released its slot. Prove a new neutral
+                        // worker independently before permitting a candidate skip.
+                        if (shapeReferenceEligible && !cleanupFailed && stoppedCleanly &&
+                            fault.issue.reason == "LOCAL_CONTROL_FAILED" && observedProbes.isEmpty()) {
+                            shapeReferenceMutex.withLock {
+                                if (shapeReferenceChecks < 4 && NativeWorkerPool.cleanupConfirmed &&
+                                    !researchSocketExecutor.hasUnverifiedCleanup &&
+                                    researchNetwork(this@TestService)?.matches(plan) == true) {
+                                    shapeReferenceChecks++
+                                    val verified = try {
+                                        withTimeoutOrNull(12_000) {
+                                            requireWorkerResources()
+                                            lease.runAvailable(configuration = { port ->
+                                                Configuration(StrategyArguments.parse("").isolatedArgv(port, profile.sni),
+                                                    "127.0.0.1", port)
+                                            }) { reference ->
+                                                val result = localSocksProbe(reference.port)
+                                                val probe = result.probe
+                                                val ok = reference.id != workerId && reference.pid != pid &&
+                                                    result.preflightIssue(false) == null &&
+                                                    result.endpointState == LocalControlEndpointState.RESPONSE_SENT &&
+                                                    result.requestShape == LocalControlRequestShape.EXACT &&
+                                                    probe.statusCode == 200 && probe.socksReplyCode == 0 &&
+                                                    probe.transportDetail == "CONTROL_BODY_VERIFIED"
+                                                recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK,
+                                                    details.copy(workerId = reference.id, pid = reference.pid,
+                                                        stage = probe.pathStage?.name, planned = 1, completed = 1,
+                                                        valid = if (ok) 1 else 0, invalid = if (ok) 0 else 1,
+                                                        successful = if (ok) 1 else 0,
+                                                        decision = if (ok) "NEUTRAL_SHAPE_REFERENCE_OK" else "NEUTRAL_SHAPE_REFERENCE_FAILED",
+                                                        reason = probe.transportDetail,
+                                                        localControl = DiagnosticLocalControl(result.endpointState.name,
+                                                            result.matched, result.endpointRxBytes, result.endpointTxBytes,
+                                                            result.endpointError?.name, probe.bytes, false, result.requestShape?.name),
+                                                        probes = listOf(DiagnosticProbe("$attemptId-shape-reference",
+                                                            probe.pathStage?.name, probe.socksReplyCode, probe.elapsedMs,
+                                                            probe.statusCode, probe.failure?.name ?: if (probe.success) "SUCCESS" else "UNKNOWN",
+                                                            deadlineMs = probe.deadlineMs, transportDetail = probe.transportDetail,
+                                                            executionTiming = probe.executionTiming))))
+                                                ok
+                                            }
+                                        } == true
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        false
+                                    }
+                                    cleanupFailed = !NativeWorkerPool.cleanupConfirmed
+                                    if (cleanupFailed) stoppedCleanly = false
+                                    shapeVerified = verified && !cleanupFailed && stoppedCleanly &&
+                                        !researchSocketExecutor.hasUnverifiedCleanup &&
+                                        researchNetwork(this@TestService)?.matches(plan) == true
+                                }
+                            }
+                            recordDiagnostic(DiagnosticKind.RECOVERY, DiagnosticCategory.ENGINE,
+                                details.copy(pid = pid, stage = ResearchPathStage.CONTEXT.name,
+                                    decision = if (shapeVerified) "SHAPE_REJECTION_REFERENCE_CONFIRMED" else "SHAPE_REFERENCE_UNVERIFIED",
+                                    reason = fault.issue.reason))
+                        }
                         val contextLost = researchNetwork(this@TestService)?.matches(plan) != true
                         val stats = when {
                             cleanupFailed -> fault.issue.copy(stage = ResearchPathStage.CLEANUP,
@@ -894,6 +962,8 @@ class TestService : Service() {
                             contextLost -> fault.issue.copy(stage = ResearchPathStage.CONTEXT,
                                 reason = "NETWORK_CHANGED", retryable = false, isolatedConnectTimeout = false,
                                 isolatedStandardControl = false, isolatedAdaptiveSocksTimeout = false)
+                            shapeVerified -> fault.issue.copy(reason = "LOCAL_CONTROL_SHAPE_REJECTED",
+                                retryable = false, isolatedRequestShapeRejected = true)
                             // Parallel callbacks may have completed after the first
                             // failing sample but before the batch has unwound.
                             // Freeze counts at terminal publication, not first throw.
@@ -905,14 +975,15 @@ class TestService : Service() {
                         applyCatalogIfReady()
                         val (records, omitted) = probeEvidence()
                         recordDiagnostic(DiagnosticKind.TERMINAL, DiagnosticCategory.ENGINE, details.copy(pid = pid,
-                            stage = stats.stage.name, reason = stats.reason, planned = stats.planned, completed = stats.completed,
-                            invalid = stats.completed, stageCounts = stats.stageCounts, replyCodes = stats.replyCodes,
+                            stage = stats.stage.name, reason = stats.reason, planned = planned, completed = observedProbes.size,
+                            invalid = observedProbes.size, faultPlanned = stats.planned, faultCompleted = stats.completed,
+                            faultInvalid = stats.invalid, stageCounts = stats.stageCounts, replyCodes = stats.replyCodes,
                             httpCodes = observedProbes.mapNotNull(ResearchProbe::statusCode).groupingBy { it }.eachCount(),
                             probes = records, omittedProbeRecords = omitted,
                             resourceCounts = diagnosticResourceCounts(observedProbes, resourceIdentities),
                             decision = when {
                                 stats.retryable && !retry -> "ATTEMPT_REJECTED_RETRY_ELIGIBLE"
-                                stats.localBatchFailure -> "LOCAL_ATTEMPT_REJECTED"
+                                stats.localBatchFailure || stats.screeningShapeRejected -> "LOCAL_ATTEMPT_REJECTED"
                                 else -> "ATTEMPT_REJECTED"
                             }))
                         if (cleanupFailed) throw ResearchBatchFault(stats).also { it.addSuppressed(fault) }

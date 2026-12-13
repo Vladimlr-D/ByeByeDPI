@@ -197,7 +197,12 @@ internal class ResearchRunner(
             List<Pair<Candidate, ResearchMeasurement>> {
             val phase = ResearchPhase.SCREENING
             if (screeningWorkers <= 1) return candidates.mapNotNull { candidate ->
-                withoutRejectedLocalBatch { cached(candidate, screen, phase, generation, resources) }?.let { candidate to it }
+                try {
+                    withoutRejectedLocalBatch { cached(candidate, screen, phase, generation, resources) }?.let { candidate to it }
+                } catch (fault: ResearchBatchFault) {
+                    if (!adaptive || !fault.issue.screeningShapeRejected) throw fault
+                    null
+                }
             }
             val results = linkedMapOf<Candidate, ResearchMeasurement>()
             val pending = ArrayDeque<ScreeningAttempt>()
@@ -258,6 +263,7 @@ internal class ResearchRunner(
                     if (isProbeExecutionFault(error.issue.reason)) throw error
                     val recover = recoverTransport
                     when {
+                        adaptive && error.issue.screeningShapeRejected -> Unit
                         !attempt.isRetry && error.issue.retryable && recover != null -> {
                             if (failure == null && stop == null) {
                                 try {

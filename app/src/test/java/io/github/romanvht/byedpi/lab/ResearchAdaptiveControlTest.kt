@@ -150,6 +150,33 @@ class ResearchAdaptiveControlTest {
         assertNull(missing.copy(matched = true, probe = probe.copy(success = true, failure = null)).preflightIssue(true))
     }
 
+    @Test fun shapeClassificationNeverAuthorizesWrongNonceOrResponseEvidence() {
+        val path = "/control-fixture"
+        assertEquals(LocalControlRequestShape.EXACT, classifyLocalControlRequest("GET $path HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.METHOD_CASE, classifyLocalControlRequest("get $path HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.HTTP_VERSION, classifyLocalControlRequest("GET $path HTTP/1.0", path))
+        assertEquals(LocalControlRequestShape.METHOD_CASE_AND_VERSION, classifyLocalControlRequest("GeT $path HTTP/1.0", path))
+        assertEquals(LocalControlRequestShape.TARGET_MISMATCH, classifyLocalControlRequest("get /other HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER, classifyLocalControlRequest("POST $path HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER, classifyLocalControlRequest("GET  $path HTTP/1.1", path))
+        val probe = ResearchProbe("http://127.0.0.1/", "core", 8, false, failure = ProbeFailure.RESPONSE,
+            pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0, transportDetail = "IO_ERROR")
+        val shape = LocalSocksResult(probe, false, 166, null, LocalControlEndpointState.REQUEST_MISMATCH,
+            requestShape = LocalControlRequestShape.METHOD_CASE)
+        assertTrue(shape.mayVerifyShapeRejection())
+        // A shape candidate still fails the original gate; only the service's
+        // independent reference can produce a scheduler skip disposition.
+        assertFalse(checkNotNull(shape.preflightIssue(true)).retryable)
+        assertFalse(checkNotNull(shape.preflightIssue(true)).screeningShapeRejected)
+        for (invalid in listOf(shape.copy(requestShape = LocalControlRequestShape.TARGET_MISMATCH),
+            shape.copy(requestShape = null), shape.copy(endpointError = LocalControlEndpointError.IO_ERROR),
+            shape.copy(endpointTxBytes = 1), shape.copy(probe = probe.copy(bytes = 1)),
+            shape.copy(probe = probe.copy(socksReplyCode = null)),
+            shape.copy(probe = probe.copy(transportDetail = PROBE_IO_CLEANUP_UNVERIFIED)))) {
+            assertFalse(invalid.mayVerifyShapeRejection())
+        }
+    }
+
     @Test fun onlyEmptyInterruptedHttpControlIsEligibleForFreshIsolatedRetry() {
         val probe = ResearchProbe("http://127.0.0.1/", "core", 100, false, failure = ProbeFailure.RESPONSE,
             pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0, transportDetail = "IO_ERROR")

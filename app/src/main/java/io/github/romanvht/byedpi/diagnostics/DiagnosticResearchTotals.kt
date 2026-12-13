@@ -46,6 +46,13 @@ internal data class DiagnosticResearchTotals(
                 terminalEvents = before.terminalEvents + 1,
                 terminalReportedProbes = before.terminalReportedProbes + d.completed.nonnegative(),
             )
+            DiagnosticKind.PREFLIGHT -> {
+                if (d.probes.isNullOrEmpty()) return this
+                return copy(byPhase = byPhase + (phase to before.copy(
+                    controlReportedProbes = (before.controlReportedProbes ?: 0) + d.completed.nonnegative(),
+                    controlReportedInvalid = (before.controlReportedInvalid ?: 0) +
+                        minOf(d.invalid.nonnegative(), d.completed.nonnegative()))))
+            }
             else -> return this
         }
         val full = event.kind == DiagnosticKind.BATCH && phase in setOf("COMPARISON", "VALIDATION", "MANUAL", "CONTROL") &&
@@ -90,6 +97,9 @@ internal data class DiagnosticPhaseTotals(
     val terminalReportedProbes: Long = 0,
     val batchReportedInvalidProbes: Long = 0,
     val scopedCoreBatchEvents: Long = 0,
+    // Nullable: historical journals did not count controls separately.
+    val controlReportedProbes: Long? = null,
+    val controlReportedInvalid: Long? = null,
 )
 
 private fun Int?.nonnegative(): Long = (this ?: 0).coerceAtLeast(0).toLong()

@@ -21,10 +21,13 @@ internal data class ResearchTransportIssue(
     val isolatedStandardControl: Boolean = false,
     val isolatedLocalPreflight: Boolean = false,
     val isolatedAdaptiveSocksTimeout: Boolean = false,
+    val isolatedRequestShapeRejected: Boolean = false,
 ) {
     val technicalMessage get() =
         if (reason == "SOCKS_BATCH") "Isolated worker SOCKS protocol failures: $invalid/$completed probes" else reason
     val workerExited get() = stage == ResearchPathStage.WORKER_START && reason == "WORKER_EXITED_DURING_MEASUREMENT"
+    val screeningShapeRejected get() = isolatedRequestShapeRejected && !retryable &&
+        stage == ResearchPathStage.DESTINATION_HTTP && reason == "LOCAL_CONTROL_SHAPE_REJECTED"
     val localBatchFailure get() = retryable && (isolatedConnectTimeout || isolatedStandardControl || isolatedLocalPreflight ||
         isolatedAdaptiveSocksTimeout || workerExited)
 }

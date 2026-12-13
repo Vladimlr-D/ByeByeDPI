@@ -42,6 +42,7 @@ internal data class DiagnosticLocalControl(
     val endpointState: String, val matched: Boolean, val endpointRxBytes: Int?,
     val endpointTxBytes: Int?, val endpointError: String?, val clientRxBytes: Int,
     val retryEligible: Boolean,
+    val requestShape: String? = null,
 )
 
 @Keep
@@ -77,6 +78,9 @@ internal data class DiagnosticDetails(
     // during the current research only; absent in historical journals.
     val cpuSuspendSinceRunStartMs: Long? = null,
     val localControl: DiagnosticLocalControl? = null,
+    // Terminal counts describe target observations. Preserve the original
+    // fault scope separately, e.g. one failed local control with zero targets.
+    val faultPlanned: Int? = null, val faultCompleted: Int? = null, val faultInvalid: Int? = null,
 )
 
 @Keep
@@ -235,7 +239,8 @@ internal class DiagnosticSessions(
                     endpointRxBytes = control.endpointRxBytes?.takeIf { it in 0..2048 },
                     endpointTxBytes = control.endpointTxBytes?.takeIf { it in 0..65536 },
                     endpointError = safe(control.endpointError),
-                    clientRxBytes = control.clientRxBytes.coerceIn(0, 65536))
+                    clientRxBytes = control.clientRxBytes.coerceIn(0, 65536),
+                    requestShape = safe(control.requestShape))
             },
             causes = details.causes?.take(4)?.mapNotNull { cause ->
                 val type = cause.type.takeIf(::safeSymbol) ?: return@mapNotNull null

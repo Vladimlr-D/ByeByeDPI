@@ -21,6 +21,28 @@ internal enum class LocalControlEndpointState {
 
 internal enum class LocalControlEndpointError { SOCKET_CANCELLED, TIMEOUT, IO_ERROR, AWAIT_TIMEOUT }
 
+/** Only a fixed classification leaves the endpoint. Never export request bytes
+ * or the actual nonce. The exact existing GET request is still required. */
+internal enum class LocalControlRequestShape {
+    EXACT, METHOD_CASE, HTTP_VERSION, METHOD_CASE_AND_VERSION, TARGET_MISMATCH, OTHER,
+}
+
+internal fun classifyLocalControlRequest(line: String, expectedPath: String): LocalControlRequestShape {
+    val parts = line.split(' ')
+    if (parts.size != 3 || parts.any { it.isEmpty() }) return LocalControlRequestShape.OTHER
+    if (parts[1] != expectedPath) return LocalControlRequestShape.TARGET_MISMATCH
+    val method = parts[0]
+    val version = parts[2]
+    if (!method.equals("GET", ignoreCase = true) || method.any { it !in "GETget" } ||
+        version !in setOf("HTTP/1.0", "HTTP/1.1")) return LocalControlRequestShape.OTHER
+    return when {
+        method != "GET" && version != "HTTP/1.1" -> LocalControlRequestShape.METHOD_CASE_AND_VERSION
+        method != "GET" -> LocalControlRequestShape.METHOD_CASE
+        version != "HTTP/1.1" -> LocalControlRequestShape.HTTP_VERSION
+        else -> LocalControlRequestShape.EXACT
+    }
+}
+
 internal data class LocalSocksResult(
     val probe: ResearchProbe,
     val matched: Boolean,
@@ -28,6 +50,7 @@ internal data class LocalSocksResult(
     val endpointTxBytes: Int?,
     val endpointState: LocalControlEndpointState = LocalControlEndpointState.UNKNOWN,
     val endpointError: LocalControlEndpointError? = null,
+    val requestShape: LocalControlRequestShape? = null,
 )
 
 private data class LocalEndpointObservation(
@@ -36,6 +59,7 @@ private data class LocalEndpointObservation(
     val sent: Int?,
     val state: LocalControlEndpointState,
     val error: LocalControlEndpointError? = null,
+    val requestShape: LocalControlRequestShape? = null,
 )
 
 /**
@@ -82,6 +106,20 @@ internal fun LocalSocksResult.preflightIssue(adaptiveIsolated: Boolean): Researc
         1, 1, 1, retryable = isolated, isolatedLocalPreflight = isolated)
 }
 
+/** An exact nonce path survived, but an explicitly recognized request-line
+ * transformation broke the control. This is only a request for independent
+ * reference verification, never evidence or permission to skip by itself. */
+internal fun LocalSocksResult.mayVerifyShapeRejection(): Boolean =
+    !matched && !probe.success && probe.executionFault == null &&
+        endpointState == LocalControlEndpointState.REQUEST_MISMATCH &&
+        endpointError == null && endpointRxBytes?.let { it in 1..2048 } == true && endpointTxBytes == null &&
+        requestShape in setOf(LocalControlRequestShape.METHOD_CASE, LocalControlRequestShape.HTTP_VERSION,
+            LocalControlRequestShape.METHOD_CASE_AND_VERSION) &&
+        probe.pathStage == ResearchPathStage.DESTINATION_HTTP && probe.socksReplyCode == 0 &&
+        probe.statusCode == null && probe.bytes == 0 &&
+        probe.failure in setOf(ProbeFailure.RESPONSE, ProbeFailure.TIMEOUT) &&
+        probe.transportDetail in setOf("IO_ERROR", "UNEXPECTED_EOF", "PROBE_DEADLINE", "SOCKET_TIMEOUT")
+
 internal suspend fun localSocksProbe(port: Int, numericLoopback: Boolean = false,
                                      beforeResponse: suspend () -> Unit = {}): LocalSocksResult =
     localSocksProbeWithClock(port, numericLoopback, { android.os.SystemClock.elapsedRealtime() }, beforeResponse)
@@ -100,10 +138,11 @@ internal suspend fun localSocksProbeWithClock(port: Int, numericLoopback: Boolea
                 var state = LocalControlEndpointState.NOT_ACCEPTED
                 var matched = false
                 var sent: Int? = null
+                var shape: LocalControlRequestShape? = null
                 val request = StringBuilder()
                 fun observation(error: LocalControlEndpointError? = null) = LocalEndpointObservation(
                     matched, if (state == LocalControlEndpointState.NOT_ACCEPTED) null else request.length,
-                    sent, state, error)
+                    sent, state, error, shape)
                 try {
                     endpoint.accept().use { socket ->
                         state = LocalControlEndpointState.ACCEPTED
@@ -117,7 +156,8 @@ internal suspend fun localSocksProbeWithClock(port: Int, numericLoopback: Boolea
                             state = LocalControlEndpointState.INCOMPLETE_REQUEST
                         }
                         val complete = request.endsWith("\r\n\r\n")
-                        matched = complete && request.toString().substringBefore("\r\n") == "GET $path HTTP/1.1"
+                        if (complete) shape = classifyLocalControlRequest(request.toString().substringBefore("\r\n"), path)
+                        matched = complete && shape == LocalControlRequestShape.EXACT
                         state = when {
                             matched -> LocalControlEndpointState.NONCE_MATCHED
                             complete || request.length == 2048 -> LocalControlEndpointState.REQUEST_MISMATCH
@@ -154,7 +194,7 @@ internal suspend fun localSocksProbeWithClock(port: Int, numericLoopback: Boolea
                 LocalEndpointObservation(false, null, null, LocalControlEndpointState.UNSETTLED,
                     LocalControlEndpointError.AWAIT_TIMEOUT)
             }
-            LocalSocksResult(sampled, observed.matched, observed.received, observed.sent, observed.state, observed.error)
+            LocalSocksResult(sampled, observed.matched, observed.received, observed.sent, observed.state, observed.error, observed.requestShape)
         }
     } finally {
         accepted.cancel()
