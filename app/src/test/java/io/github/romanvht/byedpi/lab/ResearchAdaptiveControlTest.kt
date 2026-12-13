@@ -179,13 +179,29 @@ class ResearchAdaptiveControlTest {
         // independent reference can produce a scheduler skip disposition.
         assertFalse(checkNotNull(shape.preflightIssue(true)).retryable)
         assertFalse(checkNotNull(shape.preflightIssue(true)).screeningShapeRejected)
-        for (diagnosticOnly in LocalControlRequestShape.values().filter { it.name.startsWith("OTHER") }) {
+        val exactTargetMalformedMethod = shape.copy(requestShape = LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION,
+            endpointRxBytes = 167)
+        assertTrue(exactTargetMalformedMethod.mayVerifyShapeRejection())
+        assertFalse(checkNotNull(exactTargetMalformedMethod.preflightIssue(true)).retryable)
+        assertFalse(checkNotNull(exactTargetMalformedMethod.preflightIssue(true)).screeningShapeRejected)
+        assertFalse(checkNotNull(exactTargetMalformedMethod.preflightIssue(false)).screeningShapeRejected)
+        for (diagnosticOnly in LocalControlRequestShape.values().filter { it.name.startsWith("OTHER") &&
+            it != LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION }) {
             val rejected = shape.copy(requestShape = diagnosticOnly)
             assertFalse(rejected.mayVerifyShapeRejection())
             assertFalse(checkNotNull(rejected.preflightIssue(true)).retryable)
             assertFalse(checkNotNull(rejected.preflightIssue(true)).screeningShapeRejected)
         }
-        for (invalid in listOf(shape.copy(requestShape = LocalControlRequestShape.TARGET_MISMATCH),
+        for (invalid in listOf(exactTargetMalformedMethod.copy(endpointRxBytes = 0),
+            exactTargetMalformedMethod.copy(endpointRxBytes = 2049),
+            exactTargetMalformedMethod.copy(endpointState = LocalControlEndpointState.INCOMPLETE_REQUEST),
+            exactTargetMalformedMethod.copy(endpointError = LocalControlEndpointError.IO_ERROR),
+            exactTargetMalformedMethod.copy(endpointTxBytes = 1),
+            exactTargetMalformedMethod.copy(probe = probe.copy(bytes = 1)),
+            exactTargetMalformedMethod.copy(probe = probe.copy(socksReplyCode = null)),
+            exactTargetMalformedMethod.copy(probe = probe.copy(statusCode = 200)),
+            exactTargetMalformedMethod.copy(probe = probe.copy(transportDetail = PROBE_IO_CLEANUP_UNVERIFIED)),
+            shape.copy(requestShape = LocalControlRequestShape.TARGET_MISMATCH),
             shape.copy(requestShape = null), shape.copy(endpointError = LocalControlEndpointError.IO_ERROR),
             shape.copy(endpointTxBytes = 1), shape.copy(probe = probe.copy(bytes = 1)),
             shape.copy(probe = probe.copy(socksReplyCode = null)),

@@ -86,7 +86,7 @@ class ResearchSocksProbeTest {
         }
     }
 
-    @Test(timeout = 20000) fun localEndpointObservationsDistinguishRelayInterruptionFromWrongNonce() = runBlocking {
+    @Test(timeout = 30000) fun localEndpointObservationsDistinguishRelayInterruptionFromWrongNonce() = runBlocking {
         suspend fun sample(mode: String): LocalSocksResult {
             val served = java.util.concurrent.CompletableFuture<Unit>()
             ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
@@ -117,12 +117,15 @@ class ResearchSocksProbeTest {
                                         "method-case" -> request.toString().replaceFirst("GET ", "get ")
                                         "http-version" -> request.toString().replaceFirst("HTTP/1.1", "HTTP/1.0")
                                         "extra-space" -> request.toString().replaceFirst("GET ", "GET  ")
+                                        "other-method" -> request.toString().replaceFirst("GET ", "POST ")
+                                        "other-version" -> request.toString().replaceFirst("HTTP/1.1", "HTTP/1.10")
+                                        "other-method-wrong-nonce" -> "POST /wrong HTTP/1.1\r\n\r\n"
                                         else -> request.toString()
                                     }
                                     endpoint.getOutputStream().write(payload.toByteArray(Charsets.US_ASCII))
                                     val response = endpoint.getInputStream().readBytes()
                                     if (mode == "valid") output.write(response)
-                                    if (mode in setOf("wrong-nonce", "method-case", "http-version", "extra-space")) check(response.isEmpty())
+                                    if (mode in setOf("wrong-nonce", "method-case", "http-version", "extra-space", "other-method", "other-version", "other-method-wrong-nonce")) check(response.isEmpty())
                                     // For a verified request with a dropped response, the
                                     // endpoint sends its genuine body but the relay omits it.
                                 }
@@ -167,8 +170,15 @@ class ResearchSocksProbeTest {
         assertEquals(LocalControlRequestShape.OTHER_TARGET_SEPARATOR, malformed.requestShape)
         assertFalse(malformed.mayVerifyShapeRejection())
         assertFalse(checkNotNull(malformed.preflightIssue(true)).retryable)
+        val wrongTargetAndMethod = sample("other-method-wrong-nonce")
+        assertFalse(wrongTargetAndMethod.matched)
+        assertFalse(wrongTargetAndMethod.probe.success)
+        assertEquals(LocalControlRequestShape.TARGET_MISMATCH, wrongTargetAndMethod.requestShape)
+        assertFalse(wrongTargetAndMethod.mayVerifyShapeRejection())
         for ((mode, shape) in listOf("method-case" to LocalControlRequestShape.METHOD_CASE,
-            "http-version" to LocalControlRequestShape.HTTP_VERSION)) {
+            "http-version" to LocalControlRequestShape.HTTP_VERSION,
+            "other-method" to LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION,
+            "other-version" to LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION)) {
             val rejected = sample(mode)
             assertFalse(rejected.probe.success)
             assertFalse(rejected.matched)

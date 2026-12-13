@@ -124,15 +124,19 @@ internal fun LocalSocksResult.preflightIssue(adaptiveIsolated: Boolean): Researc
         1, 1, 1, retryable = isolated, isolatedLocalPreflight = isolated)
 }
 
-/** An exact nonce path survived, but an explicitly recognized request-line
- * transformation broke the control. This is only a request for independent
- * reference verification, never evidence or permission to skip by itself. */
+/** An exact nonce path survived in its original token position. A complete,
+ * normally separated three-token request with a changed method/version is
+ * eligible only for a fresh independent reference. The malformed candidate
+ * remains rejected: this is never evidence or permission to skip by itself.
+ * Unknown nonce, ambiguous framing, incomplete requests and contradictory
+ * response observations remain fatal. */
 internal fun LocalSocksResult.mayVerifyShapeRejection(): Boolean =
     !matched && !probe.success && probe.executionFault == null &&
         endpointState == LocalControlEndpointState.REQUEST_MISMATCH &&
         endpointError == null && endpointRxBytes?.let { it in 1..2048 } == true && endpointTxBytes == null &&
         requestShape in setOf(LocalControlRequestShape.METHOD_CASE, LocalControlRequestShape.HTTP_VERSION,
-            LocalControlRequestShape.METHOD_CASE_AND_VERSION) &&
+            LocalControlRequestShape.METHOD_CASE_AND_VERSION,
+            LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION) &&
         probe.pathStage == ResearchPathStage.DESTINATION_HTTP && probe.socksReplyCode == 0 &&
         probe.statusCode == null && probe.bytes == 0 &&
         probe.failure in setOf(ProbeFailure.RESPONSE, ProbeFailure.TIMEOUT) &&
