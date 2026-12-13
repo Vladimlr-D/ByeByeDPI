@@ -47,7 +47,7 @@ internal class AdaptiveSearch(
                 it.first.scoringVersion == latest.scoringVersion && it.first.origin == latest.origin }
         else assessed
         val parents = comparable.sortedWith(compareByDescending<Pair<ResearchMeasurement, ResearchAssessment>> {
-            if (modern) it.second.networkRating ?: 0.0 else it.first.score
+            if (modern) screeningSearchPriority(plan, it.second) ?: Double.NEGATIVE_INFINITY else it.first.score
         }.thenBy { it.second.latencyP50Ms ?: Long.MAX_VALUE }).take(expert.parentCount).map { it.first }
         for ((rank, parent) in parents.shuffled(random).withIndex()) {
             val parsed = StrategyArguments.parse(parent.command)

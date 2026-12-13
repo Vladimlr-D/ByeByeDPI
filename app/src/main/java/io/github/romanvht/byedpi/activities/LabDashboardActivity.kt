@@ -1045,6 +1045,8 @@ class LabDashboardActivity : BaseActivity() {
         }
         ui.add(card, stat, 8)
         ui.add(card, ui.label(getText(R.string.r10_functional_not_measured), 12, R.color.lab_muted), 3)
+        if (report.plan.searchSignalVersion == SEARCH_SIGNAL_VERSION)
+            ui.add(card, ui.label(getText(R.string.r10_search_signal_explanation), 12, R.color.lab_muted), 3)
         val timeLimit = report.plan.timeLimitSeconds
         elapsedViews.limit = timeLimit
         if (timeLimit == null) {

@@ -197,6 +197,7 @@ internal data class ResearchAssessment(
     val successfulOptionalServiceProbes: Int = 0,
     val categoryScores: List<CategoryScoreV5> = emptyList(),
     val unresolvedOptionalProbes: Int = 0,
+    val searchSignal: ResearchSearchSignal? = null,
 ) {
     val availability: Double? get() =
         if (validity == MeasurementValidity.VALID) reachedResources * 100.0 / resourceCount else null
@@ -262,7 +263,8 @@ internal fun ResearchMeasurement.assessment(
     return ResearchAssessment(validity, resources.size, reached, stable, durations.size, core.size,
         p50, p95, receivedBytes, rating, weakest, optionalServiceProbes = optionalCount,
         successfulOptionalServiceProbes = optionalSuccess, categoryScores = categories,
-        unresolvedOptionalProbes = if (allowUnresolvedOptionalScreening) probes.count { it.unresolvedOptionalConnect() } else 0)
+        unresolvedOptionalProbes = if (allowUnresolvedOptionalScreening) probes.count { it.unresolvedOptionalConnect() } else 0,
+        searchSignal = measureSearchSignal(core, profile.timeoutSeconds * 1000L))
 }
 
 private fun ResearchMeasurement.hasCompleteTrialIdentity(series: Collection<List<ResearchProbe>>,

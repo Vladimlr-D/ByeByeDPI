@@ -1026,7 +1026,7 @@ class LabResearchActivity : BaseActivity() {
             ResearchContext(targetPackage, selectedNetworkProfile?.id, selectedNetworkProfile?.name,
                 network.carrierCode, options.map(DomainList::id), YOUTUBE_CATALOG_VERSION.takeIf {
                     options.any { list -> list.id == "youtube_universal" && list.isBuiltIn && !list.isModified }
-                }), stopRules = stopRules, workerPolicy = workers)
+                }), stopRules = stopRules, workerPolicy = workers, searchSignalVersion = SEARCH_SIGNAL_VERSION)
         preparing = true
         lifecycleScope.launch {
             try {
@@ -1156,6 +1156,8 @@ class LabResearchActivity : BaseActivity() {
         })
         if (!workspaceTop) ui.add(header, ui.label(context, 12, R.color.lab_muted), 6)
         ui.add(header, ui.label(getText(R.string.r10_functional_not_measured), 12, R.color.lab_muted), 3)
+        if (report.plan.searchSignalVersion == SEARCH_SIGNAL_VERSION)
+            ui.add(header, ui.label(getText(R.string.r10_search_signal_explanation), 12, R.color.lab_muted), 3)
         if (!workspaceTop && report.plan.listNames.isNotEmpty()) {
             ui.add(header, ui.label(report.plan.listNames.joinToString(" · "), 12, R.color.lab_muted), 3)
         }
@@ -2006,6 +2008,11 @@ class LabResearchActivity : BaseActivity() {
             append(getString(R.string.audit_assessment, percent(result.availability), percent(result.stability),
                 result.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: getString(R.string.r2_metric_empty),
                 percent(result.networkRating)))
+            result.searchSignal?.let { signal ->
+                appendLine()
+                append(getString(R.string.r10_search_signal_result, signal.responseProbes, signal.totalProbes,
+                    signal.sampleProbes, localizedResearchPercent(signal.rating)))
+            }
             result.latencyP95Ms?.let {
                 append(" · ")
                 append(getString(R.string.r5_latency_p95, it))

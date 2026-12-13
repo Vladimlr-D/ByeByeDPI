@@ -3,4 +3,6 @@
     <string name="r10_scoring_v5_evidence">Adaptive Scoring v5 · coverage %1$d/%2$d · repeats %3$d</string>
     <string name="r10_functional_not_measured">Application functionality not measured: HTTP probes do not establish video, thumbnails or other functional quality.</string>
     <string name="r10_functional_goal_explanation">The goal is a working service. Until functional tests are qualified, search uses network indicators and a time stop does not establish functional success. An HTTP threshold can be enabled separately.</string>
+    <string name="r10_search_signal_result">HTTP responses %1$d/%2$d · verified samples %3$d · search signal %4$s (not QoE)</string>
+    <string name="r10_search_signal_explanation">Screening uses HTTP response and verified sample signals. Confirmed rows retain the V5 HTTP rating. An error response does not establish service functionality.</string>
 </resources>

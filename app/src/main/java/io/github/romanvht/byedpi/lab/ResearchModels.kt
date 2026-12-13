@@ -125,6 +125,8 @@ internal data class ResearchPlan(
     val priorCommands: List<String>? = null,
     val stopRules: ResearchStopRules? = null,
     val workerPolicy: ResearchWorkerPolicy? = null,
+    // Frozen search policy only; HTTP evidence and historical V5 scores are unchanged.
+    val searchSignalVersion: Int? = null,
 ) {
     val targetStability: Double? get() =
         if (stopRules == null) targetPercent.toDouble() else stopRules.stabilityTenths?.div(10.0)
@@ -266,6 +268,8 @@ internal data class ResearchReport(
         val result = assessment(measurement)
         if (result.validity != MeasurementValidity.VALID) return Double.NEGATIVE_INFINITY
         return if (algorithmVersion < MULTIFACTOR_ALGORITHM) measurement.score
+        else if (measurement.phase == ResearchPhase.SCREENING) screeningSearchPriority(plan, result)
+            ?: Double.NEGATIVE_INFINITY
         else result.networkRating ?: Double.NEGATIVE_INFINITY
     }
 

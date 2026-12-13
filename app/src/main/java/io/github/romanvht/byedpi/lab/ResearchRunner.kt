@@ -404,7 +404,7 @@ internal class ResearchRunner(
                 val ranked = screenGeneration(candidates, generation, screenResources)
                     .map { it to report.assessment(it.second) }
                     .sortedWith(compareByDescending<Pair<Pair<Candidate, ResearchMeasurement>, ResearchAssessment>> {
-                        if (modern) it.second.networkRating ?: Double.NEGATIVE_INFINITY else it.first.second.score
+                        if (modern) screeningSearchPriority(plan, it.second) ?: Double.NEGATIVE_INFINITY else it.first.second.score
                     }.thenBy { it.second.latencyP50Ms ?: Long.MAX_VALUE }).map { it.first }
                 if (ranked.isEmpty()) {
                     if (++rejectedGenerations == 2) throw ResearchBatchFault(checkNotNull(report.lastTransportIssue))
@@ -422,7 +422,7 @@ internal class ResearchRunner(
                 // A zero score is a legitimate resource result; keep exploring once infrastructure is established.
                 for ((rank, entry) in ranked.take(expert.finalistCount).withIndex()) {
                     val (candidate, measured) = entry
-                    if (report.assessment(measured).successfulTrialRate?.let { it > 0 } != true) continue
+                    if (!screeningCandidateHasEvidence(plan, report.assessment(measured))) continue
                     val selection = depth.comparison
                     // Full-catalog screening is still a preliminary control scope.
                     // Identical profile and catalog do not make it a STANDARD comparison.
