@@ -23,9 +23,13 @@ internal data class AppearanceProfile(
     val panelOpacityPercent: Int,
     val accent: String,
     val showOptionalDetails: Boolean,
+    val workspaces: Map<WorkspaceSlot, WorkspacePresentation> = WorkspacePresentation.defaults(),
 ) {
     fun isValid(): Boolean = textPercent in 85..130 && cornerDp in 0..24 &&
-        panelOpacityPercent in 90..100 && accent in ACCENTS
+        panelOpacityPercent in 90..100 && accent in ACCENTS && workspaces.keys == WorkspaceSlot.entries.toSet()
+
+    fun workspace(widthDp: Int): WorkspacePresentation =
+        workspaces.getValue(WorkspaceSlot.resolve(widthDp, preset == AppearancePreset.EXPERT))
 
     /** Alter spacing only, never dimensions of interactive hit targets. */
     fun spacing(dp: Int): Int = when (density) {
@@ -40,7 +44,7 @@ internal data class AppearanceProfile(
             else theme.takeUnless { it == AppearanceTheme.AMOLED } ?: AppearanceTheme.SYSTEM)
 
     companion object {
-        const val REVISION = 1
+        const val REVISION = 2
         val ACCENTS = setOf("classic", "blue", "violet", "amber", "rose", "green")
 
         /** These are deterministic starting points, not permanent locks. */
@@ -66,8 +70,9 @@ internal data class AppearanceProfile(
 /** Strict, bounded, data-only snapshot. An unsupported or damaged revision
  * resolves to no profile, not to an arbitrary partially applied theme. */
 internal object AppearanceProfileCodec {
-    private val fields = setOf("revision", "preset", "theme", "density", "motion",
+    private val legacyFields = setOf("revision", "preset", "theme", "density", "motion",
         "navigation", "textPercent", "cornerDp", "panelOpacityPercent", "accent", "showOptionalDetails")
+    private val workspaceFields = WorkspaceSlot.entries.map { "workspace_" + it.name }.toSet()
 
     fun encode(value: AppearanceProfile): Map<String, String> {
         require(value.isValid())
@@ -76,16 +81,25 @@ internal object AppearanceProfileCodec {
             "motion" to value.motion.name, "navigation" to value.navigation.name,
             "textPercent" to value.textPercent.toString(), "cornerDp" to value.cornerDp.toString(),
             "panelOpacityPercent" to value.panelOpacityPercent.toString(), "accent" to value.accent,
-            "showOptionalDetails" to value.showOptionalDetails.toString())
+            "showOptionalDetails" to value.showOptionalDetails.toString()) +
+            value.workspaces.mapKeys { "workspace_" + it.key.name }.mapValues { it.value.encode() }
     }
 
     private inline fun <reified T : Enum<T>> enumValue(value: String?): T? =
         enumValues<T>().firstOrNull { it.name == value }
 
     fun decode(values: Map<String, *>): AppearanceProfile? {
-        if (values.keys != fields || values.values.any { it !is String || it.length > 32 } ||
-            values["revision"] != AppearanceProfile.REVISION.toString()) return null
+        if (values.values.any { it !is String || it.length > 32 }) return null
+        val revision = values["revision"]
+        val legacy = revision == "1"
+        if (legacy && values.keys != legacyFields ||
+            !legacy && (revision != AppearanceProfile.REVISION.toString() ||
+                values.keys != legacyFields + workspaceFields)) return null
         fun string(key: String) = values[key] as? String
+        val workspaces = if (legacy) WorkspacePresentation.defaults() else
+            WorkspaceSlot.entries.associateWith { slot ->
+                WorkspacePresentation.decode(string("workspace_" + slot.name)) ?: return null
+            }
         val result = AppearanceProfile(
             enumValue<AppearancePreset>(string("preset")) ?: return null,
             enumValue<AppearanceTheme>(string("theme")) ?: return null,
@@ -100,7 +114,7 @@ internal object AppearanceProfileCodec {
                 "true" -> true
                 "false" -> false
                 else -> return null
-            })
+            }, workspaces)
         return result.takeIf { it.isValid() }
     }
 }
