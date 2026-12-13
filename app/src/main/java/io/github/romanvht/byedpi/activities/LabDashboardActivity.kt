@@ -818,7 +818,7 @@ class LabDashboardActivity : BaseActivity() {
         val options = activeAppearance.workspace(resources.configuration.screenWidthDp)
         val layout = LaboratoryWindowLayout(resources.configuration.screenWidthDp,
             resources.configuration.fontScale, allowRail = false)
-        val widths = layout.rankingWidths
+        val widths = layout.rankingWidths(options)
         fun cell(row: LinearLayout, index: Int, label: CharSequence, header: Boolean = false,
                  color: Int = R.color.lab_text): TextView = ui.label(label, if (header) 12 else 13,
             color, bold = header || index in 3..4).apply {

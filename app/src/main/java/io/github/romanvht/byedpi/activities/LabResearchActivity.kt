@@ -597,6 +597,10 @@ class LabResearchActivity : BaseActivity() {
     private fun styleResearchSelection(button: MaterialButton, selected: Boolean) {
         ui.styleR3Button(button, primary = false)
         if (!selected) return
+        if (activeAppearance.accent != "classic" || activeAppearance.theme == io.github.romanvht.byedpi.ui.AppearanceTheme.AMOLED) {
+            ui.styleR3Button(button, primary = true)
+            return
+        }
         val colors = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
         button.backgroundTintList = android.content.res.ColorStateList(colors,
             intArrayOf(ui.color(R.color.lab_surface), ui.color(R.color.r10_workspace_violet_surface)))
@@ -1510,7 +1514,7 @@ class LabResearchActivity : BaseActivity() {
 
     // Shared column widths keep the header and all rows aligned. On narrow
     // screens the single horizontal viewport preserves readable type size.
-    private val rankingWidths: List<Int> get() = windowLayout.rankingWidths
+    private val rankingWidths: List<Int> get() = windowLayout.rankingWidths(workspacePresentation)
 
     private fun LinearLayout.rankCell(index: Int, text: CharSequence, header: Boolean = false,
                                       tint: Int = R.color.lab_text, mono: Boolean = false): TextView =
@@ -1562,8 +1566,8 @@ class LabResearchActivity : BaseActivity() {
                 else -> R.string.r10_confirmed_candidate
             })
             if (!row.featured && row.rank % 2 == 0) background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(ui.color(R.color.r10_workspace_row_alt))
+                cornerRadius = dp(if (activeAppearance.cornerDp == 13) 8 else activeAppearance.cornerDp).toFloat()
+                setColor(ui.panelColor(R.color.r10_workspace_row_alt))
                 setStroke(dp(1), ui.color(R.color.lab_border))
             }
             val detail = ui.column().apply {

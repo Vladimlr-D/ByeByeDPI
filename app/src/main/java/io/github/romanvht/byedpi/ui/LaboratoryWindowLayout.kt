@@ -13,12 +13,15 @@ internal data class LaboratoryWindowLayout(val widthDp: Int, val fontScale: Floa
     val splitSettings = contentDp >= 816 && scale <= 1.15f
     val compactControls = contentDp / scale < 456f
     val detailDp = (contentDp - 8).coerceAtLeast(240)
-    val rankingWidths: List<Int> get() {
+    val rankingWidths: List<Int> get() = rankingWidths(WorkspacePresentation())
+
+    fun rankingWidths(presentation: WorkspacePresentation): List<Int> {
         val widths = listOf(48, 172, 106, 76, 80, 98, 96, 66, 66, 108, 48)
             .map { ceil(it * scale).toInt() }.toMutableList()
         // Use spare tablet width for long command/status/evidence labels.
         // Leave the readable minimum unchanged if horizontal scrolling is needed.
-        val extra = (contentDp - widths.sum() - 8).coerceIn(0, 240)
+        val visibleWidth = widths.indices.filter(presentation::columnVisible).sumOf { widths[it] }
+        val extra = (contentDp - visibleWidth - 8).coerceIn(0, 240)
         widths[1] += extra / 2
         widths[2] += extra / 4
         widths[9] += extra - extra / 2 - extra / 4

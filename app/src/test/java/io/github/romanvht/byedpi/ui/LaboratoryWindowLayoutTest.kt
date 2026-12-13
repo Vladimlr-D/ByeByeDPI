@@ -33,4 +33,14 @@ class LaboratoryWindowLayoutTest {
             .all { (large, normal) -> large >= normal })
         assertTrue(LaboratoryWindowLayout(360, 1.65f).compactControls)
     }
+
+    @Test fun hiddenLatencyColumnsReleaseWidthWithoutShrinkingRequiredCells() {
+        val layout = LaboratoryWindowLayout(1000, 1f, allowRail = false)
+        val baseline = layout.rankingWidths
+        val compact = layout.rankingWidths(WorkspacePresentation(showP50 = false, showP95 = false))
+        assertTrue(compact[1] > baseline[1])
+        for (index in baseline.indices.filter { it !in 7..8 }) {
+            assertTrue(compact[index] >= baseline[index])
+        }
+    }
 }
