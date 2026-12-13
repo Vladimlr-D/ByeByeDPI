@@ -1,0 +1,25 @@
+# NPS B+ Android integration checklist
+
+Source under verification: f94ffcb3cead46c1b90858e1afc549b496ec2112. The owner requires all Android interface changes integrated before one APK build. Do not equate implementation with acceptance; no physical PASS before device evidence. Version 1871 remains the last distributed APK. The NPS_UI_BATCH_OPEN marker remains until code and exact host tests are complete.
+
+| Contract | Implementation evidence | Verification |
+|---|---|---|
+| NPS-01 shared storage/default/migration | AppearanceProfile, AppearancePreferences, rev1/2 to rev3 decoding; legacy app_theme remains authoritative; bounded values | Prior model tests PASS; new exact storage/rollback flow pending |
+| NPS-02 four presets | Classic default, Minimal optional chart/motion policy, Expert density + real technical summary, AMOLED black surfaces; explicit editable draft and preview | Code integrated; new editor/native/Expert tests pending |
+| NPS-03 tokens/contrast/accessibility | AppearanceColors, R2Ui, NativeAppearance theme overlays; per-activity native text scale, shared DNS/library/diagnostic tokens; preserve semantic status colors and existing baseline defaults | Prior color and native theme host gates PASS; exact integrated UI matrix pending. Inspect remaining legacy XML/native controls, clipping, touch/focus before signoff |
+| NPS-04 ARE | WindowRefreshController/RefreshPreference, six options, request vs actual, supported legacy fallback and detached display | 1871 host PASS; physical actual rate and external display fallback NOT_RUN |
+| NPS-05 workspace/columns/navigation | Six size × presentation slots; P50/P95 optional, required status/evidence/identity retained; ranking/card order, home metrics/library order; side/bottom fallback; saved same-run selection/scroll | Prior workspace tests PASS; exact integrated phone/wide flows and physical reflow pending |
+| NPS-06 transfer/reset/rollback | Named 12-profile library, strict bounded data-only JSON, Android SAF, preview/apply, explicit duplicate/delete, appearance-only reset and one undo | Prior codec tests PASS; new storage/editor tests pending; physical SAF NOT_RUN |
+| NPS-07 active research independence | presentation-only preferences and Activity lifecycle; Expert uses matching run ID, does not alter strategy, worker, clock or Evidence Gate | New active-run isolation test pending; physical active research check NOT_RUN |
+| NPS-08 physical compatibility | Android adaptive UI; no device model hardcoding; native controls, touch/mouse/keyboard mechanisms | NOT_RUN; do not claim device compatibility solely from Robolectric |
+| NPS-09 native desktop | Separate source-based architecture assessment in NPS_Desktop_Portability.md | Native desktop not implemented; separate platform delivery and acceptance |
+
+## Explicit remaining release gates
+
+1. Exact-source host CI success with no unexplained test failures; resolve integration failures rather than relaxing assertions. Current last-source CI 49143734996 in progress; prior 49143132555 success; 49143330441 test compilation failure corrected at d2c36df6.
+2. Review native and R2Ui screens for complete profile controls, readable tables and mandatory operations; no unimplemented UI options; real UI tests for chosen configurations and persistence. Check refresh summary and import/export unavailable-provider behavior.
+3. Record completion of Android source integration and host evidence before deleting batch marker. Update Gradle version and delivery contract together once (>=1872, previous distributed1871). Full CI, exact source, APK identity and permanent signer verification remain mandatory.
+4. Physical matrix after one verified APK: compact phone portrait/landscape (including 360dp), medium tablet portrait/landscape and Huawei 1024dp landscape, expanded/resized Android desktop window, multiwindow/external monitor; system font scale 1, 1.65, 2 combined with 85–130% custom scale; Russian and English; four themes, custom accent/opacity/corners/density, navigation fallback and all five destinations; keyboard focus/mouse/touch; save/reopen/rotate editor, cancel/undo, import/export malformed and valid profiles; refresh Auto/30/60/90/120/144 with requested/actual reported separately; active research start, elapsed timer, worker telemetry, switching themes, background/foreground, stop/resume and checkpoint integrity. No requirement to obtain unsupported hardware refresh. Document device/OS/build and evidence per result.
+5. Native desktop implementation and physical acceptance remain a separate work package. Existing Task01 deadline execution defect remains open and is not solved by UI work.
+
+Device-local ARE preference is intentionally separate from portable visual profiles. Moving a profile does not change the target's refresh preference or networking. The optional ranking columns are latency P50/P95 only; evidence/coverage/probe counts remain required. Navigation may safely fall back to bottom. Panel opacity is simulated using opaque compositing rather than making text transparent. These are implementation decisions, not acceptance overrides.
