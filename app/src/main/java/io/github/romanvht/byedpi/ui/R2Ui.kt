@@ -88,7 +88,8 @@ internal class R2Ui(private val context: Context, private val researchWorkspace:
         bold: Boolean = false,
     ) = TextView(context).apply {
         text = value
-        textSize = size * appearance.textPercent / 100f
+        // The activity/preview configuration already includes the chosen font scale.
+        textSize = size.toFloat()
         setTextColor(color(tint))
         if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }

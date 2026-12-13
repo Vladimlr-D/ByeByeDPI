@@ -173,6 +173,7 @@ internal class AppearanceEditor(
             AppearanceTheme.DARK, AppearanceTheme.AMOLED -> Configuration.UI_MODE_NIGHT_YES
         }
         config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+        config.fontScale = NativeAppearance.effectiveScale(context.applicationContext.resources.configuration.fontScale, draft.textPercent)
         val previewContext = context.createConfigurationContext(config)
         val tokens = R2Ui(previewContext, appearance = draft)
         preview.removeAllViews()

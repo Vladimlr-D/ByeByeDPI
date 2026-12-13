@@ -52,7 +52,7 @@ object SettingsUtils {
     }
 
     fun migrateTheme(context: Context): String {
-        return context.getPreferences().getString("app_theme", "system")
+        return (context.getPreferences().all["app_theme"] as? String)
             ?.takeIf { it in setOf("system", "light", "dark", "amoled") } ?: "system"
     }
 

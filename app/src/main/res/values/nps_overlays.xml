@@ -1,0 +1,284 @@
+<resources>
+    <style name="NpsAccentBlue" parent="">
+        <item name="colorPrimary">#174DAB</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorAccent">#174DAB</item>
+        <item name="android:colorAccent">#174DAB</item>
+        <item name="colorControlActivated">#174DAB</item>
+    </style>
+    <style name="NpsAccentViolet" parent="">
+        <item name="colorPrimary">#6542A7</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorAccent">#6542A7</item>
+        <item name="android:colorAccent">#6542A7</item>
+        <item name="colorControlActivated">#6542A7</item>
+    </style>
+    <style name="NpsAccentAmber" parent="">
+        <item name="colorPrimary">#805100</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorAccent">#805100</item>
+        <item name="android:colorAccent">#805100</item>
+        <item name="colorControlActivated">#805100</item>
+    </style>
+    <style name="NpsAccentRose" parent="">
+        <item name="colorPrimary">#A32753</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorAccent">#A32753</item>
+        <item name="android:colorAccent">#A32753</item>
+        <item name="colorControlActivated">#A32753</item>
+    </style>
+    <style name="NpsAccentGreen" parent="">
+        <item name="colorPrimary">#24682E</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorAccent">#24682E</item>
+        <item name="android:colorAccent">#24682E</item>
+        <item name="colorControlActivated">#24682E</item>
+    </style>
+    <style name="NpsAmoled" parent="">
+        <item name="colorPrimary">#65D3AC</item>
+        <item name="colorPrimaryVariant">#111111</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorAccent">#65D3AC</item>
+        <item name="android:colorAccent">#65D3AC</item>
+        <item name="colorControlActivated">#65D3AC</item>
+        <item name="colorSurface">#111111</item>
+        <item name="colorOnSurface">#F3F3F3</item>
+        <item name="android:colorBackground">#000000</item>
+        <item name="android:windowBackground">#000000</item>
+    </style>
+    <style name="NpsCompact" parent="">
+        <item name="android:listPreferredItemHeightSmall">48dp</item>
+        <item name="android:listPreferredItemHeight">56dp</item>
+    </style>
+    <style name="NpsSpacious" parent="">
+        <item name="android:listPreferredItemHeightSmall">64dp</item>
+        <item name="android:listPreferredItemHeight">72dp</item>
+    </style>
+    <style name="NpsShape0" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">0dp</item>
+    </style>
+    <style name="NpsCorners0" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape0</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape0</item>
+    </style>
+    <style name="NpsShape1" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">1dp</item>
+    </style>
+    <style name="NpsCorners1" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape1</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape1</item>
+    </style>
+    <style name="NpsShape2" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">2dp</item>
+    </style>
+    <style name="NpsCorners2" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape2</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape2</item>
+    </style>
+    <style name="NpsShape3" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">3dp</item>
+    </style>
+    <style name="NpsCorners3" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape3</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape3</item>
+    </style>
+    <style name="NpsShape4" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">4dp</item>
+    </style>
+    <style name="NpsCorners4" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape4</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape4</item>
+    </style>
+    <style name="NpsShape5" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">5dp</item>
+    </style>
+    <style name="NpsCorners5" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape5</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape5</item>
+    </style>
+    <style name="NpsShape6" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">6dp</item>
+    </style>
+    <style name="NpsCorners6" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape6</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape6</item>
+    </style>
+    <style name="NpsShape7" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">7dp</item>
+    </style>
+    <style name="NpsCorners7" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape7</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape7</item>
+    </style>
+    <style name="NpsShape8" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">8dp</item>
+    </style>
+    <style name="NpsCorners8" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape8</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape8</item>
+    </style>
+    <style name="NpsShape9" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">9dp</item>
+    </style>
+    <style name="NpsCorners9" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape9</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape9</item>
+    </style>
+    <style name="NpsShape10" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">10dp</item>
+    </style>
+    <style name="NpsCorners10" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape10</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape10</item>
+    </style>
+    <style name="NpsShape11" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">11dp</item>
+    </style>
+    <style name="NpsCorners11" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape11</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape11</item>
+    </style>
+    <style name="NpsShape12" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+    <style name="NpsCorners12" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape12</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape12</item>
+    </style>
+    <style name="NpsShape13" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">13dp</item>
+    </style>
+    <style name="NpsCorners13" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape13</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape13</item>
+    </style>
+    <style name="NpsShape14" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
+    <style name="NpsCorners14" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape14</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape14</item>
+    </style>
+    <style name="NpsShape15" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">15dp</item>
+    </style>
+    <style name="NpsCorners15" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape15</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape15</item>
+    </style>
+    <style name="NpsShape16" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">16dp</item>
+    </style>
+    <style name="NpsCorners16" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape16</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape16</item>
+    </style>
+    <style name="NpsShape17" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">17dp</item>
+    </style>
+    <style name="NpsCorners17" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape17</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape17</item>
+    </style>
+    <style name="NpsShape18" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">18dp</item>
+    </style>
+    <style name="NpsCorners18" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape18</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape18</item>
+    </style>
+    <style name="NpsShape19" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">19dp</item>
+    </style>
+    <style name="NpsCorners19" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape19</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape19</item>
+    </style>
+    <style name="NpsShape20" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+    <style name="NpsCorners20" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape20</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape20</item>
+    </style>
+    <style name="NpsShape21" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">21dp</item>
+    </style>
+    <style name="NpsCorners21" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape21</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape21</item>
+    </style>
+    <style name="NpsShape22" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">22dp</item>
+    </style>
+    <style name="NpsCorners22" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape22</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape22</item>
+    </style>
+    <style name="NpsShape23" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">23dp</item>
+    </style>
+    <style name="NpsCorners23" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape23</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape23</item>
+    </style>
+    <style name="NpsShape24" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">24dp</item>
+    </style>
+    <style name="NpsCorners24" parent="">
+        <item name="shapeAppearanceSmallComponent">@style/NpsShape24</item>
+        <item name="shapeAppearanceMediumComponent">@style/NpsShape24</item>
+    </style>
+    <array name="nps_corner_overlays">
+        <item>@style/NpsCorners0</item>
+        <item>@style/NpsCorners1</item>
+        <item>@style/NpsCorners2</item>
+        <item>@style/NpsCorners3</item>
+        <item>@style/NpsCorners4</item>
+        <item>@style/NpsCorners5</item>
+        <item>@style/NpsCorners6</item>
+        <item>@style/NpsCorners7</item>
+        <item>@style/NpsCorners8</item>
+        <item>@style/NpsCorners9</item>
+        <item>@style/NpsCorners10</item>
+        <item>@style/NpsCorners11</item>
+        <item>@style/NpsCorners12</item>
+        <item>@style/NpsCorners13</item>
+        <item>@style/NpsCorners14</item>
+        <item>@style/NpsCorners15</item>
+        <item>@style/NpsCorners16</item>
+        <item>@style/NpsCorners17</item>
+        <item>@style/NpsCorners18</item>
+        <item>@style/NpsCorners19</item>
+        <item>@style/NpsCorners20</item>
+        <item>@style/NpsCorners21</item>
+        <item>@style/NpsCorners22</item>
+        <item>@style/NpsCorners23</item>
+        <item>@style/NpsCorners24</item>
+    </array>
+</resources>

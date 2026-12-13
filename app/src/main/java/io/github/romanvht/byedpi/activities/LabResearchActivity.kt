@@ -87,7 +87,7 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var rankingEmpty: TextView
     private lateinit var rankingActions: MaterialButton
     private val windowLayout: LaboratoryWindowLayout get() = LaboratoryWindowLayout(
-        resources.configuration.screenWidthDp, activeAppearance.layoutFontScale(resources.configuration.fontScale),
+        resources.configuration.screenWidthDp, resources.configuration.fontScale,
         navigation = activeAppearance.navigation, heightDp = resources.configuration.screenHeightDp)
     private val workspacePresentation get() = activeAppearance.workspace(resources.configuration.screenWidthDp)
     private val compactControls: Boolean get() = windowLayout.compactControls

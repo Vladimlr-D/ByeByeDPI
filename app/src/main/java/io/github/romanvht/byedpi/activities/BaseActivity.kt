@@ -11,6 +11,7 @@ import io.github.romanvht.byedpi.ui.AppearanceProfile
 import io.github.romanvht.byedpi.ui.AppearancePreset
 import io.github.romanvht.byedpi.ui.AppearancePreferences
 import io.github.romanvht.byedpi.ui.AppearanceTheme
+import io.github.romanvht.byedpi.ui.NativeAppearance
 import android.graphics.Color
 import android.view.ViewGroup
 import androidx.appcompat.app.AlertDialog
@@ -24,6 +25,13 @@ import io.github.romanvht.byedpi.utility.getStringNotNull
 abstract class BaseActivity : AppCompatActivity() {
     internal var activeAppearance = AppearanceProfile.builtIn(AppearancePreset.CLASSIC)
         private set
+
+    override fun attachBaseContext(newBase: Context) {
+        // Use a per-activity configuration, not global resource mutation.
+        // AppCompat still owns language and night-mode configuration.
+        val profile = AppearancePreferences(newBase).read()
+        super.attachBaseContext(NativeAppearance.scaledContext(newBase, profile))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val prefs = getPreferences()
@@ -39,6 +47,7 @@ abstract class BaseActivity : AppCompatActivity() {
 
 
         super.onCreate(savedInstanceState)
+        NativeAppearance.applyTheme(this, activeAppearance)
         if (activeAppearance.theme == AppearanceTheme.AMOLED) {
             window.setBackgroundDrawableResource(android.R.color.black)
             window.statusBarColor = Color.BLACK

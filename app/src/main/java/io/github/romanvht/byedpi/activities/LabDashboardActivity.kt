@@ -287,7 +287,7 @@ class LabDashboardActivity : BaseActivity() {
         root.addView(workspace, index, LinearLayout.LayoutParams(-1, 0, 1f))
         fun reflow(widthDp: Int, heightDp: Int) {
             val useRail = WorkspaceNavigationPolicy.railDp(widthDp,
-                activeAppearance.layoutFontScale(resources.configuration.fontScale),
+                resources.configuration.fontScale,
                 activeAppearance.navigation, heightDp) > 0
             if (rail.isVisible != useRail) rail.isVisible = useRail
             if (navigation.isVisible == useRail) navigation.isVisible = !useRail
@@ -794,7 +794,7 @@ class LabDashboardActivity : BaseActivity() {
         if (rows.none { it.confirmed }) ui.add(card, ui.label(getText(R.string.r2_no_confirmed), 12, R.color.lab_muted))
         val options = activeAppearance.workspace(resources.configuration.screenWidthDp)
         val layout = LaboratoryWindowLayout(resources.configuration.screenWidthDp,
-            activeAppearance.layoutFontScale(resources.configuration.fontScale), allowRail = false)
+            resources.configuration.fontScale, allowRail = false)
         val widths = layout.rankingWidths
         fun cell(row: LinearLayout, index: Int, label: CharSequence, header: Boolean = false,
                  color: Int = R.color.lab_text): TextView = ui.label(label, if (header) 12 else 13,
