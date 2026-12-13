@@ -471,7 +471,28 @@ class ResearchSocksProbeTest {
             .acceptsEvidence(newReport))
     }
 
-    private suspend fun exchange(kind: String, response: String, expected: ResearchControlResponse? = null): ResearchProbe {
+    @Test fun contentDiagnosticReadsRealWorkerBytesWithoutChangingHttpVerdict() = runBlocking {
+        val contract = ResourceContentContract("fixture.prefix.v1", ResourceContentLevel.PREFIX, "MATCH") { sample ->
+            if (sample?.contentType == "image/png" && sample.body.contentEquals("PNG".toByteArray())) "MATCH" else "MISMATCH"
+        }
+        val header = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 3\r\n\r\n"
+        val valid = exchange("images", header + "PNG", content = contract)
+        val invalid = exchange("images", header + "BAD", content = contract)
+        val legacy = exchange("images", header + "PNG")
+        assertTrue(valid.success)
+        assertTrue(invalid.success) // legacy HTTP sample remains distinct from typed content.
+        assertEquals(ResourceHttpOutcome.CONTENT_PREFIX_VERIFIED, valid.contentObservation?.outcome)
+        assertEquals(ResourceHttpOutcome.CONTENT_NOT_VERIFIED, invalid.contentObservation?.outcome)
+        assertNull(legacy.contentObservation)
+        assertEquals(1, valid.plannedOrdinal)
+        assertEquals(1, valid.repeatOrdinal)
+        assertEquals(3000, valid.deadlineMs)
+        assertEquals(legacy.bytes, valid.bytes)
+        assertEquals("HTTP_SAMPLE_VERIFIED", invalid.transportDetail)
+    }
+
+    private suspend fun exchange(kind: String, response: String, expected: ResearchControlResponse? = null,
+                                 content: ResourceContentContract? = null): ResearchProbe {
         val transcript = java.util.concurrent.CompletableFuture<Pair<String, String>>()
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
             server.soTimeout = 4000
@@ -493,7 +514,10 @@ class ResearchSocksProbeTest {
             val client = ResearchProbeClient(server.localPort) { System.nanoTime() / 1_000_000L }
             val host = if (expected == null) "example.org" else "127.0.0.1"
             val result = if (expected == null) {
-                client.measure(listOf(ResearchResource("http://$host/maps?q=1", kind)), ResearchProfile.quick).single()
+                val resource = ResearchResource("http://$host/maps?q=1", kind)
+                if (content == null) client.measure(listOf(resource), ResearchProfile.quick).single()
+                else client.measureWithContent(listOf(resource), ResearchProfile.quick, null,
+                    mapOf(resource to content)).single()
             } else {
                 client.measureControl("http://$host/maps?q=1", expected, 3000)
             }
