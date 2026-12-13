@@ -73,4 +73,19 @@ class CatalogAuditTest {
         assertNotEquals(catalogAuditObservation(all, fault, "FIXTURE").expected,
             catalogAuditObservation(all, fault, "FIXTURE").actual)
     }
+
+    @Test fun scenarioHasFixedBudgetAndNoImportedUrlParameter() {
+        val raw = File("src/main/assets/benchmark/BT17_R10_Catalog_Audit.netest").readText()
+        val decoded = BenchmarkScenarioCodec.decode(raw.byteInputStream())
+        assertEquals(64, decoded.scenario.budgets.maxProbes)
+        assertEquals(64, BenchmarkCapability.CATALOG_AUDIT.probeLimit)
+        assertEquals(524288, BenchmarkCapability.CATALOG_AUDIT.trafficLimit)
+        assertEquals(SafetyClass.RUNTIME_CONSENT, BenchmarkCapability.CATALOG_AUDIT.safetyClass)
+        assertEquals("BT17_R10_Catalog_Audit.netest", factoryBenchmarks.single { it.id == "BT17" }.asset)
+        assertTrue(runCatching { BenchmarkScenarioCodec.decode(raw.replace("\"params\": {}", "\"params\": {\"url\":\"https://example.com\"}").byteInputStream()) }.exceptionOrNull() is ScenarioRejected)
+        val repeated = benchmarkJson.fromJson(raw, com.google.gson.JsonObject::class.java)
+        val steps = repeated.getAsJsonArray("steps")
+        steps.add(steps[0].deepCopy().asJsonObject.apply { addProperty("id", "catalog-audit-2") })
+        assertTrue(runCatching { BenchmarkScenarioCodec.decode(benchmarkJson.toJson(repeated).byteInputStream()) }.exceptionOrNull() is ScenarioRejected)
+    }
 }
