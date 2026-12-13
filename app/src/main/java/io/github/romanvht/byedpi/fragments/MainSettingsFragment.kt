@@ -14,7 +14,6 @@ import io.github.romanvht.byedpi.ui.WindowRefreshController
 import android.hardware.display.DisplayManager
 import android.content.Context
 import androidx.lifecycle.lifecycleScope
-import androidx.appcompat.app.AppCompatDelegate
 import kotlinx.coroutines.launch
 import io.github.romanvht.byedpi.ui.AppearancePreferences
 import io.github.romanvht.byedpi.ui.AppearanceEditor
@@ -167,11 +166,8 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         findPreferenceNotNull<ListPreference>("app_theme")
             .setOnPreferenceChangeListener { _, newValue ->
                 val host = requireActivity()
-                val oldMode = AppCompatDelegate.getDefaultNightMode()
                 SettingsUtils.setTheme(newValue as String)
-                if (oldMode == AppCompatDelegate.getDefaultNightMode()) host.window.decorView.post {
-                    if (!host.isFinishing && !host.isDestroyed) host.recreate()
-                }
+                (host as? io.github.romanvht.byedpi.activities.BaseActivity)?.refreshAppearanceAfterSave()
                 true
             }
 
@@ -274,9 +270,8 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
 
     private fun activateSavedAppearance(host: android.app.Activity, profile: AppearanceProfile) {
         if (host.isFinishing || host.isDestroyed) return
-        val before = AppCompatDelegate.getDefaultNightMode()
         SettingsUtils.setTheme(profile.theme.legacyValue)
-        if (before == AppCompatDelegate.getDefaultNightMode()) host.recreate()
+        (host as? io.github.romanvht.byedpi.activities.BaseActivity)?.refreshAppearanceAfterSave()
     }
 
     private fun showAppearanceLibrary() {

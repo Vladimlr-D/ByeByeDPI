@@ -60,8 +60,9 @@ abstract class BaseActivity : AppCompatActivity() {
         if (activeAppearance.theme == AppearanceTheme.AMOLED) {
             findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0)?.setBackgroundColor(Color.BLACK)
         }
-        findViewById<MaterialToolbar>(R.id.toolbar)?.let { NativeAppearance.styleToolbar(it, activeAppearance) }
-        findViewById<com.google.android.material.navigation.NavigationBarView>(R.id.lab_navigation)
+        (findViewById<android.view.View>(R.id.toolbar) as? MaterialToolbar)
+            ?.let { NativeAppearance.styleToolbar(it, activeAppearance) }
+        (findViewById<android.view.View>(R.id.lab_navigation) as? com.google.android.material.navigation.NavigationBarView)
             ?.let { NativeAppearance.styleNavigation(it, activeAppearance) }
     }
 
@@ -82,6 +83,17 @@ abstract class BaseActivity : AppCompatActivity() {
         WindowRefreshController.apply(this)
         // Recreate only the UI on a profile change; research is service-owned.
         if (activeAppearance != AppearancePreferences(this).read() && !isFinishing) recreate()
+    }
+
+    internal fun refreshAppearanceAfterSave() {
+        // AppCompat may not recreate when FOLLOW_SYSTEM and an explicit mode
+        // resolve to the same night bit. Also avoid a second recreation after
+        // its own night-mode transition has already stopped this activity.
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed && !isChangingConfigurations &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+                activeAppearance != AppearancePreferences(this).read()) recreate()
+        }
     }
 
     override fun onPause() {
@@ -112,9 +124,8 @@ abstract class BaseActivity : AppCompatActivity() {
                 val selected = values[index]
                 getPreferences().edit().putString("app_theme", selected).apply()
                 dialog.dismiss()
-                val oldMode = androidx.appcompat.app.AppCompatDelegate.getDefaultNightMode()
                 SettingsUtils.setTheme(selected)
-                if (oldMode == androidx.appcompat.app.AppCompatDelegate.getDefaultNightMode()) recreate()
+                refreshAppearanceAfterSave()
             }
             .setNegativeButton(android.R.string.cancel, null).show()
     }

@@ -243,6 +243,24 @@ internal class AppearanceEditor(
             if (options.libraryFirst) R.string.nps_library_first else R.string.nps_connection_first), 12), 4)
         tokens.add(preview, tokens.label(context.getString(R.string.nps_home_metrics) + ": " +
             visibilityLabel(options.showHomeMetrics), 12), 2)
+        val previewWidth = when (editingSlot.size) {
+            WorkspaceSize.COMPACT -> 360
+            WorkspaceSize.MEDIUM -> 960
+            WorkspaceSize.EXPANDED -> 1400
+        }
+        val side = WorkspaceNavigationPolicy.railDp(previewWidth, config.fontScale, draft.navigation, 800) > 0
+        val nav = tokens.panel(padding = 6)
+        tokens.add(nav, tokens.label(context.getText(if (side) R.string.nps_nav_side else R.string.nps_nav_bottom),
+            12, R.color.lab_accent, true))
+        val destinations = listOf(R.string.lab_home, R.string.lab_tools, R.string.ne_dns_tab,
+            R.string.ne_allowlist, R.string.ne_tools)
+        val items = if (side) tokens.column() else tokens.row()
+        destinations.forEach { id ->
+            val item = tokens.label(context.getText(id), 10, R.color.lab_muted)
+            if (side) tokens.add(items, item, 2) else tokens.equal(items, item, 2)
+        }
+        tokens.add(nav, items, 3)
+        tokens.add(preview, nav, 4)
         tokens.add(preview, tokens.label(slotLabel(editingSlot), 12, R.color.lab_muted), 4)
     }
 }
