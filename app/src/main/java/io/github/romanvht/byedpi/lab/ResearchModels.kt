@@ -371,6 +371,19 @@ internal data class ResearchReport(
 internal fun ResearchMeasurement.presentationStrategyKey(): String =
     runCatching { StrategyArguments.parse(command).key() }.getOrDefault(command)
 
+/** Process-local monotonic clock. Only the accumulated elapsed time is persisted in the report. */
+internal data class ResearchElapsedClock(
+    val runId: String,
+    val baseMs: Long,
+    val startedAtMs: Long?,
+) {
+    fun elapsedAt(nowMs: Long): Long =
+        baseMs.coerceAtLeast(0L) + (startedAtMs?.let { (nowMs - it).coerceAtLeast(0L) } ?: 0L)
+
+    fun freeze(nowMs: Long): ResearchElapsedClock =
+        copy(baseMs = elapsedAt(nowMs), startedAtMs = null)
+}
+
 internal data class ResearchStatus(
     val report: ResearchReport? = null,
     val running: Boolean = false,
@@ -393,7 +406,14 @@ internal data class ResearchStatus(
     val admittedWorkers: Int? = null,
     val workerAdmissionReason: String? = null,
     val liveProgress: ResearchLiveProgress? = null,
+    val elapsedClock: ResearchElapsedClock? = null,
 )
+
+internal fun ResearchStatus.displayElapsedMs(nowMs: Long): Long {
+    val current = report ?: return 0L
+    return elapsedClock?.takeIf { it.runId == current.id }?.elapsedAt(nowMs)
+        ?: current.elapsedMs.coerceAtLeast(0L)
+}
 
 /** Only fields consumed by creation/improvement screens. Raw worker events remain in the controller. */
 internal fun ResearchStatus.laboratoryPresentation(): ResearchStatus = copy(
