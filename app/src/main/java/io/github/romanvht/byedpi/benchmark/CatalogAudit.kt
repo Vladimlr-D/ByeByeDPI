@@ -109,9 +109,10 @@ internal fun catalogAuditSample(target: CatalogAuditTarget, round: Int, probe: R
         probe.bytes in 0..ResearchExpert.MAX_HTTP_BYTES_PER_PROBE && probe.elapsedMs >= 0
     val observed = valid && directDetail == null && probe.success && probe.statusCode in setOf(200, 206) &&
         probe.transportDetail == "HTTP_SAMPLE_VERIFIED" && probe.elapsedMs <= CATALOG_AUDIT_DEADLINE_MS
+    val matchedSample = httpSample?.takeIf { it.status == probe.statusCode && it.body.size <= probe.bytes }
     val content = when (target.id) {
-        "candidate-votes" -> if (observed) catalogVotesContent(httpSample) else "NO_VERIFIED_HTTP_SAMPLE"
-        "candidate-thumbnail" -> if (observed) catalogThumbnailContent(httpSample) else "NO_VERIFIED_HTTP_SAMPLE"
+        "candidate-votes" -> if (observed) catalogVotesContent(matchedSample) else "NO_VERIFIED_HTTP_SAMPLE"
+        "candidate-thumbnail" -> if (observed) catalogThumbnailContent(matchedSample) else "NO_VERIFIED_HTTP_SAMPLE"
         else -> "NOT_CHECKED"
     }
     return CatalogAuditSample(target.id, round, probe.statusCode, observed,
