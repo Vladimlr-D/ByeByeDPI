@@ -122,6 +122,15 @@ internal class ResearchProbeClient(
             .copy(deadlineMs = deadlineMs)
     }
 
+    /** Diagnostic-only: same production HTTP contract over an explicit direct connector. */
+    suspend fun measureDirectResource(resource: ResearchResource, deadlineMs: Int,
+                                      direct: ResearchDirectConnection): ResearchProbe {
+        val target = URI(resource.url)
+        require(target.scheme == "https" && target.userInfo == null && target.fragment == null &&
+            target.host != null && target.port in setOf(-1, 443) && deadlineMs in 1..60_000)
+        return probe(resource, deadlineMs, direct = direct).copy(deadlineMs = deadlineMs)
+    }
+
     suspend fun measureConnectivityControl(url: String, deadlineMs: Int,
                                            direct: ResearchDirectConnection? = null): ResearchProbe {
         val target = URI(url)
