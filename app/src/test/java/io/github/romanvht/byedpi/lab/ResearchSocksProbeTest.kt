@@ -121,6 +121,11 @@ class ResearchSocksProbeTest {
                                         "other-version" -> request.toString().replaceFirst("HTTP/1.1", "HTTP/1.10")
                                         "other-method-wrong-nonce" -> "POST /wrong HTTP/1.1\r\n\r\n"
                                         "correlated-other" -> request.toString().replaceFirst("GET ", "GET  ").replaceFirst(" HTTP/1.1", "x HTTP/1.1")
+                                        "correlated-target-damage" -> request.toString().replaceFirst("/control-", "/controlx")
+                                        "foreign-valid-nonce" -> {
+                                            val at = request.indexOf("/control-") + "/control-".length
+                                            request.toString().replaceRange(at, at + 1, if (request[at] == '0') "1" else "0")
+                                        }
                                         "missing-witness" -> request.toString().split("\r\n").filterNot { it.startsWith("$LOCAL_CONTROL_WITNESS_HEADER:") }.joinToString("\r\n")
                                         "duplicate-witness" -> request.toString().replace("\r\n\r\n", "\r\n" + request.toString().split("\r\n").single { it.startsWith("$LOCAL_CONTROL_WITNESS_HEADER:") } + "\r\n\r\n")
                                         else -> request.toString()
@@ -128,7 +133,7 @@ class ResearchSocksProbeTest {
                                     endpoint.getOutputStream().write(payload.toByteArray(Charsets.US_ASCII))
                                     val response = endpoint.getInputStream().readBytes()
                                     if (mode == "valid") output.write(response)
-                                    if (mode in setOf("wrong-nonce", "method-case", "http-version", "extra-space", "other-method", "other-version", "other-method-wrong-nonce", "correlated-other", "missing-witness", "duplicate-witness")) check(response.isEmpty())
+                                    if (mode in setOf("wrong-nonce", "method-case", "http-version", "extra-space", "other-method", "other-version", "other-method-wrong-nonce", "correlated-other", "missing-witness", "duplicate-witness", "correlated-target-damage", "foreign-valid-nonce")) check(response.isEmpty())
                                     // For a verified request with a dropped response, the
                                     // endpoint sends its genuine body but the relay omits it.
                                 }
@@ -185,7 +190,13 @@ class ResearchSocksProbeTest {
             assertEquals(LocalControlRequestShape.CONTROL_WITNESS_MISMATCH, rejected.requestShape)
             assertFalse(rejected.mayVerifyShapeRejection())
         }
+        val foreign = sample("foreign-valid-nonce")
+        assertFalse(foreign.matched)
+        assertFalse(foreign.probe.success)
+        assertEquals(LocalControlRequestShape.TARGET_MISMATCH, foreign.requestShape)
+        assertFalse(foreign.mayVerifyShapeRejection())
         for ((mode, shape) in listOf("correlated-other" to LocalControlRequestShape.CORRELATED_OTHER,
+            "correlated-target-damage" to LocalControlRequestShape.CORRELATED_TARGET_DAMAGE,
             "method-case" to LocalControlRequestShape.METHOD_CASE,
             "http-version" to LocalControlRequestShape.HTTP_VERSION,
             "other-method" to LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION,

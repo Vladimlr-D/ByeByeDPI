@@ -128,6 +128,33 @@ class BenchmarkProtocolTest {
         }
     }
 
+    @Test(timeout = 480000) fun defaultExpandedBT15ExecutesSixComparisonsAndExportsBoundedEvidence() = runBlocking {
+        val plan = fixture("BT15_R10_Evolution_Expanded.netest")
+        assertEquals(3, plan.scenario.revision)
+        assertEquals("BT15_R10_Evolution_Expanded.netest", factoryBenchmarks.single { it.id == "BT15" }.asset)
+        val snapshot = runner().run(plan, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+        assertEquals(List(10) { Verdict.PASS }, snapshot.results.map { it.status })
+        val raw = snapshot.raw.filter { it.testId == "evolution.research-holdout.v2" }
+        assertEquals(6, raw.size)
+        val allRunIds = mutableSetOf<String>()
+        for (record in raw) {
+            val evidence = record.fixture.asJsonObject
+            assertFalse(evidence.getAsJsonObject("evaluation").get("eligibleForLiveClaim").asBoolean)
+            assertEquals(64, evidence.getAsJsonArray("tasks").size())
+            val rows = evidence.getAsJsonArray("records").map { it.asJsonObject }
+            assertEquals(64, rows.size)
+            assertEquals(64, rows.map { it.get("seed").asLong }.toSet().size)
+            for (row in rows) for (key in listOf("reference", "candidate")) {
+                val arm = row.getAsJsonObject(key)
+                assertTrue(allRunIds.add(arm.getAsJsonObject("arm").get("runId").asString))
+                assertTrue(arm.get("reservedProbes").asInt <= 120)
+            }
+        }
+        assertEquals(768, allRunIds.size)
+        assertTrue(snapshot.hasEvolutionEvidence())
+        assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(snapshot)))
+    }
+
     @Test fun malformedOversizeUnsupportedAndUnsafeInputsNeverReachExecution() {
         val original = fixture().original.decodeToString()
         val invalid = listOf(

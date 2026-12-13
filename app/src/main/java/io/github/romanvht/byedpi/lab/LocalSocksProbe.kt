@@ -28,7 +28,7 @@ internal enum class LocalControlRequestShape {
     EXACT, METHOD_CASE, HTTP_VERSION, METHOD_CASE_AND_VERSION, TARGET_MISMATCH, OTHER,
     OTHER_TARGET_SEPARATOR, OTHER_TARGET_TOKEN_COUNT, OTHER_TARGET_POSITION,
     OTHER_TARGET_METHOD_VERSION, OTHER_TARGET_REPEATED,
-    CORRELATED_OTHER, CONTROL_WITNESS_MISMATCH,
+    CORRELATED_OTHER, CONTROL_WITNESS_MISMATCH, CORRELATED_TARGET_DAMAGE,
 }
 
 internal fun classifyLocalControlRequest(line: String, expectedPath: String): LocalControlRequestShape {
@@ -63,6 +63,21 @@ internal fun classifyLocalControlRequest(line: String, expectedPath: String): Lo
     }
 }
 
+private val canonicalControlPath = Regex("/control-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    RegexOption.IGNORE_CASE)
+
+/** One bounded insertion/deletion/substitution, not fuzzy acceptance of a
+ * different well-formed nonce. The latter is a potential isolation violation. */
+private fun singleMalformedTargetEdit(expected: String, actual: String): Boolean {
+    if (!canonicalControlPath.matches(expected) || canonicalControlPath.matches(actual)) return false
+    if (expected.length == actual.length) return expected.indices.count { expected[it] != actual[it] } == 1
+    val shorter = if (expected.length < actual.length) expected else actual
+    val longer = if (expected.length < actual.length) actual else expected
+    if (longer.length - shorter.length != 1) return false
+    val index = shorter.indices.firstOrNull { shorter[it] != longer[it] } ?: shorter.length
+    return longer.removeRange(index, index + 1) == shorter
+}
+
 /** The independent one-time witness correlates an otherwise unclassifiable
  * request. Exact GET/path and exactly one witness are required for success.
  * No raw header, request line or nonce leaves this function. */
@@ -70,8 +85,10 @@ internal fun classifyLocalControlEnvelope(request: String, expectedPath: String,
                                           witness: String): LocalControlRequestShape? {
     if (request.length !in 1..2048 || !request.endsWith("\r\n\r\n")) return null
     val lines = request.removeSuffix("\r\n\r\n").split("\r\n")
-    val shape = classifyLocalControlRequest(lines.first(), expectedPath)
-    if (shape == LocalControlRequestShape.TARGET_MISMATCH) return shape
+    val line = lines.first()
+    val shape = classifyLocalControlRequest(line, expectedPath)
+    // Even ambiguous separators must not hide a different well-formed nonce.
+    if (canonicalControlPath.findAll(line).any { it.value != expectedPath }) return LocalControlRequestShape.TARGET_MISMATCH
     val headerName = Regex("[0-9A-Za-z-]+")
     val safeText = lines.all { line -> line.all { it == '\t' || it in ' '..'~' } }
     val headers = lines.drop(1)
@@ -82,6 +99,12 @@ internal fun classifyLocalControlEnvelope(request: String, expectedPath: String,
     val witnesses = headers.filter { it.substringBefore(':').equals(LOCAL_CONTROL_WITNESS_HEADER, ignoreCase = true) }
     val verified = wellFormed && witnesses.size == 1 &&
         witnesses.single() == "$LOCAL_CONTROL_WITNESS_HEADER: $witness"
+    if (shape == LocalControlRequestShape.TARGET_MISMATCH) {
+        val parts = line.split(' ')
+        if (verified && parts.size == 3 && parts[0] == "GET" && parts[2] == "HTTP/1.1" &&
+            singleMalformedTargetEdit(expectedPath, parts[1])) return LocalControlRequestShape.CORRELATED_TARGET_DAMAGE
+        return shape
+    }
     if (!verified) return LocalControlRequestShape.CONTROL_WITNESS_MISMATCH
     return if (shape == LocalControlRequestShape.OTHER) LocalControlRequestShape.CORRELATED_OTHER else shape
 }
@@ -151,14 +174,16 @@ internal fun LocalSocksResult.preflightIssue(adaptiveIsolated: Boolean): Researc
 
 /** A known malformed shape or a separately correlated complete request may
  * request the existing independent neutral reference, never pass by itself.
- * Explicit wrong target, missing/duplicate witness and contradictions stay fatal. */
+ * A one-edit malformed target requires the exact independent witness; another
+ * well-formed nonce, missing/duplicate witness and contradictions stay fatal. */
 internal fun LocalSocksResult.mayVerifyShapeRejection(): Boolean =
     !matched && !probe.success && probe.executionFault == null &&
         endpointState == LocalControlEndpointState.REQUEST_MISMATCH &&
         endpointError == null && endpointRxBytes?.let { it in 1..2048 } == true && endpointTxBytes == null &&
         requestShape in setOf(LocalControlRequestShape.METHOD_CASE, LocalControlRequestShape.HTTP_VERSION,
             LocalControlRequestShape.METHOD_CASE_AND_VERSION,
-            LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION, LocalControlRequestShape.CORRELATED_OTHER) &&
+            LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION, LocalControlRequestShape.CORRELATED_OTHER,
+            LocalControlRequestShape.CORRELATED_TARGET_DAMAGE) &&
         probe.pathStage == ResearchPathStage.DESTINATION_HTTP && probe.socksReplyCode == 0 &&
         probe.statusCode == null && probe.bytes == 0 &&
         probe.failure in setOf(ProbeFailure.RESPONSE, ProbeFailure.TIMEOUT) &&
