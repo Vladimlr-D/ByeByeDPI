@@ -11,18 +11,21 @@ internal object WindowRefreshController {
     data class State(val requestHz: Float?, val actualHz: Float?)
 
     @Suppress("DEPRECATION")
-    private fun display(activity: Activity): Display? =
-        if (Build.VERSION.SDK_INT >= 30) runCatching { activity.display }.getOrNull()
-            ?: activity.windowManager.defaultDisplay else activity.windowManager.defaultDisplay
+    private fun display(activity: Activity): Display? {
+        // The display may disappear while an external monitor/window is detached.
+        val current = if (Build.VERSION.SDK_INT >= 30) runCatching { activity.display }.getOrNull() else null
+        return current?.takeIf { it.isValid }
+            ?: runCatching { activity.windowManager.defaultDisplay }.getOrNull()?.takeIf { it.isValid }
+    }
 
     fun displayId(activity: Activity): Int? = display(activity)?.displayId
 
     @Suppress("DEPRECATION")
     fun state(activity: Activity, selection: Int): State {
         val screen = display(activity) ?: return State(null, null)
-        val supported = screen.supportedRefreshRates.toList()
-        return State(RefreshPreference.request(selection, supported, Build.VERSION.SDK_INT >= 34),
-            screen.refreshRate.takeIf { it.isFinite() && it > 0f })
+        val supported = runCatching { screen.supportedRefreshRates.toList() }.getOrDefault(emptyList())
+        val actual = runCatching { screen.refreshRate }.getOrNull()?.takeIf { it.isFinite() && it > 0f }
+        return State(RefreshPreference.request(selection, supported, Build.VERSION.SDK_INT >= 34), actual)
     }
 
     fun apply(activity: Activity, selection: Int = RefreshPreference.parse(

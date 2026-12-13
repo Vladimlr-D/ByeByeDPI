@@ -13,6 +13,7 @@ import io.github.romanvht.byedpi.ui.RefreshPreference
 import io.github.romanvht.byedpi.ui.WindowRefreshController
 import android.hardware.display.DisplayManager
 import android.content.Context
+import android.content.ActivityNotFoundException
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import io.github.romanvht.byedpi.ui.AppearancePreferences
@@ -283,7 +284,7 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         val previous = store.previous()
         val entries = mutableListOf<Pair<String, () -> Unit>>(
             getString(R.string.nps_save_current) to { nameCurrentAppearance(store.read()) },
-            getString(R.string.nps_import_profile) to { appearanceImport.launch(arrayOf("*/*")) },
+            getString(R.string.nps_import_profile) to { openAppearanceDocument() },
             getString(R.string.nps_export_current) to {
                 val current = store.read()
                 exportAppearance(NamedAppearance(getString(current.preset.titleRes()), current))
@@ -354,10 +355,29 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         }
     }
 
+    private fun openAppearanceDocument() {
+        val host = activity ?: return
+        try {
+            appearanceImport.launch(arrayOf("*/*"))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(host, R.string.nps_transfer_error, Toast.LENGTH_LONG).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(host, R.string.nps_transfer_error, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun exportAppearance(value: NamedAppearance) {
         if (!value.isValid()) return
         pendingAppearanceExport = AppearanceTransfer.encode(value)
-        appearanceExport.launch("NetEvolve-appearance.json")
+        try {
+            appearanceExport.launch("NetEvolve-appearance.json")
+        } catch (_: ActivityNotFoundException) {
+            pendingAppearanceExport = null
+            activity?.let { Toast.makeText(it, R.string.nps_transfer_error, Toast.LENGTH_LONG).show() }
+        } catch (_: SecurityException) {
+            pendingAppearanceExport = null
+            activity?.let { Toast.makeText(it, R.string.nps_transfer_error, Toast.LENGTH_LONG).show() }
+        }
     }
 
     private fun showNamedAppearance(value: NamedAppearance) {
