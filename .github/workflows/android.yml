@@ -20,6 +20,15 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      - name: Determine UI batch packaging policy
+        id: ui_batch
+        run: |
+          if [ -f docs/updates/NE-R10-001/NPS_UI_BATCH_OPEN ]; then
+            echo "package_apk=false" >> "$GITHUB_OUTPUT"
+            echo "NPS UI batch open: host tests only, APK packaging deferred." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "package_apk=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Validate NetEvolve R9 register
         run: |
           python3 scripts/check-r9-completion.py --validate
@@ -53,7 +62,7 @@ jobs:
           set -o pipefail
           "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
       - name: Package official local signing and verification tools
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        if: steps.ui_batch.outputs.package_apk == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         run: |
           cd "$ANDROID_HOME/build-tools/35.0.0"
           files=(apksigner lib/apksigner.jar aapt zipalign)
@@ -61,19 +70,25 @@ jobs:
           tar -czf "$RUNNER_TEMP/netevolve-signing-tools.tar.gz" "${files[@]}"
           sha256sum "$RUNNER_TEMP/netevolve-signing-tools.tar.gz"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        if: steps.ui_batch.outputs.package_apk == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         with:
           name: NetEvolve-local-signing-tools
           path: ${{ runner.temp }}/netevolve-signing-tools.tar.gz
           if-no-files-found: error
           retention-days: 7
+      - name: Run host tests without APK packaging
+        if: steps.ui_batch.outputs.package_apk == 'false'
+        run: ./gradlew --no-daemon -PnetevolveSourceCommit="$(git rev-parse HEAD)" -PnetevolveUiSnapshots :app:testDebugUnitTest
       - name: Build debug and unsigned release
+        if: steps.ui_batch.outputs.package_apk == 'true'
         run: |
           java -version
           ./gradlew --no-daemon -PnetevolveSourceCommit="$(git rev-parse HEAD)" -PnetevolveUiSnapshots :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
       - name: Check APK package, version and signature
+        if: steps.ui_batch.outputs.package_apk == 'true'
         run: python3 scripts/check-r9-apk.py app/build/outputs/apk/debug/app-universal-debug.apk "$ANDROID_HOME/build-tools/35.0.0"
       - name: Determine whether APK is safe to deliver as an update
+        if: steps.ui_batch.outputs.package_apk == 'true'
         id: delivery
         run: |
           apk=app/build/outputs/apk/debug/app-universal-debug.apk
@@ -86,13 +101,13 @@ jobs:
             echo "CI-only APK: not verified as an update of the distributed app. Do not install over the existing app." >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: steps.delivery.outputs.compatible == 'true'
+        if: steps.ui_batch.outputs.package_apk == 'true' && steps.delivery.outputs.compatible == 'true'
         with:
           name: NetEvolve-compatible-update
           path: app/build/outputs/apk/debug/app-universal-debug.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: steps.delivery.outputs.compatible == 'false'
+        if: steps.ui_batch.outputs.package_apk == 'true' && steps.delivery.outputs.compatible == 'false'
         with:
           name: NetEvolve-CI-only-debug
           path: app/build/outputs/apk/debug/app-universal-debug.apk
