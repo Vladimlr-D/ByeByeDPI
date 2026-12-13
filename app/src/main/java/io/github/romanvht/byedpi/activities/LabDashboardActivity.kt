@@ -184,13 +184,7 @@ class LabDashboardActivity : BaseActivity() {
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    while (isActive) {
-                        val current = TestService.research.value
-                        elapsedViews.refresh(current)
-                        delay(if (current.running && elapsedViews.runId != null) 250L else 1000L)
-                    }
-                }
+                launch { elapsedViews.tick(TestService.research) }
                 launch {
                     TestService.state.collect { snapshot ->
                         renderMetrics(snapshot)

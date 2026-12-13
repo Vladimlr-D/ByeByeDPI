@@ -52,8 +52,6 @@ import io.github.romanvht.byedpi.utility.getCmdArgs
 import io.github.romanvht.byedpi.utility.getPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import io.github.romanvht.byedpi.ui.ResearchElapsedViews
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -559,13 +557,7 @@ class LabResearchActivity : BaseActivity() {
         panel.doOnPreDraw { ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.FIRST_DRAW) }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    while (isActive) {
-                        val current = TestService.research.value
-                        elapsedViews.refresh(current)
-                        delay(if (current.running && elapsedViews.runId != null) 250L else 1000L)
-                    }
-                }
+                launch { elapsedViews.tick(TestService.research) }
                 TestService.research.collect { state ->
                     if (latest?.id == state.lastResetId) latest = null
                     if (state.report?.isManual == false && state.report.plan.improve == improve) {
