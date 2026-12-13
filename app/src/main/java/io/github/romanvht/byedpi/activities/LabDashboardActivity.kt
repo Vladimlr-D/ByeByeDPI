@@ -809,29 +809,29 @@ class LabDashboardActivity : BaseActivity() {
         val needsCard = report != null && (!snapshot.isRunning || research.running)
         val evidence = if (report != null && (needsCard || visibleReport != null))
             requestDashboardEvidence(report) else null
-        val state = when {
+        val projectionState = when {
             report == null || evidence != null -> ProjectionState.READY
             failedProjection?.samePresentationEvidence(report) == true -> ProjectionState.FAILED
             else -> ProjectionState.LOADING
         }
-        renderInlineLeaderboard(visibleReport, evidence, if (visibleReport == null) ProjectionState.READY else state)
+        renderInlineLeaderboard(visibleReport, evidence, if (visibleReport == null) ProjectionState.READY else projectionState)
         if (needsCard) {
             // Candidate/PID and live probe events must not rebuild the table or summary.
             val projection = research.copy(candidate = null, workerPid = null, manualProgress = null,
                 activeWorkers = 0, readyWorkers = 0, busyWorkers = 0)
-            if (lastDashboardProjectionState == state &&
+            if (lastDashboardProjectionState == projectionState &&
                 lastDashboardResearch?.copy(liveProgress = null) == projection.copy(liveProgress = null)) {
                 updateDashboardLive(research.liveProgress)
                 expertViews.refresh(research)
                 return
             }
             lastDashboardResearch = projection
-            lastDashboardProjectionState = state
+            lastDashboardProjectionState = projectionState
             target.removeAllViews()
             dashboardLiveLabel = null
             elapsedViews.clear()
             expertViews.clear()
-            ui.add(target, researchCard(projection, evidence, state))
+            ui.add(target, researchCard(projection, evidence, projectionState))
             expertViews.refresh(research)
             return
         }
