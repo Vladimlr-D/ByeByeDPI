@@ -11,7 +11,7 @@ import io.github.romanvht.byedpi.lab.ResearchStatus
  * counters or trigger ranking rebuilds on worker-only events. */
 internal data class ExpertWorkerSnapshot(
     val admitted: Int?, val active: Int, val ready: Int, val busy: Int,
-    val observed: Int?,
+    val observed: Long?,
 ) {
     companion object {
         fun from(status: ResearchStatus, runId: String): ExpertWorkerSnapshot? {
