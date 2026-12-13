@@ -12,6 +12,7 @@ import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MenuItem
@@ -57,6 +58,8 @@ import io.github.romanvht.byedpi.lab.weakestCategoryReachability
 import io.github.romanvht.byedpi.lab.ResearchProfile
 import io.github.romanvht.byedpi.lab.ResearchPhase
 import io.github.romanvht.byedpi.lab.ResearchStatus
+import io.github.romanvht.byedpi.lab.displayElapsedMs
+import io.github.romanvht.byedpi.ui.ResearchElapsedViews
 import io.github.romanvht.byedpi.lab.ResearchReport
 import io.github.romanvht.byedpi.lab.ResearchPresentationCache
 import io.github.romanvht.byedpi.lab.ResearchLiveProgress
@@ -114,6 +117,7 @@ class LabDashboardActivity : BaseActivity() {
     private val labPresentation = ResearchPresentationCache()
     private var lastDashboardResearch: ResearchStatus? = null
     private var dashboardLiveLabel: TextView? = null
+    private val elapsedViews = ResearchElapsedViews()
     private val networkManager by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -180,6 +184,13 @@ class LabDashboardActivity : BaseActivity() {
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    while (isActive) {
+                        val current = TestService.research.value
+                        elapsedViews.refresh(current)
+                        delay(if (current.running && elapsedViews.runId != null) 250L else 1000L)
+                    }
+                }
                 launch {
                     TestService.state.collect { snapshot ->
                         renderMetrics(snapshot)
@@ -262,6 +273,7 @@ class LabDashboardActivity : BaseActivity() {
         inlineRankingReport = null
         lastDashboardResearch = null
         dashboardLiveLabel = null
+        elapsedViews.clear()
         labPresentation.clear()
         content.removeAllViews()
         val dnsHost = findViewById<View>(R.id.r2_embedded_tab)
@@ -668,11 +680,13 @@ class LabDashboardActivity : BaseActivity() {
             lastDashboardResearch = projection
             target.removeAllViews()
             dashboardLiveLabel = null
+            elapsedViews.clear()
             ui.add(target, researchCard(projection))
             return
         }
         lastDashboardResearch = null
         dashboardLiveLabel = null
+        elapsedViews.clear()
         target.removeAllViews()
         val state = when {
             snapshot.isStopping -> R.string.r2_stopping
@@ -825,7 +839,8 @@ class LabDashboardActivity : BaseActivity() {
             ui.add(card, ui.label(getText(R.string.r10_control_standard), 12, R.color.lab_muted), 3)
         val summary = labPresentation.summary(report)
         val best = summary.leaders.firstOrNull()
-        val elapsedSeconds = report.elapsedMs.coerceAtLeast(0) / 1000
+        val elapsedSeconds = research.displayElapsedMs(SystemClock.elapsedRealtime()) / 1000L
+        elapsedViews.runId = report.id
         val bestText = best?.weakestCategoryReachability()?.let { java.text.NumberFormat.getPercentInstance().format(it / 100.0) }
             ?: getString(R.string.r2_metric_empty)
         val targetText = report.plan.targetStability?.let(::localizedResearchPercent)
@@ -836,12 +851,14 @@ class LabDashboardActivity : BaseActivity() {
             ui.equal(this, researchMetric(getText(R.string.audit_weakest_category), bestText))
             ui.equal(this, researchMetric(getText(R.string.r2_goal), targetText), 4)
             ui.equal(this, researchMetric(getText(R.string.r2_checked_candidates), summary.candidatesChecked.toString()), 4)
-            ui.equal(this, researchMetric(getText(R.string.r2_elapsed), duration), 4)
+            ui.equal(this, researchMetric(getText(R.string.r2_elapsed), duration) { elapsedViews.value = it }, 4)
         }
         ui.add(card, stat, 8)
         val timeLimit = report.plan.timeLimitSeconds
+        elapsedViews.limit = timeLimit
         if (timeLimit == null) {
-            ui.add(card, ui.label(getString(R.string.r2_elapsed_budget, duration, "∞"), 12, R.color.lab_muted), 7)
+            ui.add(card, ui.label(getString(R.string.r2_elapsed_budget, duration, "∞"), 12, R.color.lab_muted)
+                .also { elapsedViews.budget = it }, 7)
         } else {
             val elapsedProgress = LinearProgressIndicator(this).apply {
                 max = timeLimit.coerceAtLeast(1)
@@ -852,7 +869,9 @@ class LabDashboardActivity : BaseActivity() {
                 trackThickness = ui.dp(6)
                 contentDescription = getString(R.string.r2_elapsed_budget, duration, android.text.format.DateUtils.formatElapsedTime(max.toLong()))
             }
-            ui.add(card, ui.label(elapsedProgress.contentDescription, 12, R.color.lab_muted), 7)
+            elapsedViews.progress = elapsedProgress
+            ui.add(card, ui.label(elapsedProgress.contentDescription, 12, R.color.lab_muted)
+                .also { elapsedViews.budget = it }, 7)
             ui.add(card, elapsedProgress, 4)
         }
         val generation = research.generation.takeIf { it > 0 } ?: report.measurements.maxOfOrNull { it.generation } ?: 0
@@ -893,13 +912,14 @@ class LabDashboardActivity : BaseActivity() {
         return card
     }
 
-    private fun researchMetric(title: CharSequence, value: String): View = ui.panel(padding = 5).apply {
+    private fun researchMetric(title: CharSequence, value: String, bindValue: ((TextView) -> Unit)? = null): View = ui.panel(padding = 5).apply {
         gravity = Gravity.CENTER_HORIZONTAL
         ui.add(this, ui.label(title, 11, R.color.lab_muted).apply {
             minLines = 2
             gravity = Gravity.CENTER
         })
-        ui.add(this, ui.label(value, 14, bold = true).apply { gravity = Gravity.CENTER }, 2)
+        ui.add(this, ui.label(value, 14, bold = true).apply { gravity = Gravity.CENTER }
+            .also { bindValue?.invoke(it) }, 2)
     }
 
     private fun refreshNetwork() = runOnUiThread { renderConnection() }
