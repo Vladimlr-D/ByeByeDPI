@@ -124,6 +124,54 @@ class CatalogAuditTest {
             200, "image/jpeg", "<html>".toByteArray(), true)))
     }
 
+    @Test fun serviceContractsNeverLeakAcrossProfilesOrChangedTargets() {
+        val votes = targets.single { it.id == "candidate-votes" }
+        val thumbnail = targets.single { it.id == "candidate-thumbnail" }
+        assertEquals("youtube-morphe.ryd.v1", catalogResourceContentContract(votes)?.id)
+        assertEquals("youtube.thumbnail.jpeg-prefix.v1", catalogResourceContentContract(thumbnail)?.id)
+        for (original in listOf(votes, thumbnail)) {
+            for (changed in listOf(original.copy(profile = null),
+                original.copy(profile = CatalogServiceProfile.TELEGRAM),
+                original.copy(profile = CatalogServiceProfile.DISCORD),
+                original.copy(url = "https://example.org/"),
+                original.copy(url = original.url + "&changed=1"),
+                original.copy(category = "generic"),
+                original.copy(kind = "FACTORY_ROOT"))) {
+                assertNull(catalogResourceContentContract(changed))
+            }
+        }
+        for (profile in listOf(CatalogServiceProfile.TELEGRAM, CatalogServiceProfile.DISCORD)) {
+            val text = File("src/main/assets/" + profile.asset).readText()
+            val list = catalogAuditTargets(text, profile)
+            assertEquals(if (profile == CatalogServiceProfile.TELEGRAM) 19 else 10, list.size)
+            assertTrue(list.all { it.profile == profile && it.category == profile.genericCategory &&
+                catalogResourceContentContract(it) == null && it.kind == "FACTORY_ROOT" })
+            assertTrue(runCatching { catalogAuditTargets(text, CatalogServiceProfile.YOUTUBE_MORPHE) }.exceptionOrNull() is BenchmarkBlocked)
+        }
+    }
+
+    @Test fun sameGenericEvaluatorKeepsOtherServiceHttpSamplesSeparateFromFunctionProof() = runBlocking {
+        for (profile in listOf(CatalogServiceProfile.TELEGRAM, CatalogServiceProfile.DISCORD)) {
+            val list = catalogAuditTargets(File("src/main/assets/" + profile.asset).readText(), profile)
+            val result = collectCatalogAudit(list, { true }) { target, round -> sample(target, round) }
+            assertEquals(list.size * 2, result.samples.size)
+            assertTrue(result.samples.all { it.httpOutcome == ResourceHttpOutcome.HTTP_SAMPLE_ONLY &&
+                it.contractId == null && it.contentCheck == "NOT_CHECKED" })
+            val observation = catalogAuditObservation(list, result, "FIXTURE")
+            assertEquals(observation.expected, observation.actual)
+            assertEquals(profile.name, observation.input.asJsonObject.get("serviceProfile").asString)
+            assertFalse(observation.input.asJsonObject.get("eligibleForStrategyEvidence").asBoolean)
+            assertEquals(0, observation.input.asJsonObject.getAsJsonObject("attribution").size())
+        }
+        val generic = CatalogAuditTarget("candidate-votes", "https://example.org/", "generic", "PUBLIC_PATH_SAMPLE")
+        val row = sample(generic, 1)
+        assertEquals(ResourceHttpOutcome.HTTP_SAMPLE_ONLY, row.httpOutcome)
+        assertEquals("NOT_CHECKED", row.contentCheck)
+        val rejected = sample(generic, 2, 404)
+        assertEquals(ResourceHttpOutcome.HTTP_STATUS_REJECTED, rejected.httpOutcome)
+        assertFalse(rejected.sampleObserved)
+    }
+
     @Test fun scenarioHasFixedBudgetAndNoImportedUrlParameter() {
         val raw = File("src/main/assets/benchmark/BT17_R10_Catalog_Audit.netest").readText()
         val decoded = BenchmarkScenarioCodec.decode(raw.byteInputStream())

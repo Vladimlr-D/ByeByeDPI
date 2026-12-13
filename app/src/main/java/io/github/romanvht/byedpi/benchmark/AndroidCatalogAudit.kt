@@ -12,7 +12,8 @@ import java.net.InetSocketAddress
 import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicReference
 
-internal suspend fun verifyCatalogAudit(context: Context): Observation {
+internal suspend fun verifyCatalogAudit(context: Context,
+                                        profile: CatalogServiceProfile = CatalogServiceProfile.YOUTUBE_MORPHE): Observation {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) throw BenchmarkBlocked("WORKER_CONTEXT_UNAVAILABLE")
     requireIdleWorkerBenchmark(context)
     val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -35,7 +36,7 @@ internal suspend fun verifyCatalogAudit(context: Context): Observation {
         val caps = manager.getNetworkCapabilities(network)
         manager.activeNetwork == network && caps != null && usable(caps) && routeType(caps) == type
     }.getOrDefault(false)
-    val targets = catalogAuditTargets(context.assets.open("proxytest_youtube_universal.sites").bufferedReader().use { it.readText() })
+    val targets = catalogAuditTargets(context.assets.open(profile.asset).bufferedReader().use { it.readText() }, profile)
     val client = ResearchProbeClient(0)
     val result = collectCatalogAudit(targets, ::current) { target, round ->
         val detail = AtomicReference<String?>(null)
@@ -57,7 +58,7 @@ internal suspend fun verifyCatalogAudit(context: Context): Observation {
         }
         val sample = AtomicReference<ResearchDirectHttpSample?>(null)
         val observer: ((ResearchDirectHttpSample) -> Unit)? =
-            if (target.id in setOf("candidate-votes", "candidate-thumbnail")) ({ sample.set(it) }) else null
+            if (catalogResourceContentContract(target) != null) ({ sample.set(it) }) else null
         val probe = client.measureDirectResource(target.resource(), CATALOG_AUDIT_DEADLINE_MS, direct, observer)
         catalogAuditSample(target, round, probe, detail.get(), sample.getAndSet(null))
     }

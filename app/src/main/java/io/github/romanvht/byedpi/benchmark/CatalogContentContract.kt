@@ -4,6 +4,8 @@ import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import io.github.romanvht.byedpi.lab.ResearchDirectHttpSample
+import io.github.romanvht.byedpi.lab.ResourceContentContract
+import io.github.romanvht.byedpi.lab.ResourceContentLevel
 import java.io.StringReader
 import java.nio.ByteBuffer
 
@@ -67,4 +69,21 @@ internal fun catalogThumbnailContent(sample: ResearchDirectHttpSample?): String 
     val media = sample.contentType?.substringBefore(';')?.trim()
     return if (media == "image/jpeg" && prefix(0xff, 0xd8, 0xff)) "JPEG_PREFIX_VERIFIED"
         else "IMAGE_PREFIX_UNVERIFIED"
+}
+
+/** Exact binding to a trusted service profile and an unchanged target.
+ * The generic JPEG validator is reusable; this particular binding is YouTube-only. */
+internal fun catalogResourceContentContract(target: CatalogAuditTarget): ResourceContentContract? {
+    if (target.profile != CatalogServiceProfile.YOUTUBE_MORPHE || target.kind != "PUBLIC_PATH_SAMPLE") return null
+    return when {
+        target.id == "candidate-votes" && target.category == "morphe-extra" &&
+            target.url == "https://returnyoutubedislikeapi.com/votes?videoId=$CATALOG_RYD_VIDEO_ID" ->
+            ResourceContentContract("youtube-morphe.ryd.v1", ResourceContentLevel.SCHEMA,
+                "RYD_RESPONSE_SCHEMA_VERIFIED", ::catalogVotesContent)
+        target.id == "candidate-thumbnail" && target.category == "images" &&
+            target.url == "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg" ->
+            ResourceContentContract("youtube.thumbnail.jpeg-prefix.v1", ResourceContentLevel.PREFIX,
+                "JPEG_PREFIX_VERIFIED", ::catalogThumbnailContent)
+        else -> null
+    }
 }

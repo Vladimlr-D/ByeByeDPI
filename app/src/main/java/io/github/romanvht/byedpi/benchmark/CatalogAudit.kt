@@ -43,11 +43,66 @@ raw.githubusercontent.com
 api.aisloplist.com
 """.trim().lines()
 
-internal data class CatalogAuditTarget(val id: String, val url: String, val category: String, val kind: String) {
+internal enum class CatalogServiceProfile(val asset: String, val genericCategory: String) {
+    YOUTUBE_MORPHE("proxytest_youtube_universal.sites", "youtube_universal"),
+    TELEGRAM("proxytest_telegram_universal.sites", "telegram_universal"),
+    DISCORD("proxytest_discord_universal.sites", "discord_universal"),
+}
+
+private val telegramRootHosts = """
+t.me
+telegram.me
+telegram.dog
+telegra.ph
+telesco.pe
+telegram.org
+web.telegram.org
+webk.telegram.org
+api.telegram.org
+cdn.telegram.org
+comments.telegram.org
+my.telegram.org
+core.telegram.org
+oauth.telegram.org
+pluto.web.telegram.org
+venus.web.telegram.org
+aurora.web.telegram.org
+vesta.web.telegram.org
+flora.web.telegram.org
+""".trim().lines()
+private val discordRootHosts = """
+discord.com
+discord.gg
+discordapp.com
+gateway.discord.gg
+cdn.discordapp.com
+media.discordapp.net
+images-ext-1.discordapp.net
+images-ext-2.discordapp.net
+stable.dl2.discordapp.net
+dis.gd
+""".trim().lines()
+
+internal data class CatalogAuditTarget(val id: String, val url: String, val category: String, val kind: String,
+                                       val profile: CatalogServiceProfile? = null) {
     fun resource() = ResearchResource(url, category)
 }
 
-internal fun catalogAuditTargets(assetText: String): List<CatalogAuditTarget> {
+/** The trusted profile selects its own complete, pinned asset. User-entered
+ * URLs and service names cannot activate a profile or introduce audit traffic. */
+internal fun catalogAuditTargets(assetText: String, profile: CatalogServiceProfile = CatalogServiceProfile.YOUTUBE_MORPHE): List<CatalogAuditTarget> {
+    if (profile != CatalogServiceProfile.YOUTUBE_MORPHE) {
+        val pinned = when (profile) {
+            CatalogServiceProfile.TELEGRAM -> telegramRootHosts
+            CatalogServiceProfile.DISCORD -> discordRootHosts
+            else -> error("Unsupported profile")
+        }
+        if (assetText.trimEnd('\r', '\n').lines() != pinned)
+            throw BenchmarkBlocked("CATALOG_AUDIT_ASSET_MISMATCH")
+        return pinned.mapIndexed { index, host ->
+            CatalogAuditTarget("root-" + (index + 1), "https://" + host + "/", profile.genericCategory, "FACTORY_ROOT", profile)
+        }
+    }
     if (assetText.trimEnd('\r', '\n').lines() != factoryRootHosts)
         throw BenchmarkBlocked("CATALOG_AUDIT_ASSET_MISMATCH")
     val roots = factoryRootHosts.mapIndexed { index, host ->
@@ -59,12 +114,12 @@ internal fun catalogAuditTargets(assetText: String): List<CatalogAuditTarget> {
             28, 29 -> "morphe-support"
             else -> "core"
         }
-        CatalogAuditTarget("root-" + ordinal, "https://" + host + "/", category, "FACTORY_ROOT")
+        CatalogAuditTarget("root-" + ordinal, "https://" + host + "/", category, "FACTORY_ROOT", profile)
     }
     val candidates = listOf(
-        CatalogAuditTarget("candidate-embed", "https://www.youtube.com/embed/M7lc1UVf-VE", "core", "PUBLIC_PATH_SAMPLE"),
-        CatalogAuditTarget("candidate-thumbnail", "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg", "images", "PUBLIC_PATH_SAMPLE"),
-        CatalogAuditTarget("candidate-votes", "https://returnyoutubedislikeapi.com/votes?videoId=$CATALOG_RYD_VIDEO_ID", "morphe-extra", "PUBLIC_PATH_SAMPLE")
+        CatalogAuditTarget("candidate-embed", "https://www.youtube.com/embed/M7lc1UVf-VE", "core", "PUBLIC_PATH_SAMPLE", profile),
+        CatalogAuditTarget("candidate-thumbnail", "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg", "images", "PUBLIC_PATH_SAMPLE", profile),
+        CatalogAuditTarget("candidate-votes", "https://returnyoutubedislikeapi.com/votes?videoId=$CATALOG_RYD_VIDEO_ID", "morphe-extra", "PUBLIC_PATH_SAMPLE", profile)
     )
     return (roots + candidates).also { check(it.size * 2 == CATALOG_AUDIT_PROBE_LIMIT) }
 }
@@ -99,25 +154,20 @@ internal data class CatalogAuditSample(
     val httpReadBytes: Int, val executionValid: Boolean,
     val contentCheck: String = "NOT_CHECKED",
     val probeDetail: String? = null,
+    val contractId: String? = null,
+    val httpOutcome: ResourceHttpOutcome? = null,
 )
 
 internal fun catalogAuditSample(target: CatalogAuditTarget, round: Int, probe: ResearchProbe,
                                 directDetail: String? = null,
                                 httpSample: ResearchDirectHttpSample? = null): CatalogAuditSample {
-    val valid = probe.executionFault == null && probe.socksReplyCode == null &&
-        probe.url == target.url && probe.category == target.category &&
-        probe.bytes in 0..ResearchExpert.MAX_HTTP_BYTES_PER_PROBE && probe.elapsedMs >= 0
-    val observed = valid && directDetail == null && probe.success && probe.statusCode in setOf(200, 206) &&
-        probe.transportDetail == "HTTP_SAMPLE_VERIFIED" && probe.elapsedMs <= CATALOG_AUDIT_DEADLINE_MS
-    val matchedSample = httpSample?.takeIf { it.status == probe.statusCode && it.body.size <= probe.bytes }
-    val content = when (target.id) {
-        "candidate-votes" -> if (observed) catalogVotesContent(matchedSample) else "NO_VERIFIED_HTTP_SAMPLE"
-        "candidate-thumbnail" -> if (observed) catalogThumbnailContent(matchedSample) else "NO_VERIFIED_HTTP_SAMPLE"
-        else -> "NOT_CHECKED"
-    }
-    return CatalogAuditSample(target.id, round, probe.statusCode, observed,
+    val contract = catalogResourceContentContract(target)
+    val assessment = assessDirectHttpResource(target.resource(), probe, CATALOG_AUDIT_DEADLINE_MS,
+        directDetail, httpSample, contract)
+    return CatalogAuditSample(target.id, round, probe.statusCode, assessment.sampleObserved,
         probe.failure?.name, probe.pathStage?.name, directDetail ?: probe.transportDetail,
-        probe.elapsedMs, probe.bytes, valid, content, probe.transportDetail)
+        probe.elapsedMs, probe.bytes, assessment.executionValid, assessment.contentCheck, probe.transportDetail,
+        contract?.id, assessment.outcome)
 }
 
 internal fun catalogAuditClassification(rows: List<CatalogAuditSample>): String = when {
@@ -143,7 +193,8 @@ internal suspend fun collectCatalogAudit(
     targets: List<CatalogAuditTarget>, routeCurrent: () -> Boolean,
     measure: suspend (CatalogAuditTarget, Int) -> CatalogAuditSample,
 ): CatalogAuditCollection {
-    require(targets.size * 2 == CATALOG_AUDIT_PROBE_LIMIT && targets.map { it.id }.distinct().size == targets.size)
+    require(targets.isNotEmpty() && targets.size * 2 <= CATALOG_AUDIT_PROBE_LIMIT &&
+        targets.map { it.id }.distinct().size == targets.size && targets.map { it.profile }.distinct().size == 1)
     val rows = mutableListOf<CatalogAuditSample>()
     for (round in 1..2) {
         for (wave in targets.chunked(CATALOG_AUDIT_PARALLELISM)) {
@@ -166,16 +217,20 @@ internal fun catalogAuditObservation(targets: List<CatalogAuditTarget>, result: 
         mapOf("target" to target, "observations" to samples, "classification" to catalogAuditClassification(samples),
             "functionalQualification" to "UNQUALIFIED", "eligibleForStrategyEvidence" to false)
     }
-    val expected = mapOf("samples" to CATALOG_AUDIT_PROBE_LIMIT, "routeChecksPassed" to true,
-        "validExecution" to true, "uniqueTargetRounds" to CATALOG_AUDIT_PROBE_LIMIT,
+    val planned = targets.size * 2
+    val profile = targets.map { it.profile }.distinct().single()
+    val expected = mapOf("samples" to planned, "routeChecksPassed" to true,
+        "validExecution" to true, "uniqueTargetRounds" to planned,
         "eligibleForStrategyEvidence" to false)
     val actual = mapOf("samples" to result.samples.size, "routeChecksPassed" to result.routeChecksPassed,
         "validExecution" to result.samples.all { it.executionValid },
         "uniqueTargetRounds" to result.samples.map { it.targetId to it.round }.distinct().size,
         "eligibleForStrategyEvidence" to false)
     return Observation("resources.catalog-audit.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
-        benchmarkJson.toJsonTree(mapOf("catalogVersion" to YOUTUBE_CATALOG_VERSION, "auditContractRevision" to 2,
-            "attribution" to mapOf("Return YouTube Dislike" to "https://returnyoutubedislike.com"),
+        benchmarkJson.toJsonTree(mapOf("catalogVersion" to if (profile == CatalogServiceProfile.YOUTUBE_MORPHE) YOUTUBE_CATALOG_VERSION else 1,
+            "serviceProfile" to (profile?.name ?: "GENERIC"), "auditContractRevision" to 3,
+            "attribution" to if (profile == CatalogServiceProfile.YOUTUBE_MORPHE)
+                mapOf("Return YouTube Dislike" to "https://returnyoutubedislike.com") else emptyMap<String, String>(),
             "targetSetSha256" to benchmarkJson.toJson(targets).toByteArray().benchmarkHash(),
             "networkType" to routeType, "routeChecksPassed" to result.routeChecksPassed,
             "requestContract" to "GET_RANGE_0_2047_NO_REDIRECT_PRODUCTION_PARSER",
