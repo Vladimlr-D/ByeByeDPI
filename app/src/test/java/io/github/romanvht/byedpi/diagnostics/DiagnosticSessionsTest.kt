@@ -145,6 +145,24 @@ class DiagnosticSessionsTest {
         assertEquals(1L, totals.byPhase["SCREENING"]?.scopedCoreBatchEvents)
     }
 
+    @Test fun completeScreeningResourceCountsAreSeparateFromConfirmedAndScopedEvidence() {
+        val journal = store()
+        val id = journal.begin(DiagnosticOrigin.RESEARCH).sessionId
+        val attempt = UUID.randomUUID().toString()
+        val counts = DiagnosticResourceCounts(DiagnosticResourceIdentity(1, "youtube_universal-1"),
+            observed = 2, http404 = 1, otherHttp = 1, successful = 1)
+        val details = DiagnosticDetails(phase = "SCREENING", attemptId = attempt, completed = 2, valid = 2,
+            successful = 1, decision = "SCREENING_PRELIMINARY_ACCEPTED", resourceCounts = listOf(counts))
+        assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.BATCH, details))
+        val totals = checkNotNull(journal.close(id)?.researchTotals)
+        assertEquals(2L, totals.screeningFullResources?.get(1)?.observed)
+        assertEquals(1L, totals.screeningFullResources?.get(1)?.http404)
+        assertEquals(0L, totals.screeningFullUntrackedProbes)
+        assertNull(totals.screeningCoreResources)
+        assertNull(totals.fullBatchResources)
+        assertNull(totals.terminalResources)
+    }
+
     @Test fun localAndReferenceControlCountsNeverInflateRejectedTargetTotals() {
         val journal = store()
         val id = journal.begin(DiagnosticOrigin.RESEARCH).sessionId

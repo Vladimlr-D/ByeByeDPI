@@ -887,7 +887,7 @@ class TestService : Service() {
                                 replyCodes = probes.mapNotNull(ResearchProbe::socksReplyCode).groupingBy { it }.eachCount(),
                                 httpCodes = probes.mapNotNull(ResearchProbe::statusCode).groupingBy { it }.eachCount(),
                                 probes = records, omittedProbeRecords = omitted,
-                                resourceCounts = if (lightweight && !scopedCore) null else diagnosticResourceCounts(probes, resourceIdentities)))
+                                resourceCounts = diagnosticResourceCounts(probes, resourceIdentities)))
                             measurement
                         }
                     } catch (fault: ResearchBatchFault) {

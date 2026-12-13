@@ -112,11 +112,16 @@ class ResearchSocksProbeTest {
                             if (mode != "drop-before-endpoint") {
                                 java.net.Socket("127.0.0.1", endpointPort).use { endpoint ->
                                     endpoint.soTimeout = 4000
-                                    val payload = if (mode == "wrong-nonce") "GET /wrong HTTP/1.1\r\n\r\n" else request.toString()
+                                    val payload = when (mode) {
+                                        "wrong-nonce" -> "GET /wrong HTTP/1.1\r\n\r\n"
+                                        "method-case" -> request.toString().replaceFirst("GET ", "get ")
+                                        "http-version" -> request.toString().replaceFirst("HTTP/1.1", "HTTP/1.0")
+                                        else -> request.toString()
+                                    }
                                     endpoint.getOutputStream().write(payload.toByteArray(Charsets.US_ASCII))
                                     val response = endpoint.getInputStream().readBytes()
                                     if (mode == "valid") output.write(response)
-                                    if (mode == "wrong-nonce") check(response.isEmpty())
+                                    if (mode in setOf("wrong-nonce", "method-case", "http-version")) check(response.isEmpty())
                                     // For a verified request with a dropped response, the
                                     // endpoint sends its genuine body but the relay omits it.
                                 }
@@ -152,6 +157,19 @@ class ResearchSocksProbeTest {
         assertFalse(mismatch.matched)
         assertEquals(LocalControlEndpointState.REQUEST_MISMATCH, mismatch.endpointState)
         assertFalse(checkNotNull(mismatch.preflightIssue(true)).retryable)
+        assertEquals(LocalControlRequestShape.TARGET_MISMATCH, mismatch.requestShape)
+        assertFalse(mismatch.mayVerifyShapeRejection())
+        for ((mode, shape) in listOf("method-case" to LocalControlRequestShape.METHOD_CASE,
+            "http-version" to LocalControlRequestShape.HTTP_VERSION)) {
+            val rejected = sample(mode)
+            assertFalse(rejected.probe.success)
+            assertFalse(rejected.matched)
+            assertEquals(LocalControlEndpointState.REQUEST_MISMATCH, rejected.endpointState)
+            assertEquals(shape, rejected.requestShape)
+            assertTrue(rejected.mayVerifyShapeRejection())
+            assertFalse(checkNotNull(rejected.preflightIssue(true)).retryable)
+            assertFalse(checkNotNull(rejected.preflightIssue(true)).screeningShapeRejected)
+        }
     }
 
     @Test fun controlRequiresCompleteIdentityEncodedBodyWithExactHash() = runBlocking {

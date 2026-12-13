@@ -21,6 +21,10 @@ internal data class DiagnosticResearchTotals(
     // Mandatory-only preliminary results; optional invalid probes remain visible.
     val screeningCoreResources: Map<Int, DiagnosticResourceCounts>? = null,
     val screeningCoreUntrackedProbes: Long = 0,
+    // Complete preliminary screening, not STANDARD or STRICT proof.
+    // Null on historical journals without this resource accounting.
+    val screeningFullResources: Map<Int, DiagnosticResourceCounts>? = null,
+    val screeningFullUntrackedProbes: Long = 0,
 ) {
     fun record(event: DiagnosticEvent): DiagnosticResearchTotals {
         val d = event.details
@@ -60,10 +64,13 @@ internal data class DiagnosticResearchTotals(
         val terminal = event.kind == DiagnosticKind.TERMINAL && d.resourceCounts != null
         val core = event.kind == DiagnosticKind.BATCH && phase == "SCREENING" &&
             d.decision == "SCREENING_CORE_PRELIMINARY_OPTIONAL_UNRESOLVED"
-        if (!full && !terminal && !core) return copy(byPhase = byPhase + (phase to after))
+        val screeningFull = event.kind == DiagnosticKind.BATCH && phase == "SCREENING" &&
+            d.decision == "SCREENING_PRELIMINARY_ACCEPTED" && d.resourceCounts != null
+        if (!full && !terminal && !core && !screeningFull) return copy(byPhase = byPhase + (phase to after))
         val resources = (when {
             terminal -> terminalResources
             core -> screeningCoreResources
+            screeningFull -> screeningFullResources
             else -> fullBatchResources
         }).orEmpty().toMutableMap()
         val accepted = d.resourceCounts.orEmpty().take(DIAGNOSTIC_RESOURCE_LIMIT).mapNotNull { it.sanitized() }
@@ -81,6 +88,8 @@ internal data class DiagnosticResearchTotals(
             terminalResources = resources, terminalUntrackedProbes = terminalUntrackedProbes + untracked)
         else if (core) copy(byPhase = byPhase + (phase to after),
             screeningCoreResources = resources, screeningCoreUntrackedProbes = screeningCoreUntrackedProbes + untracked)
+        else if (screeningFull) copy(byPhase = byPhase + (phase to after),
+            screeningFullResources = resources, screeningFullUntrackedProbes = screeningFullUntrackedProbes + untracked)
         else copy(byPhase = byPhase + (phase to after),
             fullBatchResources = resources, fullBatchUntrackedProbes = fullBatchUntrackedProbes + untracked)
     }

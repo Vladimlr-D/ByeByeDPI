@@ -10,7 +10,7 @@ import zipfile
 FIELDS = ("observed", "successful", "http400", "http404", "redirects", "otherHttp",
           "withoutHttpStatus", "socksFailures", "socksConnectDeadlines",
           "socksGreetingDeadlines", "destinationHostUnreachable")
-SCOPES = ("screeningCoreResources", "fullBatchResources", "terminalResources")
+SCOPES = ("screeningCoreResources", "screeningFullResources", "fullBatchResources", "terminalResources")
 PUBLIC_REF = re.compile(r"(?:youtube|telegram|discord|instagram|speedtest|cloudflare)_universal-[1-9][0-9]{0,4}")
 
 
@@ -88,6 +88,10 @@ def audit(path, build=None, session_id=None):
             "build": session["build"]["versionCode"], "eventCount": len(events),
             "journalOmissions": {k: session.get(k) for k in ("omittedEvents", "byteLimitOmissions")},
             "reportedBatchAndTerminal": reported, "identifiedControlOnlyTerminal": control_only,
+            "reportedControlProbes": sum(p.get("controlReportedProbes") or 0 for p in phases.values())
+            if any(p.get("controlReportedProbes") is not None for p in phases.values()) else None,
+            "reportedInvalidControls": sum(p.get("controlReportedInvalid") or 0 for p in phases.values())
+            if any(p.get("controlReportedInvalid") is not None for p in phases.values()) else None,
             "trackedTargetObservations": tracked if rows else None,
             "unclassifiedReportedAfterControlExclusion": reported - control_only - tracked if reported is not None and rows else None,
             "trackedRoleTotals": role_totals if rows else None, "sampledTargetOutcomes": dict(sampled),
