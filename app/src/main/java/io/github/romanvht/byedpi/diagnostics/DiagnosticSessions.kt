@@ -1,6 +1,7 @@
 package io.github.romanvht.byedpi.diagnostics
 
 import androidx.annotation.Keep
+import io.github.romanvht.byedpi.lab.ResearchSocketTiming
 import io.github.romanvht.byedpi.benchmark.benchmarkJson
 import io.github.romanvht.byedpi.benchmark.benchmarkHash
 import io.github.romanvht.byedpi.benchmark.benchmarkUtc
@@ -19,7 +20,8 @@ internal enum class DiagnosticKind {
 
 @Keep
 internal data class DiagnosticBuild(val versionName: String, val versionCode: Int, val commit: String?,
-    val core: String, val scoring: Int, val memory: Int, val language: Int? = null)
+    val core: String, val scoring: Int, val memory: Int, val language: Int? = null,
+    val debug: Boolean? = null)
 
 @Keep
 internal data class DiagnosticSnapshot(val network: String, val mode: String?, val connected: Boolean?,
@@ -31,7 +33,7 @@ internal data class DiagnosticProbe(val probeId: String, val stage: String?, val
     val elapsedMs: Long?, val responseCode: Int?, val outcome: String, val resourceId: String? = null,
     val plannedOrdinal: Int? = null, val completionOrdinal: Int? = null, val repeatOrdinal: Int? = null,
     val deadlineMs: Int? = null, val transportDetail: String? = null,
-    val resourceOrdinal: Int? = null)
+    val resourceOrdinal: Int? = null, val executionTiming: ResearchSocketTiming? = null)
 
 @Keep
 internal data class DiagnosticFrame(val symbol: String, val line: Int?)

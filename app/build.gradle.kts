@@ -6,6 +6,9 @@ plugins {
 }
 
 val snapshotTests = providers.gradleProperty("netevolveUiSnapshots").isPresent
+val netevolveRound = providers.gradleProperty("netevolveRound").get().toInt()
+val naeAlgorithm = providers.gradleProperty("netevolveAlgorithm").get().toInt()
+require(netevolveRound > 0 && naeAlgorithm >= 11)
 
 val abis = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
 
@@ -21,8 +24,9 @@ android {
         minSdk = 21
         //noinspection OldTargetApi
         targetSdk = 34
-        versionCode = 1857
-        versionName = "1.8.2-netevolve-r10"
+        versionCode = 1858
+        versionName = "R${netevolveRound}.${versionCode} • N.A.E. ${naeAlgorithm}"
+        buildConfigField("int", "NAE_ALGORITHM", naeAlgorithm.toString())
 
         val sourceCommit = providers.gradleProperty("netevolveSourceCommit").orNull
             ?.takeIf { it.matches(Regex("[a-f0-9]{40}")) }.orEmpty()
@@ -52,7 +56,7 @@ android {
             isShrinkResources = true
         }
         debug {
-            buildConfigField("String", "VERSION_NAME",  "\"${defaultConfig.versionName}-debug\"")
+            buildConfigField("String", "VERSION_NAME",  "\"${defaultConfig.versionName}\"")
         }
     }
 

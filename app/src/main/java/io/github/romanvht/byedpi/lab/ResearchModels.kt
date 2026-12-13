@@ -1,5 +1,7 @@
 package io.github.romanvht.byedpi.lab
 
+import io.github.romanvht.byedpi.BuildConfig
+
 internal const val RESEARCH_CORE_VERSION = "ba53229"
 
 internal enum class ResearchPhase { CONTROL, SCREENING, VALIDATION, COMPARISON, MANUAL }
@@ -163,6 +165,7 @@ internal data class ResearchProbe(
     val repeatOrdinal: Int? = null,
     val deadlineMs: Int? = null,
     val transportDetail: String? = null,
+    val executionTiming: ResearchSocketTiming? = null,
 )
 
 internal data class ResearchWorkerTask(val runId: String, val taskId: String, val attemptId: String, val workerInstanceId: String)
@@ -358,7 +361,7 @@ internal data class ResearchReport(
         const val FULL_COVERAGE_ALGORITHM = 9
         const val PROGRESSIVE_DEPTH_ALGORITHM = 10
         const val SCOPED_SCREENING_ALGORITHM = 11
-        const val CURRENT_ALGORITHM = SCOPED_SCREENING_ALGORITHM
+        const val CURRENT_ALGORITHM = BuildConfig.NAE_ALGORITHM
     }
 }
 

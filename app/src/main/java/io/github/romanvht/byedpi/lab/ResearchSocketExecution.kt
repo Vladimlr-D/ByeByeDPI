@@ -40,15 +40,22 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
     }.apply { removeOnCancelPolicy = true }
     val hasUnverifiedCleanup: Boolean get() = quarantined.get() != 0
 
-    suspend fun <T> execute(deadlineMs: Long, work: (Socket) -> T): ResearchSocketResult<T> =
+    suspend fun <T> execute(deadlineMs: Long, trace: ResearchSocketTrace? = null,
+                            work: (Socket) -> T): ResearchSocketResult<T> =
         suspendCancellableCoroutine { continuation ->
             require(deadlineMs > 0)
-            if (hasUnverifiedCleanup || !slots.tryAcquire()) {
+            val blocked = hasUnverifiedCleanup
+            trace?.admission(blocked, slots.availablePermits())
+            if (blocked || !slots.tryAcquire()) {
+                trace?.admission(hasUnverifiedCleanup, slots.availablePermits())
+                trace?.publish()
                 continuation.resume(ResearchSocketResult.Unavailable)
                 return@suspendCancellableCoroutine
             }
             if (hasUnverifiedCleanup) {
                 slots.release()
+                trace?.admission(true, slots.availablePermits())
+                trace?.publish()
                 continuation.resume(ResearchSocketResult.Unavailable)
                 return@suspendCancellableCoroutine
             }
@@ -57,13 +64,14 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
                 continuation.resumeWithException(error)
                 return@suspendCancellableCoroutine
             }
-            val task = Task(socket, continuation, work)
+            val task = Task(socket, continuation, trace, work)
             continuation.invokeOnCancellation { task.cancel() }
             task.start(deadlineMs)
         }
 
     private inner class Task<T>(private val socket: Socket,
                                 private val continuation: CancellableContinuation<ResearchSocketResult<T>>,
+                                private val trace: ResearchSocketTrace?,
                                 private val work: (Socket) -> T) {
         private var deadline: ScheduledFuture<*>? = null
         private var grace: ScheduledFuture<*>? = null
@@ -81,8 +89,10 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
         @Synchronized fun start(deadlineMs: Long) {
             if (!cancelled) deadline = timer.schedule({ expire() }, deadlineMs, TimeUnit.MILLISECONDS)
             workers.execute {
+                trace?.workerStarted()
                 val allowed = synchronized(this) { !cancelled && !expired }
                 val value = if (allowed) runCatching { work(socket) } else null
+                trace?.workReturned()
                 synchronized(this) {
                     result = value
                     workDone = true
@@ -105,12 +115,15 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             settle()
         }
 
-        @Synchronized private fun expire() {
-            if (settled || cancelled) return
-            expired = true
-            requestClose()
-            armGrace()
-            settle()
+        private fun expire() {
+            trace?.deadlineFired()
+            synchronized(this) {
+                if (settled || cancelled) return
+                expired = true
+                requestClose()
+                armGrace()
+                settle()
+            }
         }
 
         // All transitions except the actual work and close hold this task's
@@ -119,7 +132,9 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             if (closeRequested) return
             closeRequested = true
             closers.execute {
+                trace?.closeStarted()
                 val closed = try { socket.close(); true } catch (_: Exception) { false }
+                trace?.closeReturned()
                 synchronized(this) {
                     closeDone = true
                     closeOk = closed
@@ -132,10 +147,13 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             if (grace == null) grace = timer.schedule({ graceExpired() }, graceMs, TimeUnit.MILLISECONDS)
         }
 
-        @Synchronized private fun graceExpired() {
-            if (settled) return
-            quarantine()
-            deliver(ResearchSocketResult.CleanupUnverified)
+        private fun graceExpired() {
+            trace?.graceFired()
+            synchronized(this) {
+                if (settled) return
+                quarantine()
+                deliver(ResearchSocketResult.CleanupUnverified)
+            }
         }
 
         private fun quarantine() {
@@ -168,6 +186,7 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
         private fun deliver(value: ResearchSocketResult<T>) {
             if (delivered) return
             delivered = true
+            trace?.publish()
             continuation.resume(value)
         }
     }

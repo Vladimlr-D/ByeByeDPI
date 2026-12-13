@@ -130,7 +130,8 @@ internal class ResearchProbeClient(
                               direct: ResearchDirectConnection? = null): ResearchProbe {
         val started = now()
         val progress = ProbeProgress()
-        val execution = researchSocketExecutor.execute(timeoutMs.toLong()) { socket ->
+        val trace = ResearchSocketTrace(now, started)
+        val execution = researchSocketExecutor.execute(timeoutMs.toLong(), trace) { socket ->
             probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct)
         }
         val completionElapsed = now() - started
@@ -146,7 +147,13 @@ internal class ResearchProbeClient(
             ResearchSocketResult.CleanupUnverified -> rejected(PROBE_IO_CLEANUP_UNVERIFIED, ProbeFailure.IO)
             ResearchSocketResult.Unavailable -> rejected(PROBE_EXECUTION_CAPACITY_UNAVAILABLE, ProbeFailure.IO)
         }
-        return result.enforceExecutionDeadline(timeoutMs, completionElapsed)
+        val checked = result.enforceExecutionDeadline(timeoutMs, completionElapsed)
+        // Store only anomalous/deadline observations; normal durable reports
+        // stay compact. Existing evidence classification is deliberately unchanged.
+        return if (checked.executionFault != null || execution == ResearchSocketResult.Deadline ||
+            checked.failure == ProbeFailure.TIMEOUT || checked.transportDetail == "SOCKET_TIMEOUT") {
+            checked.copy(executionTiming = trace.resumed())
+        } else checked
     }
 
     private class ProbeProgress {

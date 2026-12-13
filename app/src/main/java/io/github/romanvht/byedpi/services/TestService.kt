@@ -642,7 +642,8 @@ class TestService : Service() {
                                 resourceId = resourceIds[ResearchResource(probe.url, probe.category)], plannedOrdinal = probe.plannedOrdinal,
                                 completionOrdinal = index + 1, repeatOrdinal = probe.repeatOrdinal,
                                 deadlineMs = probe.deadlineMs, transportDetail = probe.transportDetail,
-                                resourceOrdinal = resourceIdentities[ResearchResource(probe.url, probe.category)]?.ordinal)
+                                resourceOrdinal = resourceIdentities[ResearchResource(probe.url, probe.category)]?.ordinal,
+                                executionTiming = probe.executionTiming)
                         } to (observedProbes.size - selected.size)
                     }
                     var terminalStage = ResearchPathStage.WORKER_START
@@ -714,7 +715,8 @@ class TestService : Service() {
                                     reason = reason, planned = 1, completed = 1, valid = if (valid) 1 else 0,
                                     invalid = if (valid) 0 else 1,
                                     probes = listOf(DiagnosticProbe("$attemptId-control-$label", stage.name,
-                                        probe.socksReplyCode, probe.elapsedMs, probe.statusCode, reason, deadlineMs = probe.deadlineMs))))
+                                        probe.socksReplyCode, probe.elapsedMs, probe.statusCode, reason, deadlineMs = probe.deadlineMs,
+                                        executionTiming = probe.executionTiming))))
                             }
                             fun controlFault(label: String, probe: ResearchProbe? = null): ResearchBatchFault {
                                 val suffix = probe?.let { "_" + (it.transportDetail ?: it.failure?.name ?: "CONTROL_UNKNOWN") }.orEmpty()
