@@ -38,6 +38,20 @@ class ResourceListTest {
             query.researchResourcesWithFactoryYoutube(factory).map { it.category })
     }
 
+    @Test fun modifiedFactoryIdWithExactTargetsRetainsRolesButChangedContentDoesNot() {
+        val original = DomainList("youtube_universal", "YouTube",
+            listOf("youtube.com", "i.ytimg.com", "rr1---sn-example.googlevideo.com",
+                "sponsor.ajay.app", "raw.githubusercontent.com"), isBuiltIn = true)
+        val factory = original.researchResources()
+        val modified = original.copy(isModified = true)
+        assertEquals(List(5) { "youtube_universal" }, modified.researchResources().map { it.category })
+        assertEquals(listOf("core", "images", "video", "morphe-extra", "morphe-support"),
+            modified.researchResourcesWithFactoryYoutube(factory).map { it.category })
+        val changed = modified.copy(domains = modified.domains.dropLast(1) + "other.example")
+        assertEquals(List(5) { "youtube_universal" },
+            changed.researchResourcesWithFactoryYoutube(factory).map { it.category })
+    }
+
     @Test fun getTargetsDeduplicateEquivalentRootsButPreserveDistinctMethodsBySchemeAndPaths() {
         val selected = listOf(
             ResearchResource("https://example.org", "generic"),

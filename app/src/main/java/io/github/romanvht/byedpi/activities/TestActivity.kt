@@ -59,6 +59,7 @@ class TestActivity : BaseActivity() {
     private lateinit var profileButton: TextView
     private lateinit var planned: TextView
     private var lists = emptyList<DomainList>()
+    private var factoryYoutubeResources = emptyList<ResearchResource>()
     private var picked = mutableSetOf<String>()
     private var contentCalibration = false
     private var profile = ResearchProfile.balanced
@@ -160,10 +161,16 @@ class TestActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         lifecycleScope.launch {
-            lists = withContext(Dispatchers.IO) {
+            val (loadedLists, factory) = withContext(Dispatchers.IO) {
                 DomainListUtils.syncLists(this@TestActivity)
-                DomainListUtils.getLists(this@TestActivity)
+                val domains = assets.open("proxytest_youtube_universal.sites").bufferedReader().useLines {
+                    lines -> lines.map(String::trim).filter(String::isNotEmpty).distinct().toList()
+                }
+                DomainListUtils.getLists(this@TestActivity) to
+                    DomainList("youtube_universal", "YouTube", domains, isBuiltIn = true).researchResources()
             }
+            lists = loadedLists
+            factoryYoutubeResources = factory
             renderCatalog()
             if (latest == null) latest = store.history(improve = null, manual = true).firstOrNull()?.afterProcessRestart()
             render(TestService.research.value)
@@ -234,7 +241,8 @@ class TestActivity : BaseActivity() {
     private fun requestedCommands() = commands.text?.toString().orEmpty().lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
 
     private fun selectedResources() = if (contentCalibration) contentCalibrationResources()
-        else lists.filter { it.id in picked }.flatMap(DomainList::researchResources).uniqueGetTargets()
+        else lists.filter { it.id in picked }
+            .flatMap { it.researchResourcesWithFactoryYoutube(factoryYoutubeResources) }.uniqueGetTargets()
 
     private fun updatePlan() {
         val count = selectedResources().size
