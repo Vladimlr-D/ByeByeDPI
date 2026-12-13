@@ -13,6 +13,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
@@ -224,6 +225,54 @@ class ResearchSocketExecutionTest {
         assertNotNull(timing.deadlineObservedMs)
         assertNotNull(timing.closeReturnedMs)
         assertFalse(executor.hasUnverifiedCleanup)
+    }
+
+    @Test(timeout = 10000) fun contendedTaskLockCannotDelayPeerSocketDeadline() = runBlocking {
+        val locked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val blockFirst = AtomicBoolean(true)
+        val executor = ResearchSocketExecutor(2, nowNanos = {
+            // Fault injection inside the first worker's task lock; not a
+            // network or Android scheduling model.
+            if (Thread.currentThread().name == "netevolve-research-io" &&
+                blockFirst.compareAndSet(true, false)) {
+                locked.countDown()
+                release.await()
+            }
+            System.nanoTime()
+        })
+        ServerSocket(0).use { server ->
+            val peerClosed = CountDownLatch(1)
+            thread(isDaemon = true) {
+                server.accept().use { socket ->
+                    if (socket.getInputStream().read() == -1) peerClosed.countDown()
+                }
+            }
+            val first = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                executor.execute(200) { 42 }
+            }
+            try {
+                assertTrue(locked.await(2, TimeUnit.SECONDS))
+                val trace = ResearchSocketTrace({ System.nanoTime() / 1_000_000L })
+                val second = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    executor.execute(600, trace) { socket ->
+                        socket.connect(InetSocketAddress("127.0.0.1", server.localPort))
+                        socket.getInputStream().read()
+                    }
+                }
+                // The first task remains blocked throughout both assertions.
+                assertSame(ResearchSocketResult.Deadline, withTimeout(2000) { second.await() })
+                assertTrue(peerClosed.await(1, TimeUnit.SECONDS))
+                val timing = checkNotNull(trace.resumed())
+                assertNotNull(timing.deadlineFiredMs)
+                assertNotNull(timing.deadlineHandledMs)
+                assertNotNull(timing.closeReturnedMs)
+            } finally {
+                release.countDown()
+                first.await()
+            }
+            assertFalse(executor.hasUnverifiedCleanup)
+        }
     }
 
     @Test fun executionFaultsNeverBecomeOrdinaryNetworkTimeouts() {

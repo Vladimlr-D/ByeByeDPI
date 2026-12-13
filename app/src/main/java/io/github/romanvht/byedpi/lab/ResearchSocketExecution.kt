@@ -10,6 +10,8 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -95,14 +97,15 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
                                 private val trace: ResearchSocketTrace?,
                                 private val work: (Socket) -> T,
                                 deadlineMs: Long) {
+        private val lock = ReentrantLock()
         private val startedNanos = nowNanos()
         private val budgetNanos = TimeUnit.MILLISECONDS.toNanos(deadlineMs)
         private var deadline: ScheduledFuture<*>? = null
         private var grace: ScheduledFuture<*>? = null
         private var expired = false
-        private var cancelled = false
+        @Volatile private var cancelled = false
         private var delivered = false
-        private var settled = false
+        @Volatile private var settled = false
         private var workDone = false
         private var closeRequested = false
         private var closeDone = false
@@ -113,17 +116,17 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
         private var slotReleased = false
         private var result: Result<T>? = null
 
-        @Synchronized fun start(deadlineMs: Long) {
+        fun start(deadlineMs: Long) = lock.withLock {
             if (!cancelled) deadline = timer.schedule({ expire() }, deadlineMs, TimeUnit.MILLISECONDS)
             workers.execute {
                 trace?.workerStarted()
-                val allowed = synchronized(this) {
+                val allowed = lock.withLock {
                     observeElapsedDeadline()
                     !cancelled && !expired
                 }
                 val value = if (allowed) runCatching { work(socket) } else null
                 trace?.workReturned()
-                synchronized(this) {
+                lock.withLock {
                     result = value
                     workDone = true
                     observeElapsedDeadline()
@@ -134,7 +137,7 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             }
         }
 
-        @Synchronized fun cancel() {
+        fun cancel() = lock.withLock {
             if (settled || cancelled) return
             cancelled = true
             delivered = true
@@ -161,12 +164,30 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
 
         private fun expire() {
             trace?.deadlineFired()
-            synchronized(this) {
-                if (settled || cancelled) return
+            timerTransition({ settled || cancelled }) {
+                trace?.deadlineHandled()
                 expired = true
                 requestClose()
                 armGrace()
                 settle()
+            }
+        }
+
+        // A timer callback must never wait for another thread holding a task
+        // lock. Keep at most one scheduled retry for each active transition;
+        // back off while contended and discard stale retries after settlement.
+        // Actual close/publication still use the existing bounded pools.
+        private fun timerTransition(skip: () -> Boolean, retryMs: Long = 5L, action: () -> Unit) {
+            if (skip()) return
+            if (!lock.tryLock()) {
+                timer.schedule({ timerTransition(skip, minOf(retryMs * 2, 100L), action) },
+                    retryMs, TimeUnit.MILLISECONDS)
+                return
+            }
+            try {
+                if (!skip()) action()
+            } finally {
+                lock.unlock()
             }
         }
 
@@ -179,7 +200,7 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
                 trace?.closeStarted()
                 val closed = try { socket.close(); true } catch (_: Exception) { false }
                 trace?.closeReturned()
-                synchronized(this) {
+                lock.withLock {
                     closeDone = true
                     closeOk = closed
                     settle()
@@ -193,8 +214,8 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
 
         private fun graceExpired() {
             trace?.graceFired()
-            synchronized(this) {
-                if (settled) return
+            timerTransition({ settled }) {
+                trace?.graceHandled()
                 quarantine()
                 deliver(ResearchSocketResult.CleanupUnverified)
             }
@@ -252,7 +273,7 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             publishers.execute {
                 // Release the slot before resuming caller code, but only
                 // after the actual operation and raw close have returned.
-                synchronized(this) {
+                lock.withLock {
                     publicationPending = false
                     releaseSlotIfReady()
                 }

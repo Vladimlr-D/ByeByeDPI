@@ -21,6 +21,8 @@ internal data class ResearchSocketTiming(
     val deliveryStartedMs: Long? = null,
     // Independent elapsed-time guard; not the scheduler callback.
     val deadlineObservedMs: Long? = null,
+    val deadlineHandledMs: Long? = null,
+    val graceHandledMs: Long? = null,
 )
 
 /** Only stores scalars; never performs disk IO or invokes caller code. The
@@ -41,11 +43,15 @@ internal class ResearchSocketTrace(private val now: () -> Long, private val star
     @Volatile private var quarantinedCount: Int? = null
     @Volatile private var deliveryStarted: Long? = null
     @Volatile private var deadlineObserved: Long? = null
+    @Volatile private var deadlineHandled: Long? = null
+    @Volatile private var graceHandled: Long? = null
     @Volatile private var published: ResearchSocketTiming? = null
 
     fun workerStarted() { workerStarted = elapsed() }
     fun deadlineFired() { deadlineFired = elapsed() }
     fun deadlineObserved() { deadlineObserved = elapsed() }
+    fun deadlineHandled() { deadlineHandled = elapsed() }
+    fun graceHandled() { graceHandled = elapsed() }
     fun workReturned() { workReturned = elapsed() }
     fun closeStarted() { closeStarted = elapsed() }
     fun closeReturned() { closeReturned = elapsed() }
@@ -61,7 +67,8 @@ internal class ResearchSocketTrace(private val now: () -> Long, private val star
         published = ResearchSocketTiming(workerStarted, deadlineFired, workReturned,
             closeStarted, closeReturned, graceFired, elapsed(), blockedByCleanup = blockedByCleanup,
             availableSlots = availableSlots, pendingCleanupCount = pendingCleanupCount,
-            quarantinedCount = quarantinedCount, deadlineObservedMs = deadlineObserved)
+            quarantinedCount = quarantinedCount, deadlineObservedMs = deadlineObserved,
+            deadlineHandledMs = deadlineHandled, graceHandledMs = graceHandled)
     }
     fun resumed(): ResearchSocketTiming? = published?.copy(callerResumedMs = elapsed(),
         deliveryStartedMs = deliveryStarted)
