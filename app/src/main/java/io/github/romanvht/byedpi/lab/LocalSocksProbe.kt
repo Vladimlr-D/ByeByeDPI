@@ -11,6 +11,7 @@ import java.net.ServerSocket
 import java.util.UUID
 
 private const val LOOPBACK = "127.0.0.1"
+internal const val LOCAL_CONTROL_WITNESS_HEADER = "X-NetEvolve-Local-Control"
 private val localReply = ("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n" +
     "Content-Length: 4\r\nConnection: close\r\n\r\nbody").toByteArray(Charsets.US_ASCII)
 
@@ -27,6 +28,7 @@ internal enum class LocalControlRequestShape {
     EXACT, METHOD_CASE, HTTP_VERSION, METHOD_CASE_AND_VERSION, TARGET_MISMATCH, OTHER,
     OTHER_TARGET_SEPARATOR, OTHER_TARGET_TOKEN_COUNT, OTHER_TARGET_POSITION,
     OTHER_TARGET_METHOD_VERSION, OTHER_TARGET_REPEATED,
+    CORRELATED_OTHER, CONTROL_WITNESS_MISMATCH,
 }
 
 internal fun classifyLocalControlRequest(line: String, expectedPath: String): LocalControlRequestShape {
@@ -59,6 +61,29 @@ internal fun classifyLocalControlRequest(line: String, expectedPath: String): Lo
         version != "HTTP/1.1" -> LocalControlRequestShape.HTTP_VERSION
         else -> LocalControlRequestShape.EXACT
     }
+}
+
+/** The independent one-time witness correlates an otherwise unclassifiable
+ * request. Exact GET/path and exactly one witness are required for success.
+ * No raw header, request line or nonce leaves this function. */
+internal fun classifyLocalControlEnvelope(request: String, expectedPath: String,
+                                          witness: String): LocalControlRequestShape? {
+    if (request.length !in 1..2048 || !request.endsWith("\r\n\r\n")) return null
+    val lines = request.removeSuffix("\r\n\r\n").split("\r\n")
+    val shape = classifyLocalControlRequest(lines.first(), expectedPath)
+    if (shape == LocalControlRequestShape.TARGET_MISMATCH) return shape
+    val headerName = Regex("[0-9A-Za-z-]+")
+    val safeText = lines.all { line -> line.all { it == '\t' || it in ' '..'~' } }
+    val headers = lines.drop(1)
+    val wellFormed = safeText && headers.all { header ->
+        val colon = header.indexOf(':')
+        colon > 0 && headerName.matches(header.substring(0, colon))
+    }
+    val witnesses = headers.filter { it.substringBefore(':').equals(LOCAL_CONTROL_WITNESS_HEADER, ignoreCase = true) }
+    val verified = wellFormed && witnesses.size == 1 &&
+        witnesses.single() == "$LOCAL_CONTROL_WITNESS_HEADER: $witness"
+    if (!verified) return LocalControlRequestShape.CONTROL_WITNESS_MISMATCH
+    return if (shape == LocalControlRequestShape.OTHER) LocalControlRequestShape.CORRELATED_OTHER else shape
 }
 
 internal data class LocalSocksResult(
@@ -124,19 +149,16 @@ internal fun LocalSocksResult.preflightIssue(adaptiveIsolated: Boolean): Researc
         1, 1, 1, retryable = isolated, isolatedLocalPreflight = isolated)
 }
 
-/** An exact nonce path survived in its original token position. A complete,
- * normally separated three-token request with a changed method/version is
- * eligible only for a fresh independent reference. The malformed candidate
- * remains rejected: this is never evidence or permission to skip by itself.
- * Unknown nonce, ambiguous framing, incomplete requests and contradictory
- * response observations remain fatal. */
+/** A known malformed shape or a separately correlated complete request may
+ * request the existing independent neutral reference, never pass by itself.
+ * Explicit wrong target, missing/duplicate witness and contradictions stay fatal. */
 internal fun LocalSocksResult.mayVerifyShapeRejection(): Boolean =
     !matched && !probe.success && probe.executionFault == null &&
         endpointState == LocalControlEndpointState.REQUEST_MISMATCH &&
         endpointError == null && endpointRxBytes?.let { it in 1..2048 } == true && endpointTxBytes == null &&
         requestShape in setOf(LocalControlRequestShape.METHOD_CASE, LocalControlRequestShape.HTTP_VERSION,
             LocalControlRequestShape.METHOD_CASE_AND_VERSION,
-            LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION) &&
+            LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION, LocalControlRequestShape.CORRELATED_OTHER) &&
         probe.pathStage == ResearchPathStage.DESTINATION_HTTP && probe.socksReplyCode == 0 &&
         probe.statusCode == null && probe.bytes == 0 &&
         probe.failure in setOf(ProbeFailure.RESPONSE, ProbeFailure.TIMEOUT) &&
@@ -156,6 +178,7 @@ internal suspend fun localSocksProbeWithClock(port: Int, numericLoopback: Boolea
     try {
         return supervisorScope {
             val path = "/control-${UUID.randomUUID()}"
+            val witness = UUID.randomUUID().toString()
             val response = async(Dispatchers.IO) {
                 var state = LocalControlEndpointState.NOT_ACCEPTED
                 var matched = false
@@ -178,7 +201,7 @@ internal suspend fun localSocksProbeWithClock(port: Int, numericLoopback: Boolea
                             state = LocalControlEndpointState.INCOMPLETE_REQUEST
                         }
                         val complete = request.endsWith("\r\n\r\n")
-                        if (complete) shape = classifyLocalControlRequest(request.toString().substringBefore("\r\n"), path)
+                        if (complete) shape = classifyLocalControlEnvelope(request.toString(), path, witness)
                         matched = complete && shape == LocalControlRequestShape.EXACT
                         state = when {
                             matched -> LocalControlEndpointState.NONCE_MATCHED
@@ -206,7 +229,7 @@ internal suspend fun localSocksProbeWithClock(port: Int, numericLoopback: Boolea
                 ResearchProbeClient(port, now = now).measureControl("http://$LOOPBACK:${endpoint.localPort}$path",
                     // SHA-256 of the fixed four-byte body in the endpoint contract.
                     ResearchControlResponse(4, "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5"), 3000,
-                    numericLoopback)
+                    numericLoopback, localControlWitness = witness)
             } finally {
                 accepted.cancel()
                 withContext(Dispatchers.IO + NonCancellable) { endpoint.close() }

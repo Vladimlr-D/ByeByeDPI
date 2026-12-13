@@ -210,6 +210,45 @@ class ResearchAdaptiveControlTest {
         }
     }
 
+    @Test fun independentLocalWitnessCorrelatesButNeverAcceptsDamagedRequest() {
+        val path = "/control-fixture"
+        val witness = "01234567-89ab-cdef-0123-456789abcdef"
+        val header = "$LOCAL_CONTROL_WITNESS_HEADER: $witness"
+        val original = "GET $path HTTP/1.1"
+        val damaged = "GET  " + path + "x HTTP/1.1"
+        fun envelope(line: String, headers: String = header) =
+            classifyLocalControlEnvelope("$line\r\nHost: 127.0.0.1\r\n$headers\r\n\r\n", path, witness)
+        assertEquals(LocalControlRequestShape.EXACT, envelope(original))
+        assertEquals(LocalControlRequestShape.CORRELATED_OTHER, envelope(damaged))
+        assertEquals(LocalControlRequestShape.TARGET_MISMATCH, envelope("GET /wrong HTTP/1.1"))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_SEPARATOR, envelope("GET  $path HTTP/1.1"))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION, envelope("POST $path HTTP/1.1"))
+        for (invalid in listOf("X-Unrelated: $witness", "$LOCAL_CONTROL_WITNESS_HEADER: wrong",
+            "$header\r\n$header", "$header\r\nx-netevolve-local-control: wrong",
+            "$header\r\n folded", "$header\r\nBad Header: x", "$header\r\nOther: \u0000",
+            "x-netevolve-local-control: $witness", "$LOCAL_CONTROL_WITNESS_HEADER : $witness")) {
+            assertEquals(LocalControlRequestShape.CONTROL_WITNESS_MISMATCH, envelope(original, invalid))
+            assertEquals(LocalControlRequestShape.CONTROL_WITNESS_MISMATCH, envelope(damaged, invalid))
+        }
+        assertNull(classifyLocalControlEnvelope("$original\r\n$header\r\n", path, witness))
+        assertNull(classifyLocalControlEnvelope("$original\r\n$header\r\nX: " + "x".repeat(2048) + "\r\n\r\n", path, witness))
+        val probe = ResearchProbe("http://127.0.0.1/", "core", 10, false, failure = ProbeFailure.RESPONSE,
+            pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0, transportDetail = "IO_ERROR")
+        val correlated = LocalSocksResult(probe, false, 220, null, LocalControlEndpointState.REQUEST_MISMATCH,
+            requestShape = LocalControlRequestShape.CORRELATED_OTHER)
+        assertTrue(correlated.mayVerifyShapeRejection())
+        assertFalse(checkNotNull(correlated.preflightIssue(true)).retryable)
+        assertFalse(checkNotNull(correlated.preflightIssue(true)).screeningShapeRejected)
+        for (invalid in listOf(correlated.copy(requestShape = LocalControlRequestShape.OTHER),
+            correlated.copy(requestShape = LocalControlRequestShape.CONTROL_WITNESS_MISMATCH),
+            correlated.copy(requestShape = LocalControlRequestShape.TARGET_MISMATCH),
+            correlated.copy(endpointError = LocalControlEndpointError.IO_ERROR),
+            correlated.copy(endpointTxBytes = 1), correlated.copy(probe = probe.copy(bytes = 1)),
+            correlated.copy(probe = probe.copy(socksReplyCode = null)))) {
+            assertFalse(invalid.mayVerifyShapeRejection())
+        }
+    }
+
     @Test fun onlyEmptyInterruptedHttpControlIsEligibleForFreshIsolatedRetry() {
         val probe = ResearchProbe("http://127.0.0.1/", "core", 100, false, failure = ProbeFailure.RESPONSE,
             pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0, transportDetail = "IO_ERROR")

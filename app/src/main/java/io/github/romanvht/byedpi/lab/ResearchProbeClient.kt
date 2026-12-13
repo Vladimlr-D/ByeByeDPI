@@ -102,12 +102,16 @@ internal class ResearchProbeClient(
             }.awaitAll().flatten()
         }
 
-    suspend fun measureControl(url: String, expected: ResearchControlResponse, deadlineMs: Int, numericLoopback: Boolean = false): ResearchProbe {
+    suspend fun measureControl(url: String, expected: ResearchControlResponse, deadlineMs: Int,
+                               numericLoopback: Boolean = false, localControlWitness: String? = null): ResearchProbe {
         val target = URI(url)
         require(target.userInfo == null && target.fragment == null && target.host != null && deadlineMs in 1..60_000)
         require(target.scheme == "https" || (target.scheme == "http" && target.host == "127.0.0.1"))
         require(!numericLoopback || target.scheme == "http" && target.host == "127.0.0.1")
-        return probe(ResearchResource(url, "core"), deadlineMs, expected, numericLoopback).copy(deadlineMs = deadlineMs)
+        require(localControlWitness == null || target.scheme == "http" && target.host == "127.0.0.1" &&
+            target.port in 1..65535 && localControlWitness.matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")))
+        return probe(ResearchResource(url, "core"), deadlineMs, expected, numericLoopback,
+            localControlWitness = localControlWitness).copy(deadlineMs = deadlineMs)
     }
 
     suspend fun measureExternalControl(url: String, expected: ResearchControlResponse, deadlineMs: Int,
@@ -129,12 +133,13 @@ internal class ResearchProbeClient(
     private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse? = null,
                               numericLoopback: Boolean = false,
                               checkAttestation: ((String) -> Boolean)? = null,
-                              direct: ResearchDirectConnection? = null): ResearchProbe {
+                              direct: ResearchDirectConnection? = null,
+                              localControlWitness: String? = null): ResearchProbe {
         val started = now()
         val progress = ProbeProgress()
         val trace = ResearchSocketTrace(now, started)
         val execution = researchSocketExecutor.execute(timeoutMs.toLong(), trace) { socket ->
-            probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct)
+            probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct, localControlWitness)
         }
         val completionElapsed = now() - started
         fun rejected(detail: String, failure: ProbeFailure) = ResearchProbe(resource.url, resource.category,
@@ -168,7 +173,8 @@ internal class ResearchProbeClient(
 
     private fun probe(socket: Socket, resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse?,
                       started: Long, progress: ProbeProgress, numericLoopback: Boolean,
-                      checkAttestation: ((String) -> Boolean)?, direct: ResearchDirectConnection?): ResearchProbe {
+                      checkAttestation: ((String) -> Boolean)?, direct: ResearchDirectConnection?,
+                      localControlWitness: String?): ResearchProbe {
         var stage = ProbeFailure.SOCKS
         var tls: SSLSocket? = null
         fun elapsed() = now() - started
@@ -257,7 +263,8 @@ internal class ResearchProbeClient(
             val hostHeader = if (url.port < 0) host else "$host:${url.port}"
             val cacheControl = "Cache-Control: no-cache, no-store"
             val policy = if (expected == null) "$cacheControl\r\nRange: bytes=0-2047" else cacheControl
-            val request = "GET $path$query HTTP/1.1\r\nHost: $hostHeader\r\nConnection: close\r\nAccept-Encoding: identity\r\n$policy\r\n\r\n"
+            val witnessHeader = localControlWitness?.let { "$LOCAL_CONTROL_WITNESS_HEADER: $it\r\n" }.orEmpty()
+            val request = "GET $path$query HTTP/1.1\r\nHost: $hostHeader\r\nConnection: close\r\nAccept-Encoding: identity\r\n$policy\r\n$witnessHeader\r\n"
             tunnel.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
             val replyStream = tunnel.getInputStream()
             fun line(): String {
