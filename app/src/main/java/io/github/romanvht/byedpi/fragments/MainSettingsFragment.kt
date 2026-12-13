@@ -44,6 +44,14 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
     }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+        // Generic settings import may contain a number or other legacy type.
+        // Normalize before ListPreference reads the value as a String.
+        val prefs = requireContext().getPreferences()
+        val rawRefresh = prefs.all[RefreshPreference.KEY]
+        val normalized = RefreshPreference.parse(rawRefresh as? String).toString()
+        if (rawRefresh != null && rawRefresh != normalized) {
+            prefs.edit { putString(RefreshPreference.KEY, normalized) }
+        }
         setPreferencesFromResource(R.xml.main_settings, rootKey)
 
         setEditTextPreferenceListener("byedpi_proxy_ip") { checkIp(it) }

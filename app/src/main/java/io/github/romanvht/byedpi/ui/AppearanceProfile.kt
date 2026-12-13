@@ -1,0 +1,89 @@
+package io.github.romanvht.byedpi.ui
+
+/** Presentation only. Never used to build a ResearchPlan or modify network settings. */
+internal enum class AppearancePreset { CLASSIC, MINIMAL, EXPERT, AMOLED }
+internal enum class AppearanceTheme { SYSTEM, LIGHT, DARK, AMOLED }
+internal enum class AppearanceDensity { COMPACT, STANDARD, SPACIOUS }
+internal enum class AppearanceMotion { REDUCED, STANDARD, SMOOTH }
+internal enum class AppearanceNavigation { AUTO, BOTTOM, SIDE }
+
+internal data class AppearanceProfile(
+    val preset: AppearancePreset,
+    val theme: AppearanceTheme,
+    val density: AppearanceDensity,
+    val motion: AppearanceMotion,
+    val navigation: AppearanceNavigation,
+    val textPercent: Int,
+    val cornerDp: Int,
+    val panelOpacityPercent: Int,
+    val accent: String,
+    val showOptionalDetails: Boolean,
+) {
+    fun isValid(): Boolean = textPercent in 85..130 && cornerDp in 0..24 &&
+        panelOpacityPercent in 90..100 && accent in ACCENTS
+
+    companion object {
+        const val REVISION = 1
+        val ACCENTS = setOf("classic", "blue", "violet", "amber", "rose", "green")
+
+        /** These are deterministic starting points, not permanent locks. */
+        fun builtIn(preset: AppearancePreset): AppearanceProfile {
+            val classic = AppearanceProfile(AppearancePreset.CLASSIC, AppearanceTheme.SYSTEM,
+                AppearanceDensity.STANDARD, AppearanceMotion.STANDARD, AppearanceNavigation.AUTO,
+                100, 13, 100, "classic", true)
+            return when (preset) {
+                AppearancePreset.CLASSIC -> classic
+                AppearancePreset.MINIMAL -> classic.copy(preset = preset,
+                    density = AppearanceDensity.SPACIOUS, motion = AppearanceMotion.REDUCED,
+                    cornerDp = 10, showOptionalDetails = false)
+                AppearancePreset.EXPERT -> classic.copy(preset = preset,
+                    density = AppearanceDensity.COMPACT, motion = AppearanceMotion.REDUCED,
+                    cornerDp = 8, showOptionalDetails = true)
+                AppearancePreset.AMOLED -> classic.copy(preset = preset,
+                    theme = AppearanceTheme.AMOLED, motion = AppearanceMotion.REDUCED)
+            }
+        }
+    }
+}
+
+/** Strict, bounded, data-only snapshot. An unsupported or damaged revision
+ * resolves to no profile, not to an arbitrary partially applied theme. */
+internal object AppearanceProfileCodec {
+    private val fields = setOf("revision", "preset", "theme", "density", "motion",
+        "navigation", "textPercent", "cornerDp", "panelOpacityPercent", "accent", "showOptionalDetails")
+
+    fun encode(value: AppearanceProfile): Map<String, String> {
+        require(value.isValid())
+        return mapOf("revision" to AppearanceProfile.REVISION.toString(),
+            "preset" to value.preset.name, "theme" to value.theme.name, "density" to value.density.name,
+            "motion" to value.motion.name, "navigation" to value.navigation.name,
+            "textPercent" to value.textPercent.toString(), "cornerDp" to value.cornerDp.toString(),
+            "panelOpacityPercent" to value.panelOpacityPercent.toString(), "accent" to value.accent,
+            "showOptionalDetails" to value.showOptionalDetails.toString())
+    }
+
+    private inline fun <reified T : Enum<T>> enumValue(value: String?): T? =
+        enumValues<T>().firstOrNull { it.name == value }
+
+    fun decode(values: Map<String, *>): AppearanceProfile? {
+        if (values.keys != fields || values.values.any { it !is String || it.length > 32 } ||
+            values["revision"] != AppearanceProfile.REVISION.toString()) return null
+        fun string(key: String) = values[key] as? String
+        val result = AppearanceProfile(
+            enumValue<AppearancePreset>(string("preset")) ?: return null,
+            enumValue<AppearanceTheme>(string("theme")) ?: return null,
+            enumValue<AppearanceDensity>(string("density")) ?: return null,
+            enumValue<AppearanceMotion>(string("motion")) ?: return null,
+            enumValue<AppearanceNavigation>(string("navigation")) ?: return null,
+            string("textPercent")?.toIntOrNull() ?: return null,
+            string("cornerDp")?.toIntOrNull() ?: return null,
+            string("panelOpacityPercent")?.toIntOrNull() ?: return null,
+            string("accent") ?: return null,
+            when (string("showOptionalDetails")) {
+                "true" -> true
+                "false" -> false
+                else -> return null
+            })
+        return result.takeIf { it.isValid() }
+    }
+}
