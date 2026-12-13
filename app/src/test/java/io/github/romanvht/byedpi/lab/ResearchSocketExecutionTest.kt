@@ -13,6 +13,8 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
 class ResearchSocketExecutionTest {
@@ -177,6 +179,51 @@ class ResearchSocketExecutionTest {
             first.join()
         }
         withTimeout(3000) { while (executor.hasUnverifiedCleanup) delay(5) }
+    }
+
+    @Test(timeout = 10000) fun elapsedDeadlineRejectsWorkerStartBeforeTimerCallback() = runBlocking {
+        val reads = AtomicInteger()
+        val executor = ResearchSocketExecutor(1, nowNanos = {
+            if (reads.getAndIncrement() == 0) 0L else TimeUnit.SECONDS.toNanos(31)
+        })
+        val trace = ResearchSocketTrace({ System.nanoTime() / 1_000_000L })
+        assertSame(ResearchSocketResult.Deadline, executor.execute(30_000, trace) {
+            error("expired work must not start")
+        })
+        val timing = checkNotNull(trace.resumed())
+        assertNull(timing.deadlineFiredMs)
+        assertNotNull(timing.deadlineObservedMs)
+        assertNotNull(timing.closeReturnedMs)
+        assertFalse(executor.hasUnverifiedCleanup)
+    }
+
+    @Test(timeout = 10000) fun elapsedDeadlineRejectsLateCompletionBeforeTimerCallback() = runBlocking {
+        val nanos = AtomicLong()
+        val executor = ResearchSocketExecutor(1, nowNanos = { nanos.get() })
+        val trace = ResearchSocketTrace({ System.nanoTime() / 1_000_000L })
+        assertSame(ResearchSocketResult.Deadline, executor.execute(30_000, trace) {
+            nanos.set(TimeUnit.SECONDS.toNanos(31))
+            42
+        })
+        val timing = checkNotNull(trace.resumed())
+        assertNull(timing.deadlineFiredMs)
+        assertNotNull(timing.deadlineObservedMs)
+        assertNotNull(timing.closeReturnedMs)
+        assertFalse(executor.hasUnverifiedCleanup)
+    }
+
+    @Test(timeout = 10000) fun elapsedDeadlineAlsoCheckedAtFinalSettlement() = runBlocking {
+        val reads = AtomicInteger()
+        val executor = ResearchSocketExecutor(1, nowNanos = {
+            if (reads.getAndIncrement() < 3) 0L else TimeUnit.SECONDS.toNanos(31)
+        })
+        val trace = ResearchSocketTrace({ System.nanoTime() / 1_000_000L })
+        assertSame(ResearchSocketResult.Deadline, executor.execute(30_000, trace) { 42 })
+        val timing = checkNotNull(trace.resumed())
+        assertNull(timing.deadlineFiredMs)
+        assertNotNull(timing.deadlineObservedMs)
+        assertNotNull(timing.closeReturnedMs)
+        assertFalse(executor.hasUnverifiedCleanup)
     }
 
     @Test fun executionFaultsNeverBecomeOrdinaryNetworkTimeouts() {

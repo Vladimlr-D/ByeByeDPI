@@ -27,7 +27,8 @@ internal sealed interface ResearchSocketResult<out T> {
  * close can consume the deadline scheduler or create unlimited background IO.
  * The permit is returned only after both work and socket close have completed.
  */
-internal class ResearchSocketExecutor(private val capacity: Int = 32, private val graceMs: Long = 1_000L) {
+internal class ResearchSocketExecutor(private val capacity: Int = 32, private val graceMs: Long = 1_000L,
+                                      private val nowNanos: () -> Long = { System.nanoTime() }) {
     init { require(capacity in 1..32 && graceMs > 0) }
     private val slots = Semaphore(capacity)
     private val quarantined = AtomicInteger()
@@ -84,7 +85,7 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
                 continuation.resumeWithException(error)
                 return@suspendCancellableCoroutine
             }
-            val task = Task(socket, continuation, trace, work)
+            val task = Task(socket, continuation, trace, work, deadlineMs)
             continuation.invokeOnCancellation { task.cancel() }
             task.start(deadlineMs)
         }
@@ -92,7 +93,10 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
     private inner class Task<T>(private val socket: Socket,
                                 private val continuation: CancellableContinuation<ResearchSocketResult<T>>,
                                 private val trace: ResearchSocketTrace?,
-                                private val work: (Socket) -> T) {
+                                private val work: (Socket) -> T,
+                                deadlineMs: Long) {
+        private val startedNanos = nowNanos()
+        private val budgetNanos = TimeUnit.MILLISECONDS.toNanos(deadlineMs)
         private var deadline: ScheduledFuture<*>? = null
         private var grace: ScheduledFuture<*>? = null
         private var expired = false
@@ -113,13 +117,18 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             if (!cancelled) deadline = timer.schedule({ expire() }, deadlineMs, TimeUnit.MILLISECONDS)
             workers.execute {
                 trace?.workerStarted()
-                val allowed = synchronized(this) { !cancelled && !expired }
+                val allowed = synchronized(this) {
+                    observeElapsedDeadline()
+                    !cancelled && !expired
+                }
                 val value = if (allowed) runCatching { work(socket) } else null
                 trace?.workReturned()
                 synchronized(this) {
                     result = value
                     workDone = true
+                    observeElapsedDeadline()
                     requestClose()
+                    if (expired && !cancelled) armGrace()
                     settle()
                 }
             }
@@ -137,6 +146,17 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             requestClose()
             armGrace()
             settle()
+        }
+
+        // The scheduled callback is responsible for interrupting blocked IO,
+        // but is not the sole authority on whether the deadline has elapsed.
+        // Called only under the task monitor. A delayed timer must not allow
+        // new work or a Completed result after the monotonic deadline.
+        private fun observeElapsedDeadline() {
+            if (!expired && !cancelled && nowNanos() - startedNanos >= budgetNanos) {
+                expired = true
+                trace?.deadlineObserved()
+            }
         }
 
         private fun expire() {
@@ -204,6 +224,7 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
 
         private fun settle() {
             if (settled || !workDone || !closeDone) return
+            observeElapsedDeadline()
             settled = true
             deadline?.cancel(false)
             grace?.cancel(false)

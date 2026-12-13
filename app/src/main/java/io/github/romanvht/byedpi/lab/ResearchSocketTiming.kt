@@ -19,6 +19,8 @@ internal data class ResearchSocketTiming(
     val pendingCleanupCount: Int? = null,
     val quarantinedCount: Int? = null,
     val deliveryStartedMs: Long? = null,
+    // Independent elapsed-time guard; not the scheduler callback.
+    val deadlineObservedMs: Long? = null,
 )
 
 /** Only stores scalars; never performs disk IO or invokes caller code. The
@@ -38,10 +40,12 @@ internal class ResearchSocketTrace(private val now: () -> Long, private val star
     @Volatile private var pendingCleanupCount: Int? = null
     @Volatile private var quarantinedCount: Int? = null
     @Volatile private var deliveryStarted: Long? = null
+    @Volatile private var deadlineObserved: Long? = null
     @Volatile private var published: ResearchSocketTiming? = null
 
     fun workerStarted() { workerStarted = elapsed() }
     fun deadlineFired() { deadlineFired = elapsed() }
+    fun deadlineObserved() { deadlineObserved = elapsed() }
     fun workReturned() { workReturned = elapsed() }
     fun closeStarted() { closeStarted = elapsed() }
     fun closeReturned() { closeReturned = elapsed() }
@@ -57,7 +61,7 @@ internal class ResearchSocketTrace(private val now: () -> Long, private val star
         published = ResearchSocketTiming(workerStarted, deadlineFired, workReturned,
             closeStarted, closeReturned, graceFired, elapsed(), blockedByCleanup = blockedByCleanup,
             availableSlots = availableSlots, pendingCleanupCount = pendingCleanupCount,
-            quarantinedCount = quarantinedCount)
+            quarantinedCount = quarantinedCount, deadlineObservedMs = deadlineObserved)
     }
     fun resumed(): ResearchSocketTiming? = published?.copy(callerResumedMs = elapsed(),
         deliveryStartedMs = deliveryStarted)
