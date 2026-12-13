@@ -281,11 +281,11 @@ class BenchmarkProtocolTest {
         val control = BenchmarkControl().apply { pause() }
         val started = CompletableDeferred<Unit>()
         val paused = CompletableDeferred<Unit>()
-        val library = BenchmarkTestLibrary(::asset) {
+        val library = BenchmarkTestLibrary(::asset, verifyMemory = {
             started.complete(Unit)
             delay(100_000)
             error("Cancelled action must never publish an observation")
-        }
+        })
         val task = async {
             runner(library).run(BenchmarkScenarioCodec.decode(benchmarkJson.toJson(input).byteInputStream()),
                 build, disk, control) {
@@ -337,13 +337,55 @@ class BenchmarkProtocolTest {
         assertTrue(bytes.contentEquals(disk.original(after.runId).original))
     }
 
+    @Test fun catalogAuditRequiresSeparateAdapterAndExportsDiagnosticEvidenceOnly() = runBlocking {
+        val plan = fixture("BT17_R10_Catalog_Audit.netest")
+        val disk = BenchmarkDisk(folder.newFolder())
+        var memoryCalls = 0
+        var auditCalls = 0
+        val defaultLibrary = BenchmarkTestLibrary(::asset) {
+            memoryCalls++
+            error("Catalog must not invoke the Memory adapter")
+        }
+        val blocked = runner(defaultLibrary).run(plan, build, disk, BenchmarkControl())
+        assertEquals(Verdict.BLOCKED, blocked.results.single().status)
+        assertEquals("CATALOG_AUDIT_CONSENT_REQUIRED", blocked.results.single().reasonCode)
+        assertTrue(blocked.raw.isEmpty())
+        assertEquals(0, memoryCalls)
+        val library = BenchmarkTestLibrary(::asset, auditCatalog = {
+            auditCalls++
+            val targets = catalogAuditTargets(File("src/main/assets/proxytest_youtube_universal.sites").readText())
+            val observations = collectCatalogAudit(targets, { true }) { target, round ->
+                catalogAuditSample(target, round, ResearchProbe(target.url, target.category, 25L, false,
+                    statusCode = 404, failure = ProbeFailure.HTTP_STATUS, bytes = 128,
+                    transportDetail = "HTTP_STATUS_OUTSIDE_CONTRACT"))
+            }
+            catalogAuditObservation(targets, observations, "FIXTURE")
+        }, verifyMemory = {
+            memoryCalls++
+            error("Catalog must not invoke the Memory adapter")
+        })
+        val result = runner(library).run(plan, build, disk, BenchmarkControl())
+        assertEquals(1, auditCalls)
+        assertEquals(0, memoryCalls)
+        assertEquals(Verdict.PASS, result.results.single().status)
+        val evidence = result.raw.single().fixture.asJsonObject
+        assertFalse(evidence.get("referenceRouteVerified").asBoolean)
+        assertFalse(evidence.get("eligibleForStrategyEvidence").asBoolean)
+        assertEquals(32, evidence.getAsJsonArray("targets").size())
+        for (row in evidence.getAsJsonArray("targets")) {
+            assertEquals("UNQUALIFIED", row.asJsonObject.get("functionalQualification").asString)
+            assertEquals("REPEATABLE_HTTP_STATUS_REJECTION", row.asJsonObject.get("classification").asString)
+        }
+        assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(result)))
+    }
+
     @Test fun expiredWatchdogAttemptNeverProducesAReportAssertion() = runBlocking {
         val step = BenchmarkStep("hung", BenchmarkCapability.MEMORY.id, 1, JsonObject(), 1, emptyList())
         val scenario = fixture().scenario.copy(steps = listOf(step, fixture().scenario.steps.last()))
-        val library = BenchmarkTestLibrary(::asset) {
+        val library = BenchmarkTestLibrary(::asset, verifyMemory = {
             delay(10_000)
             error("A timed-out check cannot complete")
-        }
+        })
         val result = runner(library).run(BenchmarkScenarioCodec.decode(benchmarkJson.toJson(scenario).byteInputStream()),
             build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
         assertEquals(listOf(Verdict.ABORTED, Verdict.PASS), result.results.map { it.status })
