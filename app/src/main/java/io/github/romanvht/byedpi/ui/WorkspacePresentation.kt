@@ -53,14 +53,14 @@ internal data class WorkspacePresentation(
 /** Rail placement retains a readable content area, even with large system fonts.
  * User SIDE is a preference, not permission to clip the content. */
 internal object WorkspaceNavigationPolicy {
-    fun railDp(widthDp: Int, fontScale: Float, selection: AppearanceNavigation): Int {
+    fun railDp(widthDp: Int, fontScale: Float, selection: AppearanceNavigation, heightDp: Int = Int.MAX_VALUE): Int {
         val scale = fontScale.takeIf { it.isFinite() && it >= 1f } ?: 1f
         val minimum = when (selection) {
             AppearanceNavigation.BOTTOM -> return 0
             AppearanceNavigation.AUTO -> 1200
             AppearanceNavigation.SIDE -> 840
         }
-        if (widthDp < minimum || (widthDp - 186) / scale < 600f) return 0
+        if (widthDp < minimum || (widthDp - 186) / scale < 600f || heightDp / scale < 440f) return 0
         if (selection == AppearanceNavigation.AUTO && scale > 1.15f) return 0
         return 154
     }

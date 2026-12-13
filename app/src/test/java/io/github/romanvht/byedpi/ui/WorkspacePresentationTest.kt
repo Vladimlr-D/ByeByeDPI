@@ -31,5 +31,6 @@ class WorkspacePresentationTest {
         assertEquals(0, WorkspaceNavigationPolicy.railDp(1000, 1f, AppearanceNavigation.AUTO))
         assertEquals(154, WorkspaceNavigationPolicy.railDp(1400, 1f, AppearanceNavigation.AUTO))
         assertEquals(0, WorkspaceNavigationPolicy.railDp(1600, 1f, AppearanceNavigation.BOTTOM))
+        assertEquals(0, WorkspaceNavigationPolicy.railDp(1400, 1f, AppearanceNavigation.SIDE, 350))
     }
 }

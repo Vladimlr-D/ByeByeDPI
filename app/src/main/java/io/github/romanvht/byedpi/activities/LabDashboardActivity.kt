@@ -32,6 +32,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.navigationrail.NavigationRailView
+import io.github.romanvht.byedpi.ui.WorkspaceNavigationPolicy
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.github.romanvht.byedpi.BuildConfig
@@ -96,6 +98,7 @@ class LabDashboardActivity : BaseActivity() {
     private lateinit var content: LinearLayout
     private lateinit var scroll: NestedScrollView
     private lateinit var navigation: BottomNavigationView
+    private var sideNavigation: NavigationRailView? = null
     private lateinit var toolbar: MaterialToolbar
     private var currentSection: Int = R.id.lab_home
     private val expandedFolders = mutableSetOf<String>()
@@ -175,6 +178,7 @@ class LabDashboardActivity : BaseActivity() {
         val section = savedInstanceState?.getInt("section", R.id.lab_home) ?: R.id.lab_home
         navigation.menu.findItem(section)?.isChecked = true
         selectSection(section)
+        installAdaptiveNavigation()
 
         val launchedFromIcon = intent?.let {
             it.action == Intent.ACTION_MAIN && (it.hasCategory(Intent.CATEGORY_LAUNCHER) || it.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER))
@@ -249,8 +253,57 @@ class LabDashboardActivity : BaseActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    private fun installAdaptiveNavigation() {
+        val root = scroll.parent as? LinearLayout ?: return
+        val dnsHost = findViewById<View>(R.id.r2_embedded_tab)
+        val index = root.indexOfChild(scroll)
+        val scrollParams = scroll.layoutParams
+        val dnsParams = dnsHost.layoutParams
+        root.removeView(scroll)
+        root.removeView(dnsHost)
+        val panes = ui.column().apply {
+            addView(scroll, scrollParams)
+            addView(dnsHost, dnsParams)
+        }
+        val rail = NavigationRailView(this).apply {
+            tag = "lab-main-navigation-rail"
+            inflateMenu(R.menu.menu_lab)
+            itemIconTintList = navigation.itemIconTintList
+            itemTextColor = navigation.itemTextColor
+            isItemActiveIndicatorEnabled = true
+            menu.findItem(currentSection)?.isChecked = true
+            setOnItemSelectedListener { item ->
+                if (item.itemId != currentSection) {
+                    selectSection(item.itemId)
+                    scroll.scrollTo(0, 0)
+                }
+                true
+            }
+        }
+        sideNavigation = rail
+        val workspace = ui.row()
+        workspace.addView(rail, LinearLayout.LayoutParams(ui.dp(154), -1))
+        workspace.addView(panes, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(workspace, index, LinearLayout.LayoutParams(-1, 0, 1f))
+        fun reflow(widthDp: Int, heightDp: Int) {
+            val useRail = WorkspaceNavigationPolicy.railDp(widthDp,
+                activeAppearance.layoutFontScale(resources.configuration.fontScale),
+                activeAppearance.navigation, heightDp) > 0
+            if (rail.isVisible != useRail) rail.isVisible = useRail
+            if (navigation.isVisible == useRail) navigation.isVisible = !useRail
+        }
+        val config = resources.configuration
+        reflow(config.screenWidthDp, config.screenHeightDp)
+        root.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            val density = resources.displayMetrics.density
+            if (density > 0f) reflow(((right - left) / density).toInt(), ((bottom - top) / density).toInt())
+        }
+    }
+
     private fun selectSection(section: Int) {
         currentSection = section
+        navigation.menu.findItem(section)?.isChecked = true
+        sideNavigation?.menu?.findItem(section)?.isChecked = true
         connection = null
         powerLabel = null
         powerButton = null
@@ -283,7 +336,7 @@ class LabDashboardActivity : BaseActivity() {
         toolbar.navigationIcon = if (isDns) getDrawable(R.drawable.ic_r2_library_back) else null
         toolbar.navigationContentDescription = if (isDns) getText(R.string.r5_dns_back) else null
         toolbar.setNavigationOnClickListener {
-            if (currentSection == R.id.ne_dns_tab) navigation.selectedItemId = R.id.lab_home
+            if (currentSection == R.id.ne_dns_tab) selectSection(R.id.lab_home)
         }
         toolbar.menu.findItem(android.R.id.button1)?.isVisible = !isDns
         toolbar.menu.findItem(android.R.id.button2)?.isVisible = isDns

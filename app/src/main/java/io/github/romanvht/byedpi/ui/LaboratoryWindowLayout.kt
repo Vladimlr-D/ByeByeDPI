@@ -6,9 +6,9 @@ import kotlin.math.ceil
  * or physical pixels. Preserve metric readability on medium tablets.
  */
 internal data class LaboratoryWindowLayout(val widthDp: Int, val fontScale: Float, val allowRail: Boolean = true,
-    val navigation: AppearanceNavigation = AppearanceNavigation.AUTO) {
+    val navigation: AppearanceNavigation = AppearanceNavigation.AUTO, val heightDp: Int = Int.MAX_VALUE) {
     private val scale = fontScale.takeIf { it.isFinite() && it >= 1f } ?: 1f
-    val railDp = if (allowRail) WorkspaceNavigationPolicy.railDp(widthDp, scale, navigation) else 0
+    val railDp = if (allowRail) WorkspaceNavigationPolicy.railDp(widthDp, scale, navigation, heightDp) else 0
     val contentDp = (widthDp - 24 - if (railDp > 0) railDp + 8 else 0).coerceAtLeast(0)
     val splitSettings = contentDp >= 816 && scale <= 1.15f
     val compactControls = contentDp / scale < 456f
