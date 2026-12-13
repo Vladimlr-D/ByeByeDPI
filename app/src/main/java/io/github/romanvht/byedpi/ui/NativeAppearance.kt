@@ -26,6 +26,7 @@ internal object NativeAppearance {
     fun styleToolbar(toolbar: MaterialToolbar, profile: AppearanceProfile) {
         if (profile.accent == "classic" && profile.theme != AppearanceTheme.AMOLED) return
         val tokens = R2Ui(toolbar.context, appearance = profile)
+        if (profile.theme == AppearanceTheme.AMOLED) toolbar.setBackgroundColor(Color.BLACK)
         toolbar.setTitleTextColor(tokens.color(R.color.lab_text))
         toolbar.setSubtitleTextColor(tokens.color(R.color.lab_muted))
         toolbar.setNavigationIconTint(tokens.color(R.color.lab_text))

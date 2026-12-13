@@ -14,7 +14,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
-import androidx.core.content.ContextCompat
+import io.github.romanvht.byedpi.ui.R2Ui
 import androidx.core.view.isVisible
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
@@ -317,6 +317,7 @@ private class LatencyPanel(
 }
 
 private class LatencyPlot(context: android.content.Context) : View(context) {
+    private val appearanceUi = R2Ui(context)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     var samples: List<DiagnosticSample> = emptyList()
         set(value) {
@@ -324,7 +325,7 @@ private class LatencyPlot(context: android.content.Context) : View(context) {
             invalidate()
         }
 
-    fun phaseColor(stage: ProbeStage) = ContextCompat.getColor(context, when (stage) {
+    fun phaseColor(stage: ProbeStage) = appearanceUi.color(when (stage) {
         ProbeStage.DNS -> R.color.lab_accent
         ProbeStage.TCP -> R.color.lab_success
         ProbeStage.TLS -> R.color.r2_diag_secondary
@@ -341,14 +342,14 @@ private class LatencyPlot(context: android.content.Context) : View(context) {
         val bottom = height - 19 * density
         if (right <= left || bottom <= top) return
         paint.strokeWidth = density
-        paint.color = ContextCompat.getColor(context, R.color.lab_border)
+        paint.color = appearanceUi.color(R.color.lab_border)
         for (step in 0..4) {
             val y = top + (bottom - top) * step / 4
             canvas.drawLine(left, y, right, y, paint)
         }
         val maximum = samples.flatMap { it.result.times.values }.maxOrNull()?.coerceAtLeast(1) ?: 1L
         paint.textSize = 9 * resources.displayMetrics.scaledDensity
-        paint.color = ContextCompat.getColor(context, R.color.lab_muted)
+        paint.color = appearanceUi.color(R.color.lab_muted)
         canvas.drawText(maximum.toString(), 0f, top, paint)
         canvas.drawText("0", 0f, bottom, paint)
         val slots = samples.size.coerceAtLeast(2)
@@ -369,7 +370,7 @@ private class LatencyPlot(context: android.content.Context) : View(context) {
                 previous = x to y
             }
         }
-        paint.color = ContextCompat.getColor(context, R.color.lab_muted)
+        paint.color = appearanceUi.color(R.color.lab_muted)
         canvas.drawText("1", left, height - 3 * density, paint)
         val total = samples.size.toString()
         canvas.drawText(total, right - paint.measureText(total), height - 3 * density, paint)

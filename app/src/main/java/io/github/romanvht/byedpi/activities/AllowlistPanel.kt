@@ -13,7 +13,7 @@ import android.widget.TextView
 import androidx.annotation.ColorRes
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.AppCompatButton
-import androidx.core.content.ContextCompat
+import io.github.romanvht.byedpi.ui.R2Ui
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -379,7 +379,7 @@ private class AllowlistGroupView(
                 else -> activity.getString(R.string.r2_diag_row_unreachable)
             }
             val row = label("$resource  ·  $status", 13f).apply {
-                minHeight = dp(38)
+                minHeight = dp(48)
                 gravity = Gravity.CENTER_VERTICAL
                 setTextColor(color(if (attempts.isNotEmpty() && attempts.all(::reached)) R.color.lab_success else R.color.lab_text))
             }
@@ -401,17 +401,18 @@ private class AllowlistGroupView(
 }
 
 internal open class DiagnosticViews(protected val activity: BaseActivity) {
+    private val appearanceUi = R2Ui(activity)
     protected fun dp(value: Int): Int = (value * activity.resources.displayMetrics.density + .5f).toInt()
-    protected fun color(@ColorRes resource: Int): Int = ContextCompat.getColor(activity, resource)
+    protected fun color(@ColorRes resource: Int): Int = appearanceUi.color(resource)
     protected fun column() = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     protected fun shape(background: Int, stroke: Int) = GradientDrawable().apply {
-        cornerRadius = dp(14).toFloat()
+        cornerRadius = dp(if (activity.activeAppearance.cornerDp == 13) 14 else activity.activeAppearance.cornerDp).toFloat()
         setColor(background)
         setStroke(dp(1), stroke)
     }
-    protected fun card(padding: Int = dp(12)) = column().apply {
+    protected fun card(padding: Int = dp(activity.activeAppearance.spacing(12))) = column().apply {
         setPadding(padding, padding, padding, padding)
-        background = shape(color(R.color.lab_surface), color(R.color.lab_border))
+        background = shape(appearanceUi.panelColor(R.color.lab_surface), color(R.color.lab_border))
     }
     protected fun blockParams() = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) }
     protected fun label(value: String, size: Float, bold: Boolean = false) = TextView(activity).apply {

@@ -19,7 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.appcompat.widget.TooltipCompat
-import androidx.core.content.ContextCompat
+import io.github.romanvht.byedpi.ui.R2Ui
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
@@ -72,6 +72,8 @@ import java.text.NumberFormat
 import java.util.Date
 
 class DnsBenchmarkFragment : Fragment() {
+    private var appearanceUi: R2Ui? = null
+    private fun tokens(): R2Ui = appearanceUi ?: R2Ui(requireContext()).also { appearanceUi = it }
     private lateinit var model: DnsBenchmarkViewModel
     private lateinit var workspace: LinearLayout
     private lateinit var parameterScroll: NestedScrollView
@@ -274,6 +276,7 @@ class DnsBenchmarkFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        appearanceUi = null
         activity?.findViewById<MaterialToolbar>(R.id.toolbar)?.menu?.removeGroup(R.id.dns_workspace_actions)
         super.onDestroyView()
     }
@@ -912,13 +915,14 @@ class DnsBenchmarkFragment : Fragment() {
 
     private fun column(padding: Int = 0) = LinearLayout(requireContext()).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(padding), dp(padding), dp(padding), dp(padding))
+        val inset = dp((activity as? BaseActivity)?.activeAppearance?.spacing(padding) ?: padding)
+        setPadding(inset, inset, inset, inset)
     }
 
     private fun row() = LinearLayout(requireContext()).apply { gravity = Gravity.CENTER_VERTICAL }
     private fun scroll(child: View) = NestedScrollView(requireContext()).apply { addView(child); isFillViewport = true }
     private fun dp(value: Int) = (resources.displayMetrics.density * value + .5f).toInt()
-    private fun color(id: Int) = ContextCompat.getColor(requireContext(), id)
+    private fun color(id: Int) = tokens().color(id)
 
     private fun LinearLayout.label(value: String, size: Int, tint: Int = R.color.lab_text): TextView =
         TextView(context).also {
@@ -933,11 +937,12 @@ class DnsBenchmarkFragment : Fragment() {
         val body = column(if (compact) 6 else 10)
         if (title != null) body.label(title, titleSize).setTypeface(null, android.graphics.Typeface.BOLD)
         val card = MaterialCardView(context).apply {
-            radius = dp(12).toFloat()
+            val radiusDp = (activity as? BaseActivity)?.activeAppearance?.cornerDp ?: 13
+            radius = dp(if (radiusDp == 13) 12 else radiusDp).toFloat()
             cardElevation = 0f
             strokeColor = color(R.color.lab_border)
             strokeWidth = dp(1)
-            setCardBackgroundColor(color(R.color.lab_surface))
+            setCardBackgroundColor(tokens().panelColor(R.color.lab_surface))
             addView(body)
         }
         addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (compact) 4 else 7) })

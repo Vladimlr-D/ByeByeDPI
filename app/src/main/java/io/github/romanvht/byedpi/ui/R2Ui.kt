@@ -133,7 +133,7 @@ internal class R2Ui(private val context: Context, private val researchWorkspace:
         }
     }
 
-    private fun panelColor(id: Int, danger: Boolean): Int =
+    internal fun panelColor(id: Int, danger: Boolean = false): Int =
         if (danger || appearance.panelOpacityPercent == 100) color(id)
         else AppearanceColors.blend(color(id), color(R.color.lab_background), appearance.panelOpacityPercent)
 
