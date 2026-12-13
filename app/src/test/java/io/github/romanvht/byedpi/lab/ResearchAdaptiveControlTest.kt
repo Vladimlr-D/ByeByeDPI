@@ -157,8 +157,19 @@ class ResearchAdaptiveControlTest {
         assertEquals(LocalControlRequestShape.HTTP_VERSION, classifyLocalControlRequest("GET $path HTTP/1.0", path))
         assertEquals(LocalControlRequestShape.METHOD_CASE_AND_VERSION, classifyLocalControlRequest("GeT $path HTTP/1.0", path))
         assertEquals(LocalControlRequestShape.TARGET_MISMATCH, classifyLocalControlRequest("get /other HTTP/1.1", path))
-        assertEquals(LocalControlRequestShape.OTHER, classifyLocalControlRequest("POST $path HTTP/1.1", path))
-        assertEquals(LocalControlRequestShape.OTHER, classifyLocalControlRequest("GET  $path HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION, classifyLocalControlRequest("POST $path HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_SEPARATOR, classifyLocalControlRequest("GET  $path HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_SEPARATOR, classifyLocalControlRequest("GET\t$path\tHTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION, classifyLocalControlRequest("GET $path HTTP/2.0", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_TOKEN_COUNT, classifyLocalControlRequest("GET $path HTTP/1.1 extra", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_POSITION, classifyLocalControlRequest("$path GET HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_REPEATED, classifyLocalControlRequest("GET $path $path", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_POSITION, classifyLocalControlRequest("GET /other $path", path))
+        assertEquals(LocalControlRequestShape.OTHER, classifyLocalControlRequest("GET  ${path}x HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER, classifyLocalControlRequest("GET  /other HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.TARGET_MISMATCH, classifyLocalControlRequest("GET ${path}x HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.TARGET_MISMATCH, classifyLocalControlRequest("GET http://localhost$path HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER, classifyLocalControlRequest("", path))
         val probe = ResearchProbe("http://127.0.0.1/", "core", 8, false, failure = ProbeFailure.RESPONSE,
             pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0, transportDetail = "IO_ERROR")
         val shape = LocalSocksResult(probe, false, 166, null, LocalControlEndpointState.REQUEST_MISMATCH,
@@ -168,6 +179,12 @@ class ResearchAdaptiveControlTest {
         // independent reference can produce a scheduler skip disposition.
         assertFalse(checkNotNull(shape.preflightIssue(true)).retryable)
         assertFalse(checkNotNull(shape.preflightIssue(true)).screeningShapeRejected)
+        for (diagnosticOnly in LocalControlRequestShape.values().filter { it.name.startsWith("OTHER") }) {
+            val rejected = shape.copy(requestShape = diagnosticOnly)
+            assertFalse(rejected.mayVerifyShapeRejection())
+            assertFalse(checkNotNull(rejected.preflightIssue(true)).retryable)
+            assertFalse(checkNotNull(rejected.preflightIssue(true)).screeningShapeRejected)
+        }
         for (invalid in listOf(shape.copy(requestShape = LocalControlRequestShape.TARGET_MISMATCH),
             shape.copy(requestShape = null), shape.copy(endpointError = LocalControlEndpointError.IO_ERROR),
             shape.copy(endpointTxBytes = 1), shape.copy(probe = probe.copy(bytes = 1)),

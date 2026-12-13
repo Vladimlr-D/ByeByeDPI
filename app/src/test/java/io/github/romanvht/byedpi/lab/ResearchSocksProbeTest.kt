@@ -116,12 +116,13 @@ class ResearchSocksProbeTest {
                                         "wrong-nonce" -> "GET /wrong HTTP/1.1\r\n\r\n"
                                         "method-case" -> request.toString().replaceFirst("GET ", "get ")
                                         "http-version" -> request.toString().replaceFirst("HTTP/1.1", "HTTP/1.0")
+                                        "extra-space" -> request.toString().replaceFirst("GET ", "GET  ")
                                         else -> request.toString()
                                     }
                                     endpoint.getOutputStream().write(payload.toByteArray(Charsets.US_ASCII))
                                     val response = endpoint.getInputStream().readBytes()
                                     if (mode == "valid") output.write(response)
-                                    if (mode in setOf("wrong-nonce", "method-case", "http-version")) check(response.isEmpty())
+                                    if (mode in setOf("wrong-nonce", "method-case", "http-version", "extra-space")) check(response.isEmpty())
                                     // For a verified request with a dropped response, the
                                     // endpoint sends its genuine body but the relay omits it.
                                 }
@@ -159,6 +160,13 @@ class ResearchSocksProbeTest {
         assertFalse(checkNotNull(mismatch.preflightIssue(true)).retryable)
         assertEquals(LocalControlRequestShape.TARGET_MISMATCH, mismatch.requestShape)
         assertFalse(mismatch.mayVerifyShapeRejection())
+        val malformed = sample("extra-space")
+        assertFalse(malformed.matched)
+        assertFalse(malformed.probe.success)
+        assertEquals(LocalControlEndpointState.REQUEST_MISMATCH, malformed.endpointState)
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_SEPARATOR, malformed.requestShape)
+        assertFalse(malformed.mayVerifyShapeRejection())
+        assertFalse(checkNotNull(malformed.preflightIssue(true)).retryable)
         for ((mode, shape) in listOf("method-case" to LocalControlRequestShape.METHOD_CASE,
             "http-version" to LocalControlRequestShape.HTTP_VERSION)) {
             val rejected = sample(mode)

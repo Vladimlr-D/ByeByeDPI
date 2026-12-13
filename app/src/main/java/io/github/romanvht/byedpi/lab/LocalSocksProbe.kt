@@ -25,16 +25,34 @@ internal enum class LocalControlEndpointError { SOCKET_CANCELLED, TIMEOUT, IO_ER
  * or the actual nonce. The exact existing GET request is still required. */
 internal enum class LocalControlRequestShape {
     EXACT, METHOD_CASE, HTTP_VERSION, METHOD_CASE_AND_VERSION, TARGET_MISMATCH, OTHER,
+    OTHER_TARGET_SEPARATOR, OTHER_TARGET_TOKEN_COUNT, OTHER_TARGET_POSITION,
+    OTHER_TARGET_METHOD_VERSION, OTHER_TARGET_REPEATED,
 }
 
 internal fun classifyLocalControlRequest(line: String, expectedPath: String): LocalControlRequestShape {
+    // Diagnostic-only: an exact standalone path token is not proof of a valid request.
+    // Never emit its value, partial matches, or the request line.
+    fun malformedShape(): LocalControlRequestShape {
+        val tokens = line.split(' ', '\t').filter { it.isNotEmpty() }
+        val exactCount = tokens.count { it == expectedPath }
+        return when {
+            exactCount > 1 -> LocalControlRequestShape.OTHER_TARGET_REPEATED
+            exactCount == 0 -> LocalControlRequestShape.OTHER
+            tokens.size != 3 -> LocalControlRequestShape.OTHER_TARGET_TOKEN_COUNT
+            tokens[1] != expectedPath -> LocalControlRequestShape.OTHER_TARGET_POSITION
+            line != tokens.joinToString(" ") -> LocalControlRequestShape.OTHER_TARGET_SEPARATOR
+            else -> LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION
+        }
+    }
     val parts = line.split(' ')
-    if (parts.size != 3 || parts.any { it.isEmpty() }) return LocalControlRequestShape.OTHER
-    if (parts[1] != expectedPath) return LocalControlRequestShape.TARGET_MISMATCH
+    if (parts.size != 3 || parts.any { it.isEmpty() }) return malformedShape()
+    if (parts[1] != expectedPath) return malformedShape().let {
+        if (it == LocalControlRequestShape.OTHER) LocalControlRequestShape.TARGET_MISMATCH else it
+    }
     val method = parts[0]
     val version = parts[2]
     if (!method.equals("GET", ignoreCase = true) || method.any { it !in "GETget" } ||
-        version !in setOf("HTTP/1.0", "HTTP/1.1")) return LocalControlRequestShape.OTHER
+        version !in setOf("HTTP/1.0", "HTTP/1.1")) return malformedShape()
     return when {
         method != "GET" && version != "HTTP/1.1" -> LocalControlRequestShape.METHOD_CASE_AND_VERSION
         method != "GET" -> LocalControlRequestShape.METHOD_CASE
