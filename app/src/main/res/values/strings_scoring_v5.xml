@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="r10_scoring_v5_evidence">Adaptive Scoring v5 · покрытие %1$d/%2$d · повторов %3$d</string>
+    <string name="r10_functional_not_measured">Работа приложения не измерена: HTTP-пробы не определяют качество видео, превью или других функций.</string>
+    <string name="r10_functional_goal_explanation">Цель — работа выбранного сервиса. Пока функциональные тесты не квалифицированы, поиск использует сетевые признаки, а остановка по времени не означает достижения функциональной цели. HTTP-порог можно включить отдельно.</string>
 </resources>

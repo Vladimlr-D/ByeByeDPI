@@ -297,6 +297,7 @@ class TestActivity : BaseActivity() {
         if (report.controlMode == ResearchControlMode.STANDARD)
             ui.add(resultBox, ui.label(getText(R.string.r10_control_standard), 13, R.color.lab_muted), 4)
         ui.add(resultBox, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 2)
+        ui.add(resultBox, ui.label(getText(R.string.r10_functional_not_measured), 12, R.color.lab_muted), 3)
         if (report.outcome == ResearchOutcome.MANUAL_PARTIAL) {
             val measured = report.measurements.filter { it.phase == ResearchPhase.MANUAL }.map(ResearchMeasurement::generation).toSet()
             report.plan.manualCommands.orEmpty().forEachIndexed { index, command ->

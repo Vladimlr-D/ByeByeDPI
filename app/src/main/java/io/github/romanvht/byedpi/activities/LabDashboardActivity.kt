@@ -1044,6 +1044,7 @@ class LabDashboardActivity : BaseActivity() {
             ui.equal(this, researchMetric(getText(R.string.r2_elapsed), duration) { elapsedViews.value = it }, 4)
         }
         ui.add(card, stat, 8)
+        ui.add(card, ui.label(getText(R.string.r10_functional_not_measured), 12, R.color.lab_muted), 3)
         val timeLimit = report.plan.timeLimitSeconds
         elapsedViews.limit = timeLimit
         if (timeLimit == null) {

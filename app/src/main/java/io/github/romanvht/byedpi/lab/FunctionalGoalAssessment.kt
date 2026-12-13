@@ -1,0 +1,98 @@
+package io.github.romanvht.byedpi.lab
+
+/** Draft preferences only. Existing frozen plans and reports keep their stop rules. */
+internal data class ResearchGoalDraft(val httpGoalEnabled: Boolean, val timeEnabled: Boolean)
+
+internal fun resolveResearchGoalDraft(explicitHttpGoal: Boolean?, timeEnabled: Boolean,
+                                      legacyGoalEnabled: Boolean): ResearchGoalDraft =
+    ResearchGoalDraft(explicitHttpGoal ?: false,
+        timeEnabled || (explicitHttpGoal == null && legacyGoalEnabled))
+
+/**
+ * Higher-level assessment contract for the existing shared scorer. HTTP reachability
+ * is not a functional outcome. No production adapter is authorized by this type.
+ * Callers must supply qualified, route-bound evidence, not infer it from HTTP,
+ * or convert user observations to automated evidence. WIP: not used for active
+ * ranking, termination, or Memory until integration/physical qualification.
+ */
+internal enum class FunctionalEvidenceSource { QUALIFIED_AUTOMATED, OWNER_OBSERVATION, DIAGNOSTIC_ONLY }
+internal enum class FunctionalTrialOutcome { PASS, FAIL, INVALID }
+internal enum class FunctionalGoalStatus { INVALID, INCOMPLETE, UNQUALIFIED, CONFIRMED_PASS, CONFIRMED_FAIL }
+
+internal data class FunctionalScope(val profileId: String, val revision: Int,
+                                    val contextId: String, val strategyId: String)
+internal data class FunctionalScenario(val id: String, val required: Boolean,
+                                       val repeats: Int, val minimumPasses: Int)
+internal data class FunctionalTrial(val scope: FunctionalScope, val scenarioId: String,
+                                    val round: Int, val sessionId: String, val evidenceId: String,
+                                    val source: FunctionalEvidenceSource, val outcome: FunctionalTrialOutcome)
+internal data class FunctionalGoalAssessment(val status: FunctionalGoalStatus,
+    val requiredScenarios: Int, val qualifiedScenarios: Int,
+    val successfulScenarios: Int, val qualityPercent: Double?) {
+    val meetsGoal: Boolean get() = status == FunctionalGoalStatus.CONFIRMED_PASS
+}
+
+/** Equal weight per mandatory FUNCTION, not per host or number of requests.
+ * A failed mandatory threshold vetoes success; missing evidence is never zero.
+ * Independent session identities per scenario prevent replay from becoming proof.
+ * Optional scenarios never contribute to the mandatory goal.
+ */
+internal fun assessFunctionalGoal(scope: FunctionalScope, scenarios: List<FunctionalScenario>,
+                                  trials: List<FunctionalTrial>): FunctionalGoalAssessment {
+    val required = scenarios.filter { it.required }
+    fun result(status: FunctionalGoalStatus, qualified: Int = 0, passed: Int = 0,
+               score: Double? = null) =
+        FunctionalGoalAssessment(status, required.size, qualified, passed, score)
+    if (scope.profileId.isBlank() || scope.revision <= 0 || scope.contextId.isBlank() ||
+        scope.strategyId.isBlank() || required.isEmpty() || scenarios.size > 64 ||
+        scenarios.map { it.id }.toSet().size != scenarios.size ||
+        scenarios.any { it.id.isBlank() || it.repeats !in 2..20 || it.minimumPasses !in 1..it.repeats }) {
+        return result(FunctionalGoalStatus.INVALID)
+    }
+    val byId = scenarios.associateBy { it.id }
+    if (trials.size > scenarios.sumOf { it.repeats } ||
+        trials.any { it.scope != scope || it.sessionId.isBlank() || it.evidenceId.isBlank() ||
+            it.round !in 1..(byId[it.scenarioId]?.repeats ?: 0) } ||
+        trials.map { it.evidenceId }.toSet().size != trials.size ||
+        trials.map { it.scenarioId to it.round }.toSet().size != trials.size) {
+        return result(FunctionalGoalStatus.INVALID)
+    }
+    val grouped = trials.groupBy { it.scenarioId }
+    if (grouped.values.any { rows -> rows.map { it.sessionId }.toSet().size != rows.size }) {
+        return result(FunctionalGoalStatus.INVALID)
+    }
+    var qualified = 0
+    var passed = 0
+    var utility = 0.0
+    var invalid = false
+    var incomplete = false
+    var unqualified = false
+    for (scenario in required) {
+        val rows = grouped[scenario.id].orEmpty()
+        if (rows.any { it.outcome == FunctionalTrialOutcome.INVALID }) {
+            invalid = true
+            continue
+        }
+        if (rows.any { it.source != FunctionalEvidenceSource.QUALIFIED_AUTOMATED }) {
+            unqualified = true
+            continue
+        }
+        if (rows.size != scenario.repeats) {
+            incomplete = true
+            continue
+        }
+        val successes = rows.count { it.outcome == FunctionalTrialOutcome.PASS }
+        qualified++
+        if (successes >= scenario.minimumPasses) passed++
+        utility += successes.toDouble() / scenario.repeats
+    }
+    val status = when {
+        invalid -> FunctionalGoalStatus.INVALID
+        unqualified -> FunctionalGoalStatus.UNQUALIFIED
+        incomplete -> FunctionalGoalStatus.INCOMPLETE
+        passed == required.size -> FunctionalGoalStatus.CONFIRMED_PASS
+        else -> FunctionalGoalStatus.CONFIRMED_FAIL
+    }
+    return result(status, qualified, passed,
+        if (qualified == required.size) 100.0 * utility / required.size else null)
+}

@@ -6,7 +6,7 @@
     <string name="r10_unified_full_coverage">Новые исследования: полный список ресурсов. Автоматический профиль увеличивает глубину проверки от скрининга к подтверждению.</string>
     <string name="r10_table_command">Команда</string>
     <string name="r10_table_status">Статус</string>
-    <string name="r10_table_rating">Сетевой рейтинг</string>
+    <string name="r10_table_rating">HTTP-рейтинг</string>
     <string name="r10_table_coverage">Покрытие</string>
     <string name="r10_table_trials">Успешные пробы</string>
     <string name="r10_table_evidence">Доказательность</string>
@@ -31,11 +31,11 @@
     <string name="r10_table_export_failed">Не удалось экспортировать таблицу</string>
     <string name="r10_table_updated">Обновлено: %1$s</string>
     <string name="r10_table_select">Выбрать место %1$d</string>
-    <string name="r10_objective_title">Цель и приоритет оценки</string>
+    <string name="r10_objective_title">Приоритет сетевой диагностики</string>
     <string name="r10_objective_balance">Баланс</string>
-    <string name="r10_objective_stability">Стабильность</string>
+    <string name="r10_objective_stability">HTTP-стабильность</string>
     <string name="r10_objective_latency">Задержка</string>
-    <string name="r10_objective_target">Порог стабильности</string>
+    <string name="r10_objective_target">HTTP-порог</string>
     <string name="r10_objective_custom">Пользовательские веса</string>
     <string name="r10_budget_title">Бюджет исследования</string>
     <string name="r10_budget_probes">Лимит проб</string>

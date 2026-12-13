@@ -442,10 +442,21 @@ class LabResearchActivity : BaseActivity() {
             baselineCard.button(R.string.r8_language_format) { previewStrategyFormat() }
             ui.add(form, baselineCard, 8)
         }
+        val httpGoalChoice = if (formState != null) {
+            if (formState.containsKey("http_goal_enabled")) formState.getBoolean("http_goal_enabled") else null
+        } else if (prefs.contains("r10_http_goal_enabled_$improve")) {
+            prefs.getBoolean("r10_http_goal_enabled_$improve", false)
+        } else null
+        val stopDraft = resolveResearchGoalDraft(httpGoalChoice,
+            formState?.getBoolean("time_enabled") ?: prefs.getBoolean("r4_time_enabled_$improve", true),
+            formState?.getBoolean("goal_enabled") ?: prefs.getBoolean("r4_goal_enabled_$improve", true))
+        // Legacy preset 3 implied the old automatic HTTP threshold.
+        if (httpGoalChoice == null && objective == 3) objective = 0
         val goals = ui.panel(padding = 10)
         ui.add(goals, ui.label(getText(R.string.r10_objective_title), 15, bold = true))
         objectiveLabel = ui.label("", 13, R.color.lab_accent, true)
         ui.add(goals, objectiveLabel, 3)
+        ui.add(goals, ui.label(getText(R.string.r10_functional_goal_explanation), 12, R.color.lab_muted), 4)
         val objectiveNames = listOf(R.string.r10_objective_balance, R.string.r10_objective_stability,
             R.string.r10_objective_latency, R.string.r10_objective_target)
         goals.pair { left, right ->
@@ -464,8 +475,7 @@ class LabResearchActivity : BaseActivity() {
         goals.pair { left, right ->
             goalSwitch = laboratorySwitch().apply {
                 setText(R.string.r4_goal_enable)
-                isChecked = formState?.getBoolean("goal_enabled")
-                    ?: prefs.getBoolean("r4_goal_enabled_$improve", true)
+                isChecked = stopDraft.httpGoalEnabled
                 ui.add(left, this)
             }
             goalField = left.field(R.string.r4_stability_target,
@@ -473,8 +483,7 @@ class LabResearchActivity : BaseActivity() {
             goalField.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             durationSwitch = laboratorySwitch().apply {
                 setText(R.string.r4_time_enable)
-                isChecked = formState?.getBoolean("time_enabled")
-                    ?: prefs.getBoolean("r4_time_enabled_$improve", true)
+                isChecked = stopDraft.timeEnabled
                 ui.add(right, this)
             }
             durationField = right.field(R.string.r2_duration_minutes,
@@ -784,7 +793,7 @@ class LabResearchActivity : BaseActivity() {
         outState.putString("goal", goalField.text.toString())
         outState.putString("seed", seedField.text.toString())
         outState.putString("duration", durationField.text.toString())
-        outState.putBoolean("goal_enabled", goalSwitch.isChecked)
+        outState.putBoolean("http_goal_enabled", goalSwitch.isChecked)
         outState.putBoolean("time_enabled", durationSwitch.isChecked)
     }
 
@@ -1031,7 +1040,7 @@ class LabResearchActivity : BaseActivity() {
                     selectWorkspace(true)
                     getPreferences().edit().putString("r3_last_goal_$improve", goalField.text.toString())
                         .putString("r3_last_duration_$improve", durationField.text.toString())
-                        .putBoolean("r4_goal_enabled_$improve", byGoal)
+                        .putBoolean("r10_http_goal_enabled_$improve", byGoal)
                         .putBoolean("r4_time_enabled_$improve", byTime)
                         .putString("r3_last_target_$improve", targetPackage)
                         .putString("r3_last_network_$improve", operatorProfileId)
@@ -1146,6 +1155,7 @@ class LabResearchActivity : BaseActivity() {
             addView(ui.label(getText(state), 12, R.color.lab_accent, bold = true))
         })
         if (!workspaceTop) ui.add(header, ui.label(context, 12, R.color.lab_muted), 6)
+        ui.add(header, ui.label(getText(R.string.r10_functional_not_measured), 12, R.color.lab_muted), 3)
         if (!workspaceTop && report.plan.listNames.isNotEmpty()) {
             ui.add(header, ui.label(report.plan.listNames.joinToString(" · "), 12, R.color.lab_muted), 3)
         }
