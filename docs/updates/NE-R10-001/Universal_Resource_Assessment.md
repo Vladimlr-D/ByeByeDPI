@@ -26,3 +26,8 @@ Commit d7a1f0103a54ed052eed7739f0084e17bd8113ca adds pure shared ResourceHttpAss
 - Extend BT15 with cross-profile and contract-revision contamination negatives. No algorithm promotion based on fixture success alone.
 
 Acceptance: identical generic assessment of comparable observations across services; exact scope isolation; no false application-success inference; no changed legacy evidence; no scoring or Memory write from diagnostic-only probes; validated real-service contracts before production promotion.
+
+
+## Build 1869 wiring (WIP)
+
+Owner requested next APK with latest work. 1868 exact source38f20a98 CI49127344400 SUCCESS but not signed/distributed; skip that intermediate delivery. Reserve build1869, previous actually distributed1867. 1869 contains all 1868 content/report fixes plus shared ResourceHttpAssessment, exact YouTube/Morphe content bindings, and explicit standalone user-selectable BT17 YouTube/Morphe (64 probes/524288 application HTTP bytes), BT17-T Telegram (38/311296), BT17-D Discord (20/163840). Registry1.15.0, legacy BT17 action preserved; separate allowlisted actions and pinned factory assets; no arbitrary URL or mixed audit imports, explicit runtime consent for all. No automatic network audit or production catalog, scoring5, algorithm11, worker or Memory changes. Tests added for per-profile budget/action binding, default no-consent block, no Memory, cross-profile isolation, diagnostic archive export; update UI factory contract to21 entries. New full CI pending. No APK1869 signed or issued yet. Generic HTTP diagnostic outcome is not complete service functionality; independent reference and production contract qualification/migration remain open. MASTER_01 unchanged 24 PARTIAL (19 NOT_RUN,3 FAIL,2 BLOCKED).

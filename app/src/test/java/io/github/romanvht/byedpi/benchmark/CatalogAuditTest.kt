@@ -172,6 +172,33 @@ class CatalogAuditTest {
         assertFalse(rejected.sampleObserved)
     }
 
+    @Test fun explicitProfileActionsKeepIndependentBudgetsAndRejectMixedOrArbitraryTargets() {
+        val actions = listOf(Triple("BT17", BenchmarkCapability.CATALOG_AUDIT, 64),
+            Triple("BT17-T", BenchmarkCapability.CATALOG_TELEGRAM, 38),
+            Triple("BT17-D", BenchmarkCapability.CATALOG_DISCORD, 20))
+        for ((id, action, count) in actions) {
+            val asset = checkNotNull(factoryBenchmarks.single { it.id == id }.asset)
+            val raw = File("src/main/assets/benchmark/" + asset).readText()
+            val decoded = BenchmarkScenarioCodec.decode(raw.byteInputStream()).scenario
+            assertEquals(action.id, decoded.steps.single().action)
+            assertNotNull(action.catalogProfile)
+            assertEquals(count, action.probeLimit)
+            assertEquals(count, decoded.budgets.maxProbes)
+            assertEquals(count * 8192, action.trafficLimit)
+            assertEquals(count * 8192, decoded.budgets.maxTrafficBytes)
+            assertEquals(SafetyClass.RUNTIME_CONSENT, action.safetyClass)
+            assertTrue(runCatching { BenchmarkScenarioCodec.decode(raw.replace("\"params\": {}", "\"params\": {\"profile\":\"other\"}").byteInputStream()) }.exceptionOrNull() is ScenarioRejected)
+            val mixed = benchmarkJson.fromJson(raw, com.google.gson.JsonObject::class.java)
+            val steps = mixed.getAsJsonArray("steps")
+            steps.add(steps[0].deepCopy().asJsonObject.apply {
+                addProperty("id", "other-audit")
+                addProperty("action", if (action == BenchmarkCapability.CATALOG_DISCORD)
+                    BenchmarkCapability.CATALOG_TELEGRAM.id else BenchmarkCapability.CATALOG_DISCORD.id)
+            })
+            assertTrue(runCatching { BenchmarkScenarioCodec.decode(benchmarkJson.toJson(mixed).byteInputStream()) }.exceptionOrNull() is ScenarioRejected)
+        }
+    }
+
     @Test fun scenarioHasFixedBudgetAndNoImportedUrlParameter() {
         val raw = File("src/main/assets/benchmark/BT17_R10_Catalog_Audit.netest").readText()
         val decoded = BenchmarkScenarioCodec.decode(raw.byteInputStream())

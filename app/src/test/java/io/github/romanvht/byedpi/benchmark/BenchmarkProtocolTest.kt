@@ -389,6 +389,39 @@ class BenchmarkProtocolTest {
             manifest.getAsJsonObject("unavailable").get("measurements.csv").asString)
     }
 
+    @Test fun otherServiceCatalogActionsSelectOnlyTheirOwnDiagnosticProfile() = runBlocking {
+        for ((assetName, profile, count) in listOf(
+            Triple("BT17_T_R10_Catalog_Audit.netest", CatalogServiceProfile.TELEGRAM, 38),
+            Triple("BT17_D_R10_Catalog_Audit.netest", CatalogServiceProfile.DISCORD, 20))) {
+            val plan = fixture(assetName)
+            val blocked = runner().run(plan, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+            assertEquals(Verdict.BLOCKED, blocked.results.single().status)
+            assertEquals("CATALOG_AUDIT_CONSENT_REQUIRED", blocked.results.single().reasonCode)
+            assertTrue(blocked.raw.isEmpty())
+            var calls = 0
+            val library = BenchmarkTestLibrary(::asset, auditCatalog = { requested ->
+                assertEquals(profile, requested)
+                calls++
+                val targets = catalogAuditTargets(File("src/main/assets/" + requested.asset).readText(), requested)
+                val result = collectCatalogAudit(targets, { true }) { target, round ->
+                    catalogAuditSample(target, round, ResearchProbe(target.url, target.category, 25L, false,
+                        statusCode = 404, failure = ProbeFailure.HTTP_STATUS, bytes = 128,
+                        transportDetail = "HTTP_STATUS_OUTSIDE_CONTRACT"))
+                }
+                catalogAuditObservation(targets, result, "FIXTURE")
+            }, verifyMemory = { error("Diagnostic audit must not call Memory") })
+            val run = runner(library).run(plan, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+            assertEquals(1, calls)
+            assertEquals(Verdict.PASS, run.results.single().status)
+            val raw = run.raw.single().fixture.asJsonObject
+            assertEquals(profile.name, raw.get("serviceProfile").asString)
+            assertFalse(raw.get("eligibleForStrategyEvidence").asBoolean)
+            assertEquals(count / 2, raw.getAsJsonArray("targets").size())
+            assertEquals(count.toLong(), run.metrics.single { it.metricId == "catalog_probe_observations" }.value)
+            assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(run)))
+        }
+    }
+
     @Test fun expiredWatchdogAttemptNeverProducesAReportAssertion() = runBlocking {
         val step = BenchmarkStep("hung", BenchmarkCapability.MEMORY.id, 1, JsonObject(), 1, emptyList())
         val scenario = fixture().scenario.copy(steps = listOf(step, fixture().scenario.steps.last()))
