@@ -172,7 +172,8 @@ internal fun catalogAuditSample(target: CatalogAuditTarget, round: Int, probe: R
 
 internal fun catalogAuditClassification(rows: List<CatalogAuditSample>): String = when {
     rows.any { !it.executionValid } -> "INVALID_EXECUTION"
-    rows.size != 2 || rows.map { it.round }.toSet() != setOf(1, 2) -> "INCOMPLETE"
+    rows.size != 2 || rows.map { it.targetId }.distinct().size != 1 ||
+        rows.map { it.round }.toSet() != setOf(1, 2) -> "INCOMPLETE"
     rows.all { it.sampleObserved } -> "REPEATABLE_HTTP_SAMPLE"
     rows.all { it.failure == "HTTP_STATUS" && it.status != null } &&
         rows.map { it.status }.distinct().size == 1 -> "REPEATABLE_HTTP_STATUS_REJECTION"
@@ -217,18 +218,45 @@ internal fun catalogAuditObservation(targets: List<CatalogAuditTarget>, result: 
         mapOf("target" to target, "observations" to samples, "classification" to catalogAuditClassification(samples),
             "functionalQualification" to "UNQUALIFIED", "eligibleForStrategyEvidence" to false)
     }
+    val expectedPairs = targets.flatMap { target -> (1..2).map { target.id to it } }.toSet()
+    val receivedPairs = result.samples.map { it.targetId to it.round }
+    val distinctPairs = receivedPairs.toSet()
     val planned = targets.size * 2
+    val missingPairs = expectedPairs - distinctPairs
+    val unexpectedPairs = distinctPairs - expectedPairs
+    val duplicateCount = receivedPairs.size - distinctPairs.size
+    val exactCoverage = expectedPairs.size == planned && missingPairs.isEmpty() &&
+        unexpectedPairs.isEmpty() && duplicateCount == 0
+    val validRows = result.samples.filter { it.executionValid }
+    val summary = mapOf(
+        "plannedSamples" to planned,
+        "receivedSamples" to result.samples.size,
+        "validExecutionSamples" to validRows.size,
+        "invalidExecutionSamples" to (result.samples.size - validRows.size),
+        "missingTargetRounds" to missingPairs.size,
+        "unexpectedTargetRounds" to unexpectedPairs.size,
+        "duplicateTargetRounds" to duplicateCount,
+        "exactCoverage" to exactCoverage,
+        "httpStatusObserved" to validRows.count { it.status != null },
+        "httpSamplesObserved" to validRows.count { it.sampleObserved },
+        "httpOutcomeCounts" to validRows.groupingBy { it.httpOutcome?.name ?: "UNSPECIFIED" }.eachCount(),
+        "contentCheckCounts" to validRows.groupingBy { it.contentCheck }.eachCount(),
+        "targetClassificationCounts" to targets.groupingBy { target ->
+            catalogAuditClassification(result.samples.filter { it.targetId == target.id })
+        }.eachCount(),
+        "networkFailureAttribution" to "UNDETERMINED",
+    )
     val profile = targets.map { it.profile }.distinct().single()
     val expected = mapOf("samples" to planned, "routeChecksPassed" to true,
-        "validExecution" to true, "uniqueTargetRounds" to planned,
+        "validExecution" to true, "uniqueTargetRounds" to planned, "exactTargetRoundCoverage" to true,
         "eligibleForStrategyEvidence" to false)
     val actual = mapOf("samples" to result.samples.size, "routeChecksPassed" to result.routeChecksPassed,
         "validExecution" to result.samples.all { it.executionValid },
-        "uniqueTargetRounds" to result.samples.map { it.targetId to it.round }.distinct().size,
+        "uniqueTargetRounds" to distinctPairs.size, "exactTargetRoundCoverage" to exactCoverage,
         "eligibleForStrategyEvidence" to false)
     return Observation("resources.catalog-audit.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
         benchmarkJson.toJsonTree(mapOf("catalogVersion" to if (profile == CatalogServiceProfile.YOUTUBE_MORPHE) YOUTUBE_CATALOG_VERSION else 1,
-            "serviceProfile" to (profile?.name ?: "GENERIC"), "auditContractRevision" to 3,
+            "serviceProfile" to (profile?.name ?: "GENERIC"), "auditContractRevision" to 4, "summary" to summary,
             "attribution" to if (profile == CatalogServiceProfile.YOUTUBE_MORPHE)
                 mapOf("Return YouTube Dislike" to "https://returnyoutubedislike.com") else emptyMap<String, String>(),
             "targetSetSha256" to benchmarkJson.toJson(targets).toByteArray().benchmarkHash(),
