@@ -14,6 +14,7 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -34,8 +35,9 @@ internal data class ResearchControlResponse(val bytes: Int, val sha256: String, 
     }
 }
 
-/** Ephemeral diagnostic-only bounded sample; never placed in a ResearchProbe
- * or serialized. Full body means the framing ended within the sample budget. */
+/** Ephemeral bounded sample used by direct and candidate content diagnostics;
+ * never placed in a ResearchProbe or serialized. Full body means framing ended
+ * within the sample budget. */
 internal data class ResearchDirectHttpSample(val status: Int, val contentType: String?,
                                              val body: ByteArray, val complete: Boolean)
 
@@ -87,8 +89,22 @@ internal class ResearchProbeClient(
         profile: ResearchProfile,
         sharedPermits: Semaphore? = null,
         onProbe: suspend (ResearchProbe) -> Unit = {},
+    ): List<ResearchProbe> = measureWithContent(resources, profile, sharedPermits, emptyMap(), onProbe)
+
+    suspend fun measureWithContent(
+        resources: List<ResearchResource>, profile: ResearchProfile, sharedPermits: Semaphore?,
+        contentContracts: Map<ResearchResource, ResourceContentContract>,
+        onProbe: suspend (ResearchProbe) -> Unit = {},
     ): List<ResearchProbe> =
         coroutineScope {
+            require(contentContracts.keys.all { it in resources })
+            suspend fun measureResource(resource: ResearchResource, deadlineMs: Int): ResearchProbe {
+                val contract = contentContracts[resource] ?: return probe(resource, deadlineMs)
+                val sample = AtomicReference<ResearchDirectHttpSample?>(null)
+                val result = probe(resource, deadlineMs, observeSample = { sample.set(it) })
+                return result.copy(contentObservation = assessCandidateHttpContent(
+                    resource, result, deadlineMs, sample.getAndSet(null), contract))
+            }
             val permits = Semaphore(profile.parallelism)
             resources.mapIndexed { index, resource ->
                 async {
@@ -96,8 +112,8 @@ internal class ResearchProbeClient(
                         if (repeat > 0) delay(profile.delaySeconds * 1000L)
                         val deadlineMs = profile.timeoutSeconds * 1000
                         permits.withPermit {
-                            if (sharedPermits == null) probe(resource, deadlineMs)
-                            else sharedPermits.withPermit { probe(resource, deadlineMs) }
+                            if (sharedPermits == null) measureResource(resource, deadlineMs)
+                            else sharedPermits.withPermit { measureResource(resource, deadlineMs) }
                         }.copy(
                             plannedOrdinal = index * profile.repeats + repeat + 1,
                             repeatOrdinal = repeat + 1,
@@ -152,7 +168,7 @@ internal class ResearchProbeClient(
                               direct: ResearchDirectConnection? = null,
                               localControlWitness: String? = null,
                               observeSample: ((ResearchDirectHttpSample) -> Unit)? = null): ResearchProbe {
-        require(observeSample == null || direct != null && expected == null)
+        require(observeSample == null || expected == null)
         val started = now()
         val progress = ProbeProgress()
         val trace = ResearchSocketTrace(now, started)

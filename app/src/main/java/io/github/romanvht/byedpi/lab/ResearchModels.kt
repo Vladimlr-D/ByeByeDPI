@@ -127,6 +127,7 @@ internal data class ResearchPlan(
     val workerPolicy: ResearchWorkerPolicy? = null,
     // Frozen search policy only; HTTP evidence and historical V5 scores are unchanged.
     val searchSignalVersion: Int? = null,
+    val contentCalibrationRevision: Int? = null,
 ) {
     val targetStability: Double? get() =
         if (stopRules == null) targetPercent.toDouble() else stopRules.stabilityTenths?.div(10.0)
@@ -171,6 +172,7 @@ internal data class ResearchProbe(
     val deadlineMs: Int? = null,
     val transportDetail: String? = null,
     val executionTiming: ResearchSocketTiming? = null,
+    val contentObservation: ResearchContentObservation? = null,
 )
 
 internal data class ResearchWorkerTask(val runId: String, val taskId: String, val attemptId: String, val workerInstanceId: String)

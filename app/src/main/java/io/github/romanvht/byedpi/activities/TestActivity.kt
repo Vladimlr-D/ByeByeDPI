@@ -23,6 +23,9 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.gson.Gson
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.data.DomainList
+import io.github.romanvht.byedpi.benchmark.CONTENT_CALIBRATION_ID
+import io.github.romanvht.byedpi.benchmark.CONTENT_CALIBRATION_REVISION
+import io.github.romanvht.byedpi.benchmark.contentCalibrationResources
 import io.github.romanvht.byedpi.lab.*
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.ui.R2Ui
@@ -57,6 +60,7 @@ class TestActivity : BaseActivity() {
     private lateinit var planned: TextView
     private var lists = emptyList<DomainList>()
     private var picked = mutableSetOf<String>()
+    private var contentCalibration = false
     private var profile = ResearchProfile.balanced
     private var latest: ResearchReport? = null
     private var expanded = mutableSetOf<Int>()
@@ -85,6 +89,7 @@ class TestActivity : BaseActivity() {
         val panel = findViewById<LinearLayout>(R.id.lab_content)
         picked = savedInstanceState?.getStringArrayList("lists")?.toMutableSet()
             ?: prefs.getStringSet("r3_manual_lists", setOf("youtube_universal")).orEmpty().toMutableSet()
+        contentCalibration = savedInstanceState?.getBoolean("content_calibration") == true
         profile = (savedInstanceState?.getString("profile") ?: prefs.getString("r3_manual_profile", null))
             ?.let { runCatching { gson.fromJson(it, ResearchProfile::class.java) }.getOrNull() }
             ?: ResearchProfile.balanced
@@ -167,6 +172,7 @@ class TestActivity : BaseActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putStringArrayList("lists", ArrayList(picked))
+        outState.putBoolean("content_calibration", contentCalibration)
         outState.putIntegerArrayList("expanded", ArrayList(expanded))
         outState.putString("profile", gson.toJson(profile))
         outState.putString("commands", commands.text.toString())
@@ -177,7 +183,18 @@ class TestActivity : BaseActivity() {
     private fun renderCatalog() {
         catalog.removeAllViews()
         ui.add(catalog, ui.label(getText(R.string.r2_resource_lists), bold = true))
-        val visible = DomainListUtils.catalog(lists, picked)
+        ui.add(catalog, CheckBox(this).apply {
+            setText(R.string.r10_content_calibration_title)
+            isChecked = contentCalibration
+            setOnCheckedChangeListener { _, checked ->
+                contentCalibration = checked
+                renderCatalog()
+            }
+        }, 4)
+        if (contentCalibration) {
+            ui.add(catalog, ui.label(getText(R.string.r10_content_calibration_hint), 12, R.color.lab_muted), 2)
+        }
+        val visible = if (contentCalibration) emptyList() else DomainListUtils.catalog(lists, picked)
         for (pair in visible.chunked(2)) {
             ui.add(catalog, ui.row().apply {
                 for ((index, list) in pair.withIndex()) {
@@ -216,12 +233,14 @@ class TestActivity : BaseActivity() {
 
     private fun requestedCommands() = commands.text?.toString().orEmpty().lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
 
-    private fun selectedResources() = lists.filter { it.id in picked }.flatMap(DomainList::researchResources).uniqueGetTargets()
+    private fun selectedResources() = if (contentCalibration) contentCalibrationResources()
+        else lists.filter { it.id in picked }.flatMap(DomainList::researchResources).uniqueGetTargets()
 
     private fun updatePlan() {
         val count = selectedResources().size
         profileButton.text = profileLabel(profile)
-        val excluded = lists.filter { it.id in picked }.flatMap { unsupportedHttpControls(it) }.distinct()
+        val excluded = if (contentCalibration) emptyList() else
+            lists.filter { it.id in picked }.flatMap { unsupportedHttpControls(it) }.distinct()
         val totals = getString(R.string.r3_manual_plan, count, count * profile.repeats, requestedCommands().size)
         planned.text = if (excluded.isEmpty()) totals else "$totals\n${getString(R.string.r3_list_service_unsupported, excluded.joinToString(", "))}"
     }
@@ -237,7 +256,7 @@ class TestActivity : BaseActivity() {
             toast(R.string.ne_trial_busy)
             return
         }
-        val selected = lists.filter { it.id in picked }
+        val selected = if (contentCalibration) emptyList() else lists.filter { it.id in picked }
         val resources = selectedResources()
         val input = requestedCommands()
         val count = input.size.toLong() * resources.size * profile.repeats
@@ -255,13 +274,15 @@ class TestActivity : BaseActivity() {
         }
         prefs.edit().putString("r3_manual_commands", commands.text.toString())
             .putStringSet("r3_manual_lists", picked.toSet()).putString("r3_manual_profile", gson.toJson(profile)).apply()
-        val plan = ResearchPlan(false, "", 0, resources, selected.map(DomainList::name), profile, 100,
+        val names = if (contentCalibration) listOf(getString(R.string.r10_content_calibration_title)) else selected.map(DomainList::name)
+        val ids = if (contentCalibration) listOf(CONTENT_CALIBRATION_ID) else selected.map(DomainList::id)
+        val plan = ResearchPlan(false, "", 0, resources, names, profile, 100,
             1_800, (count * 2).coerceAtMost(12_000).toInt() +
                 input.size * ResearchControlEndpoint.MAX_PROBES_PER_BATCH, network.label, network.handle,
             emptyList(), DomainListUtils.hostListReferences(lists), profile.sni,
-            context = ResearchContext(null, null, null, network.carrierCode, selected.map(DomainList::id),
+            context = ResearchContext(null, null, null, network.carrierCode, ids,
                 YOUTUBE_CATALOG_VERSION.takeIf { selected.any { list -> list.id == "youtube_universal" && list.isBuiltIn && !list.isModified } }),
-            manualCommands = input)
+            manualCommands = input, contentCalibrationRevision = CONTENT_CALIBRATION_REVISION.takeIf { contentCalibration })
         val report = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(), plan)
         TestService.startResearch(this, report).message?.let { toast(it) }
     }
@@ -298,6 +319,8 @@ class TestActivity : BaseActivity() {
             ui.add(resultBox, ui.label(getText(R.string.r10_control_standard), 13, R.color.lab_muted), 4)
         ui.add(resultBox, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 2)
         ui.add(resultBox, ui.label(getText(R.string.r10_functional_not_measured), 12, R.color.lab_muted), 3)
+        if (report.plan.contentCalibrationRevision == CONTENT_CALIBRATION_REVISION)
+            ui.add(resultBox, ui.label(getText(R.string.r10_content_calibration_hint), 12, R.color.lab_muted), 3)
         if (report.outcome == ResearchOutcome.MANUAL_PARTIAL) {
             val measured = report.measurements.filter { it.phase == ResearchPhase.MANUAL }.map(ResearchMeasurement::generation).toSet()
             report.plan.manualCommands.orEmpty().forEachIndexed { index, command ->
@@ -356,6 +379,11 @@ class TestActivity : BaseActivity() {
                 val protocol = runCatching { URI(probe.url).scheme.uppercase() }.getOrDefault("")
                 val result = probe.failure?.name ?: probe.statusCode?.toString().orEmpty()
                 ui.add(card, ui.label("${probe.url} · $protocol · ${probe.elapsedMs} ms · $result", 12), 2)
+                if (assessment.validity == MeasurementValidity.VALID)
+                    probe.contentObservation?.let { observation ->
+                        ui.add(card, ui.label(getString(R.string.r10_content_calibration_result,
+                            observation.contractId, observation.contentCheck), 12, R.color.lab_muted), 2)
+                    }
             }
             ui.add(resultBox, card, 8)
         }

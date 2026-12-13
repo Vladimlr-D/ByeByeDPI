@@ -116,12 +116,16 @@ internal fun catalogAuditTargets(assetText: String, profile: CatalogServiceProfi
         }
         CatalogAuditTarget("root-" + ordinal, "https://" + host + "/", category, "FACTORY_ROOT", profile)
     }
-    val candidates = listOf(
+    return (roots + youtubePublicPathTargets()).also { check(it.size * 2 == CATALOG_AUDIT_PROBE_LIMIT) }
+}
+
+internal fun youtubePublicPathTargets(): List<CatalogAuditTarget> {
+    val profile = CatalogServiceProfile.YOUTUBE_MORPHE
+    return listOf(
         CatalogAuditTarget("candidate-embed", "https://www.youtube.com/embed/M7lc1UVf-VE", "core", "PUBLIC_PATH_SAMPLE", profile),
         CatalogAuditTarget("candidate-thumbnail", "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg", "images", "PUBLIC_PATH_SAMPLE", profile),
         CatalogAuditTarget("candidate-votes", "https://returnyoutubedislikeapi.com/votes?videoId=$CATALOG_RYD_VIDEO_ID", "morphe-extra", "PUBLIC_PATH_SAMPLE", profile)
     )
-    return (roots + candidates).also { check(it.size * 2 == CATALOG_AUDIT_PROBE_LIMIT) }
 }
 
 /** Conservative global-unicast guard, not a DNS or route attestation. */

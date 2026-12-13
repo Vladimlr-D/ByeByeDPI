@@ -19,6 +19,8 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.activities.TestActivity
+import io.github.romanvht.byedpi.benchmark.validContentCalibration
+import io.github.romanvht.byedpi.benchmark.contentCalibrationContracts
 import io.github.romanvht.byedpi.data.*
 import io.github.romanvht.byedpi.diagnostics.*
 import io.github.romanvht.byedpi.utility.*
@@ -60,7 +62,7 @@ internal enum class ResearchStartResult(val message: Int?) {
 
 internal fun researchStartBlocker(plan: ResearchPlan, busy: Boolean, network: ResearchConnection?): ResearchStartResult? = when {
     plan.workerPolicy?.validRequest == false -> ResearchStartResult.INVALID_WORKER_POLICY
-    plan.stopRules?.validExtraLimits() == false -> ResearchStartResult.INVALID_PLAN
+    plan.stopRules?.validExtraLimits() == false || !validContentCalibration(plan) -> ResearchStartResult.INVALID_PLAN
     busy -> ResearchStartResult.BUSY
     network == null -> ResearchStartResult.NETWORK_UNAVAILABLE
     !network.matches(plan) -> ResearchStartResult.NETWORK_CHANGED
@@ -790,8 +792,9 @@ class TestService : Service() {
                                     publishLiveProgress(force = true)
                                     val partial = mutableListOf<ResearchProbe>()
                                     terminalStage = ResearchPathStage.DESTINATION_HTTP
-                                    val samples = client.measure(resources, profile,
-                                        sharedPermits = sharedProbeBudget.takeIf { admission.count > 1 }) { probe ->
+                                    val samples = client.measureWithContent(resources, profile,
+                                        sharedPermits = sharedProbeBudget.takeIf { admission.count > 1 },
+                                        contentContracts = contentCalibrationContracts(plan)) { probe ->
                                         observed++
                                         observedProbes.add(probe)
                                         progressTracker.observed(attemptId)

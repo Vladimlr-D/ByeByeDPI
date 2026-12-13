@@ -263,4 +263,48 @@ class CatalogAuditTest {
         steps.add(steps[0].deepCopy().asJsonObject.apply { addProperty("id", "catalog-audit-2") })
         assertTrue(runCatching { BenchmarkScenarioCodec.decode(benchmarkJson.toJson(repeated).byteInputStream()) }.exceptionOrNull() is ScenarioRejected)
     }
+
+    @Test fun candidateCalibrationIsExactExplicitAndManualOnly() {
+        val resources = contentCalibrationResources()
+        assertEquals(2, resources.size)
+        val plan = ResearchPlan(false, "", 0, resources, listOf("calibration"), ResearchProfile.balanced,
+            100, 60, 100, "fixture", 1, emptyList(), emptyMap(), "fixture.test",
+            context = ResearchContext(null, null, null, null, listOf(CONTENT_CALIBRATION_ID)),
+            manualCommands = listOf("-s2"), contentCalibrationRevision = CONTENT_CALIBRATION_REVISION)
+        assertTrue(validContentCalibration(plan))
+        val contracts = contentCalibrationContracts(plan)
+        assertEquals(1, contracts.size)
+        assertEquals("youtube.thumbnail.jpeg-prefix.v1", contracts.values.single().id)
+        for (changed in listOf(plan.copy(resources = resources.reversed()),
+            plan.copy(resources = resources.map { it.copy(url = it.url + "?other=1") }),
+            plan.copy(manualCommands = null), plan.copy(contentCalibrationRevision = 2),
+            plan.copy(context = plan.context?.copy(selectedListIds = listOf("custom"))))) {
+            assertFalse(validContentCalibration(changed))
+            assertTrue(contentCalibrationContracts(changed).isEmpty())
+        }
+        val legacy = plan.copy(contentCalibrationRevision = null)
+        assertTrue(validContentCalibration(legacy))
+        assertTrue(contentCalibrationContracts(legacy).isEmpty())
+    }
+
+    @Test fun candidateContentCheckRequiresCorrectPathAndSampleAndNeverChangesHttpSuccess() {
+        val target = youtubePublicPathTargets().single { it.id == "candidate-thumbnail" }
+        val contract = catalogResourceContentContract(target)!!
+        val resource = target.resource()
+        val probe = ResearchProbe(resource.url, resource.category, 25, true, statusCode = 206, bytes = 100,
+            pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0, transportDetail = "HTTP_SAMPLE_VERIFIED")
+        val jpeg = ResearchDirectHttpSample(206, "image/jpeg",
+            byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte()), false)
+        fun check(p: ResearchProbe = probe, sample: ResearchDirectHttpSample? = jpeg) =
+            assessCandidateHttpContent(resource, p, 5000, sample, contract)
+        assertEquals(ResourceHttpOutcome.CONTENT_PREFIX_VERIFIED, check().outcome)
+        assertEquals(ResourceHttpOutcome.CONTENT_NOT_VERIFIED, check(sample = jpeg.copy(body = "<html>".toByteArray())).outcome)
+        assertEquals(ResourceHttpOutcome.CONTENT_NOT_VERIFIED, check(sample = null).outcome)
+        assertEquals(ResourceHttpOutcome.INVALID_EXECUTION, check(probe.copy(socksReplyCode = null)).outcome)
+        assertEquals(ResourceHttpOutcome.INVALID_EXECUTION, check(probe.copy(transportDetail = PROBE_EXECUTION_DEADLINE_OVERRUN)).outcome)
+        assertEquals(ResourceHttpOutcome.HTTP_STATUS_REJECTED, check(probe.copy(success = false, statusCode = 404,
+            failure = ProbeFailure.HTTP_STATUS)).outcome)
+        assertTrue(probe.success)
+        assertFalse(benchmarkJson.toJson(check()).contains("body"))
+    }
 }

@@ -1,5 +1,7 @@
 package io.github.romanvht.byedpi.lab
 
+import androidx.annotation.Keep
+
 /** Resource-independent HTTP diagnostics. A successful response or content check
  * is not a qualified service, a verified route, or Evidence Gate acceptance. */
 internal enum class ResourceHttpOutcome {
@@ -32,13 +34,34 @@ internal fun assessDirectHttpResource(
     directDetail: String? = null,
     sample: ResearchDirectHttpSample? = null,
     contract: ResourceContentContract? = null,
-): ResourceHttpAssessment {
+): ResourceHttpAssessment = assessHttpResource(expected, probe, deadlineMs, directDetail, sample, contract, false)
+
+/** Candidate-side content diagnostic; the enclosing ResearchReport still owns
+ * the route receipt and validity. This observation alone cannot qualify a function. */
+@Keep
+internal data class ResearchContentObservation(
+    val contractId: String, val outcome: ResourceHttpOutcome, val contentCheck: String,
+)
+
+internal fun assessCandidateHttpContent(expected: ResearchResource, probe: ResearchProbe,
+                                        deadlineMs: Int, sample: ResearchDirectHttpSample?,
+                                        contract: ResourceContentContract): ResearchContentObservation {
+    val result = assessHttpResource(expected, probe, deadlineMs, null, sample, contract, true)
+    return ResearchContentObservation(contract.id, result.outcome, result.contentCheck)
+}
+
+private fun assessHttpResource(expected: ResearchResource, probe: ResearchProbe, deadlineMs: Int,
+                               directDetail: String?, sample: ResearchDirectHttpSample?,
+                               contract: ResourceContentContract?, candidate: Boolean): ResourceHttpAssessment {
     require(deadlineMs in 1..60_000)
-    val valid = probe.executionFault == null && probe.socksReplyCode == null &&
+    val routeShape = if (candidate) probe.socksReplyCode?.let { it in 0..8 } == true &&
+        probe.failure !in setOf(ProbeFailure.IO, ProbeFailure.SOCKS) else probe.socksReplyCode == null
+    val valid = probe.executionFault == null && routeShape &&
         probe.url == expected.url && probe.category == expected.category &&
         probe.bytes in 0..ResearchExpert.MAX_HTTP_BYTES_PER_PROBE && probe.elapsedMs >= 0 &&
         (!probe.success || probe.failure == null)
-    val observed = valid && directDetail == null && probe.success && probe.statusCode in setOf(200, 206) &&
+    val observed = valid && directDetail == null && (!candidate || probe.socksReplyCode == 0 &&
+        probe.pathStage == ResearchPathStage.DESTINATION_HTTP) && probe.success && probe.statusCode in setOf(200, 206) &&
         probe.transportDetail == "HTTP_SAMPLE_VERIFIED" && probe.elapsedMs <= deadlineMs &&
         probe.bytes > 0
     val matched = sample?.takeIf { it.status == probe.statusCode && it.body.size in 1..2048 &&
