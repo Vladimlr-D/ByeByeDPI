@@ -94,10 +94,21 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
     }
 
     private val preferenceListener =
-        SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-            updatePreferences()
-            updateRefresh()
-            updateAppearance()
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            // One atomic appearance save changes many fields. Do not query
+            // network/permission state once for each presentation field.
+            when {
+                key == RefreshPreference.KEY -> updateRefresh()
+                key == "app_theme" -> updateAppearance()
+                key?.startsWith("nps_") == true -> Unit
+                else -> {
+                    updatePreferences()
+                    if (key == null) {
+                        updateRefresh()
+                        updateAppearance()
+                    }
+                }
+            }
         }
 
     private val displayListener = object : DisplayManager.DisplayListener {

@@ -14,11 +14,12 @@ internal class AppearancePreferences(context: Context) {
     private val prefs = context.applicationContext.getPreferences()
 
     fun read(): AppearanceProfile {
-        val raw = prefs.all.filterKeys { it.startsWith(PREFIX) }
+        val snapshot = prefs.all
+        val raw = snapshot.filterKeys { it.startsWith(PREFIX) }
             .mapKeys { it.key.removePrefix(PREFIX) }
         val profile = AppearanceProfileCodec.decode(raw)
             ?: AppearanceProfile.builtIn(AppearancePreset.CLASSIC)
-        return profile.copy(theme = AppearanceTheme.fromLegacy(prefs.all["app_theme"] as? String))
+        return profile.copy(theme = AppearanceTheme.fromLegacy(snapshot["app_theme"] as? String))
     }
 
     suspend fun save(value: AppearanceProfile): Boolean = withContext(Dispatchers.IO) {
@@ -30,10 +31,11 @@ internal class AppearancePreferences(context: Context) {
         edit.commit()
     }
 
-    fun named(): List<NamedAppearance>? =
-        AppearanceTransfer.decodeLibrary(prefs.all[LIBRARY] as? String).takeUnless {
-            prefs.all.containsKey(LIBRARY) && prefs.all[LIBRARY] !is String
-        }
+    fun named(): List<NamedAppearance>? {
+        val raw = prefs.all[LIBRARY]
+        if (raw != null && raw !is String) return null
+        return AppearanceTransfer.decodeLibrary(raw as? String)
+    }
 
     enum class SaveResult { SAVED, DUPLICATE, FULL, INVALID, IO_ERROR }
 
