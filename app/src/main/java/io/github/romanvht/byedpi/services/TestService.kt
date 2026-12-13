@@ -1097,6 +1097,7 @@ class TestService : Service() {
                     }
                 } else memoryEpoch = loadMemoryEpoch(initial.measurements.isNotEmpty())
                 val checkpoint = attachReadyMemoryEpoch(configured.copy(outcome = null, issue = null,
+                    elapsedMs = elapsedClock.elapsedAt(SystemClock.elapsedRealtime()),
                     memoryEpoch = initial.memoryEpoch ?: memoryEpoch))
                 if (!store.write(checkpoint)) throw CheckpointDiscarded()
                 configured = checkpoint
@@ -1135,7 +1136,9 @@ class TestService : Service() {
                         if (!trial.passed) throw NativeWorkerUnavailable("WORKER_LOCAL_ISOLATION_FAILED")
                         mutableResearch.value = research.value.copy(preflighting = false)
                     }
-                    runner.run(checkpoint, screeningWorkers = admission.count, currentScreeningLimit = {
+                    // The stop budget and displayed duration include the same admitted startup/preflight.
+                    runner.run(checkpoint.copy(elapsedMs = elapsedClock.elapsedAt(SystemClock.elapsedRealtime())),
+                        screeningWorkers = admission.count, currentScreeningLimit = {
                         requireWorkerResources()
                         if (policy.fixed) admission.count else ResearchWorkerPolicy.certificationLevels
                             .lastOrNull { level -> level <= minOf(admission.count, workerRuntimeLimit(this@TestService)) } ?: 0
