@@ -74,6 +74,56 @@ class CatalogAuditTest {
             catalogAuditObservation(all, fault, "FIXTURE").actual)
     }
 
+    @Test fun exactTargetRoundsRejectEqualSizedSubstitutionsAndDuplicates() {
+        val list = targets.take(2)
+        val rows = list.flatMap { target -> (1..2).map { sample(target, it, 404) } }
+        fun observation(values: List<CatalogAuditSample>) =
+            catalogAuditObservation(list, CatalogAuditCollection(values, true), "FIXTURE")
+        val complete = observation(rows)
+        assertEquals(complete.expected, complete.actual)
+        for (invalid in listOf(
+            rows.dropLast(1) + rows.last().copy(targetId = "unexpected"),
+            rows.dropLast(1) + rows.last().copy(round = 3),
+            rows.dropLast(1) + rows.first(),
+            rows.dropLast(1),
+        )) {
+            val result = observation(invalid)
+            assertNotEquals(result.expected, result.actual)
+            assertFalse(result.actual.asJsonObject.get("exactTargetRoundCoverage").asBoolean)
+            val summary = result.input.asJsonObject.getAsJsonObject("summary")
+            assertEquals(1, summary.get("missingTargetRounds").asInt)
+            assertFalse(summary.get("exactCoverage").asBoolean)
+        }
+        assertEquals("INCOMPLETE", catalogAuditClassification(listOf(rows[0], rows[3])))
+    }
+
+    @Test fun summarySeparatesHttpRejectionsTransportAndInvalidExecution() {
+        val list = targets.take(2)
+        val rows = listOf(
+            sample(list[0], 1),
+            sample(list[0], 2, 404),
+            sample(list[1], 1).copy(status = null, sampleObserved = false,
+                failure = "TIMEOUT", httpOutcome = ResourceHttpOutcome.TRANSPORT_FAILURE),
+            sample(list[1], 2).copy(executionValid = false),
+        )
+        val observation = catalogAuditObservation(list, CatalogAuditCollection(rows, true), "FIXTURE")
+        assertNotEquals(observation.expected, observation.actual)
+        val input = observation.input.asJsonObject
+        val summary = input.getAsJsonObject("summary")
+        assertEquals(4, input.get("auditContractRevision").asInt)
+        assertEquals(4, summary.get("plannedSamples").asInt)
+        assertEquals(4, summary.get("receivedSamples").asInt)
+        assertEquals(3, summary.get("validExecutionSamples").asInt)
+        assertEquals(1, summary.get("invalidExecutionSamples").asInt)
+        assertTrue(summary.get("exactCoverage").asBoolean)
+        assertEquals(2, summary.get("httpStatusObserved").asInt)
+        assertEquals(1, summary.get("httpSamplesObserved").asInt)
+        assertEquals(1, summary.getAsJsonObject("httpOutcomeCounts").get("HTTP_STATUS_REJECTED").asInt)
+        assertEquals(1, summary.getAsJsonObject("httpOutcomeCounts").get("TRANSPORT_FAILURE").asInt)
+        assertEquals("UNDETERMINED", summary.get("networkFailureAttribution").asString)
+        assertFalse(input.get("eligibleForStrategyEvidence").asBoolean)
+    }
+
     @Test fun documentedVotesSchemaIsNotEquivalentToHttpSuccess() {
         val valid = """{"id":"kxOuG8jMIgI","likes":20,"dislikes":1,"viewCount":100,"deleted":false}"""
         fun check(body: String = valid, type: String? = "application/json; charset=utf-8",
