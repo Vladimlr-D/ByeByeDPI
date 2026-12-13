@@ -181,6 +181,8 @@ class LabDashboardActivity : BaseActivity() {
         navigation.menu.findItem(section)?.isChecked = true
         selectSection(section)
         installAdaptiveNavigation()
+        val restoredScroll = savedInstanceState?.getInt("section_scroll", 0) ?: 0
+        scroll.post { if (currentSection == section) scroll.scrollTo(0, restoredScroll.coerceAtLeast(0)) }
 
         val launchedFromIcon = intent?.let {
             it.action == Intent.ACTION_MAIN && (it.hasCategory(Intent.CATEGORY_LAUNCHER) || it.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER))
@@ -241,7 +243,7 @@ class LabDashboardActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (currentSection == R.id.lab_home) selectSection(currentSection)
+        if (currentSection == R.id.lab_home) refreshHome()
     }
 
     override fun onStop() {
@@ -251,6 +253,7 @@ class LabDashboardActivity : BaseActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("section", currentSection)
+        outState.putInt("section_scroll", scroll.scrollY)
         outState.putStringArrayList("expandedFolders", ArrayList(expandedFolders))
         super.onSaveInstanceState(outState)
     }

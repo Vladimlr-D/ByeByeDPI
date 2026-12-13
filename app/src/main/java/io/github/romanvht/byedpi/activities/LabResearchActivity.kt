@@ -165,6 +165,9 @@ class LabResearchActivity : BaseActivity() {
     private val rankingFilterButtons = mutableListOf<MaterialButton>()
     private var expertSideBySide = false
     private var rankingRunId: String? = null
+    private var pendingRankingState: Bundle? = null
+    private lateinit var rankingLiveSwitch: com.google.android.material.materialswitch.MaterialSwitch
+    private lateinit var rankingViewport: HorizontalScrollView
     private var rankingReport: ResearchReport? = null
     private val presentationCache = ResearchPresentationCache()
     private data class RankedRow(val key: String, val rank: Int, val confirmed: Boolean,
@@ -244,6 +247,7 @@ class LabResearchActivity : BaseActivity() {
         workspaceTop = savedInstanceState?.getBoolean("workspace_top") ?: intent.getBooleanExtra(EXTRA_TOP, false)
         workspaceExplicit = savedInstanceState?.getBoolean("workspace_explicit") ?: intent.hasExtra(EXTRA_TOP)
         rankingExport = savedInstanceState?.getString("ranking_export")
+        pendingRankingState = savedInstanceState?.getBundle("ranking_ui_state")
         workspaceTabs = ui.row().apply {
             workspaceResearch = MaterialButton(this@LabResearchActivity).apply {
                 setText(R.string.r10_unified_research)
@@ -343,6 +347,7 @@ class LabResearchActivity : BaseActivity() {
                         }
                     }
                 }
+                rankingLiveSwitch = liveSwitch
                 rankingUpdate = ui.label("", 12, R.color.lab_muted)
                 if (compactControls) {
                     ui.add(this, liveSwitch)
@@ -357,12 +362,13 @@ class LabResearchActivity : BaseActivity() {
             isVisible = false
             tag = "lab-analytical-table"
         }
-        ui.add(rankingSection, HorizontalScrollView(this).apply {
+        rankingViewport = HorizontalScrollView(this).apply {
             tag = "lab-table-viewport"
             isFillViewport = true
             isHorizontalScrollBarEnabled = true
             addView(rankingPanel, android.widget.FrameLayout.LayoutParams(-2, -2))
-        }, 6)
+        }
+        ui.add(rankingSection, rankingViewport, 6)
         // Search and live-update controls remain functional, but no longer
         // push every strategy below the initial viewport.
         ui.add(rankingSection, rankingTools, 4)
@@ -741,6 +747,21 @@ class LabResearchActivity : BaseActivity() {
         outState.putBoolean("workspace_top", workspaceTop)
         outState.putBoolean("workspace_explicit", workspaceExplicit)
         outState.putString("ranking_export", rankingExport)
+        val state = rankingRunId?.let { id ->
+            Bundle().apply {
+                putString("run", id)
+                putInt("filter", rankingFilter)
+                putString("sort", rankingSort.name)
+                putBoolean("descending", rankingDescending)
+                putString("query", rankingQuery.take(512))
+                putBoolean("live", rankingLive)
+                putStringArrayList("selected", ArrayList(rankingSelected.take(10)))
+                putStringArrayList("expanded", ArrayList(expandedRankingKeys.take(10)))
+                putInt("horizontal", rankingViewport.scrollX)
+                putInt("vertical", findViewById<View>(R.id.lab_scroll).scrollY)
+            }
+        } ?: pendingRankingState
+        if (state != null) outState.putBundle("ranking_ui_state", state)
         super.onSaveInstanceState(outState)
     }
 
@@ -1078,6 +1099,7 @@ class LabResearchActivity : BaseActivity() {
             rankingPending = null
             rankingViews.clear()
             expandedRankingKeys.clear()
+            if (pendingRankingState?.getString("run") == value.lastResetId) pendingRankingState = null
             rankingRunId = null
             rankingReport = null
             presentationCache.clear()
@@ -1385,7 +1407,28 @@ class LabResearchActivity : BaseActivity() {
             rankingQuery = ""
             rankingReport = null
             rankingRunId = report.id
-            rankingSearch.setText("")
+            val restored = pendingRankingState?.takeIf { it.getString("run") == report.id }
+            pendingRankingState = null
+            if (restored != null) {
+                rankingFilter = restored.getInt("filter").coerceIn(0, 2)
+                rankingSort = RankingColumn.entries.firstOrNull { it.name == restored.getString("sort") }
+                    ?: RankingColumn.RANK
+                if (rankingSort == RankingColumn.P50 && !workspacePresentation.showP50 ||
+                    rankingSort == RankingColumn.P95 && !workspacePresentation.showP95) rankingSort = RankingColumn.RANK
+                rankingDescending = restored.getBoolean("descending") && rankingSort != RankingColumn.RANK
+                rankingQuery = restored.getString("query").orEmpty().take(512)
+                rankingLive = restored.getBoolean("live", true)
+                rankingSelected.addAll(restored.getStringArrayList("selected").orEmpty().take(10))
+                expandedRankingKeys.addAll(restored.getStringArrayList("expanded").orEmpty().take(10))
+                rankingViewport.post {
+                    if (rankingRunId == report.id) {
+                        rankingViewport.scrollTo(restored.getInt("horizontal").coerceAtLeast(0), 0)
+                        findViewById<View>(R.id.lab_scroll).scrollTo(0, restored.getInt("vertical").coerceAtLeast(0))
+                    }
+                }
+            } else rankingLive = true
+            rankingLiveSwitch.isChecked = rankingLive
+            rankingSearch.setText(rankingQuery)
             refreshRankingFilters()
         }
         rankingReport = report
@@ -1414,7 +1457,9 @@ class LabResearchActivity : BaseActivity() {
                 unresolvedOptionalProbes = assessment.unresolvedOptionalProbes, optionalProbes = assessment.optionalServiceProbes)
         }.mapIndexed { index, row -> row.copy(rank = index + 1, featured = index == 0,
             sortValue = row.sortValue.copy(rank = index + 1)) }
-        rankingSelected.retainAll(allRows.map { it.key }.toSet())
+        val validKeys = allRows.map { it.key }.toSet()
+        rankingSelected.retainAll(validKeys)
+        expandedRankingKeys.retainAll(validKeys)
         val filtered = allRows.filter { (rankingFilter == 0 || it.confirmed == (rankingFilter == 1)) &&
             it.command.contains(rankingQuery, ignoreCase = true) }
         val rows = sortRankingRows(filtered, rankingSort, rankingDescending) { it.sortValue }
@@ -1428,7 +1473,6 @@ class LabResearchActivity : BaseActivity() {
         val wanted = rows.mapTo(mutableSetOf()) { it.key }
         (rankingViews.keys - wanted).forEach { key ->
             rankingViews.remove(key)?.let { rankingPanel.removeView(it.view) }
-            expandedRankingKeys.remove(key)
         }
         val desired = mutableListOf<View>()
         // Keep section labels separate from the ranked cards.
