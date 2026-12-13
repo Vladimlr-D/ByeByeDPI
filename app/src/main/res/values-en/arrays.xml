@@ -10,6 +10,7 @@
         <item name="system">System</item>
         <item name="light">Light</item>
         <item name="dark">Dark</item>
+        <item name="amoled">AMOLED</item>
     </array>
 
     <array name="byedpi_hosts_modes">

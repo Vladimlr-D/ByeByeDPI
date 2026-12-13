@@ -61,6 +61,10 @@
 
     <androidx.preference.PreferenceCategory
         android:title="@string/nps_category">
+        <Preference android:key="nps_appearance"
+            android:title="@string/nps_appearance_title"
+            android:persistent="false"
+            app:iconSpaceReserved="false" />
         <ListPreference
             android:key="nps_refresh_hz"
             android:title="@string/nps_refresh_title"

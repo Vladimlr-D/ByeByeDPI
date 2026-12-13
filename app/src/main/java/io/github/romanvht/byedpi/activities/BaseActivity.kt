@@ -93,14 +93,16 @@ abstract class BaseActivity : AppCompatActivity() {
     }
 
     protected fun showThemeChooser() {
-        val values = listOf("system", "light", "dark")
-        val labels = listOf(R.string.r5_theme_system, R.string.r5_theme_light, R.string.r5_theme_dark)
+        val values = listOf("system", "light", "dark", "amoled")
+        val labels = listOf(R.string.r5_theme_system, R.string.r5_theme_light, R.string.r5_theme_dark, R.string.nps_preset_amoled)
         AlertDialog.Builder(this).setTitle(R.string.theme_settings)
             .setSingleChoiceItems(labels.map(::getText).toTypedArray(), values.indexOf(SettingsUtils.migrateTheme(this))) { dialog, index ->
                 val selected = values[index]
                 getPreferences().edit().putString("app_theme", selected).apply()
                 dialog.dismiss()
+                val oldMode = androidx.appcompat.app.AppCompatDelegate.getDefaultNightMode()
                 SettingsUtils.setTheme(selected)
+                if (oldMode == androidx.appcompat.app.AppCompatDelegate.getDefaultNightMode()) recreate()
             }
             .setNegativeButton(android.R.string.cancel, null).show()
     }

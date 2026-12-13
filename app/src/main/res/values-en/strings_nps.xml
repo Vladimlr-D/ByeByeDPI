@@ -7,4 +7,16 @@
     <string name="nps_refresh_actual_hz">%1$.1f Hz</string>
     <string name="nps_refresh_unknown">Unknown</string>
     <string name="nps_refresh_summary">Selected: %1$s · Request: %2$s · Display: %3$s</string>
+    <string name="nps_appearance_title">Appearance profile</string>
+    <string name="nps_preset_classic">Classic</string>
+    <string name="nps_preset_minimal">Minimal</string>
+    <string name="nps_preset_expert">Expert</string>
+    <string name="nps_preset_amoled">AMOLED</string>
+    <string name="nps_classic_desc">Original spacing and corners</string>
+    <string name="nps_minimal_desc">More spacing, fewer animations and optional charts</string>
+    <string name="nps_expert_desc">Compact spacing, technical summary and reduced motion</string>
+    <string name="nps_amoled_desc">Black background, high-contrast panels and reduced motion</string>
+    <string name="nps_apply">Apply</string>
+    <string name="nps_save_failed">Could not save appearance</string>
+    <string name="nps_expert_contract">Control: %1$s · Algorithm: %2$s · Resources: %3$s</string>
 </resources>

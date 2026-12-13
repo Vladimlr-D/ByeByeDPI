@@ -7,4 +7,16 @@
     <string name="nps_refresh_actual_hz">%1$.1f Гц</string>
     <string name="nps_refresh_unknown">Неизвестно</string>
     <string name="nps_refresh_summary">Выбрано: %1$s · Запрос: %2$s · Экран: %3$s</string>
+    <string name="nps_appearance_title">Профиль оформления</string>
+    <string name="nps_preset_classic">Classic</string>
+    <string name="nps_preset_minimal">Minimal</string>
+    <string name="nps_preset_expert">Expert</string>
+    <string name="nps_preset_amoled">AMOLED</string>
+    <string name="nps_classic_desc">Исходная плотность и скругления</string>
+    <string name="nps_minimal_desc">Свободные интервалы, меньше анимаций и необязательных графиков</string>
+    <string name="nps_expert_desc">Компактные интервалы, техническая сводка и сокращённые анимации</string>
+    <string name="nps_amoled_desc">Чёрный фон, контрастные панели и сокращённые анимации</string>
+    <string name="nps_apply">Применить</string>
+    <string name="nps_save_failed">Не удалось сохранить оформление</string>
+    <string name="nps_expert_contract">Контроль: %1$s · Алгоритм: %2$s · Ресурсы: %3$s</string>
 </resources>

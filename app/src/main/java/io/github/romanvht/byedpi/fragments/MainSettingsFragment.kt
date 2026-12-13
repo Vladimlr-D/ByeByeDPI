@@ -13,12 +13,18 @@ import io.github.romanvht.byedpi.ui.RefreshPreference
 import io.github.romanvht.byedpi.ui.WindowRefreshController
 import android.hardware.display.DisplayManager
 import android.content.Context
+import androidx.lifecycle.lifecycleScope
+import androidx.appcompat.app.AppCompatDelegate
+import kotlinx.coroutines.launch
+import io.github.romanvht.byedpi.ui.AppearancePreferences
+import io.github.romanvht.byedpi.ui.AppearancePreset
 
 class MainSettingsFragment : PreferenceFragmentCompat() {
     private val preferenceListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             updatePreferences()
             updateRefresh()
+            updateAppearance()
         }
 
     private val displayListener = object : DisplayManager.DisplayListener {
@@ -66,7 +72,12 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
 
         findPreferenceNotNull<ListPreference>("app_theme")
             .setOnPreferenceChangeListener { _, newValue ->
+                val host = requireActivity()
+                val oldMode = AppCompatDelegate.getDefaultNightMode()
                 SettingsUtils.setTheme(newValue as String)
+                if (oldMode == AppCompatDelegate.getDefaultNightMode()) host.window.decorView.post {
+                    if (!host.isFinishing && !host.isDestroyed) host.recreate()
+                }
                 true
             }
 
@@ -109,8 +120,54 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
             activity?.let { WindowRefreshController.apply(it, RefreshPreference.parse(newValue as? String)) }
             true
         }
+        findPreferenceNotNull<Preference>("nps_appearance").setOnPreferenceClickListener {
+            chooseAppearance()
+            true
+        }
         updatePreferences()
         updateRefresh()
+        updateAppearance()
+    }
+
+    private fun presetTitle(preset: AppearancePreset): Int = when (preset) {
+        AppearancePreset.CLASSIC -> R.string.nps_preset_classic
+        AppearancePreset.MINIMAL -> R.string.nps_preset_minimal
+        AppearancePreset.EXPERT -> R.string.nps_preset_expert
+        AppearancePreset.AMOLED -> R.string.nps_preset_amoled
+    }
+
+    private fun updateAppearance() {
+        val host = activity ?: return
+        val preset = AppearancePreferences(host).read().preset
+        findPreference<Preference>("nps_appearance")?.summary = getString(presetTitle(preset))
+    }
+
+    private fun chooseAppearance() {
+        val host = requireActivity()
+        val store = AppearancePreferences(host)
+        val current = store.read()
+        val presets = AppearancePreset.entries
+        var selected = current.preset.ordinal
+        val descriptions = listOf(R.string.nps_classic_desc, R.string.nps_minimal_desc,
+            R.string.nps_expert_desc, R.string.nps_amoled_desc)
+        val labels = presets.mapIndexed { i, preset ->
+            getString(presetTitle(preset)) + "\n" + getString(descriptions[i])
+        }.toTypedArray()
+        AlertDialog.Builder(host).setTitle(R.string.nps_appearance_title)
+            .setSingleChoiceItems(labels, selected) { _, i -> selected = i }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.nps_apply) { _, _ ->
+                lifecycleScope.launch {
+                    val chosen = current.choosePreset(presets[selected])
+                    if (store.save(chosen)) {
+                        val before = AppCompatDelegate.getDefaultNightMode()
+                        SettingsUtils.setTheme(chosen.theme.legacyValue)
+                        if (before == AppCompatDelegate.getDefaultNightMode() && !host.isFinishing && !host.isDestroyed)
+                            host.recreate()
+                    } else android.widget.Toast.makeText(host, R.string.nps_save_failed,
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }.show()
     }
 
     override fun onResume() {
@@ -120,6 +177,7 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
             .registerDisplayListener(displayListener, android.os.Handler(android.os.Looper.getMainLooper()))
         updatePreferences()
         updateRefresh()
+        updateAppearance()
     }
 
     override fun onPause() {
