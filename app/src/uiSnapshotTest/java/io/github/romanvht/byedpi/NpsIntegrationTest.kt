@@ -340,4 +340,55 @@ class NpsIntegrationTest {
         assertEquals(emptyList<NamedAppearance>(), store.named())
         assertEquals("8.8.8.8", prefs.getString("dns_ip", null))
     }
+
+    @Test fun dashboardReentryReusesRankedViewsAndRejectsPreviousRunEvidence() {
+        val app = RuntimeEnvironment.getApplication()
+        val profile = AppearanceProfile.builtIn(AppearancePreset.EXPERT).copy(navigation = AppearanceNavigation.BOTTOM)
+        runBlocking { assertTrue(AppearancePreferences(app).save(profile)) }
+        val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
+        val previous = flow.value
+        val resource = ResearchResource("https://fixture.invalid/", "core")
+        val plan = ResearchPlan(false, "", 77, listOf(resource), emptyList(), null, 90, 120, 60,
+            "test network", 17L, emptyList(), emptyMap(), "example.org")
+        fun report(command: String): ResearchReport {
+            val row = ResearchMeasurement(command, null, 1, ResearchPhase.SCREENING, ResearchProfile.quick,
+                listOf(ResearchProbe(resource.url, resource.category, 9L, false)), "fixture", 0)
+            return ResearchReport(java.util.UUID.randomUUID().toString(), System.currentTimeMillis(), plan,
+                measurements = listOf(row), outcome = ResearchOutcome.STOPPED)
+        }
+        val first = report("-s2")
+        val second = report("-s3")
+        try {
+            runBlocking { ResearchStore(app).write(first) }
+            flow.value = ResearchStatus(first)
+            Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+                val activity = controller.get()
+                val root = activity.window.decorView
+                val nav = activity.findViewById<BottomNavigationView>(R.id.lab_navigation)
+                nav.selectedItemId = R.id.lab_tools
+                assertNotNull(root.findViewWithTag<View>("lab-dashboard-leaderboard"))
+                awaitUi { root.findViewWithTag<View>("lab-dashboard-rank-1") != null }
+                val original = root.findViewWithTag<View>("lab-dashboard-rank-1")
+                nav.selectedItemId = R.id.lab_home
+                assertNull(root.findViewWithTag<View>("lab-dashboard-rank-1"))
+                nav.selectedItemId = R.id.lab_tools
+                assertSame(original, root.findViewWithTag<View>("lab-dashboard-rank-1"))
+                // Change only live counters; same evidence must not rebuild rows.
+                flow.value = ResearchStatus(first, liveProgress =
+                    ResearchLiveProgress(0, 0, 0, 0, 0, 12L))
+                shadowOf(Looper.getMainLooper()).idle()
+                assertSame(original, root.findViewWithTag<View>("lab-dashboard-rank-1"))
+                nav.selectedItemId = R.id.lab_home
+                flow.value = ResearchStatus(second)
+                shadowOf(Looper.getMainLooper()).idle()
+                nav.selectedItemId = R.id.lab_tools
+                // The old table must not be presented as the new report.
+                assertNull(root.findViewWithTag<View>("lab-dashboard-rank-1"))
+                awaitUi { root.findViewWithTag<View>("lab-dashboard-rank-1") != null }
+                val replacement = root.findViewWithTag<View>("lab-dashboard-rank-1")
+                assertNotSame(original, replacement)
+                assertTrue(descendants(replacement).filterIsInstance<TextView>().any { it.text.toString() == "-s3" })
+            }
+        } finally { flow.value = previous }
+    }
 }
