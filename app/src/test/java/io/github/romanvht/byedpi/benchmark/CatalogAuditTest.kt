@@ -74,6 +74,56 @@ class CatalogAuditTest {
             catalogAuditObservation(all, fault, "FIXTURE").actual)
     }
 
+    @Test fun documentedVotesSchemaIsNotEquivalentToHttpSuccess() {
+        val valid = """{"id":"kxOuG8jMIgI","likes":20,"dislikes":1,"viewCount":100,"deleted":false}"""
+        fun check(body: String = valid, type: String? = "application/json; charset=utf-8",
+                  complete: Boolean = true, status: Int = 200) =
+            catalogVotesContent(ResearchDirectHttpSample(status, type, body.toByteArray(), complete))
+        assertEquals("RYD_RESPONSE_SCHEMA_VERIFIED", check())
+        assertEquals("BODY_UNVERIFIED", check(complete = false))
+        assertEquals("STATUS_UNVERIFIED", check(status = 206))
+        assertEquals("CONTENT_TYPE_MISMATCH", check(type = "text/html"))
+        assertEquals("CONTENT_TYPE_MISMATCH", check(type = null))
+        assertEquals("VIDEO_ID_MISMATCH", check(valid.replace("kxOuG8jMIgI", "aaaaaaaaaaa")))
+        for (invalid in listOf(valid.replace("\"likes\":20", "\"likes\":\"20\""),
+            valid.replace("\"likes\":20", "\"likes\":-1"), valid.replace("\"likes\":20", "\"likes\":1.5"),
+            valid.replace("\"likes\":20", "\"likes\":9223372036854775808"),
+            valid.replace("\"deleted\":false", "\"deleted\":true"),
+            valid.replace("\"deleted\":false", "\"deleted\":\"false\""),
+            valid.replace(",\"deleted\":false", ""))) assertEquals(invalid, "INVALID_FIELDS", check(invalid))
+        for (invalid in listOf(valid.dropLast(1), valid + "{}", valid.replace("\"likes\":20", "\"likes\":20,\"likes\":21"),
+            valid.replace("\"likes\"", "likes"), "<html>error</html>"))
+            assertEquals(invalid, "INVALID_JSON", check(invalid))
+        assertEquals("BODY_UNVERIFIED", check("x".repeat(2049)))
+        val target = targets.single { it.id == "candidate-votes" }
+        val raw = ResearchProbe(target.url, target.category, 25L, true, statusCode = 200,
+            bytes = 1000, transportDetail = "HTTP_SAMPLE_VERIFIED")
+        val verified = catalogAuditSample(target, 1, raw, httpSample = ResearchDirectHttpSample(
+            200, "application/json", valid.toByteArray(), true))
+        assertTrue(verified.sampleObserved)
+        assertEquals("RYD_RESPONSE_SCHEMA_VERIFIED", verified.contentCheck)
+        val rejected = catalogAuditSample(target, 2, raw.copy(success = false, failure = ProbeFailure.TIMEOUT),
+            httpSample = ResearchDirectHttpSample(200, "application/json", valid.toByteArray(), true))
+        assertEquals("NO_VERIFIED_HTTP_SAMPLE", rejected.contentCheck)
+        assertFalse(rejected.sampleObserved)
+        assertFalse(benchmarkJson.toJson(verified).contains("\"viewCount\""))
+    }
+
+    @Test fun timeoutMechanismDoesNotMakeIdenticalNetworkPhaseMixed() {
+        val target = targets.first()
+        val raw = ResearchProbe(target.url, target.category, 3009L, false, failure = ProbeFailure.TIMEOUT,
+            pathStage = ResearchPathStage.DESTINATION_TLS, transportDetail = "PROBE_DEADLINE")
+        val first = catalogAuditSample(target, 1, raw)
+        val second = catalogAuditSample(target, 2, raw.copy(transportDetail = "SOCKET_TIMEOUT"))
+        assertEquals("REPEATABLE_FAILURE", catalogAuditClassification(listOf(first, second)))
+        assertEquals("MIXED_OBSERVATIONS", catalogAuditClassification(listOf(first,
+            second.copy(stage = "CONTEXT"))))
+        assertEquals("JPEG_PREFIX_VERIFIED", catalogThumbnailContent(ResearchDirectHttpSample(
+            206, "image/jpeg", byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte()), false)))
+        assertEquals("IMAGE_PREFIX_UNVERIFIED", catalogThumbnailContent(ResearchDirectHttpSample(
+            200, "image/jpeg", "<html>".toByteArray(), true)))
+    }
+
     @Test fun scenarioHasFixedBudgetAndNoImportedUrlParameter() {
         val raw = File("src/main/assets/benchmark/BT17_R10_Catalog_Audit.netest").readText()
         val decoded = BenchmarkScenarioCodec.decode(raw.byteInputStream())

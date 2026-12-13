@@ -64,7 +64,7 @@ internal fun catalogAuditTargets(assetText: String): List<CatalogAuditTarget> {
     val candidates = listOf(
         CatalogAuditTarget("candidate-embed", "https://www.youtube.com/embed/M7lc1UVf-VE", "core", "PUBLIC_PATH_SAMPLE"),
         CatalogAuditTarget("candidate-thumbnail", "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg", "images", "PUBLIC_PATH_SAMPLE"),
-        CatalogAuditTarget("candidate-votes", "https://returnyoutubedislikeapi.com/votes?videoId=kxOuG8jMIgI", "morphe-extra", "PUBLIC_PATH_SAMPLE")
+        CatalogAuditTarget("candidate-votes", "https://returnyoutubedislikeapi.com/votes?videoId=$CATALOG_RYD_VIDEO_ID", "morphe-extra", "PUBLIC_PATH_SAMPLE")
     )
     return (roots + candidates).also { check(it.size * 2 == CATALOG_AUDIT_PROBE_LIMIT) }
 }
@@ -97,18 +97,26 @@ internal data class CatalogAuditSample(
     val targetId: String, val round: Int, val status: Int?, val sampleObserved: Boolean,
     val failure: String?, val stage: String?, val detail: String?, val elapsedMs: Long,
     val httpReadBytes: Int, val executionValid: Boolean,
+    val contentCheck: String = "NOT_CHECKED",
+    val probeDetail: String? = null,
 )
 
 internal fun catalogAuditSample(target: CatalogAuditTarget, round: Int, probe: ResearchProbe,
-                                directDetail: String? = null): CatalogAuditSample {
+                                directDetail: String? = null,
+                                httpSample: ResearchDirectHttpSample? = null): CatalogAuditSample {
     val valid = probe.executionFault == null && probe.socksReplyCode == null &&
         probe.url == target.url && probe.category == target.category &&
         probe.bytes in 0..ResearchExpert.MAX_HTTP_BYTES_PER_PROBE && probe.elapsedMs >= 0
-    return CatalogAuditSample(target.id, round, probe.statusCode,
-        valid && directDetail == null && probe.success && probe.statusCode in setOf(200, 206) &&
-            probe.transportDetail == "HTTP_SAMPLE_VERIFIED" && probe.elapsedMs <= CATALOG_AUDIT_DEADLINE_MS,
+    val observed = valid && directDetail == null && probe.success && probe.statusCode in setOf(200, 206) &&
+        probe.transportDetail == "HTTP_SAMPLE_VERIFIED" && probe.elapsedMs <= CATALOG_AUDIT_DEADLINE_MS
+    val content = when (target.id) {
+        "candidate-votes" -> if (observed) catalogVotesContent(httpSample) else "NO_VERIFIED_HTTP_SAMPLE"
+        "candidate-thumbnail" -> if (observed) catalogThumbnailContent(httpSample) else "NO_VERIFIED_HTTP_SAMPLE"
+        else -> "NOT_CHECKED"
+    }
+    return CatalogAuditSample(target.id, round, probe.statusCode, observed,
         probe.failure?.name, probe.pathStage?.name, directDetail ?: probe.transportDetail,
-        probe.elapsedMs, probe.bytes, valid)
+        probe.elapsedMs, probe.bytes, valid, content, probe.transportDetail)
 }
 
 internal fun catalogAuditClassification(rows: List<CatalogAuditSample>): String = when {
@@ -117,7 +125,12 @@ internal fun catalogAuditClassification(rows: List<CatalogAuditSample>): String 
     rows.all { it.sampleObserved } -> "REPEATABLE_HTTP_SAMPLE"
     rows.all { it.failure == "HTTP_STATUS" && it.status != null } &&
         rows.map { it.status }.distinct().size == 1 -> "REPEATABLE_HTTP_STATUS_REJECTION"
-    rows.none { it.sampleObserved } && rows.map { Triple(it.failure, it.stage, it.detail) }.distinct().size == 1 ->
+    rows.none { it.sampleObserved } && rows.map {
+        // Timer and socket timeout can race without changing the network phase.
+        val detail = if (it.failure == "TIMEOUT" && it.detail in setOf("PROBE_DEADLINE", "SOCKET_TIMEOUT"))
+            "TIMEOUT" else it.detail
+        Triple(it.failure, it.stage, detail)
+    }.distinct().size == 1 ->
         "REPEATABLE_FAILURE"
     else -> "MIXED_OBSERVATIONS"
 }
@@ -160,7 +173,8 @@ internal fun catalogAuditObservation(targets: List<CatalogAuditTarget>, result: 
         "uniqueTargetRounds" to result.samples.map { it.targetId to it.round }.distinct().size,
         "eligibleForStrategyEvidence" to false)
     return Observation("resources.catalog-audit.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
-        benchmarkJson.toJsonTree(mapOf("catalogVersion" to YOUTUBE_CATALOG_VERSION,
+        benchmarkJson.toJsonTree(mapOf("catalogVersion" to YOUTUBE_CATALOG_VERSION, "auditContractRevision" to 2,
+            "attribution" to mapOf("Return YouTube Dislike" to "https://returnyoutubedislike.com"),
             "targetSetSha256" to benchmarkJson.toJson(targets).toByteArray().benchmarkHash(),
             "networkType" to routeType, "routeChecksPassed" to result.routeChecksPassed,
             "requestContract" to "GET_RANGE_0_2047_NO_REDIRECT_PRODUCTION_PARSER",

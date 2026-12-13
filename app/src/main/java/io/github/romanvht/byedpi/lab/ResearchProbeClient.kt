@@ -34,6 +34,11 @@ internal data class ResearchControlResponse(val bytes: Int, val sha256: String, 
     }
 }
 
+/** Ephemeral diagnostic-only bounded sample; never placed in a ResearchProbe
+ * or serialized. Full body means the framing ended within the sample budget. */
+internal data class ResearchDirectHttpSample(val status: Int, val contentType: String?,
+                                             val body: ByteArray, val complete: Boolean)
+
 internal fun interface ResearchDirectConnection {
     fun connect(socket: Socket, host: String, port: Int, remainingMs: () -> Int)
 }
@@ -124,11 +129,12 @@ internal class ResearchProbeClient(
 
     /** Diagnostic-only: same production HTTP contract over an explicit direct connector. */
     suspend fun measureDirectResource(resource: ResearchResource, deadlineMs: Int,
-                                      direct: ResearchDirectConnection): ResearchProbe {
+                                      direct: ResearchDirectConnection,
+                                      observeSample: ((ResearchDirectHttpSample) -> Unit)? = null): ResearchProbe {
         val target = URI(resource.url)
         require(target.scheme == "https" && target.userInfo == null && target.fragment == null &&
             target.host != null && target.port in setOf(-1, 443) && deadlineMs in 1..60_000)
-        return probe(resource, deadlineMs, direct = direct).copy(deadlineMs = deadlineMs)
+        return probe(resource, deadlineMs, direct = direct, observeSample = observeSample).copy(deadlineMs = deadlineMs)
     }
 
     suspend fun measureConnectivityControl(url: String, deadlineMs: Int,
@@ -144,12 +150,14 @@ internal class ResearchProbeClient(
                               numericLoopback: Boolean = false,
                               checkAttestation: ((String) -> Boolean)? = null,
                               direct: ResearchDirectConnection? = null,
-                              localControlWitness: String? = null): ResearchProbe {
+                              localControlWitness: String? = null,
+                              observeSample: ((ResearchDirectHttpSample) -> Unit)? = null): ResearchProbe {
+        require(observeSample == null || direct != null && expected == null)
         val started = now()
         val progress = ProbeProgress()
         val trace = ResearchSocketTrace(now, started)
         val execution = researchSocketExecutor.execute(timeoutMs.toLong(), trace) { socket ->
-            probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct, localControlWitness)
+            probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct, localControlWitness, observeSample)
         }
         val timing = trace.resumed()
         val completionElapsed = timing?.callerResumedMs ?: (now() - started)
@@ -193,7 +201,8 @@ internal class ResearchProbeClient(
     private fun probe(socket: Socket, resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse?,
                       started: Long, progress: ProbeProgress, numericLoopback: Boolean,
                       checkAttestation: ((String) -> Boolean)?, direct: ResearchDirectConnection?,
-                      localControlWitness: String?): ResearchProbe {
+                      localControlWitness: String?,
+                      observeSample: ((ResearchDirectHttpSample) -> Unit)?): ResearchProbe {
         var stage = ProbeFailure.SOCKS
         var tls: SSLSocket? = null
         fun elapsed() = now() - started
@@ -303,6 +312,7 @@ internal class ResearchProbeClient(
                 return fail(ProbeFailure.HTTP_STATUS, status, "HTTP_STATUS_OUTSIDE_CONTRACT")
             }
             var contentType: String? = null
+            var contentTypeCount = 0
             var contentLength: Long? = null
             var contentRange: String? = null
             var transferEncoding: String? = null
@@ -317,7 +327,7 @@ internal class ResearchProbeClient(
                             return fail(ProbeFailure.RESPONSE, status, "CONTROL_WITNESS_DUPLICATE")
                         attestation = value
                     }
-                    "content-type" -> contentType = value.lowercase()
+                    "content-type" -> { contentTypeCount++; contentType = value.lowercase() }
                     "content-length" -> {
                         val length = value.toLongOrNull()?.takeIf { it >= 0 && value.all(Char::isDigit) }
                         if (contentLength != null || length == null || expected != null && length != expected.bytes.toLong())
@@ -401,29 +411,38 @@ internal class ResearchProbeClient(
                 return fail(ProbeFailure.RESPONSE, status, "HTTP_NO_SAMPLE")
             }
             val buffer = ByteArray(sampleSize)
-            fun readSample(count: Int): Int {
+            var bodyEof = false
+            fun readSample(count: Int, offset: Int = 0): Int {
                 var received = 0
                 while (received < count) {
                     val remainingBudget = ResearchExpert.MAX_HTTP_BYTES_PER_PROBE - progress.bytes
                     if (remainingBudget <= 0) break
                     timeout(tunnel)
-                    val read = replyStream.read(buffer, 0, minOf(count - received, remainingBudget))
-                    if (read < 0) break
+                    val read = replyStream.read(buffer, offset + received, minOf(count - received, remainingBudget))
+                    if (read < 0) { bodyEof = true; break }
                     received += read
                     progress.bytes += read
                 }
                 return received
             }
             var sampled = 0
+            var chunkBodyComplete = false
             if (transferEncoding != null) {
                 while (sampled < sampleSize) {
                     val chunk = line().substringBefore(';').takeIf { it.matches(Regex("[0-9a-fA-F]{1,15}")) }
                         ?.toLongOrNull(16) ?: return fail(ProbeFailure.RESPONSE, status, "HTTP_CHUNK_INVALID")
-                    if (chunk == 0L) break
+                    if (chunk == 0L) {
+                        // Only the diagnostic observer needs proof of a whole
+                        // body. Do not extend the ordinary probe's read path.
+                        if (observeSample != null && status == 200) {
+                            chunkBodyComplete = runCatching { line().isEmpty() }.getOrDefault(false)
+                        }
+                        break
+                    }
                     if (rangeLength != null && chunk > rangeLength - sampled)
                         return fail(ProbeFailure.RESPONSE, status, "HTTP_RANGE_LENGTH")
                     val count = minOf(chunk, (sampleSize - sampled).toLong()).toInt()
-                    if (readSample(count) != count) return fail(ProbeFailure.RESPONSE, status, "HTTP_BODY_TRUNCATED")
+                    if (readSample(count, sampled) != count) return fail(ProbeFailure.RESPONSE, status, "HTTP_BODY_TRUNCATED")
                     sampled += count
                     if (count.toLong() == chunk && line().isNotEmpty())
                         return fail(ProbeFailure.RESPONSE, status, "HTTP_CHUNK_INVALID")
@@ -431,6 +450,16 @@ internal class ResearchProbeClient(
             } else sampled = readSample(sampleSize)
             if (sampled == 0 || declared != null && sampled != sampleSize) {
                 return fail(ProbeFailure.RESPONSE, status, "HTTP_BODY_TRUNCATED")
+            }
+            if (observeSample != null) {
+                val complete = status == 200 && when {
+                    contentLength != null -> contentLength == sampled.toLong()
+                    transferEncoding != null -> chunkBodyComplete
+                    else -> bodyEof
+                }
+                // No raw header, body or content value becomes durable evidence.
+                observeSample(ResearchDirectHttpSample(status, contentType.takeIf { contentTypeCount == 1 },
+                    buffer.copyOf(sampled), complete))
             }
             return ResearchProbe(resource.url, resource.category, elapsed(), true, status, bytes = progress.bytes,
                 pathStage = progress.stage, socksReplyCode = progress.reply, transportDetail = "HTTP_SAMPLE_VERIFIED")

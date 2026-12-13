@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import io.github.romanvht.byedpi.lab.ResearchDirectConnection
+import io.github.romanvht.byedpi.lab.ResearchDirectHttpSample
 import io.github.romanvht.byedpi.lab.ResearchProbeClient
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -39,6 +40,7 @@ internal suspend fun verifyCatalogAudit(context: Context): Observation {
     val result = collectCatalogAudit(targets, ::current) { target, round ->
         val detail = AtomicReference<String?>(null)
         val direct = ResearchDirectConnection { socket, host, port, remainingMs ->
+            detail.set("DIRECT_DNS_PENDING")
             val addresses = try { network.getAllByName(host) } catch (error: UnknownHostException) {
                 detail.set("DIRECT_DNS_FAILURE")
                 throw error
@@ -47,12 +49,17 @@ internal suspend fun verifyCatalogAudit(context: Context): Observation {
                 detail.set("DIRECT_DNS_NONPUBLIC_OR_EMPTY")
                 throw IOException("Rejected address class")
             }
+            detail.set("DIRECT_TCP_CONNECT_PENDING")
             network.bindSocket(socket)
             // One address per trial, no hidden extra connection or route fallback.
             socket.connect(InetSocketAddress(addresses.first(), port), remainingMs())
+            detail.set(null)
         }
-        val probe = client.measureDirectResource(target.resource(), CATALOG_AUDIT_DEADLINE_MS, direct)
-        catalogAuditSample(target, round, probe, detail.get())
+        val sample = AtomicReference<ResearchDirectHttpSample?>(null)
+        val observer: ((ResearchDirectHttpSample) -> Unit)? =
+            if (target.id in setOf("candidate-votes", "candidate-thumbnail")) ({ sample.set(it) }) else null
+        val probe = client.measureDirectResource(target.resource(), CATALOG_AUDIT_DEADLINE_MS, direct, observer)
+        catalogAuditSample(target, round, probe, detail.get(), sample.getAndSet(null))
     }
     return catalogAuditObservation(targets, result, type)
 }
