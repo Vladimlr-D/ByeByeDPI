@@ -6,6 +6,18 @@ import android.os.Looper
 import android.util.TypedValue
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.view.ViewGroup
+import io.github.romanvht.byedpi.activities.LabResearchActivity
+import io.github.romanvht.byedpi.lab.ResearchResource
+import io.github.romanvht.byedpi.lab.ResearchMeasurement
+import io.github.romanvht.byedpi.lab.ResearchPhase
+import io.github.romanvht.byedpi.lab.ResearchProfile
+import io.github.romanvht.byedpi.lab.ResearchProbe
+import io.github.romanvht.byedpi.lab.ResearchOutcome
+import io.github.romanvht.byedpi.lab.ResearchStore
 import androidx.appcompat.app.AlertDialog
 import androidx.preference.PreferenceFragmentCompat
 import com.google.android.material.bottomnavigation.BottomNavigationView
@@ -173,5 +185,124 @@ class NpsIntegrationTest {
                 assertFalse(flow.value.stopping)
             }
         } finally { flow.value = previous }
+    }
+
+    @Test @Config(qualifiers = "ru-w700dp-h1040dp-port-notnight-mdpi")
+    fun minimalWorkspaceHidesOnlyOptionalCardsAndKeepsFiveDestinations() {
+        val app = RuntimeEnvironment.getApplication()
+        val base = AppearanceProfile.builtIn(AppearancePreset.MINIMAL)
+        val profile = base.copy(workspaces = base.workspaces + (WorkspaceSlot.MEDIUM_SIMPLE to
+            WorkspacePresentation(showHomeMetrics = false, libraryFirst = true, showLeaderboard = false)))
+        runBlocking { assertTrue(AppearancePreferences(app).save(profile)) }
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val root = activity.window.decorView
+            fun texts() = descendants(root).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            assertTrue(texts().contains(activity.getString(R.string.nps_open_metrics)))
+            val nav = activity.findViewById<BottomNavigationView>(R.id.lab_navigation)
+            assertEquals(5, nav.menu.size())
+            nav.selectedItemId = R.id.lab_tools
+            assertNull(root.findViewWithTag<View>("lab-dashboard-leaderboard"))
+            assertTrue(texts().contains(activity.getString(R.string.r10_unified_research)))
+        }
+    }
+
+    @Test @Config(qualifiers = "en-w1024dp-h674dp-land-mdpi")
+    fun largeSystemAndCustomTextUseBottomNavigationAndScrollableWorkspace() {
+        RuntimeEnvironment.setFontScale(2f)
+        val app = RuntimeEnvironment.getApplication()
+        val profile = AppearanceProfile.builtIn(AppearancePreset.EXPERT).copy(
+            textPercent = 130, navigation = AppearanceNavigation.SIDE)
+        runBlocking { assertTrue(AppearancePreferences(app).save(profile)) }
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val root = activity.window.decorView
+            root.measure(View.MeasureSpec.makeMeasureSpec(1024, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(674, View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, 1024, 674)
+            assertEquals(2.6f, activity.resources.configuration.fontScale, 0.02f)
+            assertEquals(View.GONE, root.findViewWithTag<NavigationRailView>("lab-main-navigation-rail").visibility)
+            val nav = activity.findViewById<BottomNavigationView>(R.id.lab_navigation)
+            assertEquals(View.VISIBLE, nav.visibility)
+            assertEquals(5, nav.menu.size())
+            assertTrue(activity.findViewById<View>(R.id.lab_scroll).height > 0)
+        }
+    }
+
+    @Test fun optionalRankingColumnsDoNotHideEvidenceAndSameRunRestoresSelection() {
+        val app = RuntimeEnvironment.getApplication()
+        val base = AppearanceProfile.builtIn(AppearancePreset.EXPERT)
+        val profile = base.copy(workspaces = base.workspaces.mapValues {
+            WorkspacePresentation(showP50 = false, showP95 = false)
+        })
+        runBlocking { assertTrue(AppearancePreferences(app).save(profile)) }
+        val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
+        val previous = flow.value
+        val resource = ResearchResource("https://fixture.invalid/", "core")
+        val plan = ResearchPlan(false, "", 77, listOf(resource), emptyList(), null, 90, 120, 60,
+            "test network", 17L, emptyList(), emptyMap(), "example.org")
+        val row = ResearchMeasurement("-s2", null, 1, ResearchPhase.SCREENING, ResearchProfile.quick,
+            listOf(ResearchProbe(resource.url, resource.category, 9L, false)), "fixture", 0)
+        val report = ResearchReport("nps-ranking-fixture", System.currentTimeMillis(), plan,
+            measurements = listOf(row), outcome = ResearchOutcome.STOPPED)
+        try {
+            runBlocking { ResearchStore(app).write(report) }
+            flow.value = ResearchStatus(report)
+            Robolectric.buildActivity(LabResearchActivity::class.java).setup().use { controller ->
+                fun root() = controller.get().window.decorView
+                awaitUi { root().findViewWithTag<View>("rank-table-header") != null }
+                val header = root().findViewWithTag<View>("rank-table-header")
+                assertNull(header.findViewWithTag<View>("lab-sort-P50"))
+                assertNull(header.findViewWithTag<View>("lab-sort-P95"))
+                val labels = descendants(header).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                assertTrue(labels.any { it.contains(controller.get().getString(R.string.r10_table_evidence)) })
+                assertTrue(labels.any { it.contains(controller.get().getString(R.string.r10_table_status)) })
+                val select = root().findViewWithTag<View>("lab-select-1")
+                assertTrue(select.performClick())
+                assertTrue(select.isSelected)
+                controller.recreate()
+                awaitUi { root().findViewWithTag<View>("lab-select-1") != null }
+                assertTrue(root().findViewWithTag<View>("lab-select-1").isSelected)
+            }
+        } finally { flow.value = previous }
+    }
+
+    @Test fun focusRestorationRejectsAmbiguousAndHiddenControls() {
+        Robolectric.buildActivity(SettingsActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val layout = LinearLayout(activity)
+            val first = EditText(activity).apply { tag = "stable-input"; setText("example") }
+            layout.addView(first)
+            activity.setContentView(layout)
+            first.requestFocus()
+            first.setSelection(2, 5)
+            val state = AppearanceFocus.capture(layout, first)!!
+            first.setSelection(0)
+            assertTrue(AppearanceFocus.restore(layout, state))
+            assertEquals(2, first.selectionStart)
+            assertEquals(5, first.selectionEnd)
+            val duplicate = EditText(activity).apply { tag = "stable-input" }
+            layout.addView(duplicate)
+            assertNull(AppearanceFocus.capture(layout, first))
+            assertFalse(AppearanceFocus.restore(layout, state))
+            layout.removeView(duplicate)
+            first.visibility = View.GONE
+            assertFalse(AppearanceFocus.restore(layout, state))
+        }
+    }
+
+    private fun descendants(view: View): Sequence<View> = sequence {
+        yield(view)
+        if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
+    }
+
+    private fun awaitUi(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (condition()) return
+            Thread.sleep(10)
+        }
+        assertTrue("Expected UI state", condition())
     }
 }
