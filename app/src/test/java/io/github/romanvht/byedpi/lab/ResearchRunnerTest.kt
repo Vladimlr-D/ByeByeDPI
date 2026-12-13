@@ -136,6 +136,38 @@ class ResearchRunnerTest {
         }
     }
 
+    @Test fun adaptiveScreeningSurvivesRepeatedIsolatedHttpControlInterruption() = runBlocking {
+        var affected: String? = null
+        var retries = 0
+        var failed = 0
+        val initial = report().copy(controlMode = ResearchControlMode.ADAPTIVE,
+            plan = plan.copy(maxProbes = 100, expert = ResearchExpert(finalistCount = 2)))
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.SCREENING) {
+                if (affected == null) affected = candidate.args.original
+                if (candidate.args.original == affected) {
+                    failed++
+                    val probe = ResearchProbe("http://127.0.0.1/", "core", 100, false,
+                        failure = ProbeFailure.RESPONSE, pathStage = ResearchPathStage.DESTINATION_HTTP,
+                        socksReplyCode = 0, transportDetail = "IO_ERROR")
+                    val local = LocalSocksResult(probe, false, 0, null,
+                        LocalControlEndpointState.INCOMPLETE_REQUEST)
+                    throw ResearchBatchFault(checkNotNull(local.preflightIssue(true)))
+                }
+            }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, true) } },
+                "fixture", 321)
+        }, save = {}, recoverTransport = { retries++ })
+        val result = withTimeout(3_000) { runner.run(initial, screeningWorkers = 2) }
+        assertEquals(2, failed)
+        assertEquals(1, retries)
+        assertEquals(ResearchOutcome.TARGET, result.outcome)
+        assertTrue(result.measurements.none { it.command == affected })
+        assertTrue(result.measurements.any { it.phase == ResearchPhase.VALIDATION })
+        assertTrue(result.reservedProbes > result.probesUsed)
+    }
+
     @Test fun adaptiveFinalistLocalFailureDoesNotDiscardOtherCandidates() = runBlocking {
         var affected: String? = null
         var retries = 0

@@ -154,7 +154,8 @@ internal class ResearchProbeClient(
         // Store only anomalous/deadline observations; normal durable reports
         // stay compact. Existing evidence classification is deliberately unchanged.
         return if (checked.executionFault != null || execution == ResearchSocketResult.Deadline ||
-            checked.failure == ProbeFailure.TIMEOUT || checked.transportDetail == "SOCKET_TIMEOUT") {
+            checked.failure == ProbeFailure.TIMEOUT || checked.transportDetail == "SOCKET_TIMEOUT" ||
+            expected != null && !checked.success) {
             checked.copy(executionTiming = trace.resumed())
         } else checked
     }

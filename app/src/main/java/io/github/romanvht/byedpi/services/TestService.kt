@@ -682,17 +682,28 @@ class TestService : Service() {
                                 terminalStage = ResearchPathStage.LISTENER_TCP
                                 val local = localSocksProbe(port)
                                 val localIssue = local.preflightIssue(configured.controlMode == ResearchControlMode.ADAPTIVE && policy.fixed)
+                                val localProbe = local.probe
+                                val localEvidence = io.github.romanvht.byedpi.diagnostics.DiagnosticLocalControl(
+                                    local.endpointState.name, local.matched, local.endpointRxBytes, local.endpointTxBytes,
+                                    local.endpointError?.name, localProbe.bytes, localIssue?.retryable == true)
+                                val controlRecord = DiagnosticProbe("$attemptId-local-control", localProbe.pathStage?.name,
+                                    localProbe.socksReplyCode, localProbe.elapsedMs, localProbe.statusCode,
+                                    localProbe.failure?.name ?: if (localProbe.success) "SUCCESS" else "UNKNOWN",
+                                    deadlineMs = localProbe.deadlineMs, transportDetail = localProbe.transportDetail,
+                                    executionTiming = localProbe.executionTiming)
                                 if (localIssue != null) {
-                                        recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(pid = pid,
-                                            stage = localIssue.stage.name, planned = 1, completed = 1, invalid = 1, valid = 0,
-                                            decision = "LOCAL_SOCKS_REJECTED", reason = local.probe.transportDetail ?: localIssue.reason))
+                                    recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(pid = pid,
+                                        stage = localIssue.stage.name, planned = 1, completed = 1, invalid = 1, valid = 0,
+                                        decision = "LOCAL_SOCKS_REJECTED", reason = localProbe.transportDetail ?: localIssue.reason,
+                                        localControl = localEvidence, probes = listOf(controlRecord)))
                                     throw ResearchBatchFault(localIssue)
                                 }
                                 localControlAt = SystemClock.elapsedRealtime()
                                 if (lightweight) screeningLocal = local to checkNotNull(localControlAt)
                                 recordDiagnostic(DiagnosticKind.PREFLIGHT, DiagnosticCategory.NETWORK, details.copy(pid = pid,
                                     planned = 1, completed = 1, valid = 1, successful = 1, decision = "LOCAL_SOCKS_CONFIRMED",
-                                    reason = local.probe.transportDetail))
+                                    reason = localProbe.transportDetail, localControl = localEvidence,
+                                    probes = listOf(controlRecord)))
                             }
                             terminalStage = ResearchPathStage.CONTEXT
                             val mode = checkNotNull(configured.controlMode)

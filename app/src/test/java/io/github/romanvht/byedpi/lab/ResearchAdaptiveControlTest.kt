@@ -150,6 +150,34 @@ class ResearchAdaptiveControlTest {
         assertNull(missing.copy(matched = true, probe = probe.copy(success = true, failure = null)).preflightIssue(true))
     }
 
+    @Test fun onlyEmptyInterruptedHttpControlIsEligibleForFreshIsolatedRetry() {
+        val probe = ResearchProbe("http://127.0.0.1/", "core", 100, false, failure = ProbeFailure.RESPONSE,
+            pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0, transportDetail = "IO_ERROR")
+        val missing = LocalSocksResult(probe, false, null, null, LocalControlEndpointState.NOT_ACCEPTED)
+        val empty = missing.copy(endpointRxBytes = 0, endpointState = LocalControlEndpointState.INCOMPLETE_REQUEST)
+        val matched = missing.copy(matched = true, endpointRxBytes = 120, endpointState = LocalControlEndpointState.NONCE_MATCHED)
+        for (result in listOf(missing, empty, matched)) {
+            val issue = checkNotNull(result.preflightIssue(true))
+            assertEquals("LOCAL_CONTROL_HTTP_INTERRUPTED", issue.reason)
+            assertTrue(issue.localBatchFailure)
+            assertFalse(checkNotNull(result.preflightIssue(false)).retryable)
+        }
+        val invalid = listOf(
+            missing.copy(endpointState = LocalControlEndpointState.UNKNOWN),
+            missing.copy(endpointState = LocalControlEndpointState.UNSETTLED),
+            empty.copy(endpointRxBytes = 17),
+            matched.copy(matched = false, endpointState = LocalControlEndpointState.REQUEST_MISMATCH),
+            matched.copy(probe = probe.copy(bytes = 1)),
+            matched.copy(probe = probe.copy(statusCode = 200)),
+            matched.copy(probe = probe.copy(socksReplyCode = null)),
+            matched.copy(probe = probe.copy(transportDetail = "CONTROL_BODY_HASH")),
+            matched.copy(probe = probe.copy(failure = ProbeFailure.HTTP_STATUS)),
+            matched.copy(probe = probe.copy(transportDetail = PROBE_IO_CLEANUP_UNVERIFIED)),
+            matched.copy(probe = probe.copy(transportDetail = PROBE_EXECUTION_DEADLINE_OVERRUN))
+        )
+        invalid.forEach { assertFalse(checkNotNull(it.preflightIssue(true)).retryable) }
+    }
+
     @Test fun closingDirectRetryIsBoundedAndNeverReplacesProof() = runBlocking {
         val failed = ResearchProbe("https://control.fixture/", "core", 10, false,
             failure = ProbeFailure.CONNECT, pathStage = ResearchPathStage.CONTEXT, transportDetail = "IO_ERROR")

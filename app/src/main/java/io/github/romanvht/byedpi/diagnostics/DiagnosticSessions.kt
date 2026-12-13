@@ -35,6 +35,15 @@ internal data class DiagnosticProbe(val probeId: String, val stage: String?, val
     val deadlineMs: Int? = null, val transportDetail: String? = null,
     val resourceOrdinal: Int? = null, val executionTiming: ResearchSocketTiming? = null)
 
+/** Local loopback control metadata only; never export the request, nonce,
+ * endpoint address, response body or candidate command. */
+@Keep
+internal data class DiagnosticLocalControl(
+    val endpointState: String, val matched: Boolean, val endpointRxBytes: Int?,
+    val endpointTxBytes: Int?, val endpointError: String?, val clientRxBytes: Int,
+    val retryEligible: Boolean,
+)
+
 @Keep
 internal data class DiagnosticFrame(val symbol: String, val line: Int?)
 
@@ -67,6 +76,7 @@ internal data class DiagnosticDetails(
     // elapsedRealtime minus uptime delta, system-wide deep-sleep duration
     // during the current research only; absent in historical journals.
     val cpuSuspendSinceRunStartMs: Long? = null,
+    val localControl: DiagnosticLocalControl? = null,
 )
 
 @Keep
@@ -220,6 +230,13 @@ internal class DiagnosticSessions(
             httpCodes = details.httpCodes?.filterKeys { it in 100..599 }?.entries?.take(32)?.associate { it.toPair() },
             exceptionType = safe(details.exceptionType), exceptionData = safe(details.exceptionData),
             cpuSuspendSinceRunStartMs = details.cpuSuspendSinceRunStartMs?.takeIf { it >= 0 },
+            localControl = details.localControl?.let { control ->
+                control.copy(endpointState = safe(control.endpointState) ?: "UNKNOWN",
+                    endpointRxBytes = control.endpointRxBytes?.takeIf { it in 0..2048 },
+                    endpointTxBytes = control.endpointTxBytes?.takeIf { it in 0..65536 },
+                    endpointError = safe(control.endpointError),
+                    clientRxBytes = control.clientRxBytes.coerceIn(0, 65536))
+            },
             causes = details.causes?.take(4)?.mapNotNull { cause ->
                 val type = cause.type.takeIf(::safeSymbol) ?: return@mapNotNull null
                 val frames = cause.frames.take(24).filter { safeSymbol(it.symbol) }
