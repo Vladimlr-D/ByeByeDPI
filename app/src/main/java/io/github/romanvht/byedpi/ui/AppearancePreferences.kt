@@ -6,6 +6,8 @@ import io.github.romanvht.byedpi.activities.BaseActivity
 import io.github.romanvht.byedpi.utility.getPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Shared schema and atomic preference snapshot. Existing app_theme remains authoritative. */
 internal class AppearancePreferences(context: Context) {
@@ -28,7 +30,39 @@ internal class AppearancePreferences(context: Context) {
         edit.commit()
     }
 
+    fun named(): List<NamedAppearance>? =
+        AppearanceTransfer.decodeLibrary(prefs.all[LIBRARY] as? String).takeUnless {
+            prefs.all.containsKey(LIBRARY) && prefs.all[LIBRARY] !is String
+        }
+
+    enum class SaveResult { SAVED, DUPLICATE, FULL, INVALID, IO_ERROR }
+
+    suspend fun saveNamed(value: NamedAppearance, replace: Boolean = false): SaveResult =
+        withContext(Dispatchers.IO) {
+            libraryLock.withLock {
+                if (!value.isValid()) return@withLock SaveResult.INVALID
+                val existing = named() ?: return@withLock SaveResult.INVALID
+                val found = existing.any { it.key == value.key }
+                if (found && !replace) return@withLock SaveResult.DUPLICATE
+                if (!found && existing.size >= AppearanceTransfer.MAX_PROFILES) return@withLock SaveResult.FULL
+                val next = existing.filterNot { it.key == value.key } + value
+                if (prefs.edit().putString(LIBRARY, AppearanceTransfer.encodeLibrary(next)).commit())
+                    SaveResult.SAVED else SaveResult.IO_ERROR
+            }
+        }
+
+    suspend fun removeNamed(key: String): Boolean = withContext(Dispatchers.IO) {
+        libraryLock.withLock {
+            val existing = named() ?: return@withLock false
+            val next = existing.filterNot { it.key == key }
+            next.size != existing.size &&
+                prefs.edit().putString(LIBRARY, AppearanceTransfer.encodeLibrary(next)).commit()
+        }
+    }
+
     companion object {
+        private val libraryLock = Mutex()
+        private const val LIBRARY = "nps_named_appearance_v1"
         private const val PREFIX = "nps_profile_v1."
     }
 }
