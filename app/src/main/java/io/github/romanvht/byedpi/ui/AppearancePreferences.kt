@@ -2,6 +2,8 @@ package io.github.romanvht.byedpi.ui
 
 import android.content.Context
 import io.github.romanvht.byedpi.utility.getPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Shared schema and atomic preference snapshot. Until the token/UI adapters
  * are connected, do not expose a selectable preset or claim it was applied. */
@@ -15,12 +17,12 @@ internal class AppearancePreferences(context: Context) {
             ?: AppearanceProfile.builtIn(AppearancePreset.CLASSIC)
     }
 
-    fun save(value: AppearanceProfile): Boolean {
+    suspend fun save(value: AppearanceProfile): Boolean = withContext(Dispatchers.IO) {
         val encoded = AppearanceProfileCodec.encode(value)
         val edit = prefs.edit()
         prefs.all.keys.filter { it.startsWith(PREFIX) }.forEach { edit.remove(it) }
         encoded.forEach { (key, field) -> edit.putString(PREFIX + key, field) }
-        return edit.commit()
+        edit.commit()
     }
 
     companion object {

@@ -5,7 +5,7 @@ import org.junit.Test
 
 class AppearanceProfileTest {
     @Test fun allFourPresetsAreDistinctAndRoundTrip() {
-        val profiles = AppearancePreset.entries.map(AppearanceProfile::builtIn)
+        val profiles = AppearancePreset.entries.map { AppearanceProfile.builtIn(it) }
         assertEquals(4, profiles.distinct().size)
         for (profile in profiles) {
             assertTrue(profile.isValid())
