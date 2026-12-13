@@ -62,6 +62,10 @@ internal enum class BenchmarkCapability(
     EVOLUTION_EXECUTION("evolution.execute_holdout", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
         listOf("evolution.research-holdout.v1"), listOf("R8-012-01", "R8-012-02", "R8-012-03"),
         mapOf("mode" to BenchmarkParam.Choice(EvolutionComparisonMode.entries.map { it.name }))),
+    EVOLUTION_EXPANDED("evolution.execute_expanded_holdout", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
+        listOf("evolution.research-holdout.v2"), listOf("R8-012-01", "R8-012-02", "R8-012-03"),
+        mapOf("mode" to BenchmarkParam.Choice(EvolutionComparisonMode.entries.map { it.name }),
+            "stress" to BenchmarkParam.Choice(EvolutionMemoryStress.entries.map { it.name }))),
     WHITELIST("whitelist.verify_fixture", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
         listOf("whitelist.clear.v1"), listOf("R5-WHITE-FAST"),
         mapOf("fixtureId" to BenchmarkParam.Choice(listOf("whitelist-clear-01")))),
@@ -136,6 +140,12 @@ internal enum class BenchmarkCapability(
         guard(timeout <= timeoutLimit, "ACTION_TIMEOUT_LIMIT")
         value.keys(*params.keys.toTypedArray())
         params.forEach { (key, parameter) -> parameter.validate(value, key) }
+        if (this == EVOLUTION_EXPANDED) {
+            val mode = value.string("mode")
+            val stress = value.string("stress")
+            guard(stress == "CLEAN" || stress == "STALE" && mode == "LEARNED" ||
+                stress == "MISLEADING" && mode == "CROSS_NETWORK", "PARAMETER_VALUE")
+        }
         if (value.has("durationSeconds")) guard(value.get("durationSeconds").asInt <= timeout, "STEP_DURATION")
     }
 
@@ -151,7 +161,7 @@ internal enum class BenchmarkCapability(
 }
 
 internal object BenchmarkRegistry {
-    const val VERSION = "1.12.0"
+    const val VERSION = "1.13.0"
 
     fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
 

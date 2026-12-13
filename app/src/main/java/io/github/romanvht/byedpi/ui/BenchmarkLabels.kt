@@ -15,7 +15,7 @@ internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step
         BenchmarkCapability.EVIDENCE_GATE -> R.string.r10_benchmark_evidence_gate
         BenchmarkCapability.PAIRED_SCORING -> R.string.r10_benchmark_paired_scoring
         BenchmarkCapability.EVOLUTION_CONTRACT -> R.string.r10_benchmark_evolution_contract
-        BenchmarkCapability.EVOLUTION_EXECUTION -> R.string.r10_benchmark_evolution_execution
+        BenchmarkCapability.EVOLUTION_EXECUTION, BenchmarkCapability.EVOLUTION_EXPANDED -> R.string.r10_benchmark_evolution_execution
         BenchmarkCapability.WHITELIST -> R.string.r10_benchmark_whitelist
         BenchmarkCapability.ISOLATION -> R.string.r10_benchmark_isolation
         BenchmarkCapability.REPORT -> R.string.r10_benchmark_report
@@ -43,7 +43,7 @@ internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step
         null -> R.string.r10_benchmark_unknown
     }
     return when (capability) {
-        BenchmarkCapability.EVOLUTION_CONTRACT, BenchmarkCapability.EVOLUTION_EXECUTION -> {
+        BenchmarkCapability.EVOLUTION_CONTRACT, BenchmarkCapability.EVOLUTION_EXECUTION, BenchmarkCapability.EVOLUTION_EXPANDED -> {
             val mode = step?.params?.get("mode")?.takeIf { it.isJsonPrimitive }?.asString
             val variant = when (EvolutionComparisonMode.entries.find { it.name == mode }) {
                 EvolutionComparisonMode.VERSION -> R.string.r10_benchmark_version
@@ -52,7 +52,9 @@ internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step
                 EvolutionComparisonMode.ABLATION -> R.string.r10_benchmark_ablation
                 null -> R.string.r10_benchmark_unknown
             }
-            getString(label, getString(variant))
+            val stress = step?.params?.get("stress")?.takeIf { it.isJsonPrimitive }?.asString
+            val suffix = if (capability == BenchmarkCapability.EVOLUTION_EXPANDED && stress != null && stress != "CLEAN") " · $stress" else ""
+            getString(label, getString(variant)) + suffix
         }
         BenchmarkCapability.WORKER_ISOLATION, BenchmarkCapability.MANUAL_WORKER_ISOLATION -> {
             val level = step?.params?.get("levelId")?.takeIf { it.isJsonPrimitive }?.asString
