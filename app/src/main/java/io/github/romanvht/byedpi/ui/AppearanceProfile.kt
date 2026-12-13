@@ -2,7 +2,12 @@ package io.github.romanvht.byedpi.ui
 
 /** Presentation only. Never used to build a ResearchPlan or modify network settings. */
 internal enum class AppearancePreset { CLASSIC, MINIMAL, EXPERT, AMOLED }
-internal enum class AppearanceTheme { SYSTEM, LIGHT, DARK, AMOLED }
+internal enum class AppearanceTheme(val legacyValue: String) {
+    SYSTEM("system"), LIGHT("light"), DARK("dark"), AMOLED("amoled");
+    companion object {
+        fun fromLegacy(value: String?): AppearanceTheme = entries.firstOrNull { it.legacyValue == value } ?: SYSTEM
+    }
+}
 internal enum class AppearanceDensity { COMPACT, STANDARD, SPACIOUS }
 internal enum class AppearanceMotion { REDUCED, STANDARD, SMOOTH }
 internal enum class AppearanceNavigation { AUTO, BOTTOM, SIDE }
@@ -21,6 +26,18 @@ internal data class AppearanceProfile(
 ) {
     fun isValid(): Boolean = textPercent in 85..130 && cornerDp in 0..24 &&
         panelOpacityPercent in 90..100 && accent in ACCENTS
+
+    /** Alter spacing only, never dimensions of interactive hit targets. */
+    fun spacing(dp: Int): Int = when (density) {
+        AppearanceDensity.COMPACT -> (dp * 3 / 4).coerceAtLeast(if (dp > 0) 1 else 0)
+        AppearanceDensity.STANDARD -> dp
+        AppearanceDensity.SPACIOUS -> (dp * 5 / 4).coerceAtLeast(dp)
+    }
+
+    /** Existing theme survives layout-only preset choices. */
+    fun choosePreset(next: AppearancePreset): AppearanceProfile =
+        builtIn(next).copy(theme = if (next == AppearancePreset.AMOLED) AppearanceTheme.AMOLED
+            else theme.takeUnless { it == AppearanceTheme.AMOLED } ?: AppearanceTheme.SYSTEM)
 
     companion object {
         const val REVISION = 1

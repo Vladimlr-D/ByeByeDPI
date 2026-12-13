@@ -7,6 +7,12 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import io.github.romanvht.byedpi.ui.WindowRefreshController
+import io.github.romanvht.byedpi.ui.AppearanceProfile
+import io.github.romanvht.byedpi.ui.AppearancePreset
+import io.github.romanvht.byedpi.ui.AppearancePreferences
+import io.github.romanvht.byedpi.ui.AppearanceTheme
+import android.graphics.Color
+import android.view.ViewGroup
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.appbar.MaterialToolbar
@@ -16,6 +22,8 @@ import io.github.romanvht.byedpi.utility.getPreferences
 import io.github.romanvht.byedpi.utility.getStringNotNull
 
 abstract class BaseActivity : AppCompatActivity() {
+    internal var activeAppearance = AppearanceProfile.builtIn(AppearancePreset.CLASSIC)
+        private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val prefs = getPreferences()
@@ -25,11 +33,24 @@ abstract class BaseActivity : AppCompatActivity() {
         if (selected != lang) prefs.edit().putString("language", selected).apply()
         SettingsUtils.setLang(this, selected)
 
+        activeAppearance = AppearancePreferences(this).read()
         val theme = SettingsUtils.migrateTheme(this)
         SettingsUtils.setTheme(theme)
 
 
         super.onCreate(savedInstanceState)
+        if (activeAppearance.theme == AppearanceTheme.AMOLED) {
+            window.setBackgroundDrawableResource(android.R.color.black)
+            window.statusBarColor = Color.BLACK
+            window.navigationBarColor = Color.BLACK
+        }
+    }
+
+    override fun onContentChanged() {
+        super.onContentChanged()
+        if (activeAppearance.theme == AppearanceTheme.AMOLED) {
+            findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0)?.setBackgroundColor(Color.BLACK)
+        }
     }
 
     private val refreshDisplayManager by lazy { getSystemService(Context.DISPLAY_SERVICE) as DisplayManager }
@@ -47,6 +68,8 @@ abstract class BaseActivity : AppCompatActivity() {
         super.onResume()
         refreshDisplayManager.registerDisplayListener(refreshDisplayListener, Handler(Looper.getMainLooper()))
         WindowRefreshController.apply(this)
+        // Recreate only the UI on a profile change; research is service-owned.
+        if (activeAppearance != AppearancePreferences(this).read() && !isFinishing) recreate()
     }
 
     override fun onPause() {

@@ -53,7 +53,7 @@ object SettingsUtils {
 
     fun migrateTheme(context: Context): String {
         return context.getPreferences().getString("app_theme", "system")
-            ?.takeIf { it in setOf("system", "light", "dark") } ?: "system"
+            ?.takeIf { it in setOf("system", "light", "dark", "amoled") } ?: "system"
     }
 
     fun setTheme(name: String) {
@@ -67,7 +67,7 @@ object SettingsUtils {
     private fun themeByName(name: String): Int? = when (name) {
         "system" -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
         "light" -> AppCompatDelegate.MODE_NIGHT_NO
-        "dark" -> AppCompatDelegate.MODE_NIGHT_YES
+        "dark", "amoled" -> AppCompatDelegate.MODE_NIGHT_YES
         else -> {
             Log.w(TAG, "Invalid value for app_theme: $name")
             null
