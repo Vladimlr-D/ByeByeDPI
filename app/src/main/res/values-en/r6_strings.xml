@@ -81,7 +81,7 @@
     <string name="r6_coverage_summary">Supported checks link to %1$d of %2$d criteria from R4 and R5. The open report has evidence linked to %3$d criteria. Full acceptance is assessed separately.</string>
     <string name="r6_device">Device and build</string>
     <string name="r6_manual_title">Manual Morphe check</string>
-    <string name="r6_manual_instruction">Open Morphe manually and check 4K playback and preview loading. Return within %1$d s and record your observation. This step does not run network monitoring.</string>
+    <string name="r6_manual_instruction">Open Morphe manually. Check startup/feed, 4K, stalls, previews and seeking/switching videos. Return within %1$d s and record your observation. No network monitoring runs.</string>
     <string name="r6_manual_record">Record observation</string>
     <string name="r6_manual_skip">Could not check</string>
     <string name="r6_manual_playback">Did the video play with 4K quality selected?</string>
@@ -128,4 +128,11 @@
     <string name="r10_benchmark_developer_label">Developer verification</string>
     <string name="r10_benchmark_unknown">Unknown check</string>
     <string name="r10_benchmark_worker_count">%1$s · %2$s</string>
+    <string name="r10_owner_functional_hint">Report only functions you actually checked. Unknown is not failure. This observation does not verify a route or strategy.</string>
+    <string name="r10_manual_unknown">Not checked</string>
+    <string name="r10_manual_stall_free">Was playback free of stalls and rebuffering?</string>
+    <string name="r10_manual_startup_feed">Did the app open and the feed load without errors?</string>
+    <string name="r10_manual_seek_switch">Did seeking and switching videos work?</string>
+    <string name="r10_manual_core_required">Record 4K and previews or cancel the observation.</string>
+    <string name="r10_owner_functional_score">Owner-reported quality: %1$s · %2$d/%3$d functions checked. Not an automated score; route not verified.</string>
 </resources>

@@ -67,4 +67,31 @@ class FunctionalGoalAssessmentTest {
         assertEquals(ResearchGoalDraft(true, false), resolveResearchGoalDraft(true, false, true))
         assertEquals(ResearchGoalDraft(false, false), resolveResearchGoalDraft(false, false, true))
     }
+
+    @Test fun ownerObservationIsWeightedButNotAutomatedEvidence() {
+        val observation = MorpheOwnerObservation(true, true, false, true, true)
+        val result = observation.assessment()
+        assertEquals(5, result.observedFunctions)
+        assertEquals(75.0, result.reportedQualityPercent!!, 0.00001)
+        assertEquals(false, result.allRequiredPassed)
+        val complete = MorpheOwnerObservation(true, true, true, true, true).assessment()
+        assertEquals(100.0, complete.reportedQualityPercent!!, 0.0)
+        assertEquals(true, complete.allRequiredPassed)
+        val partial = MorpheOwnerObservation(true, true).assessment()
+        assertEquals(2, partial.observedFunctions)
+        assertNull(partial.reportedQualityPercent)
+        assertNull(partial.allRequiredPassed)
+    }
+
+    @Test fun weightedQualifiedScoreDoesNotOverrideMandatoryFailure() {
+        val weighted = scenarios.map { if (it.id == "playback") it.copy(weight = 3) else it }
+        val trials = rows().map {
+            if (it.scenarioId == "playback" && it.round == 1) it.copy(outcome = FunctionalTrialOutcome.FAIL) else it
+        }
+        val result = assessFunctionalGoal(scope, weighted, trials)
+        assertEquals(75.0, result.qualityPercent!!, 0.00001)
+        assertFalse(result.meetsGoal)
+        assertEquals(FunctionalGoalStatus.INVALID,
+            assessFunctionalGoal(scope, weighted.map { it.copy(weight = 0) }, trials).status)
+    }
 }

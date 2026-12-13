@@ -22,7 +22,7 @@ internal enum class FunctionalGoalStatus { INVALID, INCOMPLETE, UNQUALIFIED, CON
 internal data class FunctionalScope(val profileId: String, val revision: Int,
                                     val contextId: String, val strategyId: String)
 internal data class FunctionalScenario(val id: String, val required: Boolean,
-                                       val repeats: Int, val minimumPasses: Int)
+                                       val repeats: Int, val minimumPasses: Int, val weight: Int = 1)
 internal data class FunctionalTrial(val scope: FunctionalScope, val scenarioId: String,
                                     val round: Int, val sessionId: String, val evidenceId: String,
                                     val source: FunctionalEvidenceSource, val outcome: FunctionalTrialOutcome)
@@ -32,7 +32,7 @@ internal data class FunctionalGoalAssessment(val status: FunctionalGoalStatus,
     val meetsGoal: Boolean get() = status == FunctionalGoalStatus.CONFIRMED_PASS
 }
 
-/** Equal weight per mandatory FUNCTION, not per host or number of requests.
+/** Frozen weights per mandatory FUNCTION, not per host or number of requests.
  * A failed mandatory threshold vetoes success; missing evidence is never zero.
  * Independent session identities per scenario prevent replay from becoming proof.
  * Optional scenarios never contribute to the mandatory goal.
@@ -46,7 +46,7 @@ internal fun assessFunctionalGoal(scope: FunctionalScope, scenarios: List<Functi
     if (scope.profileId.isBlank() || scope.revision <= 0 || scope.contextId.isBlank() ||
         scope.strategyId.isBlank() || required.isEmpty() || scenarios.size > 64 ||
         scenarios.map { it.id }.toSet().size != scenarios.size ||
-        scenarios.any { it.id.isBlank() || it.repeats !in 2..20 || it.minimumPasses !in 1..it.repeats }) {
+        scenarios.any { it.id.isBlank() || it.repeats !in 2..20 || it.minimumPasses !in 1..it.repeats || it.weight !in 1..100 }) {
         return result(FunctionalGoalStatus.INVALID)
     }
     val byId = scenarios.associateBy { it.id }
@@ -84,7 +84,7 @@ internal fun assessFunctionalGoal(scope: FunctionalScope, scenarios: List<Functi
         val successes = rows.count { it.outcome == FunctionalTrialOutcome.PASS }
         qualified++
         if (successes >= scenario.minimumPasses) passed++
-        utility += successes.toDouble() / scenario.repeats
+        utility += scenario.weight * successes.toDouble() / scenario.repeats
     }
     val status = when {
         invalid -> FunctionalGoalStatus.INVALID
@@ -94,5 +94,52 @@ internal fun assessFunctionalGoal(scope: FunctionalScope, scenarios: List<Functi
         else -> FunctionalGoalStatus.CONFIRMED_FAIL
     }
     return result(status, qualified, passed,
-        if (qualified == required.size) 100.0 * utility / required.size else null)
+        if (qualified == required.size) 100.0 * utility / required.sumOf { it.weight } else null)
+}
+
+/** Owner calibration is a distinct, single-session evidence tier. It cannot
+ * satisfy FunctionalGoalAssessment, certify a route or feed Adaptive Memory. */
+internal data class OwnerFunctionalAssessment(
+    val observedFunctions: Int, val requiredFunctions: Int,
+    val reportedQualityPercent: Double?, val allRequiredPassed: Boolean?,
+)
+
+internal const val MORPHE_FUNCTIONAL_PROFILE_ID = "morphe-4k-owner-calibration"
+internal const val MORPHE_FUNCTIONAL_PROFILE_REVISION = 1
+
+internal val morpheFunctionalScenarios = listOf(
+    FunctionalScenario("playback_4k", true, 3, 3, 35),
+    FunctionalScenario("stall_free", true, 3, 3, 25),
+    FunctionalScenario("thumbnails", true, 3, 3, 15),
+    FunctionalScenario("startup_feed", true, 3, 3, 15),
+    FunctionalScenario("seek_switch", true, 3, 3, 10),
+)
+
+internal data class MorpheOwnerObservation(
+    val playback4k: Boolean, val previews: Boolean, val stallFree: Boolean? = null,
+    val startupFeed: Boolean? = null, val seekSwitch: Boolean? = null,
+) {
+    fun observations(): Map<String, Boolean?> = linkedMapOf(
+        "playback_4k" to playback4k, "stall_free" to stallFree,
+        "thumbnails" to previews, "startup_feed" to startupFeed, "seek_switch" to seekSwitch,
+    )
+    fun assessment() = assessOwnerFunctionalObservation(morpheFunctionalScenarios, observations())
+}
+
+internal fun assessOwnerFunctionalObservation(
+    scenarios: List<FunctionalScenario>, observations: Map<String, Boolean?>,
+): OwnerFunctionalAssessment {
+    val required = scenarios.filter { it.required }
+    val observed = required.count { observations[it.id] != null }
+    // A missing operation is unknown, not zero. Keep the denominator fixed.
+    if (required.isEmpty() || scenarios.size > 64 ||
+        scenarios.map { it.id }.distinct().size != scenarios.size ||
+        scenarios.any { it.id.isBlank() || it.weight !in 1..100 } ||
+        observations.keys.any { key -> scenarios.none { it.id == key } } ||
+        observed != required.size)
+        return OwnerFunctionalAssessment(observed, required.size, null, null)
+    val weight = required.sumOf { it.weight }
+    val passed = required.filter { observations[it.id] == true }
+    return OwnerFunctionalAssessment(observed, required.size,
+        100.0 * passed.sumOf { it.weight } / weight, passed.size == required.size)
 }

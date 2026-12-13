@@ -52,6 +52,7 @@ import io.github.romanvht.byedpi.data.Command
 import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.TestState
 import io.github.romanvht.byedpi.lab.ResearchControlMode
+import io.github.romanvht.byedpi.lab.SEARCH_SIGNAL_VERSION
 import io.github.romanvht.byedpi.lab.ResearchOutcome
 import io.github.romanvht.byedpi.lab.ConnectionMonitorStore
 import io.github.romanvht.byedpi.lab.MonitorCycle

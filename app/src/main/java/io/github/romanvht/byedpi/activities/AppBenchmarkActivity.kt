@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.ListView
 import android.widget.LinearLayout
+import android.widget.Spinner
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -30,6 +31,11 @@ import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.benchmark.*
 import io.github.romanvht.byedpi.data.AppStatus
+import io.github.romanvht.byedpi.lab.MORPHE_FUNCTIONAL_PROFILE_ID
+import io.github.romanvht.byedpi.lab.MORPHE_FUNCTIONAL_PROFILE_REVISION
+import io.github.romanvht.byedpi.lab.assessOwnerFunctionalObservation
+import io.github.romanvht.byedpi.lab.morpheFunctionalScenarios
+import io.github.romanvht.byedpi.lab.localizedResearchPercent
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.services.appStatus
 import io.github.romanvht.byedpi.ui.R2Ui
@@ -276,6 +282,26 @@ class AppBenchmarkActivity : BaseActivity() {
             val evaluated = if (resolved > 0) "$passed/$resolved" else "—"
             ui.add(results, ui.label(getString(R.string.r6_rates, "$passed/$planned", evaluated), 13), 4)
             ui.add(results, ui.label(Verdict.entries.joinToString(" · ") { "${it.name} ${rows.getValue(it.name)}" }, 13), 4)
+            report.raw.lastOrNull { it.testId == "manual.morphe.user-observation.v1" }?.let { evidence ->
+                val data = evidence.fixture.takeIf { it.isJsonObject }?.asJsonObject
+                val profileMatches = data?.get("functionalProfileId")?.let {
+                    it.isJsonPrimitive && it.asJsonPrimitive.isString && it.asString == MORPHE_FUNCTIONAL_PROFILE_ID
+                } == true && data?.get("functionalProfileRevision")?.let {
+                    it.isJsonPrimitive && it.asJsonPrimitive.isNumber && it.asString == MORPHE_FUNCTIONAL_PROFILE_REVISION.toString()
+                } == true
+                if (profileMatches) {
+                    val observations = data?.get("functionalObservations")?.takeIf { it.isJsonObject }?.asJsonObject
+                    val values = morpheFunctionalScenarios.associate { scenario ->
+                        scenario.id to observations?.get(scenario.id)?.takeIf {
+                            it.isJsonPrimitive && it.asJsonPrimitive.isBoolean
+                        }?.asBoolean
+                    }
+                    val result = assessOwnerFunctionalObservation(morpheFunctionalScenarios, values)
+                    val quality = result.reportedQualityPercent?.let(::localizedResearchPercent) ?: "—"
+                    ui.add(results, ui.label(getString(R.string.r10_owner_functional_score, quality,
+                        result.observedFunctions, result.requiredFunctions), 13, R.color.lab_muted), 4)
+                }
+            }
             report.results.takeLast(4).forEach { row ->
                 val title = resultTitle(report, row)
                 val subtitle = listOfNotNull(benchmarkEvidence(row), row.reasonCode?.let(::noticeText)).joinToString("\n")
@@ -343,17 +369,41 @@ class AppBenchmarkActivity : BaseActivity() {
     }
 
     private fun manualDialog(attemptId: String) {
-        AlertDialog.Builder(this).setTitle(R.string.r6_manual_title).setMessage(R.string.r6_manual_playback)
+        val fields = ui.column()
+        ui.add(fields, ui.label(getText(R.string.r10_owner_functional_hint), 13, R.color.lab_muted), 4)
+        val prompts = listOf(R.string.r6_manual_playback, R.string.r10_manual_stall_free,
+            R.string.r6_manual_previews, R.string.r10_manual_startup_feed, R.string.r10_manual_seek_switch)
+        val options = listOf(getString(R.string.r10_manual_unknown), getString(R.string.r6_yes), getString(R.string.r6_no))
+        val inputs = prompts.map { prompt ->
+            ui.add(fields, ui.label(getText(prompt), 14), 8)
+            Spinner(this).apply {
+                adapter = ArrayAdapter(this@AppBenchmarkActivity, android.R.layout.simple_spinner_item, options).also {
+                    it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                }
+                contentDescription = getString(prompt)
+                setSelection(0)
+                ui.add(fields, this, 2)
+            }
+        }
+        val scroll = NestedScrollView(this).apply {
+            isFillViewport = true
+            addView(fields)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.r6_manual_title).setView(scroll)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.r6_yes) { _, _ -> recordPreviews(attemptId, true) }
-            .setNeutralButton(R.string.r6_no) { _, _ -> recordPreviews(attemptId, false) }.show()
-    }
-
-    private fun recordPreviews(attemptId: String, playback: Boolean) {
-        AlertDialog.Builder(this).setTitle(R.string.r6_manual_title).setMessage(R.string.r6_manual_previews)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.r6_yes) { _, _ -> benchmark.submitManual(attemptId, playback, true) }
-            .setNeutralButton(R.string.r6_no) { _, _ -> benchmark.submitManual(attemptId, playback, false) }.show()
+            .setPositiveButton(R.string.r6_manual_record, null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val values = inputs.map { when (it.selectedItemPosition) { 1 -> true; 2 -> false; else -> null } }
+                if (values[0] == null || values[2] == null) {
+                    Toast.makeText(this, R.string.r10_manual_core_required, Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                benchmark.submitManual(attemptId, values[0], values[2], values[1], values[3], values[4])
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
     }
 
     private fun openLibrary() = action {

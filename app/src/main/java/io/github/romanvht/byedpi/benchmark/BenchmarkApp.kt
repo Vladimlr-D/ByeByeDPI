@@ -61,7 +61,7 @@ internal class BenchmarkApp(private val app: Application) {
     private var historyRevision = 0L
     private var control: BenchmarkControl? = null
     private var buildCache: BenchmarkBuild? = null
-    private var manualResult: CompletableDeferred<Pair<Boolean, Boolean>?>? = null
+    private var manualResult: CompletableDeferred<MorpheOwnerObservation?>? = null
 
     private val recovery = scope.async {
         val recovered = disk.history(reconcile = true)
@@ -220,14 +220,16 @@ internal class BenchmarkApp(private val app: Application) {
         }
     }
 
-    fun submitManual(attemptId: String, playback: Boolean?, previews: Boolean?) {
+    fun submitManual(attemptId: String, playback: Boolean?, previews: Boolean?,
+                     stallFree: Boolean? = null, startupFeed: Boolean? = null, seekSwitch: Boolean? = null) {
         if (state.value.manual?.attemptId != attemptId) return
-        manualResult?.complete(if (playback != null && previews != null) playback to previews else null)
+        manualResult?.complete(if (playback != null && previews != null)
+            MorpheOwnerObservation(playback, previews, stallFree, startupFeed, seekSwitch) else null)
     }
 
     private suspend fun observeMorphe(step: BenchmarkStep): Observation {
         val duration = step.params.int("durationSeconds", 1..900)
-        val pending = CompletableDeferred<Pair<Boolean, Boolean>?>()
+        val pending = CompletableDeferred<MorpheOwnerObservation?>()
         manualResult = pending
         val began = SystemClock.elapsedRealtime()
         val attempt = checkNotNull(state.value.current?.activeAttempt)
@@ -236,12 +238,24 @@ internal class BenchmarkApp(private val app: Application) {
             val result = withTimeoutOrNull(duration * 1000L) { pending.await() }
                 ?: throw BenchmarkBlocked("USER_OBSERVATION_UNAVAILABLE")
             val expected = mapOf("observed4KPlayback" to true, "observedPreviews" to true)
-            val actual = mapOf("observed4KPlayback" to result.first, "observedPreviews" to result.second)
+            // Preserve the historical manual v1 assertion. The extended
+            // profile is separately versioned calibration, not automated proof.
+            val actual = mapOf("observed4KPlayback" to result.playback4k, "observedPreviews" to result.previews)
+            val assessed = result.assessment()
             return Observation("manual.morphe.user-observation.v1", benchmarkJson.toJsonTree(expected),
                 benchmarkJson.toJsonTree(actual), benchmarkJson.toJsonTree(mapOf("source" to "user_observation",
                     "observationWindowSeconds" to duration, "elapsedMs" to (SystemClock.elapsedRealtime() - began),
-                    "networkTelemetryRecorded" to false, "observed4KPlayback" to result.first,
-                    "observedPreviews" to result.second)))
+                    "networkTelemetryRecorded" to false, "observed4KPlayback" to result.playback4k,
+                    "observedPreviews" to result.previews,
+                    "functionalProfileId" to MORPHE_FUNCTIONAL_PROFILE_ID,
+                    "functionalProfileRevision" to MORPHE_FUNCTIONAL_PROFILE_REVISION,
+                    "functionalObservations" to result.observations(),
+                    "functionalObservedCount" to assessed.observedFunctions,
+                    "functionalRequiredCount" to assessed.requiredFunctions,
+                    "ownerReportedQualityPercent" to assessed.reportedQualityPercent,
+                    "ownerAllRequiredPassed" to assessed.allRequiredPassed,
+                    "strategyBound" to false, "qualifiedAutomatedEvidence" to false,
+                    "eligibleForMemory" to false)))
         } finally {
             manualResult = null
             model.update { it.copy(manual = null) }
