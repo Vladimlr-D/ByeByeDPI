@@ -76,14 +76,13 @@ jobs:
           path: ${{ runner.temp }}/netevolve-signing-tools.tar.gz
           if-no-files-found: error
           retention-days: 7
-      - name: Run host tests without APK packaging
-        if: steps.ui_batch.outputs.package_apk == 'false'
+      - name: Run host tests before APK packaging
         run: ./gradlew --no-daemon -PnetevolveSourceCommit="$(git rev-parse HEAD)" -PnetevolveUiSnapshots :app:testDebugUnitTest
       - name: Build debug and unsigned release
         if: steps.ui_batch.outputs.package_apk == 'true'
         run: |
           java -version
-          ./gradlew --no-daemon -PnetevolveSourceCommit="$(git rev-parse HEAD)" -PnetevolveUiSnapshots :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
+          ./gradlew --no-daemon -PnetevolveSourceCommit="$(git rev-parse HEAD)" -PnetevolveUiSnapshots :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
       - name: Check APK package, version and signature
         if: steps.ui_batch.outputs.package_apk == 'true'
         run: python3 scripts/check-r9-apk.py app/build/outputs/apk/debug/app-universal-debug.apk "$ANDROID_HOME/build-tools/35.0.0"
