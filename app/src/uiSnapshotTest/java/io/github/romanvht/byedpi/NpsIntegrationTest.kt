@@ -75,7 +75,7 @@ class NpsIntegrationTest {
             val rail = root.findViewWithTag<NavigationRailView>("lab-main-navigation-rail")
             assertEquals(View.GONE, rail.visibility)
             val primary = TypedValue()
-            assertTrue(activity.theme.resolveAttribute(com.google.android.material.R.attr.colorPrimary, primary, true))
+            assertTrue(activity.theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, primary, true))
             assertEquals(0xFF174DAB.toInt(), primary.data)
             assertEquals(0xFF174DAB.toInt(), R2Ui(activity).color(R.color.lab_accent))
             assertEquals(5, activity.findViewById<BottomNavigationView>(R.id.lab_navigation).menu.size())
@@ -147,9 +147,9 @@ class NpsIntegrationTest {
             busyWorkers = 2, admittedWorkers = 8,
             liveProgress = ResearchLiveProgress(0, 2, 0, 1, 3, 5_000_000_000L))
         val snapshot = ExpertWorkerSnapshot.from(status, report.id)!!
-        assertEquals(8, snapshot.admitted)
+        assertEquals(8, snapshot.admitted ?: -1)
         assertEquals(6, snapshot.ready)
-        assertEquals(5_000_000_000L, snapshot.observed)
+        assertEquals(5_000_000_000L, snapshot.observed ?: -1L)
         assertNull(ExpertWorkerSnapshot.from(status, "other"))
         assertNull(ExpertWorkerSnapshot.from(status.copy(running = false), report.id))
     }
