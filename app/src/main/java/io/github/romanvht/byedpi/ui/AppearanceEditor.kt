@@ -165,7 +165,9 @@ internal class AppearanceEditor(
         dialog.show()
         scroll.post {
             scroll.scrollTo(0, restored?.getInt("scroll")?.coerceAtLeast(0) ?: 0)
-            restored?.getBundle("focus")?.let { AppearanceFocus.restore(dialog.window!!.decorView, it) }
+            restored?.getBundle("focus")?.let { state ->
+                dialog.window?.decorView?.let { AppearanceFocus.restore(it, state) }
+            }
         }
     }
 
