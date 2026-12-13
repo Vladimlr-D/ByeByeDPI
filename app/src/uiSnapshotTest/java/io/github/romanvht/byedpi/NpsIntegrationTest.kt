@@ -382,8 +382,12 @@ class NpsIntegrationTest {
                 flow.value = ResearchStatus(second)
                 shadowOf(Looper.getMainLooper()).idle()
                 nav.selectedItemId = R.id.lab_tools
-                // The old table must not be presented as the new report.
-                assertNull(root.findViewWithTag<View>("lab-dashboard-rank-1"))
+                // The background projection may already be finished. Either
+                // a loading placeholder or the NEW report is acceptable, never the old row.
+                root.findViewWithTag<View>("lab-dashboard-rank-1")?.let { immediate ->
+                    assertNotSame(original, immediate)
+                    assertTrue(descendants(immediate).filterIsInstance<TextView>().any { it.text.toString() == "-s3" })
+                }
                 awaitUi { root.findViewWithTag<View>("lab-dashboard-rank-1") != null }
                 val replacement = root.findViewWithTag<View>("lab-dashboard-rank-1")
                 assertNotSame(original, replacement)
