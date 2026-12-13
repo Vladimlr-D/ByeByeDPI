@@ -898,9 +898,11 @@ class LabResearchActivity : BaseActivity() {
         contentSearchButton.setText(if (contentSearch) R.string.r10_content_search_disable else R.string.r10_content_search_enable)
         val excluded = if (contentSearch) emptyList() else
             availableLists.filter { it.id in selectedLists }.flatMap { unsupportedHttpControls(it) }.distinct()
-        exclusions.isVisible = excluded.isNotEmpty()
-        if (excluded.isNotEmpty()) exclusions.text = getString(R.string.r3_list_service_unsupported, excluded.joinToString(", "))
+        exclusions.isVisible = contentSearch || excluded.isNotEmpty()
+        if (contentSearch) exclusions.setText(R.string.r10_content_search_explanation)
+        else if (excluded.isNotEmpty()) exclusions.text = getString(R.string.r3_list_service_unsupported, excluded.joinToString(", "))
         updateDepthSummary()
+        if (::stopSummary.isInitialized) updateSmartMetrics()
     }
 
     private fun selectedResources(): List<ResearchResource> = if (contentSearch) contentCalibrationResources() else availableLists.filter { it.id in selectedLists }
@@ -1478,6 +1480,7 @@ class LabResearchActivity : BaseActivity() {
             val assessment = entry.assessment
             val measuredRate = assessment.successfulTrialRate ?: return@mapNotNull null
             val eligibleResources = entry.eligibleResources
+            val displayedRating = if (report.plan.contentSearchRevision != null) assessment.contentCalibration?.rating else assessment.networkRating
             RankedRow(candidate.presentationStrategyKey(), 0, proven, false,
                 entry.localVerified, candidate.command,
                 entry.displayStability?.let(::localizedResearchPercent) ?: "—",
@@ -1486,12 +1489,12 @@ class LabResearchActivity : BaseActivity() {
                 getString(R.string.r10_candidate_coverage, assessment.resourceCount, eligibleResources, candidate.profile.repeats),
                 assessment.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: "—",
                 assessment.latencyP95Ms?.let { getString(R.string.r2_milliseconds, it) } ?: "—",
-                assessment.networkRating?.let(::localizedResearchPercent) ?: "—",
+                displayedRating?.let(::localizedResearchPercent) ?: "—",
                 if (eligibleResources > 0) (assessment.resourceCount.toFloat() / eligibleResources).coerceIn(0f, 1f) else 0f,
                 (measuredRate / 100).toFloat().coerceIn(0f, 1f), assessment.latencyP95LowConfidence,
                 RankingSortValue(0, candidate.command, proven,
                     entry.displayStability,
-                    assessment.networkRating, if (eligibleResources > 0) assessment.resourceCount * 100.0 / eligibleResources else 0.0,
+                    displayedRating, if (eligibleResources > 0) assessment.resourceCount * 100.0 / eligibleResources else 0.0,
                     measuredRate, assessment.latencyP50Ms, assessment.latencyP95Ms),
                 unresolvedOptionalProbes = assessment.unresolvedOptionalProbes, optionalProbes = assessment.optionalServiceProbes)
         }.mapIndexed { index, row -> row.copy(rank = index + 1, featured = index == 0,
@@ -1568,7 +1571,8 @@ class LabResearchActivity : BaseActivity() {
         tag = "rank-table-header"
         background = ui.surface()
         val titles = listOf("#", getString(R.string.r10_table_command), getString(R.string.r10_table_status),
-            getString(R.string.r10_rank_stability), getString(R.string.r10_table_rating),
+            getString(R.string.r10_rank_stability), getString(if (rankingReport?.plan?.contentSearchRevision != null)
+                R.string.r10_content_search_rating else R.string.r10_table_rating),
             getString(R.string.r10_table_coverage), getString(R.string.r10_table_trials),
             "P50", "P95", getString(R.string.r10_table_evidence), "⋯")
         val columns = mapOf(0 to RankingColumn.RANK, 1 to RankingColumn.COMMAND,
@@ -2104,9 +2108,11 @@ class LabResearchActivity : BaseActivity() {
     private fun updateSmartMetrics() {
         val goal = goalField.text.toString()
         val time = durationField.text.toString()
-        goalField.isEnabled = goalSwitch.isChecked
+        goalSwitch.isEnabled = !contentSearch
+        goalField.isEnabled = !contentSearch && goalSwitch.isChecked
         durationField.isEnabled = durationSwitch.isChecked
         summaryGoal.text = when {
+            contentSearch -> getText(R.string.r10_content_search_rating)
             !goalSwitch.isChecked -> getText(R.string.r4_maximum_stability)
             goal.isBlank() -> "—"
             else -> "$goal%"
@@ -2117,6 +2123,7 @@ class LabResearchActivity : BaseActivity() {
             else -> getString(R.string.r3_smart_minutes, time)
         }
         stopSummary.setText(when {
+            contentSearch -> if (durationSwitch.isChecked) R.string.r4_stop_time else R.string.r10_content_search_time_required
             goalSwitch.isChecked && durationSwitch.isChecked -> R.string.r4_stop_either
             goalSwitch.isChecked -> R.string.r4_stop_target
             durationSwitch.isChecked -> R.string.r4_stop_time

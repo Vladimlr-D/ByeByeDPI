@@ -3,6 +3,8 @@ package io.github.romanvht.byedpi.benchmark
 import io.github.romanvht.byedpi.lab.*
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 class ContentSearchPilotTest {
     private val resources = contentCalibrationResources()
@@ -88,5 +90,43 @@ class ContentSearchPilotTest {
         val manual = plan.copy(contentSearchRevision = null, contentCalibrationRevision = 1,
             manualCommands = listOf("-s2"), context = plan.context?.copy(selectedListIds = listOf(CONTENT_CALIBRATION_ID)))
         assertEquals(assessment, ResearchReport("manual", 0, manual).assessment(measured.copy(phase = ResearchPhase.MANUAL)).contentCalibration)
+    }
+
+    @Test fun runnerUsesContentGateInBothModesWithoutDeclaringHttpTargetOrImprovement() = runBlocking {
+        for (improve in listOf(false, true)) for (imagePass in listOf(false, true)) {
+            val pilot = plan.copy(improve = improve, baseline = if (improve) "-s1" else "",
+                stopRules = ResearchStopRules(null, 60, generationLimit = 1))
+            val runner = ResearchRunner(now = { 0L }, measure = { candidate, requested, phase, generation, targets ->
+                assertEquals(resources, targets)
+                val probes = targets.flatMapIndexed { index, resource ->
+                    (1..requested.repeats).map { repeat ->
+                        ResearchProbe(resource.url, resource.category, 200, true, statusCode = if (index == 0) 200 else 206,
+                            bytes = 100, pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0,
+                            plannedOrdinal = index * requested.repeats + repeat, repeatOrdinal = repeat,
+                            deadlineMs = requested.timeoutSeconds * 1000, transportDetail = "HTTP_SAMPLE_VERIFIED",
+                            contentObservation = if (index == 0) null else ResearchContentObservation(
+                                "youtube.thumbnail.jpeg-prefix.v1",
+                                if (imagePass) ResourceHttpOutcome.CONTENT_PREFIX_VERIFIED else ResourceHttpOutcome.CONTENT_NOT_VERIFIED,
+                                if (imagePass) "JPEG_PREFIX_VERIFIED" else "IMAGE_PREFIX_UNVERIFIED"))
+                    }
+                }
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, requested,
+                    probes, "fixture", 0)
+            }, save = {})
+            val result = withTimeout(5_000) { runner.run(ResearchReport("pilot", 0, pilot)) }
+            assertEquals(ResearchOutcome.BUDGET, result.outcome)
+            assertTrue(result.measurements.any { it.phase == ResearchPhase.SCREENING })
+            val validations = result.measurements.filter { it.phase == ResearchPhase.VALIDATION }
+            if (imagePass) {
+                assertTrue(validations.size >= 2)
+                assertTrue(validations.all { result.assessment(it).contentCalibration?.allPassed == true })
+                if (improve) assertTrue(result.measurements.any {
+                    it.phase == ResearchPhase.COMPARISON && it.command == pilot.baseline
+                })
+            } else assertTrue(validations.isEmpty())
+            assertTrue(result.measurements.all { it.pair == null })
+            assertTrue(result.confirmed.isEmpty())
+            assertNull(result.memoryEpoch)
+        }
     }
 }

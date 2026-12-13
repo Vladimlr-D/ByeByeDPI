@@ -267,6 +267,7 @@ internal data class ResearchReport(
         val scoped = if (measurement.origin != null && measurement.routeEvidence(this) == null && !coreOnly)
             measurement.copy(routeReceipt = null) else measurement
         val result = scoped.assessment(plan.expert ?: ResearchExpert(), expected, allowUnresolvedOptionalScreening = coreOnly)
+        if (plan.contentCalibrationRevision == null && plan.contentSearchRevision == null) return result
         return result.copy(contentCalibration = assessContentCalibration(plan, scoped, result.validity))
     }
 

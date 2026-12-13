@@ -945,7 +945,8 @@ class LabDashboardActivity : BaseActivity() {
         val table = ui.column()
         val header = ui.row().apply { background = ui.surface() }
         val titles = listOf("#", getString(R.string.r10_table_command), getString(R.string.r10_table_status),
-            getString(R.string.r10_rank_stability), getString(R.string.r10_table_rating), getString(R.string.r10_table_coverage),
+            getString(R.string.r10_rank_stability), getString(if (report?.plan?.contentSearchRevision != null)
+                R.string.r10_content_search_rating else R.string.r10_table_rating), getString(R.string.r10_table_coverage),
             getString(R.string.r10_table_trials), "P50", "P95", getString(R.string.r10_table_evidence), "⋯")
         titles.forEachIndexed { index, text ->
             if (options.columnVisible(index)) cell(header, index, text, true, R.color.lab_muted)
@@ -965,7 +966,8 @@ class LabDashboardActivity : BaseActivity() {
             cell(row, 2, getText(if (entry.confirmed) R.string.r10_table_confirmed else R.string.r10_table_preliminary),
                 color = if (entry.confirmed) R.color.lab_success else R.color.r2_diag_warning)
             cell(row, 3, percent(entry.displayStability))
-            cell(row, 4, percent(score.networkRating), color = R.color.lab_accent)
+            cell(row, 4, percent(if (report?.plan?.contentSearchRevision != null) score.contentCalibration?.rating
+                else score.networkRating), color = R.color.lab_accent)
             cell(row, 5, getString(R.string.r10_candidate_coverage, score.resourceCount, entry.eligibleResources, sample.profile.repeats))
             cell(row, 6, getString(R.string.r2_leader, score.successfulProbes, score.totalProbes, score.successfulTrialRate ?: 0.0))
             if (options.showP50) cell(row, 7, milliseconds(score.latencyP50Ms))
