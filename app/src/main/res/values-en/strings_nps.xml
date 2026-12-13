@@ -4,6 +4,7 @@
     <string name="nps_refresh_title">Display refresh rate</string>
     <string name="nps_refresh_auto">Automatic (system)</string>
     <string name="nps_refresh_hz">%1$d Hz</string>
+    <string name="nps_refresh_actual_hz">%1$.1f Hz</string>
     <string name="nps_refresh_unknown">Unknown</string>
     <string name="nps_refresh_summary">Selected: %1$s · Request: %2$s · Display: %3$s</string>
 </resources>

@@ -36,9 +36,9 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         val state = WindowRefreshController.state(host, selection)
         val selected = if (selection == 0) getString(R.string.nps_refresh_auto)
             else getString(R.string.nps_refresh_hz, selection)
-        val actual = state.actualHz?.let { String.format(java.util.Locale.getDefault(), "%.1f", it) }
+        val actual = state.actualHz?.let { getString(R.string.nps_refresh_actual_hz, it) }
             ?: getString(R.string.nps_refresh_unknown)
-        val requested = state.requestHz?.let { String.format(java.util.Locale.getDefault(), "%.1f", it) }
+        val requested = state.requestHz?.let { getString(R.string.nps_refresh_actual_hz, it) }
             ?: getString(R.string.nps_refresh_auto)
         pref.summary = getString(R.string.nps_refresh_summary, selected, requested, actual)
     }

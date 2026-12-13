@@ -1,6 +1,11 @@
 package io.github.romanvht.byedpi.activities
 
 import android.os.Bundle
+import android.content.Context
+import android.content.res.Configuration
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
 import io.github.romanvht.byedpi.ui.WindowRefreshController
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -27,8 +32,30 @@ abstract class BaseActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
     }
 
+    private val refreshDisplayManager by lazy { getSystemService(Context.DISPLAY_SERVICE) as DisplayManager }
+    private val refreshDisplayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = WindowRefreshController.apply(this@BaseActivity)
+        override fun onDisplayRemoved(displayId: Int) = WindowRefreshController.apply(this@BaseActivity)
+        override fun onDisplayChanged(displayId: Int) {
+            if (WindowRefreshController.displayId(this@BaseActivity) == displayId) {
+                WindowRefreshController.apply(this@BaseActivity)
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        refreshDisplayManager.registerDisplayListener(refreshDisplayListener, Handler(Looper.getMainLooper()))
+        WindowRefreshController.apply(this)
+    }
+
+    override fun onPause() {
+        refreshDisplayManager.unregisterDisplayListener(refreshDisplayListener)
+        super.onPause()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
         WindowRefreshController.apply(this)
     }
 

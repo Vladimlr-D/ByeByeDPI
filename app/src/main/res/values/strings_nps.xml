@@ -4,6 +4,7 @@
     <string name="nps_refresh_title">Частота обновления экрана</string>
     <string name="nps_refresh_auto">Автоматическая (система)</string>
     <string name="nps_refresh_hz">%1$d Гц</string>
+    <string name="nps_refresh_actual_hz">%1$.1f Гц</string>
     <string name="nps_refresh_unknown">Неизвестно</string>
     <string name="nps_refresh_summary">Выбрано: %1$s · Запрос: %2$s · Экран: %3$s</string>
 </resources>

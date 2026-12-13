@@ -13,15 +13,15 @@ class RefreshPreferenceTest {
     }
 
     @Test fun legacySelectsOnlySupportedRatesWithoutExceedingPreference() {
-        assertEquals(120f, RefreshPreference.request(144, listOf(60f, 120f), false))
-        assertEquals(59.94f, RefreshPreference.request(60, listOf(59.94f, 90f), false))
+        assertEquals(120f, RefreshPreference.request(144, listOf(60f, 120f), false) ?: Float.NaN, 0.001f)
+        assertEquals(59.94f, RefreshPreference.request(60, listOf(59.94f, 90f), false) ?: Float.NaN, 0.001f)
         assertNull(RefreshPreference.request(30, listOf(60f, 120f), false))
-        assertEquals(90f, RefreshPreference.request(120, listOf(Float.NaN, -1f, 90f), false))
+        assertEquals(90f, RefreshPreference.request(120, listOf(Float.NaN, -1f, 90f), false) ?: Float.NaN, 0.001f)
     }
 
     @Test fun modernAndroidRequestsPreferenceWithoutClaimingActualRate() {
         for (rate in RefreshPreference.options.filter { it > 0 }) {
-            assertEquals(rate.toFloat(), RefreshPreference.request(rate, listOf(60f), true))
+            assertEquals(rate.toFloat(), RefreshPreference.request(rate, listOf(60f), true) ?: Float.NaN, 0.001f)
         }
         assertNull(RefreshPreference.request(75, listOf(60f), true))
     }

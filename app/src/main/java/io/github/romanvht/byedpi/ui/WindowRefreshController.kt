@@ -12,7 +12,8 @@ internal object WindowRefreshController {
 
     @Suppress("DEPRECATION")
     private fun display(activity: Activity): Display? =
-        if (Build.VERSION.SDK_INT >= 30) activity.display else activity.windowManager.defaultDisplay
+        if (Build.VERSION.SDK_INT >= 30) runCatching { activity.display }.getOrNull()
+            ?: activity.windowManager.defaultDisplay else activity.windowManager.defaultDisplay
 
     fun displayId(activity: Activity): Int? = display(activity)?.displayId
 
