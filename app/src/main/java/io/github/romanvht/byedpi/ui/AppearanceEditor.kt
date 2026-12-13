@@ -48,6 +48,8 @@ internal class AppearanceEditor(
             putString("draft", AppearanceTransfer.encode(NamedAppearance("draft", draft)))
             putString("slot", editingSlot.name)
             putInt("scroll", scrollView?.scrollY ?: 0)
+            val window = dialog?.window
+            if (window != null) AppearanceFocus.capture(window.decorView, window.currentFocus)?.let { putBundle("focus", it) }
         }
     }
 
@@ -161,7 +163,10 @@ internal class AppearanceEditor(
             onClosed()
         }
         dialog.show()
-        scroll.post { scroll.scrollTo(0, restored?.getInt("scroll")?.coerceAtLeast(0) ?: 0) }
+        scroll.post {
+            scroll.scrollTo(0, restored?.getInt("scroll")?.coerceAtLeast(0) ?: 0)
+            restored?.getBundle("focus")?.let { AppearanceFocus.restore(dialog.window!!.decorView, it) }
+        }
     }
 
     private fun workspace(): WorkspacePresentation = draft.workspaces.getValue(editingSlot)
@@ -186,6 +191,7 @@ internal class AppearanceEditor(
                            selected: () -> T, change: (T) -> Unit) {
         ui.add(controls, ui.label(context.getText(title), 13, R.color.lab_muted), 8)
         val button = Button(context).apply {
+            tag = "nps-choice-$title"
             isAllCaps = false
             minimumHeight = ui.dp(AdaptiveWorkspace.TOUCH_TARGET_DP)
             gravity = Gravity.CENTER_VERTICAL or Gravity.START

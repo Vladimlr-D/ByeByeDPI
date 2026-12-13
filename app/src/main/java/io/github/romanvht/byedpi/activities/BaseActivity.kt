@@ -12,6 +12,7 @@ import io.github.romanvht.byedpi.ui.AppearancePreset
 import io.github.romanvht.byedpi.ui.AppearancePreferences
 import io.github.romanvht.byedpi.ui.AppearanceTheme
 import io.github.romanvht.byedpi.ui.NativeAppearance
+import io.github.romanvht.byedpi.ui.AppearanceFocus
 import android.graphics.Color
 import android.view.ViewGroup
 import androidx.appcompat.app.AlertDialog
@@ -25,6 +26,7 @@ import io.github.romanvht.byedpi.utility.getStringNotNull
 abstract class BaseActivity : AppCompatActivity() {
     internal var activeAppearance = AppearanceProfile.builtIn(AppearancePreset.CLASSIC)
         private set
+    private var pendingAppearanceFocus: Bundle? = null
 
     override fun attachBaseContext(newBase: Context) {
         // Use a per-activity configuration, not global resource mutation.
@@ -47,12 +49,29 @@ abstract class BaseActivity : AppCompatActivity() {
 
 
         super.onCreate(savedInstanceState)
+        pendingAppearanceFocus = savedInstanceState?.getBundle("nps_focus")
         NativeAppearance.applyTheme(this, activeAppearance)
         if (activeAppearance.theme == AppearanceTheme.AMOLED) {
             window.setBackgroundDrawableResource(android.R.color.black)
             window.statusBarColor = Color.BLACK
             window.navigationBarColor = Color.BLACK
         }
+    }
+
+    override fun onPostCreate(savedInstanceState: Bundle?) {
+        super.onPostCreate(savedInstanceState)
+        window.decorView.post { restoreAppearanceFocus() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        val focus = AppearanceFocus.capture(window.decorView, currentFocus) ?: pendingAppearanceFocus
+        if (focus != null) outState.putBundle("nps_focus", focus)
+        super.onSaveInstanceState(outState)
+    }
+
+    protected fun restoreAppearanceFocus() {
+        val state = pendingAppearanceFocus ?: return
+        if (AppearanceFocus.restore(window.decorView, state)) pendingAppearanceFocus = null
     }
 
     override fun onContentChanged() {

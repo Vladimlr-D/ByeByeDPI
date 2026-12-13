@@ -1505,6 +1505,7 @@ class LabResearchActivity : BaseActivity() {
             }
         }
         rankingPanel.isVisible = true
+        restoreAppearanceFocus()
     }
 
     // Shared column widths keep the header and all rows aligned. On narrow
