@@ -60,6 +60,9 @@ abstract class BaseActivity : AppCompatActivity() {
         if (activeAppearance.theme == AppearanceTheme.AMOLED) {
             findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0)?.setBackgroundColor(Color.BLACK)
         }
+        findViewById<MaterialToolbar>(R.id.toolbar)?.let { NativeAppearance.styleToolbar(it, activeAppearance) }
+        findViewById<com.google.android.material.navigation.NavigationBarView>(R.id.lab_navigation)
+            ?.let { NativeAppearance.styleNavigation(it, activeAppearance) }
     }
 
     private val refreshDisplayManager by lazy { getSystemService(Context.DISPLAY_SERVICE) as DisplayManager }

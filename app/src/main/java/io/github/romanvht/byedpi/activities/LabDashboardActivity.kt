@@ -34,6 +34,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.navigationrail.NavigationRailView
 import io.github.romanvht.byedpi.ui.WorkspaceNavigationPolicy
+import io.github.romanvht.byedpi.ui.NativeAppearance
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.github.romanvht.byedpi.BuildConfig
@@ -276,6 +277,7 @@ class LabDashboardActivity : BaseActivity() {
             itemIconTintList = navigation.itemIconTintList
             itemTextColor = navigation.itemTextColor
             isItemActiveIndicatorEnabled = true
+            NativeAppearance.styleNavigation(this, activeAppearance)
             menu.findItem(currentSection)?.isChecked = true
             setOnItemSelectedListener { item ->
                 if (item.itemId != currentSection) {

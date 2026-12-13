@@ -39,6 +39,7 @@ internal class R2Ui(private val context: Context, private val researchWorkspace:
                 R.color.r2_gradient_mid -> return Color.BLACK
                 R.color.lab_surface, R.color.r2_card_top, R.color.r10_workspace_surface,
                 R.color.r10_workspace_card -> return Color.rgb(17, 17, 17)
+                R.color.r10_workspace_row_alt -> return Color.rgb(24, 24, 24)
                 R.color.lab_border, R.color.r10_workspace_border -> return Color.rgb(60, 60, 60)
                 R.color.r2_highlight_surface, R.color.r10_workspace_selected -> return Color.rgb(17, 41, 34)
                 R.color.lab_accent, R.color.r2_highlight_border, R.color.r10_workspace_accent -> return Color.rgb(101, 211, 172)
