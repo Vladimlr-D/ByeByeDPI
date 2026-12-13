@@ -161,7 +161,7 @@ internal class BenchmarkApp(private val app: Application) {
         }.onFailure { android.util.Log.w("NetEvolve", "Benchmark diagnostic checkpoint unavailable", it) }
     }
 
-    fun start(foreground: Boolean = true) {
+    fun start(foreground: Boolean = true, catalogAuditConsent: Boolean = false) {
         val displayed = state.value
         val scenario = displayed.imported ?: return
         if (displayed.running || displayed.clearingHistory || running?.isActive == true ||
@@ -183,7 +183,11 @@ internal class BenchmarkApp(private val app: Application) {
                 val runner = BenchmarkRunner(BenchmarkTestLibrary(::asset, { verifyBenchmarkListener(app) }, ::observeMorphe,
                     verifyCheckpoint = ::checkpointRecovery, verifyWorkers = { verifyWorkerPool(app, it) },
                     verifyManualWorkers = { verifyWorkerPool(app, it, manual = true) }, verifyMemory = ::memory,
-                    verifyPairedMemory = ::pairedMemory, verifyResearchModes = { verifyResearchLoopback(app, it) }),
+                    verifyPairedMemory = ::pairedMemory, verifyResearchModes = { verifyResearchLoopback(app, it) },
+                    auditCatalog = {
+                        if (!catalogAuditConsent) throw BenchmarkBlocked("CATALOG_AUDIT_CONSENT_REQUIRED")
+                        verifyCatalogAudit(app)
+                    }),
                     SystemClock::elapsedRealtime, System::currentTimeMillis,
                     checkRuntime = { if (scenario.scenario.profile == "load") unsafeForLoad() else null },
                     measureResources = { resources(startCpu) },

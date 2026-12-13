@@ -108,6 +108,10 @@ internal enum class BenchmarkCapability(
         listOf("engine.research-loopback.v2"), listOf("01-A04", "01-A06", "01-A12"),
         mapOf("mode" to BenchmarkParam.Choice(ResearchLoopbackMode.entries.map { it.name })),
         prerequisites = listOf("android-native-pool", "vpn-and-research-idle", "local-loopback")),
+    CATALOG_AUDIT("resources.audit_public_catalog", EvidenceLevel.LIVE, SafetyClass.RUNTIME_CONSENT,
+        listOf("resources.catalog-audit.v1"), listOf("01-A12"),
+        prerequisites = listOf("explicit-consent", "vpn-and-research-idle", "active-direct-network"),
+        timeoutLimit = 120),
     ROUTE("monitor.verify_route", EvidenceLevel.LIVE, SafetyClass.LIVE_READ_ONLY,
         emptyList(), listOf("R5-SCORE-CONTROL"),
         mapOf("profileId" to BenchmarkParam.Choice(listOf("selected-strategy"))), reason = "VERIFIED_ACTIVE_ROUTE_REQUIRED",
@@ -132,6 +136,7 @@ internal enum class BenchmarkCapability(
         LISTENER -> 1
         WORKER_ISOLATION, MANUAL_WORKER_ISOLATION -> 16
         RESEARCH_LOOPBACK -> RESEARCH_LOOPBACK_PROBE_LIMIT
+        CATALOG_AUDIT -> CATALOG_AUDIT_PROBE_LIMIT
         else -> 0
     }
     val trafficLimit get() = probeLimit * 8192
@@ -161,7 +166,7 @@ internal enum class BenchmarkCapability(
 }
 
 internal object BenchmarkRegistry {
-    const val VERSION = "1.13.0"
+    const val VERSION = "1.14.0"
 
     fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
 
