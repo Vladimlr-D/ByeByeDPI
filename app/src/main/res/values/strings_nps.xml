@@ -84,4 +84,9 @@
     <string name="nps_expert_workers">Допуск: %1$s · Активные: %2$s · Готовые: %3$s · Занятые: %4$s · Наблюдалось проб: %5$s</string>
     <string name="nps_undo">Вернуть предыдущее оформление</string>
     <string name="nps_undo_confirm">Вернуть оформление до последнего применения? Сетевые настройки и сохранённые профили не изменятся.</string>
+    <string name="nps_home_metrics">Графики соединения на главной</string>
+    <string name="nps_home_order">Порядок главных панелей</string>
+    <string name="nps_library_first">Сначала библиотека</string>
+    <string name="nps_connection_first">Сначала соединение</string>
+    <string name="nps_open_metrics">Открыть аналитику соединения</string>
 </resources>

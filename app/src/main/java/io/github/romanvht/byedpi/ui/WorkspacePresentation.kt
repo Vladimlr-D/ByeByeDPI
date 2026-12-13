@@ -29,6 +29,8 @@ internal data class WorkspacePresentation(
     val showP95: Boolean = true,
     val leaderboardFirst: Boolean = false,
     val showLeaderboard: Boolean = true,
+    val showHomeMetrics: Boolean = true,
+    val libraryFirst: Boolean = false,
 ) {
     fun columnVisible(index: Int): Boolean = when (index) {
         7 -> showP50
@@ -36,16 +38,18 @@ internal data class WorkspacePresentation(
         else -> true
     }
 
-    fun encode(): String = listOf(showP50, showP95, leaderboardFirst, showLeaderboard)
+    fun encode(): String = listOf(showP50, showP95, leaderboardFirst, showLeaderboard, showHomeMetrics, libraryFirst)
         .joinToString("") { if (it) "1" else "0" }
 
     companion object {
         fun defaults(): Map<WorkspaceSlot, WorkspacePresentation> =
             WorkspaceSlot.entries.associateWith { WorkspacePresentation() }
 
-        fun decode(raw: String?): WorkspacePresentation? {
-            if (raw == null || raw.length != 4 || raw.any { it != '0' && it != '1' }) return null
-            return WorkspacePresentation(raw[0] == '1', raw[1] == '1', raw[2] == '1', raw[3] == '1')
+        fun decode(raw: String?, legacy: Boolean = false): WorkspacePresentation? {
+            if (raw == null || raw.length != (if (legacy) 4 else 6) ||
+                raw.any { it != '0' && it != '1' }) return null
+            return WorkspacePresentation(raw[0] == '1', raw[1] == '1', raw[2] == '1', raw[3] == '1',
+                showHomeMetrics = legacy || raw[4] == '1', libraryFirst = !legacy && raw[5] == '1')
         }
     }
 }

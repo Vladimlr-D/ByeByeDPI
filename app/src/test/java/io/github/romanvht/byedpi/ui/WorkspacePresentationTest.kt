@@ -22,6 +22,13 @@ class WorkspacePresentationTest {
         assertEquals(WorkspacePresentation.defaults(), AppearanceProfileCodec.decode(legacy)?.workspaces)
         assertNull(AppearanceProfileCodec.decode(encoded + ("workspace_MEDIUM_EXPERT" to "00000")))
         assertNull(AppearanceProfileCodec.decode(encoded - "workspace_COMPACT_SIMPLE"))
+        val revisionTwo = encoded.mapValues { (key, value) ->
+            if (key.startsWith("workspace_")) value.take(4) else value
+        } + ("revision" to "2")
+        assertEquals(WorkspacePresentation.defaults(), AppearanceProfileCodec.decode(revisionTwo)?.workspaces)
+        val custom = WorkspacePresentation(showHomeMetrics = false, libraryFirst = true)
+        assertEquals(custom, WorkspacePresentation.decode(custom.encode()))
+        assertNull(WorkspacePresentation.decode("1011"))
     }
 
     @Test fun railFallsBackOnNarrowWindowOrLargeFonts() {

@@ -373,6 +373,7 @@ class LabDashboardActivity : BaseActivity() {
     private fun showHome() {
         val hero = ui.column()
         val folders = ui.column()
+        val options = activeAppearance.workspace(resources.configuration.screenWidthDp)
         val network = ui.row()
         transport = chip(network, R.drawable.ic_network, "")
         connection = chip(network, R.drawable.ic_vpn_key, "").apply {
@@ -409,7 +410,15 @@ class LabDashboardActivity : BaseActivity() {
         val latencyView = checkNotNull(latencyColumn)
         ui.clickable(latencyView, analytics)
         ui.equal(rings, latencyView, 4)
-        ui.add(hero, rings, 6)
+        if (options.showHomeMetrics) ui.add(hero, rings, 6)
+        else {
+            repeatabilityMetric = null
+            responseMetric = null
+            responseColumn = null
+            latencyMetric = null
+            latencyColumn = null
+            ui.add(hero, ui.actionRow(R.drawable.ic_check, getText(R.string.nps_open_metrics)) { analytics() }, 6)
+        }
         monitoringLine = ui.label("", 12, R.color.lab_muted).also { ui.add(hero, it, 4) }
 
         val filter = when (prefs.getString("applist_type", "disable")) {
@@ -500,7 +509,9 @@ class LabDashboardActivity : BaseActivity() {
             ) { startActivity(Intent(this, StrategyLibraryActivity::class.java)) }, 3)
         }
 
-        ui.add(content, AdaptivePaneGroup(this, hero, folders, startPercent = 50, horizontalGapDp = 16))
+        val first = if (options.libraryFirst) folders else hero
+        val second = if (options.libraryFirst) hero else folders
+        ui.add(content, AdaptivePaneGroup(this, first, second, startPercent = 50, horizontalGapDp = 16))
     }
 
     private fun refreshHome() {

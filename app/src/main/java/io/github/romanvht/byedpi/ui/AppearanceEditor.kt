@@ -128,6 +128,11 @@ internal class AppearanceEditor(
         choice(R.string.nps_card_order, listOf(false, true),
             { context.getString(if (it) R.string.nps_ranking_first else R.string.nps_status_first) },
             { workspace().leaderboardFirst }) { setWorkspace(workspace().copy(leaderboardFirst = it)) }
+        choice(R.string.nps_home_metrics, listOf(false, true), ::visibilityLabel,
+            { workspace().showHomeMetrics }) { setWorkspace(workspace().copy(showHomeMetrics = it)) }
+        choice(R.string.nps_home_order, listOf(false, true),
+            { context.getString(if (it) R.string.nps_library_first else R.string.nps_connection_first) },
+            { workspace().libraryFirst }) { setWorkspace(workspace().copy(libraryFirst = it)) }
         refresh()
         val scroll = ScrollView(context).apply {
             isFillViewport = true
@@ -234,6 +239,10 @@ internal class AppearanceEditor(
         if (options.showLeaderboard && options.leaderboardFirst) tokens.add(preview, ranking)
         tokens.add(preview, card, if (options.showLeaderboard && options.leaderboardFirst) 6 else 0)
         if (options.showLeaderboard && !options.leaderboardFirst) tokens.add(preview, ranking, 6)
+        tokens.add(preview, tokens.label(context.getText(
+            if (options.libraryFirst) R.string.nps_library_first else R.string.nps_connection_first), 12), 4)
+        tokens.add(preview, tokens.label(context.getString(R.string.nps_home_metrics) + ": " +
+            visibilityLabel(options.showHomeMetrics), 12), 2)
         tokens.add(preview, tokens.label(slotLabel(editingSlot), 12, R.color.lab_muted), 4)
     }
 }

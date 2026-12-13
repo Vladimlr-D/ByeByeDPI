@@ -48,7 +48,7 @@ internal data class AppearanceProfile(
             workspaces = workspaces)
 
     companion object {
-        const val REVISION = 2
+        const val REVISION = 3
         val ACCENTS = setOf("classic", "blue", "violet", "amber", "rose", "green")
 
         /** These are deterministic starting points, not permanent locks. */
@@ -96,13 +96,14 @@ internal object AppearanceProfileCodec {
         if (values.values.any { it !is String || it.length > 32 }) return null
         val revision = values["revision"]
         val legacy = revision == "1"
+        val legacyWorkspaces = revision == "2"
         if (legacy && values.keys != legacyFields ||
-            !legacy && (revision != AppearanceProfile.REVISION.toString() ||
+            !legacy && ((!legacyWorkspaces && revision != AppearanceProfile.REVISION.toString()) ||
                 values.keys != legacyFields + workspaceFields)) return null
         fun string(key: String) = values[key] as? String
         val workspaces = if (legacy) WorkspacePresentation.defaults() else
             WorkspaceSlot.entries.associateWith { slot ->
-                WorkspacePresentation.decode(string("workspace_" + slot.name)) ?: return null
+                WorkspacePresentation.decode(string("workspace_" + slot.name), legacyWorkspaces) ?: return null
             }
         val result = AppearanceProfile(
             enumValue<AppearancePreset>(string("preset")) ?: return null,

@@ -84,4 +84,9 @@
     <string name="nps_expert_workers">Admitted: %1$s · Active: %2$s · Ready: %3$s · Busy: %4$s · Observed probes: %5$s</string>
     <string name="nps_undo">Restore previous appearance</string>
     <string name="nps_undo_confirm">Restore the appearance before the last Apply? Network settings and saved profiles will not change.</string>
+    <string name="nps_home_metrics">Connection charts on Home</string>
+    <string name="nps_home_order">Home pane order</string>
+    <string name="nps_library_first">Library first</string>
+    <string name="nps_connection_first">Connection first</string>
+    <string name="nps_open_metrics">Open connection analytics</string>
 </resources>
