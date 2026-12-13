@@ -62,3 +62,30 @@ internal class ResearchSocketTrace(private val now: () -> Long, private val star
     fun resumed(): ResearchSocketTiming? = published?.copy(callerResumedMs = elapsed(),
         deliveryStartedMs = deliveryStarted)
 }
+
+/** Only called for an executor Deadline (successful socket close and settled
+ * work), never for Completed, cleanup faults or rejected admission. Separate
+ * bounded caller-dispatch lag from actual execution overrun. Unknown, late,
+ * inconsistent or quarantined timing remains fail-closed. */
+internal fun ResearchSocketTiming.verifiedDeadlinePublication(deadlineMs: Long,
+                                                              graceMs: Long,
+                                                              maxCallerLagMs: Long): Long? {
+    if (deadlineMs <= 0 || graceMs <= 0 || maxCallerLagMs <= 0 ||
+        deadlineMs > Long.MAX_VALUE - graceMs) return null
+    if (blockedByCleanup != false || pendingCleanupCount != 0 ||
+        quarantinedCount != 0 || availableSlots !in 0..31 || graceFiredMs != null) return null
+    val worker = workerStartedMs ?: return null
+    val fired = deadlineFiredMs ?: return null
+    val closeStarted = closeStartedMs ?: return null
+    val closeReturned = closeReturnedMs ?: return null
+    val work = workReturnedMs ?: return null
+    val published = resultPublishedMs ?: return null
+    val delivery = deliveryStartedMs ?: return null
+    val caller = callerResumedMs ?: return null
+    val limit = deadlineMs + graceMs
+    if (worker !in 0..fired || fired !in deadlineMs..limit ||
+        closeStarted !in fired..closeReturned || work !in fired..published ||
+        closeReturned > published || published !in fired..delivery ||
+        delivery > limit || caller < delivery || caller - delivery > maxCallerLagMs) return null
+    return published
+}

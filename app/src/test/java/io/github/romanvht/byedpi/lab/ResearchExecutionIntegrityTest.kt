@@ -36,6 +36,41 @@ class ResearchExecutionIntegrityTest {
         assertNull(row.assessment().networkRating)
     }
 
+    @Test fun settledDeadlineWithLateCallerRequiresCompleteBoundedTrace() {
+        val first = ResearchSocketTiming(workerStartedMs = 1, deadlineFiredMs = 3001,
+            workReturnedMs = 3008, closeStartedMs = 3002, closeReturnedMs = 3007,
+            resultPublishedMs = 3008, callerResumedMs = 4023, blockedByCleanup = false,
+            availableSlots = 20, pendingCleanupCount = 0, quarantinedCount = 0, deliveryStartedMs = 3009)
+        val second = first.copy(deadlineFiredMs = 3002, closeStartedMs = 3002,
+            closeReturnedMs = 3002, workReturnedMs = 3004, resultPublishedMs = 3004,
+            deliveryStartedMs = 3005, callerResumedMs = 4041)
+        for ((trace, published) in listOf(first to 3008L, second to 3004L)) {
+            assertEquals(published, trace.verifiedDeadlinePublication(3000, 1000, 2000))
+            val raw = ResearchProbe("https://fixture.invalid/", "core", published, false,
+                failure = ProbeFailure.TIMEOUT, pathStage = ResearchPathStage.DESTINATION_TLS,
+                socksReplyCode = 0, transportDetail = "PROBE_DEADLINE")
+            assertEquals(raw, raw.enforceExecutionDeadline(3000, published))
+            assertEquals(PROBE_EXECUTION_DEADLINE_OVERRUN,
+                raw.enforceExecutionDeadline(3000, checkNotNull(trace.callerResumedMs)).transportDetail)
+        }
+        val invalid = listOf(first.copy(workerStartedMs = null), first.copy(deadlineFiredMs = null),
+            first.copy(workReturnedMs = null), first.copy(closeStartedMs = null),
+            first.copy(closeReturnedMs = null), first.copy(resultPublishedMs = null),
+            first.copy(deliveryStartedMs = null), first.copy(callerResumedMs = null),
+            first.copy(blockedByCleanup = true), first.copy(blockedByCleanup = null),
+            first.copy(availableSlots = null), first.copy(pendingCleanupCount = 1),
+            first.copy(quarantinedCount = 1), first.copy(graceFiredMs = 4001),
+            first.copy(deadlineFiredMs = 2999), first.copy(deadlineFiredMs = 4001),
+            first.copy(closeStartedMs = 2999), first.copy(closeReturnedMs = 3001),
+            first.copy(workReturnedMs = 2999), first.copy(workReturnedMs = 4001),
+            first.copy(resultPublishedMs = 3006), first.copy(deliveryStartedMs = 3007),
+            first.copy(deliveryStartedMs = 4001), first.copy(callerResumedMs = 3008),
+            first.copy(callerResumedMs = 5010), first.copy(callerResumedMs = 799638))
+        for (trace in invalid) assertNull(trace.toString(), trace.verifiedDeadlinePublication(3000, 1000, 2000))
+        assertEquals(3008L, first.copy(callerResumedMs = 5009).verifiedDeadlinePublication(3000, 1000, 2000))
+        assertNull(first.verifiedDeadlinePublication(Long.MAX_VALUE, 1000, 2000))
+    }
+
     @Test fun sleepClockDeltaDoesNotTreatOrdinaryElapsedTimeAsSleep() {
         assertEquals(0L, researchCpuSuspendMs(5000, 5000))
         assertEquals(0L, researchCpuSuspendMs(4999, 5000))

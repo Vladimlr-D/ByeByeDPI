@@ -46,6 +46,7 @@ internal const val PROBE_IO_CLEANUP_UNVERIFIED = "PROBE_IO_CLEANUP_UNVERIFIED"
 internal const val PROBE_IO_CLEANUP_PENDING = "PROBE_IO_CLEANUP_PENDING"
 internal const val PROBE_EXECUTION_CAPACITY_UNAVAILABLE = "PROBE_EXECUTION_CAPACITY_UNAVAILABLE"
 private const val PROBE_EXECUTION_GRACE_MS = 1_000L
+private const val PROBE_MAX_VERIFIED_CALLER_LAG_MS = 2_000L
 
 internal fun isProbeExecutionFault(reason: String?): Boolean = when (reason) {
     PROBE_EXECUTION_DEADLINE_OVERRUN, PROBE_IO_CLEANUP_UNVERIFIED, PROBE_IO_CLEANUP_PENDING,
@@ -141,9 +142,18 @@ internal class ResearchProbeClient(
         val execution = researchSocketExecutor.execute(timeoutMs.toLong(), trace) { socket ->
             probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct, localControlWitness)
         }
-        val completionElapsed = now() - started
+        val timing = trace.resumed()
+        val completionElapsed = timing?.callerResumedMs ?: (now() - started)
+        // A settled Deadline with complete bounded timing may have waited
+        // for its caller. Do not equate that wait with late network IO.
+        // Never reinterpret Completed/success, missing trace or cleanup faults.
+        val executionElapsed = if (execution == ResearchSocketResult.Deadline &&
+            completionElapsed > timeoutMs.toLong() + PROBE_EXECUTION_GRACE_MS) {
+            timing?.verifiedDeadlinePublication(timeoutMs.toLong(), PROBE_EXECUTION_GRACE_MS,
+                PROBE_MAX_VERIFIED_CALLER_LAG_MS) ?: completionElapsed
+        } else completionElapsed
         fun rejected(detail: String, failure: ProbeFailure) = ResearchProbe(resource.url, resource.category,
-            completionElapsed, false, failure = failure, bytes = progress.bytes,
+            executionElapsed, false, failure = failure, bytes = progress.bytes,
             pathStage = progress.stage, socksReplyCode = progress.reply, transportDetail = detail)
         val result = when (execution) {
             is ResearchSocketResult.Completed -> execution.result.getOrThrow()
@@ -155,13 +165,13 @@ internal class ResearchProbeClient(
             ResearchSocketResult.CleanupPending -> rejected(PROBE_IO_CLEANUP_PENDING, ProbeFailure.IO)
             ResearchSocketResult.Unavailable -> rejected(PROBE_EXECUTION_CAPACITY_UNAVAILABLE, ProbeFailure.IO)
         }
-        val checked = result.enforceExecutionDeadline(timeoutMs, completionElapsed)
+        val checked = result.enforceExecutionDeadline(timeoutMs, executionElapsed)
         // Store only anomalous/deadline observations; normal durable reports
         // stay compact. Existing evidence classification is deliberately unchanged.
         return if (checked.executionFault != null || execution == ResearchSocketResult.Deadline ||
             checked.failure == ProbeFailure.TIMEOUT || checked.transportDetail == "SOCKET_TIMEOUT" ||
             expected != null && !checked.success) {
-            checked.copy(executionTiming = trace.resumed())
+            checked.copy(executionTiming = timing)
         } else checked
     }
 
