@@ -31,6 +31,9 @@ internal data class AppearanceProfile(
     fun workspace(widthDp: Int): WorkspacePresentation =
         workspaces.getValue(WorkspaceSlot.resolve(widthDp, preset == AppearancePreset.EXPERT))
 
+    fun layoutFontScale(systemScale: Float): Float =
+        systemScale * maxOf(1f, textPercent / 100f)
+
     /** Alter spacing only, never dimensions of interactive hit targets. */
     fun spacing(dp: Int): Int = when (density) {
         AppearanceDensity.COMPACT -> (dp * 3 / 4).coerceAtLeast(if (dp > 0) 1 else 0)

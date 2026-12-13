@@ -14,7 +14,7 @@ internal object AdaptiveWorkspace {
 
     fun split(context: Context, width: Int, startPercent: Int, startMinimum: Int, endMinimum: Int): Boolean {
         val density = context.resources.displayMetrics.density
-        val scale = context.resources.configuration.fontScale.coerceAtLeast(1f)
+        val scale = context.appearanceSnapshot().layoutFontScale(context.resources.configuration.fontScale).coerceAtLeast(1f)
         val widthDp = width / density
         return widthDp * startPercent / 100 >= startMinimum * scale &&
             widthDp * (100 - startPercent) / 100 >= endMinimum * scale
@@ -62,7 +62,7 @@ internal class AdaptiveControlGrid(context: Context, private val minCellDp: Int,
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val scaledCell = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
-            minCellDp * resources.configuration.fontScale.coerceAtLeast(1f), resources.displayMetrics)
+            minCellDp * context.appearanceSnapshot().layoutFontScale(resources.configuration.fontScale).coerceAtLeast(1f), resources.displayMetrics)
         val columns = (MeasureSpec.getSize(widthSpec) / scaledCell).toInt().coerceIn(1, maxColumns)
         if (appliedColumns != columns) {
             appliedColumns = columns

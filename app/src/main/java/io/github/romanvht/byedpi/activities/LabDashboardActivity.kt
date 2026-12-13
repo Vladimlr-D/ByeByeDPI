@@ -537,9 +537,15 @@ class LabDashboardActivity : BaseActivity() {
         }, 6)
         ui.equal(actions, ui.tile(R.drawable.ic_folder, getText(R.string.domain_lists)) { openCatalog() }, 6)
         ui.add(content, actions)
-        researchPanel = ui.column().also { ui.add(content, it, 8) }
-        inlineRankingPanel = ui.column().apply { tag = "lab-dashboard-leaderboard" }
-            .also { ui.add(content, it, 8) }
+        val options = activeAppearance.workspace(resources.configuration.screenWidthDp)
+        val status = ui.column()
+        researchPanel = status
+        val leaderboard = if (options.showLeaderboard)
+            ui.column().apply { tag = "lab-dashboard-leaderboard" } else null
+        inlineRankingPanel = leaderboard
+        if (options.leaderboardFirst && leaderboard != null) ui.add(content, leaderboard, 8)
+        ui.add(content, status, 8)
+        if (!options.leaderboardFirst && leaderboard != null) ui.add(content, leaderboard, 8)
     }
 
     private fun openCatalog() {
@@ -733,7 +739,9 @@ class LabDashboardActivity : BaseActivity() {
             return
         }
         if (rows.none { it.confirmed }) ui.add(card, ui.label(getText(R.string.r2_no_confirmed), 12, R.color.lab_muted))
-        val layout = LaboratoryWindowLayout(resources.configuration.screenWidthDp, resources.configuration.fontScale, allowRail = false)
+        val options = activeAppearance.workspace(resources.configuration.screenWidthDp)
+        val layout = LaboratoryWindowLayout(resources.configuration.screenWidthDp,
+            activeAppearance.layoutFontScale(resources.configuration.fontScale), allowRail = false)
         val widths = layout.rankingWidths
         fun cell(row: LinearLayout, index: Int, label: CharSequence, header: Boolean = false,
                  color: Int = R.color.lab_text): TextView = ui.label(label, if (header) 12 else 13,
@@ -752,7 +760,9 @@ class LabDashboardActivity : BaseActivity() {
         val titles = listOf("#", getString(R.string.r10_table_command), getString(R.string.r10_table_status),
             getString(R.string.r10_rank_stability), getString(R.string.r10_table_rating), getString(R.string.r10_table_coverage),
             getString(R.string.r10_table_trials), "P50", "P95", getString(R.string.r10_table_evidence), "⋯")
-        titles.forEachIndexed { index, text -> cell(header, index, text, true, R.color.lab_muted) }
+        titles.forEachIndexed { index, text ->
+            if (options.columnVisible(index)) cell(header, index, text, true, R.color.lab_muted)
+        }
         ui.add(table, header)
         rows.forEachIndexed { index, entry ->
             val sample = entry.measurement
@@ -771,8 +781,8 @@ class LabDashboardActivity : BaseActivity() {
             cell(row, 4, percent(score.networkRating), color = R.color.lab_accent)
             cell(row, 5, getString(R.string.r10_candidate_coverage, score.resourceCount, entry.eligibleResources, sample.profile.repeats))
             cell(row, 6, getString(R.string.r2_leader, score.successfulProbes, score.totalProbes, score.successfulTrialRate ?: 0.0))
-            cell(row, 7, milliseconds(score.latencyP50Ms))
-            cell(row, 8, milliseconds(score.latencyP95Ms) + if (score.latencyP95LowConfidence) "*" else "")
+            if (options.showP50) cell(row, 7, milliseconds(score.latencyP50Ms))
+            if (options.showP95) cell(row, 8, milliseconds(score.latencyP95Ms) + if (score.latencyP95LowConfidence) "*" else "")
             cell(row, 9, if (score.unresolvedOptionalProbes > 0)
                 getString(R.string.r10_optional_unresolved_short, score.unresolvedOptionalProbes)
             else getText(when {

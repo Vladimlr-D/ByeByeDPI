@@ -87,7 +87,9 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var rankingEmpty: TextView
     private lateinit var rankingActions: MaterialButton
     private val windowLayout: LaboratoryWindowLayout get() = LaboratoryWindowLayout(
-        resources.configuration.screenWidthDp, resources.configuration.fontScale)
+        resources.configuration.screenWidthDp, activeAppearance.layoutFontScale(resources.configuration.fontScale),
+        navigation = activeAppearance.navigation)
+    private val workspacePresentation get() = activeAppearance.workspace(resources.configuration.screenWidthDp)
     private val compactControls: Boolean get() = windowLayout.compactControls
     private var workspaceTop = false
     private var workspaceExplicit = false
@@ -1480,6 +1482,7 @@ class LabResearchActivity : BaseActivity() {
             3 to RankingColumn.STABILITY, 4 to RankingColumn.RATING, 5 to RankingColumn.COVERAGE,
             6 to RankingColumn.TRIALS, 7 to RankingColumn.P50, 8 to RankingColumn.P95)
         titles.forEachIndexed { index, text ->
+            if (!workspacePresentation.columnVisible(index)) return@forEachIndexed
             val column = columns[index]
             val active = column == rankingSort
             val cell = rankCell(index, text + if (active) if (rankingDescending) " ↓" else " ↑" else "",
@@ -1565,8 +1568,8 @@ class LabResearchActivity : BaseActivity() {
             }
             meter(5, row.coverage, row.coverageFraction)
             meter(6, row.trials, row.probeFraction)
-            head.rankCell(7, row.latency)
-            head.rankCell(8, row.p95 + if (row.lowTailConfidence) "*" else "")
+            if (workspacePresentation.showP50) head.rankCell(7, row.latency)
+            if (workspacePresentation.showP95) head.rankCell(8, row.p95 + if (row.lowTailConfidence) "*" else "")
             head.rankCell(9, evidence, tint = R.color.lab_muted)
             val disclosure = head.rankCell(10, if (detail.isVisible) "−" else "+", tint = R.color.lab_accent)
             fun toggle() {
