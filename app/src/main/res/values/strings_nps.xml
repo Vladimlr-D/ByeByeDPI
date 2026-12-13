@@ -82,4 +82,6 @@
     <string name="nps_expert_title">Техническая сводка</string>
     <string name="nps_expert_budget">Учтено проб: %1$s · Зарезервировано: %2$s · HTTP-бюджет: %3$s байт</string>
     <string name="nps_expert_workers">Допуск: %1$s · Активные: %2$s · Готовые: %3$s · Занятые: %4$s · Наблюдалось проб: %5$s</string>
+    <string name="nps_undo">Вернуть предыдущее оформление</string>
+    <string name="nps_undo_confirm">Вернуть оформление до последнего применения? Сетевые настройки и сохранённые профили не изменятся.</string>
 </resources>

@@ -22,13 +22,35 @@ internal class AppearancePreferences(context: Context) {
         return profile.copy(theme = AppearanceTheme.fromLegacy(snapshot["app_theme"] as? String))
     }
 
-    suspend fun save(value: AppearanceProfile): Boolean = withContext(Dispatchers.IO) {
+    private fun writeAppearance(value: AppearanceProfile, previous: AppearanceProfile): Boolean {
         val encoded = AppearanceProfileCodec.encode(value)
         val edit = prefs.edit()
         prefs.all.keys.filter { it.startsWith(PREFIX) }.forEach { edit.remove(it) }
         encoded.forEach { (key, field) -> edit.putString(PREFIX + key, field) }
         edit.putString("app_theme", value.theme.legacyValue)
-        edit.commit()
+        edit.putString(PREVIOUS, AppearanceTransfer.encode(NamedAppearance("previous", previous)))
+        return edit.commit()
+    }
+
+    /** Active profile and one undo snapshot are persisted together. Named
+     * profiles, refresh preference, VPN configuration and reports are untouched. */
+    suspend fun save(value: AppearanceProfile): Boolean = withContext(Dispatchers.IO) {
+        appearanceLock.withLock {
+            if (!value.isValid()) return@withLock false
+            val previous = read()
+            if (previous == value) true else writeAppearance(value, previous)
+        }
+    }
+
+    fun previous(): AppearanceProfile? =
+        (prefs.all[PREVIOUS] as? String)?.let(AppearanceTransfer::decode)?.profile
+
+    suspend fun rollback(): AppearanceProfile? = withContext(Dispatchers.IO) {
+        appearanceLock.withLock {
+            val target = previous() ?: return@withLock null
+            val current = read()
+            target.takeIf { writeAppearance(it, current) }
+        }
     }
 
     fun named(): List<NamedAppearance>? {
@@ -64,6 +86,8 @@ internal class AppearancePreferences(context: Context) {
 
     companion object {
         private val libraryLock = Mutex()
+        private val appearanceLock = Mutex()
+        private const val PREVIOUS = "nps_previous_appearance_v1"
         private const val LIBRARY = "nps_named_appearance_v1"
         private const val PREFIX = "nps_profile_v1."
     }

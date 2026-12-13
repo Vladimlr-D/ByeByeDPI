@@ -82,4 +82,6 @@
     <string name="nps_expert_title">Technical summary</string>
     <string name="nps_expert_budget">Committed probes: %1$s · Reserved: %2$s · Reserved HTTP bytes: %3$s</string>
     <string name="nps_expert_workers">Admitted: %1$s · Active: %2$s · Ready: %3$s · Busy: %4$s · Observed probes: %5$s</string>
+    <string name="nps_undo">Restore previous appearance</string>
+    <string name="nps_undo_confirm">Restore the appearance before the last Apply? Network settings and saved profiles will not change.</string>
 </resources>

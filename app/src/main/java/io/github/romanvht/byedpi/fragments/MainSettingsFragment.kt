@@ -267,11 +267,16 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         lifecycleScope.launch {
             if (store.save(chosen)) {
                 if (host.isFinishing || host.isDestroyed) return@launch
-                val before = AppCompatDelegate.getDefaultNightMode()
-                SettingsUtils.setTheme(chosen.theme.legacyValue)
-                if (before == AppCompatDelegate.getDefaultNightMode()) host.recreate()
+                activateSavedAppearance(host, chosen)
             } else Toast.makeText(host, R.string.nps_save_failed, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun activateSavedAppearance(host: android.app.Activity, profile: AppearanceProfile) {
+        if (host.isFinishing || host.isDestroyed) return
+        val before = AppCompatDelegate.getDefaultNightMode()
+        SettingsUtils.setTheme(profile.theme.legacyValue)
+        if (before == AppCompatDelegate.getDefaultNightMode()) host.recreate()
     }
 
     private fun showAppearanceLibrary() {
@@ -280,19 +285,31 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         val saved = store.named()
         if (saved == null) Toast.makeText(host, R.string.nps_library_invalid, Toast.LENGTH_LONG).show()
         val profiles = saved.orEmpty()
-        val actions = listOf(getString(R.string.nps_save_current), getString(R.string.nps_import_profile),
-            getString(R.string.nps_export_current)) + profiles.map { it.name }
-        AlertDialog.Builder(host).setTitle(R.string.nps_profile_library)
-            .setItems(actions.toTypedArray()) { _, index ->
-                when (index) {
-                    0 -> nameCurrentAppearance(store.read())
-                    1 -> appearanceImport.launch(arrayOf("*/*"))
-                    2 -> {
-                        val current = store.read()
-                        exportAppearance(NamedAppearance(getString(current.preset.titleRes()), current))
+        val previous = store.previous()
+        val entries = mutableListOf<Pair<String, () -> Unit>>(
+            getString(R.string.nps_save_current) to { nameCurrentAppearance(store.read()) },
+            getString(R.string.nps_import_profile) to { appearanceImport.launch(arrayOf("*/*")) },
+            getString(R.string.nps_export_current) to {
+                val current = store.read()
+                exportAppearance(NamedAppearance(getString(current.preset.titleRes()), current))
+            }
+        )
+        if (previous != null) entries += getString(R.string.nps_undo) to {
+            AlertDialog.Builder(host).setMessage(R.string.nps_undo_confirm)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.nps_apply) { _, _ ->
+                    lifecycleScope.launch {
+                        val target = store.rollback()
+                        if (host.isDestroyed || host.isFinishing) return@launch
+                        if (target != null) activateSavedAppearance(host, target)
+                        else Toast.makeText(host, R.string.nps_save_failed, Toast.LENGTH_SHORT).show()
                     }
-                    else -> showNamedAppearance(profiles[index - 3])
-                }
+                }.show()
+        }
+        profiles.forEach { value -> entries += value.name to { showNamedAppearance(value) } }
+        AlertDialog.Builder(host).setTitle(R.string.nps_profile_library)
+            .setItems(entries.map { it.first }.toTypedArray()) { _, index ->
+                entries[index].second()
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
