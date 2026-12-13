@@ -220,7 +220,12 @@ internal object FullDiagnostics {
                     "observed" to run.samples.size, "transport" to run.route.transport)
             }
         }
-        return mapOf("memory" to memory, "dns" to dns, "allowlist" to allowlist)
+        val uiSamples = DashboardTiming.snapshot()
+        val ui = if (uiSamples.isEmpty()) Source("UNAVAILABLE", "NO_CURRENT_PROCESS_UI_SAMPLES", "ui/navigation.json")
+        else Source("PARTIAL", "CURRENT_PROCESS_CALLBACK_AND_PRE_DRAW_TIMING_NOT_FRAME_PRESENTATION",
+            "ui/navigation.json", mapOf("scope" to "CURRENT_PROCESS", "samples" to uiSamples,
+                "limit" to DashboardTiming.LIMIT))
+        return mapOf("memory" to memory, "dns" to dns, "allowlist" to allowlist, "uiNavigation" to ui)
     }
 
     private fun capture(path: String, read: () -> Any?): Source = try {

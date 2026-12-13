@@ -70,4 +70,6 @@
     <string name="r10_catalog_discord">BT17-D · Discord</string>
     <string name="r10_projection_loading">Подготовка рейтинга и сводки…</string>
     <string name="r10_projection_failed">Не удалось подготовить сводку. Измерения сохранены.</string>
+    <string name="r10_projection_previous_loading">Показан предыдущий снимок рейтинга · обновление…</string>
+    <string name="r10_projection_previous_failed">Не удалось обновить рейтинг · показан предыдущий снимок</string>
 </resources>

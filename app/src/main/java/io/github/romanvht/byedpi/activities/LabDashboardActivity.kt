@@ -26,6 +26,9 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
+import androidx.core.view.doOnPreDraw
+import io.github.romanvht.byedpi.diagnostics.DashboardTiming
+import io.github.romanvht.byedpi.diagnostics.DashboardTimingKind
 import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -122,6 +125,8 @@ class LabDashboardActivity : BaseActivity() {
     private var inlineRankingPanel: LinearLayout? = null
     private var inlineRankingReport: ResearchReport? = null
     private var retainedLeaderboard: LinearLayout? = null
+    private var inlineRankingPendingLabel: TextView? = null
+    private var navigationSerial = 0L
     private enum class ProjectionState { READY, LOADING, FAILED }
     private var inlineRankingState: ProjectionState? = null
     private var lastDashboardProjectionState: ProjectionState? = null
@@ -322,6 +327,8 @@ class LabDashboardActivity : BaseActivity() {
     }
 
     private fun selectSection(section: Int) {
+        val serial = ++navigationSerial
+        val started = SystemClock.elapsedRealtime()
         currentSection = section
         navigation.menu.findItem(section)?.isChecked = true
         sideNavigation?.menu?.findItem(section)?.isChecked = true
@@ -378,6 +385,13 @@ class LabDashboardActivity : BaseActivity() {
         }
         renderConnection()
         renderMetrics(TestService.state.value)
+        if (section == R.id.lab_tools) {
+            DashboardTiming.record(DashboardTimingKind.SECTION_BIND, started)
+            window.decorView.doOnPreDraw {
+                if (navigationSerial == serial && currentSection == section && !isDestroyed)
+                    DashboardTiming.record(DashboardTimingKind.SECTION_PRE_DRAW, started)
+            }
+        }
     }
 
     private fun showDns() {
@@ -767,7 +781,11 @@ class LabDashboardActivity : BaseActivity() {
             return null
         projectionJob = lifecycleScope.launch {
             try {
-                val calculated = withContext(Dispatchers.Default) { ResearchDashboardEvidence.compute(report) }
+                val calculated = withContext(Dispatchers.Default) {
+                    val started = SystemClock.elapsedRealtime()
+                    try { ResearchDashboardEvidence.compute(report) }
+                    finally { DashboardTiming.record(DashboardTimingKind.EVIDENCE_COMPUTE, started) }
+                }
                 dashboardEvidence = calculated
                 failedProjection = null
             } catch (cancelled: CancellationException) {
@@ -851,9 +869,34 @@ class LabDashboardActivity : BaseActivity() {
         val target = inlineRankingPanel ?: return
         if (inlineRankingState == state && target.childCount > 0 &&
             (report == null && inlineRankingReport == null ||
-                report != null && inlineRankingReport?.samePresentationEvidence(report) == true)) return
+                report != null && inlineRankingReport?.samePresentationEvidence(report) == true)) {
+            if (state == ProjectionState.READY) inlineRankingPendingLabel?.isVisible = false
+            return
+        }
+        // Keep only a clearly labelled previous snapshot of the SAME run
+        // while a newer projection is computing. Never retain across run IDs.
+        if (state != ProjectionState.READY && report != null && inlineRankingReport?.id == report.id &&
+            inlineRankingState == ProjectionState.READY && inlineRankingPendingLabel != null) {
+            inlineRankingPendingLabel?.apply {
+                text = getText(if (state == ProjectionState.FAILED) R.string.r10_projection_previous_failed
+                    else R.string.r10_projection_previous_loading)
+                isVisible = true
+            }
+            return
+        }
+        val started = SystemClock.elapsedRealtime()
+        try {
+            bindInlineLeaderboard(target, report, evidence, state)
+        } finally {
+            DashboardTiming.record(DashboardTimingKind.TABLE_BIND, started)
+        }
+    }
+
+    private fun bindInlineLeaderboard(target: LinearLayout, report: ResearchReport?,
+                                      evidence: ResearchDashboardEvidence?, state: ProjectionState) {
         inlineRankingReport = report
         inlineRankingState = state
+        inlineRankingPendingLabel = null
         target.removeAllViews()
         val card = ui.panel(padding = 4).apply { tag = "lab-dashboard-top10" }
         ui.add(target, card)
@@ -874,6 +917,8 @@ class LabDashboardActivity : BaseActivity() {
             return
         }
         val rows = if (report != null && evidence?.matches(report) == true) evidence.rows else emptyList()
+        inlineRankingPendingLabel = ui.label("", 12, R.color.lab_muted).apply { isVisible = false }
+            .also { ui.add(card, it, 3) }
         if (rows.isEmpty()) {
             ui.add(card, ui.label(getText(R.string.r10_table_no_results), 13, R.color.lab_muted), 4)
             return
@@ -1020,7 +1065,7 @@ class LabDashboardActivity : BaseActivity() {
             ui.add(card, elapsedProgress, 4)
         }
         if (summary != null) {
-            val generation = research.generation.takeIf { it > 0 } ?: evidence.maxGeneration
+            val generation = research.generation.takeIf { it > 0 } ?: (evidence?.maxGeneration ?: 0)
             ui.add(card, ui.label(getString(R.string.r10_table_progress_line, generation.toString(), summary.probesUsed,
                 report.reservedProbes), 12, R.color.lab_muted), 5)
             ui.add(card, ui.label(getString(R.string.r10_dashboard_stats, report.plan.resources.size,
