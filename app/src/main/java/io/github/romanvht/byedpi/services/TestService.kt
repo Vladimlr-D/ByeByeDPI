@@ -127,13 +127,15 @@ class TestService : Service() {
         internal fun startResearch(context: Context, report: ResearchReport): ResearchStartResult {
             val busy = isRunning || NativeWorkerPool.occupied
             researchStartBlocker(report.plan, busy, if (busy) null else researchNetwork(context))?.let { return it }
-            mutableResearch.value = ResearchStatus(report = report, running = true)
+            mutableResearch.value = ResearchStatus(report = report, running = true,
+                elapsedClock = ResearchElapsedClock(report.id, report.elapsedMs, SystemClock.elapsedRealtime()))
             return try {
                 ContextCompat.startForegroundService(context, Intent(context, TestService::class.java)
                     .setAction(START_ACTION).putExtra("research", true))
                 ResearchStartResult.STARTED
             } catch (exception: Exception) {
                 mutableResearch.value = ResearchStatus(report.copy(outcome = ResearchOutcome.INFRASTRUCTURE,
+                    elapsedMs = research.value.displayElapsedMs(SystemClock.elapsedRealtime()),
                     issue = exception.javaClass.simpleName))
                 ResearchStartResult.START_FAILED
             }
@@ -301,6 +303,7 @@ class TestService : Service() {
                         mutableState.value = state.value.copy(isRunning = false, isStopping = false, failed = true)
                         if (research.value.running) {
                             mutableResearch.value = ResearchStatus(research.value.report?.copy(
+                                elapsedMs = research.value.displayElapsedMs(SystemClock.elapsedRealtime()),
                                 outcome = ResearchOutcome.INFRASTRUCTURE, issue = e.javaClass.simpleName))
                         }
                         stopSelfResult(startId)
@@ -432,6 +435,8 @@ class TestService : Service() {
 
     private fun startResearch() {
         val initial = research.value.report ?: return
+        val elapsedClock = research.value.elapsedClock?.takeIf { it.runId == initial.id }
+            ?: ResearchElapsedClock(initial.id, initial.elapsedMs, SystemClock.elapsedRealtime())
         val store = ResearchStore(this)
         val memory = AdaptiveMemoryStore(this)
         var recorded = initial.measurements.size
@@ -1162,10 +1167,12 @@ class TestService : Service() {
                 stopWatcher.cancel()
                 withContext(NonCancellable) {
                     stoppedCleanly = stoppedCleanly && NativeWorkerPool.cleanupConfirmed
+                    val finalClock = elapsedClock.freeze(SystemClock.elapsedRealtime())
+                    mutableResearch.value = research.value.copy(elapsedClock = finalClock)
                     val checkpoint = attachReadyMemoryEpoch(runner.current ?: configured)
                     val report = checkpoint.copy(outcome = outcome,
                         manualPending = checkpoint.manualPending.takeIf { initial.isManual },
-                        elapsedMs = initial.elapsedMs + SystemClock.elapsedRealtime() - startedAt,
+                        elapsedMs = finalClock.baseMs,
                         issue = issue, lastTransportIssue = latestIssue ?: checkpoint.lastTransportIssue,
                         lastWorkerStopConfirmed = stoppedCleanly)
                     val persisted = if (discarded) false else try {
