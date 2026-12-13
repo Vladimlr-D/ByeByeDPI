@@ -305,4 +305,39 @@ class NpsIntegrationTest {
         }
         assertTrue("Expected UI state", condition())
     }
+
+    @Test fun existingSettingsBackupRoundTripsAppearanceAndOlderBackupUsesClassicDefaults() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getPreferences()
+        val store = AppearancePreferences(app)
+        val profile = AppearanceProfile.builtIn(AppearancePreset.EXPERT).copy(
+            theme = AppearanceTheme.AMOLED, accent = "green", textPercent = 115,
+            panelOpacityPercent = 94)
+        val named = NamedAppearance("Backup Expert", profile)
+        runBlocking {
+            assertTrue(store.save(profile))
+            assertEquals(AppearancePreferences.SaveResult.SAVED, store.saveNamed(named))
+        }
+        prefs.edit().putString(RefreshPreference.KEY, "120").putString("dns_ip", "1.1.1.1").commit()
+        val util = io.github.romanvht.byedpi.utility.SettingsUtils
+        val sections = setOf(io.github.romanvht.byedpi.utility.SettingsUtils.Section.SETTINGS)
+        val file = java.io.File(app.cacheDir, "nps-backup.json")
+        util.exportSettings(app, file, sections)
+        val backup = requireNotNull(util.readSettings(app, file))
+        prefs.edit().clear().commit()
+        util.importSettings(app, backup, sections) {}
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(profile, store.read())
+        assertEquals(listOf(named), store.named())
+        assertEquals("120", prefs.getString(RefreshPreference.KEY, null))
+        assertEquals("1.1.1.1", prefs.getString("dns_ip", null))
+        // Legacy backup has no NPS fields; existing theme remains authoritative.
+        file.writeText("""{"app":"io.github.romanvht.byedpi","settings":{"app_theme":"dark","dns_ip":"8.8.8.8"}}""")
+        val legacy = requireNotNull(util.readSettings(app, file))
+        util.importSettings(app, legacy, sections) {}
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(AppearanceProfile.builtIn(AppearancePreset.CLASSIC).copy(theme = AppearanceTheme.DARK), store.read())
+        assertEquals(emptyList<NamedAppearance>(), store.named())
+        assertEquals("8.8.8.8", prefs.getString("dns_ip", null))
+    }
 }

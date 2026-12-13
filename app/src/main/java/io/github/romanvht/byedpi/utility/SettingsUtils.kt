@@ -244,7 +244,7 @@ object SettingsUtils {
 
             if (Section.SETTINGS in sections) {
                 val newLang = prefs.getString("language", "system") ?: "system"
-                val newTheme = prefs.getString("app_theme", "system") ?: "system"
+                val newTheme = migrateTheme(context)
                 setLang(context, newLang)
                 setTheme(newTheme)
             }
