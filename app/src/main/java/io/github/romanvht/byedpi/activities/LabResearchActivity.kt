@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.InputType
 import android.view.View
 import android.widget.EditText
@@ -51,6 +52,9 @@ import io.github.romanvht.byedpi.utility.getCmdArgs
 import io.github.romanvht.byedpi.utility.getPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import io.github.romanvht.byedpi.ui.ResearchElapsedViews
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -185,6 +189,7 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var operationProgress: LinearProgressIndicator
     private var lastRenderedStatus: ResearchStatus? = null
     private var liveProgressLabel: TextView? = null
+    private val elapsedViews = ResearchElapsedViews()
     private lateinit var seedField: EditText
     private lateinit var goalField: EditText
     private lateinit var durationField: EditText
@@ -554,6 +559,13 @@ class LabResearchActivity : BaseActivity() {
         panel.doOnPreDraw { ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.FIRST_DRAW) }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    while (isActive) {
+                        val current = TestService.research.value
+                        elapsedViews.refresh(current)
+                        delay(if (current.running && elapsedViews.runId != null) 250L else 1000L)
+                    }
+                }
                 TestService.research.collect { state ->
                     if (latest?.id == state.lastResetId) latest = null
                     if (state.report?.isManual == false && state.report.plan.improve == improve) {
@@ -1048,6 +1060,7 @@ class LabResearchActivity : BaseActivity() {
         operationProgress.renderOperationProgress(value.running, 0, null)
         status.removeAllViews()
         liveProgressLabel = null
+        elapsedViews.clear()
         if (!workspaceExplicit && value.report != null) workspaceTop = true
         updateWorkspaceVisibility(value.running)
         createMode.isEnabled = !improve || !value.running && !preparing
@@ -1080,7 +1093,10 @@ class LabResearchActivity : BaseActivity() {
         val leaders = summary.leaders
         val limit = report.plan.timeLimitSeconds
         val target = report.plan.targetStability
-        val time = android.text.format.DateUtils.formatElapsedTime(report.elapsedMs / 1000)
+        val elapsedSeconds = value.displayElapsedMs(SystemClock.elapsedRealtime()) / 1000L
+        val time = android.text.format.DateUtils.formatElapsedTime(elapsedSeconds)
+        elapsedViews.runId = report.id
+        elapsedViews.limit = limit
         val mode = getText(if (report.plan.improve) R.string.ne_improve else R.string.ne_create)
         val phase = value.phase?.let(::phaseLabel)
         val generation = value.generation.takeIf { it > 0 }
@@ -1117,20 +1133,25 @@ class LabResearchActivity : BaseActivity() {
                 ui.add(this, ui.label(getString(R.string.r4_target_value,
                     target?.let(::localizedResearchPercent) ?: getText(R.string.r4_maximum_stability)), 12), 4)
                 val limitLabel = limit?.let { android.text.format.DateUtils.formatElapsedTime(it.toLong()) } ?: "∞"
-                ui.add(this, ui.label(getString(R.string.r2_elapsed_budget, time, limitLabel), 12), 4)
+                ui.add(this, ui.label(getString(R.string.r2_elapsed_budget, time, limitLabel), 12)
+                    .also { elapsedViews.budget = it }, 4)
                 if (phase != null) ui.add(this, ui.label(phase, 12, R.color.lab_accent, bold = true), 4)
                 val original = summary.originalStability?.let(::localizedResearchPercent) ?: "—"
                 val pending = summary.preliminaryStability?.let(::localizedResearchPercent) ?: "—"
                 ui.add(this, ui.label(getString(R.string.r7_research_scores, original, pending), 12, R.color.lab_muted), 4)
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
         }, 4)
-        if (workspaceTop) ui.add(header, ui.label(
-            getString(R.string.r2_elapsed_budget, time,
-                limit?.let { android.text.format.DateUtils.formatElapsedTime(it.toLong()) } ?: "∞") +
-                (phase?.let { " · $it" } ?: ""), 12, R.color.lab_muted), 2)
+        if (workspaceTop) {
+            elapsedViews.suffix = phase?.let { " · $it" } ?: ""
+            ui.add(header, ui.label(
+                getString(R.string.r2_elapsed_budget, time,
+                    limit?.let { android.text.format.DateUtils.formatElapsedTime(it.toLong()) } ?: "∞") +
+                    elapsedViews.suffix, 12, R.color.lab_muted).also { elapsedViews.budget = it }, 2)
+        }
         if (limit != null) ui.add(header, LinearProgressIndicator(this).apply {
             max = limit
-            progress = (report.elapsedMs / 1000L).toInt().coerceIn(0, max)
+            progress = elapsedSeconds.coerceIn(0L, max.toLong()).toInt()
+            elapsedViews.progress = this
             contentDescription = getString(R.string.r2_duration)
         }, 6)
         // A terminal/paused state remains textual; the persistent indicator
