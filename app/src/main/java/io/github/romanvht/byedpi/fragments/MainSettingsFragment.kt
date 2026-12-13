@@ -9,12 +9,39 @@ import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.data.Mode
 import io.github.romanvht.byedpi.data.PrivateDnsState
 import io.github.romanvht.byedpi.utility.*
+import io.github.romanvht.byedpi.ui.RefreshPreference
+import io.github.romanvht.byedpi.ui.WindowRefreshController
+import android.hardware.display.DisplayManager
+import android.content.Context
 
 class MainSettingsFragment : PreferenceFragmentCompat() {
     private val preferenceListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             updatePreferences()
+            updateRefresh()
         }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = updateRefresh()
+        override fun onDisplayRemoved(displayId: Int) = updateRefresh()
+        override fun onDisplayChanged(displayId: Int) {
+            if (activity?.let { WindowRefreshController.displayId(it) } == displayId) updateRefresh()
+        }
+    }
+
+    private fun updateRefresh() {
+        val host = activity ?: return
+        val pref = findPreference<ListPreference>(RefreshPreference.KEY) ?: return
+        val selection = RefreshPreference.parse(pref.value)
+        val state = WindowRefreshController.state(host, selection)
+        val selected = if (selection == 0) getString(R.string.nps_refresh_auto)
+            else getString(R.string.nps_refresh_hz, selection)
+        val actual = state.actualHz?.let { String.format(java.util.Locale.getDefault(), "%.1f", it) }
+            ?: getString(R.string.nps_refresh_unknown)
+        val requested = state.requestHz?.let { String.format(java.util.Locale.getDefault(), "%.1f", it) }
+            ?: getString(R.string.nps_refresh_auto)
+        pref.summary = getString(R.string.nps_refresh_summary, selected, requested, actual)
+    }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.main_settings, rootKey)
@@ -65,18 +92,33 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
             }
 
 
+        val refresh = findPreferenceNotNull<ListPreference>(RefreshPreference.KEY)
+        refresh.entryValues = RefreshPreference.options.map(Int::toString).toTypedArray()
+        refresh.entries = RefreshPreference.options.map {
+            if (it == 0) getString(R.string.nps_refresh_auto) else getString(R.string.nps_refresh_hz, it)
+        }.toTypedArray()
+        refresh.setOnPreferenceChangeListener { _, newValue ->
+            activity?.let { WindowRefreshController.apply(it, RefreshPreference.parse(newValue as? String)) }
+            true
+        }
         updatePreferences()
+        updateRefresh()
     }
 
     override fun onResume() {
         super.onResume()
         sharedPreferences?.registerOnSharedPreferenceChangeListener(preferenceListener)
+        (requireContext().getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
+            .registerDisplayListener(displayListener, android.os.Handler(android.os.Looper.getMainLooper()))
         updatePreferences()
+        updateRefresh()
     }
 
     override fun onPause() {
         super.onPause()
         sharedPreferences?.unregisterOnSharedPreferenceChangeListener(preferenceListener)
+        (requireContext().getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
+            .unregisterDisplayListener(displayListener)
     }
 
     private fun updatePreferences() {

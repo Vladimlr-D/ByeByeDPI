@@ -60,6 +60,15 @@
     </androidx.preference.PreferenceCategory>
 
     <androidx.preference.PreferenceCategory
+        android:title="@string/nps_category">
+        <ListPreference
+            android:key="nps_refresh_hz"
+            android:title="@string/nps_refresh_title"
+            android:defaultValue="0"
+            app:iconSpaceReserved="false" />
+    </androidx.preference.PreferenceCategory>
+
+    <androidx.preference.PreferenceCategory
         android:title="@string/automation">
 
         <SwitchPreference

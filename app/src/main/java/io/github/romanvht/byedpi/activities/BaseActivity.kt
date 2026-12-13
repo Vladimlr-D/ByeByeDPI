@@ -1,6 +1,7 @@
 package io.github.romanvht.byedpi.activities
 
 import android.os.Bundle
+import io.github.romanvht.byedpi.ui.WindowRefreshController
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.appbar.MaterialToolbar
@@ -24,6 +25,16 @@ abstract class BaseActivity : AppCompatActivity() {
 
 
         super.onCreate(savedInstanceState)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        WindowRefreshController.apply(this)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) WindowRefreshController.apply(this)
     }
 
     protected fun setupToolbar() {
