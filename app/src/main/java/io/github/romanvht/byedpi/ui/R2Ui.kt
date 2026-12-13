@@ -27,12 +27,12 @@ import io.github.romanvht.byedpi.R
 import kotlin.math.PI
 import kotlin.math.sin
 
-internal class R2Ui(private val context: Context, private val researchWorkspace: Boolean = false) {
-    private val appearance = context.appearanceSnapshot()
+internal class R2Ui(private val context: Context, private val researchWorkspace: Boolean = false,
+    private val appearance: AppearanceProfile = context.appearanceSnapshot()) {
 
     fun dp(value: Int): Int = (context.resources.displayMetrics.density * value + .5f).toInt()
 
-    fun color(@ColorRes id: Int): Int {
+    private fun baseColor(@ColorRes id: Int): Int {
         if (appearance.theme == AppearanceTheme.AMOLED) {
             when (id) {
                 R.color.lab_background, R.color.r10_workspace_background, R.color.r2_gradient_top,
@@ -56,6 +56,22 @@ internal class R2Ui(private val context: Context, private val researchWorkspace:
         R.color.lab_accent, R.color.lab_success -> R.color.r10_workspace_accent
         else -> id
         })
+    }
+
+    private val accentColor by lazy {
+        AppearanceColors.accent(appearance.accent, !context.resources.getBoolean(R.bool.netevolve_light),
+            baseColor(R.color.lab_accent), listOf(baseColor(R.color.lab_background),
+                baseColor(R.color.lab_surface), baseColor(R.color.r2_card_top),
+                baseColor(R.color.r2_highlight_surface)))
+    }
+
+    fun color(@ColorRes id: Int): Int = when (id) {
+        R.color.lab_accent, R.color.r2_highlight_border, R.color.r10_workspace_accent ->
+            if (appearance.accent == "classic") baseColor(id) else accentColor
+        R.color.r2_highlight_surface, R.color.r10_workspace_selected ->
+            if (appearance.accent == "classic") baseColor(id)
+            else AppearanceColors.blend(accentColor, baseColor(R.color.lab_surface), 9)
+        else -> baseColor(id)
     }
 
     fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -108,29 +124,34 @@ internal class R2Ui(private val context: Context, private val researchWorkspace:
         }
         return GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(color(top), color(R.color.lab_surface))
+            intArrayOf(panelColor(top, danger), panelColor(R.color.lab_surface, danger))
         ).apply {
             cornerRadius = dp(appearance.cornerDp).toFloat()
             setStroke(dp(1), color(stroke))
         }
     }
 
+    private fun panelColor(id: Int, danger: Boolean): Int =
+        if (danger || appearance.panelOpacityPercent == 100) color(id)
+        else AppearanceColors.blend(color(id), color(R.color.lab_background), appearance.panelOpacityPercent)
+
     fun styleR3Button(button: com.google.android.material.button.MaterialButton, primary: Boolean) {
         button.minHeight = maxOf(button.minHeight, dp(AdaptiveWorkspace.TOUCH_TARGET_DP))
         button.minimumHeight = maxOf(button.minimumHeight, dp(AdaptiveWorkspace.TOUCH_TARGET_DP))
         val dark = !context.resources.getBoolean(R.bool.netevolve_light)
-        button.cornerRadius = dp(9)
+        val radius = if (appearance.cornerDp == 13) 9 else appearance.cornerDp
+        button.cornerRadius = dp(radius)
         button.strokeWidth = dp(1)
         val fill = color(if (primary) R.color.r2_highlight_surface else R.color.lab_surface)
         val stroke = color(if (primary) R.color.r2_highlight_border else R.color.lab_border)
         val ink = color(if (primary) R.color.lab_accent else R.color.lab_text)
         val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
-        if (!dark && primary) {
+        if (!dark && primary && appearance.accent == "classic") {
             button.backgroundTintList = null
             val gradient = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.rgb(0, 143, 157), Color.rgb(103, 88, 197))).apply { cornerRadius = dp(9).toFloat() }
+                intArrayOf(Color.rgb(0, 143, 157), Color.rgb(103, 88, 197))).apply { cornerRadius = dp(radius).toFloat() }
             val blocked = GradientDrawable().apply {
-                cornerRadius = dp(9).toFloat()
+                cornerRadius = dp(radius).toFloat()
                 setColor(color(R.color.lab_surface))
             }
             button.background = android.graphics.drawable.StateListDrawable().apply {
@@ -238,7 +259,7 @@ internal class R2MetricRing(context: Context) : View(context) {
             drawnFraction = target
             if (old != null && target != null && isAttachedToWindow && isShown && context.operationMotionEnabled()) {
                 transition = ValueAnimator.ofFloat(old, target).apply {
-                    duration = 180L
+                    duration = context.operationMotionDuration(180L)
                     addUpdateListener {
                         drawnFraction = it.animatedValue as Float
                         invalidate()
