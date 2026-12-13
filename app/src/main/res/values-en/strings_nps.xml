@@ -61,4 +61,22 @@
     <string name="nps_card_order">Laboratory card order</string>
     <string name="nps_ranking_first">Leaderboard first</string>
     <string name="nps_status_first">Research status first</string>
+    <string name="nps_profile_library">My appearance profiles</string>
+    <string name="nps_library_summary">Save, transfer and manage appearance profiles</string>
+    <string name="nps_save_current">Save current appearance</string>
+    <string name="nps_import_profile">Import profile</string>
+    <string name="nps_export_current">Export current appearance</string>
+    <string name="nps_export_profile">Export profile</string>
+    <string name="nps_preview_apply">Preview and apply</string>
+    <string name="nps_profile_name">Profile name</string>
+    <string name="nps_profile_name_invalid">Use 1–48 characters without control characters</string>
+    <string name="nps_replace_profile">Replace saved profile “%1$s”?</string>
+    <string name="nps_profile_saved">Profile saved</string>
+    <string name="nps_library_full">Limit reached: 12 profiles</string>
+    <string name="nps_library_invalid">Profile library is damaged. It will not be overwritten automatically.</string>
+    <string name="nps_transfer_error">Could not read or write appearance profile</string>
+    <string name="nps_exported">Profile exported</string>
+    <string name="nps_delete_profile">Delete profile</string>
+    <string name="nps_delete_confirm">Delete saved profile “%1$s”? Current appearance will not change.</string>
+    <string name="nps_profile_deleted">Profile deleted</string>
 </resources>

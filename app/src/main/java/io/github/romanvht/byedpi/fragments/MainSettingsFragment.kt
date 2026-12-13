@@ -19,8 +19,80 @@ import kotlinx.coroutines.launch
 import io.github.romanvht.byedpi.ui.AppearancePreferences
 import io.github.romanvht.byedpi.ui.AppearanceEditor
 import io.github.romanvht.byedpi.ui.titleRes
+import io.github.romanvht.byedpi.ui.AppearanceProfile
+import io.github.romanvht.byedpi.ui.AppearanceTransfer
+import io.github.romanvht.byedpi.ui.NamedAppearance
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.widget.EditText
+import android.widget.Toast
+import android.text.InputFilter
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 
 class MainSettingsFragment : PreferenceFragmentCompat() {
+    private var pendingAppearanceExport: String? = null
+    private val appearanceExport = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val raw = pendingAppearanceExport
+        pendingAppearanceExport = null
+        val host = activity
+        if (uri != null && raw != null && host != null) lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = host.contentResolver.openOutputStream(uri, "wt") ?: error("No stream")
+                    stream.use { it.write(raw.toByteArray(Charsets.UTF_8)) }
+                }.isSuccess
+            }
+            if (!host.isDestroyed) Toast.makeText(host,
+                if (ok) R.string.nps_exported else R.string.nps_transfer_error, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val appearanceImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val host = activity
+        if (uri != null && host != null) lifecycleScope.launch {
+            val imported = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = host.contentResolver.openInputStream(uri) ?: error("No stream")
+                    val raw = stream.use { input ->
+                        val out = ByteArrayOutputStream()
+                        val buffer = ByteArray(4096)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count == 0) error("Empty read")
+                            require(out.size() + count <= AppearanceTransfer.MAX_BYTES)
+                            out.write(buffer, 0, count)
+                        }
+                        Charsets.UTF_8.newDecoder()
+                            .onMalformedInput(CodingErrorAction.REPORT)
+                            .onUnmappableCharacter(CodingErrorAction.REPORT)
+                            .decode(ByteBuffer.wrap(out.toByteArray())).toString()
+                    }
+                    AppearanceTransfer.decode(raw)
+                }.getOrNull()
+            }
+            if (host.isFinishing || host.isDestroyed || !isAdded) return@launch
+            if (imported == null) Toast.makeText(host, R.string.nps_transfer_error, Toast.LENGTH_LONG).show()
+            else AppearanceEditor(host, imported.profile) { chosen ->
+                persistNamed(imported.copy(profile = chosen)) { applyAppearance(chosen) }
+            }.show()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        pendingAppearanceExport = savedInstanceState?.getString("nps_pending_export")
+            ?.takeIf { AppearanceTransfer.decode(it) != null }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("nps_pending_export", pendingAppearanceExport)
+    }
+
     private val preferenceListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             updatePreferences()
@@ -125,6 +197,10 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
             chooseAppearance()
             true
         }
+        findPreferenceNotNull<Preference>("nps_profile_library").setOnPreferenceClickListener {
+            showAppearanceLibrary()
+            true
+        }
         updatePreferences()
         updateRefresh()
         updateAppearance()
@@ -139,17 +215,116 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
     private fun chooseAppearance() {
         val host = requireActivity()
         val store = AppearancePreferences(host)
-        AppearanceEditor(host, store.read()) { chosen ->
-            lifecycleScope.launch {
-                if (store.save(chosen)) {
-                    if (host.isFinishing || host.isDestroyed) return@launch
-                    val before = AppCompatDelegate.getDefaultNightMode()
-                    SettingsUtils.setTheme(chosen.theme.legacyValue)
-                    if (before == AppCompatDelegate.getDefaultNightMode()) host.recreate()
-                } else android.widget.Toast.makeText(host, R.string.nps_save_failed,
-                    android.widget.Toast.LENGTH_SHORT).show()
+        AppearanceEditor(host, store.read(), ::applyAppearance).show()
+    }
+
+    private fun applyAppearance(chosen: AppearanceProfile) {
+        val host = activity ?: return
+        val store = AppearancePreferences(host)
+        lifecycleScope.launch {
+            if (store.save(chosen)) {
+                if (host.isFinishing || host.isDestroyed) return@launch
+                val before = AppCompatDelegate.getDefaultNightMode()
+                SettingsUtils.setTheme(chosen.theme.legacyValue)
+                if (before == AppCompatDelegate.getDefaultNightMode()) host.recreate()
+            } else Toast.makeText(host, R.string.nps_save_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showAppearanceLibrary() {
+        val host = requireActivity()
+        val store = AppearancePreferences(host)
+        val saved = store.named()
+        if (saved == null) Toast.makeText(host, R.string.nps_library_invalid, Toast.LENGTH_LONG).show()
+        val profiles = saved.orEmpty()
+        val actions = listOf(getString(R.string.nps_save_current), getString(R.string.nps_import_profile),
+            getString(R.string.nps_export_current)) + profiles.map { it.name }
+        AlertDialog.Builder(host).setTitle(R.string.nps_profile_library)
+            .setItems(actions.toTypedArray()) { _, index ->
+                when (index) {
+                    0 -> nameCurrentAppearance(store.read())
+                    1 -> appearanceImport.launch(arrayOf("*/*"))
+                    2 -> {
+                        val current = store.read()
+                        exportAppearance(NamedAppearance(getString(current.preset.titleRes()), current))
+                    }
+                    else -> showNamedAppearance(profiles[index - 3])
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun nameCurrentAppearance(profile: AppearanceProfile) {
+        val host = requireActivity()
+        val field = EditText(host).apply {
+            filters = arrayOf(InputFilter.LengthFilter(48))
+            setSingleLine(true)
+            setText(getString(profile.preset.titleRes()))
+            hint = getString(R.string.nps_profile_name)
+            selectAll()
+        }
+        val dialog = AlertDialog.Builder(host).setTitle(R.string.nps_profile_name)
+            .setView(field)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.nps_apply, null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = NamedAppearance(field.text.toString().trim(), profile)
+                if (!value.isValid()) field.error = getString(R.string.nps_profile_name_invalid)
+                else {
+                    dialog.dismiss()
+                    persistNamed(value)
+                }
             }
-        }.show()
+        }
+        dialog.show()
+    }
+
+    private fun persistNamed(value: NamedAppearance, replace: Boolean = false, onSaved: () -> Unit = {}) {
+        val host = activity ?: return
+        lifecycleScope.launch {
+            val result = AppearancePreferences(host).saveNamed(value, replace)
+            if (host.isDestroyed || host.isFinishing || !isAdded) return@launch
+            when (result) {
+                AppearancePreferences.SaveResult.SAVED -> {
+                    Toast.makeText(host, R.string.nps_profile_saved, Toast.LENGTH_SHORT).show()
+                    onSaved()
+                }
+                AppearancePreferences.SaveResult.DUPLICATE -> AlertDialog.Builder(host)
+                    .setMessage(getString(R.string.nps_replace_profile, value.name))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.nps_apply) { _, _ -> persistNamed(value, true, onSaved) }.show()
+                AppearancePreferences.SaveResult.FULL -> Toast.makeText(host, R.string.nps_library_full, Toast.LENGTH_LONG).show()
+                else -> Toast.makeText(host, R.string.nps_save_failed, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun exportAppearance(value: NamedAppearance) {
+        if (!value.isValid()) return
+        pendingAppearanceExport = AppearanceTransfer.encode(value)
+        appearanceExport.launch("NetEvolve-appearance.json")
+    }
+
+    private fun showNamedAppearance(value: NamedAppearance) {
+        val host = requireActivity()
+        AlertDialog.Builder(host).setTitle(value.name)
+            .setItems(arrayOf(getString(R.string.nps_preview_apply), getString(R.string.nps_export_profile),
+                getString(R.string.nps_delete_profile))) { _, index ->
+                when (index) {
+                    0 -> AppearanceEditor(host, value.profile, ::applyAppearance).show()
+                    1 -> exportAppearance(value)
+                    2 -> AlertDialog.Builder(host).setMessage(getString(R.string.nps_delete_confirm, value.name))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.nps_delete_profile) { _, _ ->
+                            lifecycleScope.launch {
+                                val removed = AppearancePreferences(host).removeNamed(value.key)
+                                if (!host.isDestroyed) Toast.makeText(host,
+                                    if (removed) R.string.nps_profile_deleted else R.string.nps_save_failed,
+                                    Toast.LENGTH_SHORT).show()
+                            }
+                        }.show()
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
     override fun onResume() {

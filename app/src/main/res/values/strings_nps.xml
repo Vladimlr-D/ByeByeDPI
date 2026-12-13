@@ -61,4 +61,22 @@
     <string name="nps_card_order">Порядок карточек лаборатории</string>
     <string name="nps_ranking_first">Сначала рейтинг</string>
     <string name="nps_status_first">Сначала состояние исследования</string>
+    <string name="nps_profile_library">Мои профили оформления</string>
+    <string name="nps_library_summary">Сохранение, перенос и управление профилями</string>
+    <string name="nps_save_current">Сохранить текущее оформление</string>
+    <string name="nps_import_profile">Импортировать профиль</string>
+    <string name="nps_export_current">Экспортировать текущее оформление</string>
+    <string name="nps_export_profile">Экспортировать профиль</string>
+    <string name="nps_preview_apply">Предпросмотр и применение</string>
+    <string name="nps_profile_name">Название профиля</string>
+    <string name="nps_profile_name_invalid">Допустимо от 1 до 48 символов без управляющих символов</string>
+    <string name="nps_replace_profile">Заменить сохранённый профиль «%1$s»?</string>
+    <string name="nps_profile_saved">Профиль сохранён</string>
+    <string name="nps_library_full">Достигнут лимит: 12 профилей</string>
+    <string name="nps_library_invalid">Хранилище профилей повреждено. Оно не будет перезаписано автоматически.</string>
+    <string name="nps_transfer_error">Не удалось прочитать или записать профиль оформления</string>
+    <string name="nps_exported">Профиль экспортирован</string>
+    <string name="nps_delete_profile">Удалить профиль</string>
+    <string name="nps_delete_confirm">Удалить сохранённый профиль «%1$s»? Текущее оформление не изменится.</string>
+    <string name="nps_profile_deleted">Профиль удалён</string>
 </resources>
