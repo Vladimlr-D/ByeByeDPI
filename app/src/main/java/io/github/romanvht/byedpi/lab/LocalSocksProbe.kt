@@ -83,7 +83,12 @@ internal fun LocalSocksResult.preflightIssue(adaptiveIsolated: Boolean): Researc
 }
 
 internal suspend fun localSocksProbe(port: Int, numericLoopback: Boolean = false,
-                                     beforeResponse: suspend () -> Unit = {}): LocalSocksResult {
+                                     beforeResponse: suspend () -> Unit = {}): LocalSocksResult =
+    localSocksProbeWithClock(port, numericLoopback, { android.os.SystemClock.elapsedRealtime() }, beforeResponse)
+
+internal suspend fun localSocksProbeWithClock(port: Int, numericLoopback: Boolean,
+                                              now: () -> Long,
+                                              beforeResponse: suspend () -> Unit = {}): LocalSocksResult {
     val endpoint = withContext(Dispatchers.IO + NonCancellable) {
         ServerSocket().apply { bind(InetSocketAddress(LOOPBACK, 0), 1); soTimeout = 5_000 }
     }
@@ -136,7 +141,7 @@ internal suspend fun localSocksProbe(port: Int, numericLoopback: Boolean = false
                 }
             }
             val sampled = try {
-                ResearchProbeClient(port).measureControl("http://$LOOPBACK:${endpoint.localPort}$path",
+                ResearchProbeClient(port, now = now).measureControl("http://$LOOPBACK:${endpoint.localPort}$path",
                     // SHA-256 of the fixed four-byte body in the endpoint contract.
                     ResearchControlResponse(4, "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5"), 3000,
                     numericLoopback)

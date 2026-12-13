@@ -86,6 +86,74 @@ class ResearchSocksProbeTest {
         }
     }
 
+    @Test(timeout = 20000) fun localEndpointObservationsDistinguishRelayInterruptionFromWrongNonce() = runBlocking {
+        suspend fun sample(mode: String): LocalSocksResult {
+            val served = java.util.concurrent.CompletableFuture<Unit>()
+            ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+                server.soTimeout = 4000
+                thread(isDaemon = true) {
+                    try {
+                        server.accept().use { proxy ->
+                            proxy.soTimeout = 4000
+                            val input = DataInputStream(proxy.getInputStream())
+                            val output = proxy.getOutputStream()
+                            check(ByteArray(3).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0)))
+                            output.write(byteArrayOf(5, 0))
+                            check(ByteArray(4).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0, 1)))
+                            check(ByteArray(4).also(input::readFully).contentEquals(byteArrayOf(127, 0, 0, 1)))
+                            val endpointPort = input.readUnsignedShort()
+                            output.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 0, 0))
+                            val request = StringBuilder()
+                            while (request.length < 2048 && !request.endsWith("\r\n\r\n")) {
+                                val byte = input.read()
+                                check(byte >= 0)
+                                request.append(byte.toChar())
+                            }
+                            if (mode != "drop-before-endpoint") {
+                                java.net.Socket("127.0.0.1", endpointPort).use { endpoint ->
+                                    endpoint.soTimeout = 4000
+                                    val payload = if (mode == "wrong-nonce") "GET /wrong HTTP/1.1\r\n\r\n" else request.toString()
+                                    endpoint.getOutputStream().write(payload.toByteArray(Charsets.US_ASCII))
+                                    val response = endpoint.getInputStream().readBytes()
+                                    if (mode == "valid") output.write(response)
+                                    if (mode == "wrong-nonce") check(response.isEmpty())
+                                    // For a verified request with a dropped response, the
+                                    // endpoint sends its genuine body but the relay omits it.
+                                }
+                            }
+                        }
+                        served.complete(Unit)
+                    } catch (issue: Throwable) {
+                        served.completeExceptionally(issue)
+                    }
+                }
+                val result = localSocksProbeWithClock(server.localPort, true, { System.nanoTime() / 1_000_000L })
+                served.get(5, TimeUnit.SECONDS)
+                return result
+            }
+        }
+
+        val valid = sample("valid")
+        assertTrue(valid.matched)
+        assertTrue(valid.probe.success)
+        assertEquals(LocalControlEndpointState.RESPONSE_SENT, valid.endpointState)
+        assertNull(valid.preflightIssue(true))
+        val absent = sample("drop-before-endpoint")
+        assertFalse(absent.probe.success)
+        assertEquals(LocalControlEndpointState.NOT_ACCEPTED, absent.endpointState)
+        assertEquals("LOCAL_CONTROL_HTTP_INTERRUPTED", absent.preflightIssue(true)?.reason)
+        assertTrue(checkNotNull(absent.preflightIssue(true)).localBatchFailure)
+        val dropped = sample("drop-after-endpoint")
+        assertTrue(dropped.matched)
+        assertFalse(dropped.probe.success)
+        assertEquals(LocalControlEndpointState.RESPONSE_SENT, dropped.endpointState)
+        assertTrue(checkNotNull(dropped.preflightIssue(true)).localBatchFailure)
+        val mismatch = sample("wrong-nonce")
+        assertFalse(mismatch.matched)
+        assertEquals(LocalControlEndpointState.REQUEST_MISMATCH, mismatch.endpointState)
+        assertFalse(checkNotNull(mismatch.preflightIssue(true)).retryable)
+    }
+
     @Test fun controlRequiresCompleteIdentityEncodedBodyWithExactHash() = runBlocking {
         val expected = ResearchControlResponse(4, "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5")
         val header = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 4\r\n"
