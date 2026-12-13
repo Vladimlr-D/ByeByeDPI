@@ -135,6 +135,18 @@ internal class AppearanceEditor(
         choice(R.string.nps_home_order, listOf(false, true),
             { context.getString(if (it) R.string.nps_library_first else R.string.nps_connection_first) },
             { workspace().libraryFirst }) { setWorkspace(workspace().copy(libraryFirst = it)) }
+        val reset = Button(context).apply {
+            setText(R.string.nps_reset_draft)
+            isAllCaps = false
+            minimumHeight = ui.dp(AdaptiveWorkspace.TOUCH_TARGET_DP)
+            tag = "nps-reset-draft"
+            setOnClickListener {
+                draft = AppearanceProfile.builtIn(AppearancePreset.CLASSIC)
+                editingSlot = WorkspaceSlot.resolve(context.resources.configuration.screenWidthDp, false)
+                refresh()
+            }
+        }
+        ui.add(controls, reset, 12)
         refresh()
         val scroll = ScrollView(context).apply {
             isFillViewport = true
@@ -144,16 +156,14 @@ internal class AppearanceEditor(
         val dialog = AlertDialog.Builder(context)
             .setTitle(R.string.nps_appearance_title)
             .setView(scroll)
-            .setNeutralButton(R.string.nps_reset_draft, null)
+            .setNeutralButton(R.string.nps_preview_title, null)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.nps_apply) { _, _ ->
                 if (draft.isValid()) onApply(draft)
             }.create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                draft = AppearanceProfile.builtIn(AppearancePreset.CLASSIC)
-                editingSlot = WorkspaceSlot.resolve(context.resources.configuration.screenWidthDp, false)
-                refresh()
+                showPreviewDialog()
             }
         }
         this.dialog = dialog
@@ -214,8 +224,24 @@ internal class AppearanceEditor(
         ui.add(controls, button, 2)
     }
 
+    private fun showPreviewDialog() {
+        val content = ui.column()
+        renderPreview(content)
+        choiceDialog = AlertDialog.Builder(context)
+            .setTitle(R.string.nps_preview_title)
+            .setView(ScrollView(context).apply { addView(content); isFillViewport = true })
+            .setPositiveButton(android.R.string.ok, null).create().also { child ->
+                child.setOnDismissListener { if (choiceDialog === child) choiceDialog = null }
+                child.show()
+            }
+    }
+
     private fun refresh() {
         summaries.forEach { it() }
+        renderPreview(preview)
+    }
+
+    private fun renderPreview(preview: LinearLayout) {
         val config = Configuration(context.resources.configuration)
         val night = when (draft.theme) {
             AppearanceTheme.SYSTEM -> context.applicationContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
@@ -224,7 +250,8 @@ internal class AppearanceEditor(
         }
         config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
         config.fontScale = NativeAppearance.effectiveScale(context.applicationContext.resources.configuration.fontScale, draft.textPercent)
-        val previewContext = context.createConfigurationContext(config)
+        val previewContext = android.view.ContextThemeWrapper(context.createConfigurationContext(config), R.style.Theme_ByeDPI)
+        NativeAppearance.applyTheme(previewContext, draft)
         val tokens = R2Ui(previewContext, appearance = draft)
         preview.removeAllViews()
         preview.setBackgroundColor(tokens.color(R.color.lab_background))
@@ -236,6 +263,14 @@ internal class AppearanceEditor(
         tokens.add(card, tokens.label(context.getText(R.string.nps_preview_text), 13, R.color.lab_muted), 4)
         if (draft.showOptionalDetails)
             tokens.add(card, tokens.label(context.getText(R.string.nps_preview_details), 12), 4)
+        val sampleButton = com.google.android.material.button.MaterialButton(previewContext).apply {
+            setText(R.string.nps_preview_button)
+            isAllCaps = false
+            tokens.styleR3Button(this, primary = true)
+            isClickable = false
+            isFocusable = false
+        }
+        tokens.add(card, sampleButton, 6)
         val options = workspace()
         val ranking = tokens.panel().apply {
             tokens.add(this, tokens.label(context.getText(R.string.r10_table_title), 14, bold = true))

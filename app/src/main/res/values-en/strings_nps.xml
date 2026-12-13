@@ -89,4 +89,5 @@
     <string name="nps_library_first">Library first</string>
     <string name="nps_connection_first">Connection first</string>
     <string name="nps_open_metrics">Open connection analytics</string>
+    <string name="nps_preview_button">Sample button</string>
 </resources>

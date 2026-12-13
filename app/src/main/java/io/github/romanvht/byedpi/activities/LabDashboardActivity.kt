@@ -296,8 +296,16 @@ class LabDashboardActivity : BaseActivity() {
             val useRail = WorkspaceNavigationPolicy.railDp(widthDp,
                 resources.configuration.fontScale,
                 activeAppearance.navigation, heightDp) > 0
-            if (rail.isVisible != useRail) rail.isVisible = useRail
+            val changed = rail.isVisible != useRail
+            if (changed) rail.isVisible = useRail
             if (navigation.isVisible == useRail) navigation.isVisible = !useRail
+            if (changed && inlineRankingPanel != null) {
+                // The data is unchanged, but available table width is not.
+                inlineRankingReport = null
+                renderInlineLeaderboard(TestService.research.value.report?.takeUnless {
+                    it.isManual || it.id == TestService.research.value.lastResetId
+                })
+            }
         }
         val config = resources.configuration
         reflow(config.screenWidthDp, config.screenHeightDp)
@@ -817,7 +825,8 @@ class LabDashboardActivity : BaseActivity() {
         if (rows.none { it.confirmed }) ui.add(card, ui.label(getText(R.string.r2_no_confirmed), 12, R.color.lab_muted))
         val options = activeAppearance.workspace(resources.configuration.screenWidthDp)
         val layout = LaboratoryWindowLayout(resources.configuration.screenWidthDp,
-            resources.configuration.fontScale, allowRail = false)
+            resources.configuration.fontScale, allowRail = sideNavigation?.isVisible == true,
+            navigation = activeAppearance.navigation, heightDp = resources.configuration.screenHeightDp)
         val widths = layout.rankingWidths(options)
         fun cell(row: LinearLayout, index: Int, label: CharSequence, header: Boolean = false,
                  color: Int = R.color.lab_text): TextView = ui.label(label, if (header) 12 else 13,
