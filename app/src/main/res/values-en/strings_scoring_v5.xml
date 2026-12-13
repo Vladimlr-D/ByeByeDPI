@@ -8,4 +8,10 @@
     <string name="r10_content_calibration_title">YouTube — content calibration (2 resources)</string>
     <string name="r10_content_calibration_hint">Separate manual check of a public page and JPEG thumbnail. Measures a content sample through the worker, not video playback. Ordinary lists and scoring are unchanged.</string>
     <string name="r10_content_calibration_result">Contract %1$s · %2$s (content diagnostic)</string>
+    <string name="r10_content_search_enable">Experimental YouTube content search</string>
+    <string name="r10_content_search_disable">Return to ordinary lists</string>
+    <string name="r10_content_search_title">YouTube — content search (2 resources)</string>
+    <string name="r10_content_search_time_required">Set a time limit for the experimental search. The HTTP threshold is not used.</string>
+    <string name="r10_content_search_explanation">Experimental: preliminary candidates ordered by page sample and JPEG prefix, not HTTP rating. Stops by time/budget. Does not confirm playback or improvement, does not train Memory. HTTP metrics remain diagnostic.</string>
+    <string name="r10_content_search_result">Page sample %1$d/%2$d · JPEG prefix %3$d/%4$d · content signal %5$s (not QoE)</string>
 </resources>

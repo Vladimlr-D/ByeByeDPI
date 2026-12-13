@@ -46,7 +46,7 @@ internal class AdaptiveSearch(
                 it.first.profile == latest.profile && it.first.expectedResources == latest.expectedResources &&
                 it.first.scoringVersion == latest.scoringVersion && it.first.origin == latest.origin }
         else assessed
-        val orderedParents = comparable.sortedWith(compareByDescending<Pair<ResearchMeasurement, ResearchAssessment>> {
+        val orderedParents = comparable.filter { plan.contentSearchRevision == null || it.second.contentCalibration != null }.sortedWith(compareByDescending<Pair<ResearchMeasurement, ResearchAssessment>> {
             if (modern) screeningSearchPriority(plan, it.second) ?: Double.NEGATIVE_INFINITY else it.first.score
         }.thenBy { it.second.latencyP50Ms ?: Long.MAX_VALUE })
         val parents = selectScreeningCohort(plan, orderedParents, expert.parentCount) { it.second }.map { it.first }

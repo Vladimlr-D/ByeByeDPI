@@ -367,6 +367,10 @@ class TestActivity : BaseActivity() {
                     ui.add(card, ui.label(getString(R.string.r10_search_signal_result, signal.responseProbes,
                         signal.totalProbes, signal.sampleProbes, localizedResearchPercent(signal.rating)), 12, R.color.lab_muted), 2)
                 }
+                assessment.contentCalibration?.let { content ->
+                    ui.add(card, ui.label(getString(R.string.r10_content_search_result, content.pagePasses, content.repeats,
+                        content.imagePasses, content.repeats, localizedResearchPercent(content.rating)), 12, R.color.lab_muted), 2)
+                }
                 val p50 = assessment.latencyP50Ms
                 val p95 = assessment.latencyP95Ms
                 if (p50 != null && p95 != null) {

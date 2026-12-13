@@ -39,6 +39,7 @@ internal fun measureSearchSignal(probes: List<ResearchProbe>, deadlineMs: Long):
 
 internal fun screeningSearchPriority(plan: ResearchPlan, assessment: ResearchAssessment): Double? {
     if (assessment.validity != MeasurementValidity.VALID) return null
+    if (plan.contentSearchRevision != null) return assessment.contentCalibration?.rating
     return if (plan.searchSignalVersion == SEARCH_SIGNAL_VERSION) assessment.searchSignal?.rating
         else assessment.networkRating
 }
@@ -48,6 +49,7 @@ internal fun screeningSearchPriority(plan: ResearchPlan, assessment: ResearchAss
  * the existing independent validation / paired checks. */
 internal fun screeningCandidateHasEvidence(plan: ResearchPlan, assessment: ResearchAssessment): Boolean {
     if (assessment.validity != MeasurementValidity.VALID) return false
+    if (plan.contentSearchRevision != null) return assessment.contentCalibration?.let { it.pagePasses + it.imagePasses > 0 } == true
     return if (plan.searchSignalVersion == SEARCH_SIGNAL_VERSION)
         assessment.searchSignal?.responseProbes?.let { it > 0 } == true
     else assessment.successfulTrialRate?.let { it > 0 } == true
@@ -60,7 +62,7 @@ internal fun <T> selectScreeningCohort(plan: ResearchPlan, ordered: List<T>, lim
                                       assessment: (T) -> ResearchAssessment): List<T> {
     require(limit >= 0)
     val selected = ordered.take(limit)
-    if (selected.isEmpty() || plan.searchSignalVersion != SEARCH_SIGNAL_VERSION) return selected
+    if (selected.isEmpty() || plan.searchSignalVersion != SEARCH_SIGNAL_VERSION || plan.contentSearchRevision != null) return selected
     fun verified(item: T): Boolean {
         val result = assessment(item)
         return result.validity == MeasurementValidity.VALID &&

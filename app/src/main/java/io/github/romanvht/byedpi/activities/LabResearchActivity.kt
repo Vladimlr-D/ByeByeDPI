@@ -45,6 +45,9 @@ import io.github.romanvht.byedpi.diagnostics.ReliabilityRuntime
 import io.github.romanvht.byedpi.diagnostics.ResearchEntry
 import io.github.romanvht.byedpi.diagnostics.isCrashId
 import io.github.romanvht.byedpi.lab.*
+import io.github.romanvht.byedpi.benchmark.CONTENT_SEARCH_ID
+import io.github.romanvht.byedpi.benchmark.CONTENT_SEARCH_REVISION
+import io.github.romanvht.byedpi.benchmark.contentCalibrationResources
 import io.github.romanvht.byedpi.services.TestService
 import io.github.romanvht.byedpi.utility.DomainListUtils
 import io.github.romanvht.byedpi.utility.HistoryUtils
@@ -208,6 +211,8 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var objectiveLabel: TextView
     private var objective = 0
     private var selectedLists = linkedSetOf<String>()
+    private var contentSearch = false
+    private lateinit var contentSearchButton: MaterialButton
     private var availableLists = emptyList<DomainList>()
     private var factoryYoutubeResources = emptyList<ResearchResource>()
     private var chosenProfile: ResearchProfile? = null
@@ -388,6 +393,7 @@ class LabResearchActivity : BaseActivity() {
         objective = (formState?.getInt("objective") ?: prefs.getInt("r10_objective_$improve", 0)).coerceIn(0, 4)
         selectedLists = formState?.getStringArrayList("lists")?.toCollection(linkedSetOf())
             ?: prefs.getString("r2_last_lists", "youtube_universal").orEmpty().split(',').toCollection(linkedSetOf())
+        contentSearch = formState?.getBoolean("content_search") == true
         val intro = ui.panel()
         ui.add(intro, ui.label(getText(R.string.r3_smart_intro), 15, bold = true))
         connectionLine = ui.label("", 13, R.color.lab_muted)
@@ -416,6 +422,10 @@ class LabResearchActivity : BaseActivity() {
         resourceCard.pair { left, right ->
             listButton = left.button(R.string.r2_resource_lists) { chooseLists() }
             profileButton = right.button(R.string.r2_profile_auto) { chooseProfile() }
+        }
+        contentSearchButton = resourceCard.button(R.string.r10_content_search_enable, 4) {
+            contentSearch = !contentSearch
+            updateResourceLabel()
         }
         ui.add(resourceCard, ui.label(getText(R.string.r10_unified_full_coverage), 12, R.color.lab_muted), 4)
         ui.add(form, resourceCard, 8)
@@ -780,6 +790,7 @@ class LabResearchActivity : BaseActivity() {
 
     private fun saveFormState(outState: Bundle) {
         outState.putStringArrayList("lists", ArrayList(selectedLists))
+        outState.putBoolean("content_search", contentSearch)
         outState.putBoolean("advanced", advanced.isVisible)
         outState.putString("target_package", targetPackage)
         outState.putString("operator_profile", operatorProfileId)
@@ -873,6 +884,7 @@ class LabResearchActivity : BaseActivity() {
             val id = catalog[position].id
             if (checked) current.add(id) else current.remove(id)
         }.setPositiveButton(android.R.string.ok) { _, _ ->
+            contentSearch = false
             selectedLists = current.toCollection(linkedSetOf())
             getPreferences().edit().putString("r2_last_lists", selectedLists.joinToString(",")).apply()
             updateResourceLabel()
@@ -881,15 +893,17 @@ class LabResearchActivity : BaseActivity() {
 
 
     private fun updateResourceLabel() {
-        listButton.text = getString(R.string.r2_resources_count, availableLists.count { it.id in selectedLists },
-            selectedResources().size)
-        val excluded = availableLists.filter { it.id in selectedLists }.flatMap { unsupportedHttpControls(it) }.distinct()
+        listButton.text = if (contentSearch) getString(R.string.r10_content_search_title) else
+            getString(R.string.r2_resources_count, availableLists.count { it.id in selectedLists }, selectedResources().size)
+        contentSearchButton.setText(if (contentSearch) R.string.r10_content_search_disable else R.string.r10_content_search_enable)
+        val excluded = if (contentSearch) emptyList() else
+            availableLists.filter { it.id in selectedLists }.flatMap { unsupportedHttpControls(it) }.distinct()
         exclusions.isVisible = excluded.isNotEmpty()
         if (excluded.isNotEmpty()) exclusions.text = getString(R.string.r3_list_service_unsupported, excluded.joinToString(", "))
         updateDepthSummary()
     }
 
-    private fun selectedResources(): List<ResearchResource> = availableLists.filter { it.id in selectedLists }
+    private fun selectedResources(): List<ResearchResource> = if (contentSearch) contentCalibrationResources() else availableLists.filter { it.id in selectedLists }
         .flatMap { it.researchResourcesWithFactoryYoutube(factoryYoutubeResources) }.uniqueGetTargets()
 
     private fun profileLabel(profile: ResearchProfile) = profileManager.label(profile)
@@ -981,7 +995,7 @@ class LabResearchActivity : BaseActivity() {
             return
         }
         val resources = selectedResources()
-        val options = availableLists.filter { it.id in selectedLists }
+        val options = if (contentSearch) emptyList() else availableLists.filter { it.id in selectedLists }
         if (resources.isEmpty() || resources.size > 200 ||
             options.any { ResourceList.parse(it.domains.joinToString("\n"), ResourceKind.HTTP).invalidLines.isNotEmpty() }) {
             Toast.makeText(this, R.string.r2_invalid_resources, Toast.LENGTH_LONG).show()
@@ -992,8 +1006,12 @@ class LabResearchActivity : BaseActivity() {
         val goalTenths = goalField.text.toString().trim().replace(',', '.').toBigDecimalOrNull()
             ?.let { runCatching { it.movePointRight(1).intValueExact() }.getOrNull() }?.takeIf { it in 500..1000 }
         val duration = durationField.text.toString().toIntOrNull()?.takeIf { it in 1..1440 }
-        val byGoal = goalSwitch.isChecked
+        val byGoal = goalSwitch.isChecked && !contentSearch
         val byTime = durationSwitch.isChecked
+        if (contentSearch && (!byTime || duration == null)) {
+            Toast.makeText(this, R.string.r10_content_search_time_required, Toast.LENGTH_LONG).show()
+            return
+        }
         if (seed == null || byGoal && goalTenths == null || byTime && duration == null) {
             Toast.makeText(this, R.string.r2_invalid, Toast.LENGTH_LONG).show()
             return
@@ -1019,14 +1037,17 @@ class LabResearchActivity : BaseActivity() {
             Toast.makeText(this, R.string.r2_invalid, Toast.LENGTH_LONG).show()
             return
         }
-        val plan = ResearchPlan(improve, baseline, seed, resources, options.map(DomainList::name), profile,
+        val names = if (contentSearch) listOf(getString(R.string.r10_content_search_title)) else options.map(DomainList::name)
+        val ids = if (contentSearch) listOf(CONTENT_SEARCH_ID) else options.map(DomainList::id)
+        val plan = ResearchPlan(improve, baseline, seed, resources, names, profile,
             goalTenths?.div(10) ?: 90, duration?.times(60) ?: 600, 0, network.label, network.handle, templates,
             DomainListUtils.hostListReferences(availableLists), profile?.sni ?: "google.com",
             expert?.copy(responseBudgetKiB = null),
             ResearchContext(targetPackage, selectedNetworkProfile?.id, selectedNetworkProfile?.name,
-                network.carrierCode, options.map(DomainList::id), YOUTUBE_CATALOG_VERSION.takeIf {
+                network.carrierCode, ids, YOUTUBE_CATALOG_VERSION.takeIf {
                     options.any { list -> list.id == "youtube_universal" && list.isBuiltIn && !list.isModified }
-                }), stopRules = stopRules, workerPolicy = workers, searchSignalVersion = SEARCH_SIGNAL_VERSION)
+                }), stopRules = stopRules, workerPolicy = workers, searchSignalVersion = SEARCH_SIGNAL_VERSION,
+            contentSearchRevision = CONTENT_SEARCH_REVISION.takeIf { contentSearch })
         preparing = true
         lifecycleScope.launch {
             try {
@@ -1040,7 +1061,7 @@ class LabResearchActivity : BaseActivity() {
                     selectWorkspace(true)
                     getPreferences().edit().putString("r3_last_goal_$improve", goalField.text.toString())
                         .putString("r3_last_duration_$improve", durationField.text.toString())
-                        .putBoolean("r10_http_goal_enabled_$improve", byGoal)
+                        .putBoolean("r10_http_goal_enabled_$improve", goalSwitch.isChecked)
                         .putBoolean("r4_time_enabled_$improve", byTime)
                         .putString("r3_last_target_$improve", targetPackage)
                         .putString("r3_last_network_$improve", operatorProfileId)
@@ -1156,7 +1177,9 @@ class LabResearchActivity : BaseActivity() {
         })
         if (!workspaceTop) ui.add(header, ui.label(context, 12, R.color.lab_muted), 6)
         ui.add(header, ui.label(getText(R.string.r10_functional_not_measured), 12, R.color.lab_muted), 3)
-        if (report.plan.searchSignalVersion == SEARCH_SIGNAL_VERSION)
+        if (report.plan.contentSearchRevision != null)
+            ui.add(header, ui.label(getText(R.string.r10_content_search_explanation), 12, R.color.lab_muted), 3)
+        else if (report.plan.searchSignalVersion == SEARCH_SIGNAL_VERSION)
             ui.add(header, ui.label(getText(R.string.r10_search_signal_explanation), 12, R.color.lab_muted), 3)
         if (!workspaceTop && report.plan.listNames.isNotEmpty()) {
             ui.add(header, ui.label(report.plan.listNames.joinToString(" · "), 12, R.color.lab_muted), 3)
@@ -2008,6 +2031,11 @@ class LabResearchActivity : BaseActivity() {
             append(getString(R.string.audit_assessment, percent(result.availability), percent(result.stability),
                 result.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: getString(R.string.r2_metric_empty),
                 percent(result.networkRating)))
+            result.contentCalibration?.let { content ->
+                appendLine()
+                append(getString(R.string.r10_content_search_result, content.pagePasses, content.repeats,
+                    content.imagePasses, content.repeats, localizedResearchPercent(content.rating)))
+            }
             result.searchSignal?.let { signal ->
                 appendLine()
                 append(getString(R.string.r10_search_signal_result, signal.responseProbes, signal.totalProbes,

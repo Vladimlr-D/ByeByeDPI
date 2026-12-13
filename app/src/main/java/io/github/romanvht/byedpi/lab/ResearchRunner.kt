@@ -38,6 +38,8 @@ internal class ResearchRunner(
         val verifyImprovement = checkpoint.algorithmVersion >= ResearchReport.CONFIRMED_IMPROVEMENT_ALGORITHM
         val expert = plan.expert ?: ResearchExpert()
         require(expert.isValid() && plan.stopRules?.validExtraLimits() != false)
+        require(plan.contentSearchRevision == null || checkpoint.algorithmVersion >= ResearchReport.FULL_COVERAGE_ALGORITHM &&
+            io.github.romanvht.byedpi.benchmark.validContentCalibration(plan))
         val initialElapsed = checkpoint.elapsedMs
         val deadline = plan.timeLimitSeconds?.times(1000L)
         val started = now()
@@ -431,6 +433,16 @@ internal class ResearchRunner(
                     val precheck = if (selection == screen && screenResources == plan.resources &&
                         !(fullCoverage && adaptive)) measured
                         else withoutRejectedLocalBatch { cached(candidate, selection, ResearchPhase.COMPARISON, generation) } ?: continue
+                    if (plan.contentSearchRevision != null) {
+                        // Pilot: full content comparison and two independent attempts,
+                        // not the old HTTP target or paired superiority decision.
+                        if (report.assessment(precheck).contentCalibration?.allPassed != true) continue
+                        if (plan.improve) withoutRejectedLocalBatch {
+                            cached(baseline, selection, ResearchPhase.COMPARISON, generation)
+                        }
+                        withoutRejectedLocalBatch { validate(candidate, advanced, generation) }
+                        continue
+                    }
                     if (report.assessment(precheck).successfulTrialRate?.let { it > 0 } != true ||
                         target != null && !precheck.meetsTarget(plan) && (rank != 0 || report.confirmed.isNotEmpty())
                     ) continue

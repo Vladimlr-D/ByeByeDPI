@@ -198,6 +198,7 @@ internal data class ResearchAssessment(
     val categoryScores: List<CategoryScoreV5> = emptyList(),
     val unresolvedOptionalProbes: Int = 0,
     val searchSignal: ResearchSearchSignal? = null,
+    val contentCalibration: io.github.romanvht.byedpi.benchmark.ContentCalibrationAssessment? = null,
 ) {
     val availability: Double? get() =
         if (validity == MeasurementValidity.VALID) reachedResources * 100.0 / resourceCount else null

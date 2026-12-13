@@ -1,6 +1,7 @@
 package io.github.romanvht.byedpi.lab
 
 import io.github.romanvht.byedpi.BuildConfig
+import io.github.romanvht.byedpi.benchmark.assessContentCalibration
 
 internal const val RESEARCH_CORE_VERSION = "ba53229"
 
@@ -128,6 +129,7 @@ internal data class ResearchPlan(
     // Frozen search policy only; HTTP evidence and historical V5 scores are unchanged.
     val searchSignalVersion: Int? = null,
     val contentCalibrationRevision: Int? = null,
+    val contentSearchRevision: Int? = null,
 ) {
     val targetStability: Double? get() =
         if (stopRules == null) targetPercent.toDouble() else stopRules.stabilityTenths?.div(10.0)
@@ -220,6 +222,7 @@ internal data class ResearchMeasurement(
     val completeResourceStability: Double? get() = assessment().stability
 
     fun meetsTarget(plan: ResearchPlan): Boolean {
+        if (plan.contentSearchRevision != null) return false
         val expected = expectedResources ?: plan.resources
         val weakest = assessment(expected = expected).weakestCategoryStability ?: return false
         if (plan.stopRules == null) return meets(plan.targetPercent)
@@ -263,12 +266,14 @@ internal data class ResearchReport(
         val coreOnly = measurement.screeningCoreEvidence(this) != null
         val scoped = if (measurement.origin != null && measurement.routeEvidence(this) == null && !coreOnly)
             measurement.copy(routeReceipt = null) else measurement
-        return scoped.assessment(plan.expert ?: ResearchExpert(), expected, allowUnresolvedOptionalScreening = coreOnly)
+        val result = scoped.assessment(plan.expert ?: ResearchExpert(), expected, allowUnresolvedOptionalScreening = coreOnly)
+        return result.copy(contentCalibration = assessContentCalibration(plan, scoped, result.validity))
     }
 
     fun ranking(measurement: ResearchMeasurement): Double {
         val result = assessment(measurement)
         if (result.validity != MeasurementValidity.VALID) return Double.NEGATIVE_INFINITY
+        if (plan.contentSearchRevision != null) return result.contentCalibration?.rating ?: Double.NEGATIVE_INFINITY
         return if (algorithmVersion < MULTIFACTOR_ALGORITHM) measurement.score
         else if (measurement.phase == ResearchPhase.SCREENING) screeningSearchPriority(plan, result)
             ?: Double.NEGATIVE_INFINITY
@@ -334,6 +339,8 @@ internal data class ResearchReport(
     }
 
     val confirmed: List<ResearchMeasurement> get() {
+        // Pilot data are diagnostics, never confirmed service strategies.
+        if (plan.contentSearchRevision != null) return emptyList()
         val paired = if (plan.improve) measurements.filter { it.pair?.isValid() == true }
             .groupBy { checkNotNull(it.pair).design }.mapNotNull { (design, rows) ->
                 if (rows.size < design.plannedBlocks * 2) null else confirmedPairedCandidate(design, rows)

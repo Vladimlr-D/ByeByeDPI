@@ -52,6 +52,7 @@ internal class AdaptiveMemoryStore private constructor(
     suspend fun epoch(): String = useDatabase(::source)
 
     suspend fun record(row: ResearchMeasurement, report: ResearchReport, sequence: Int, epoch: String): MemoryWriteResult {
+        if (report.plan.contentSearchRevision != null) return MemoryWriteResult.SERIES_INELIGIBLE
         val proof = row.attestedExternalRoute(report) ?: return MemoryWriteResult.ROUTE_UNVERIFIED
         // Paired observations stay in the research journal until Memory can store and score both sides together.
         if (row.pair != null) return MemoryWriteResult.SERIES_INELIGIBLE
@@ -60,6 +61,7 @@ internal class AdaptiveMemoryStore private constructor(
     }
 
     suspend fun recordComparison(report: ResearchReport, design: ResearchPairDesign, epoch: String): MemoryWriteResult {
+        if (report.plan.contentSearchRevision != null) return MemoryWriteResult.SERIES_INELIGIBLE
         val evidence = report.pairedKnowledge(design) ?: return MemoryWriteResult.SERIES_INELIGIBLE
         val row = evidence.value
         return useDatabase { db ->
@@ -93,6 +95,7 @@ internal class AdaptiveMemoryStore private constructor(
      * transaction, so cancellation/replay cannot duplicate observations or resurrect a cleared epoch.
      */
     suspend fun ingestLocal(report: ResearchReport, epoch: String): Boolean {
+        if (report.plan.contentSearchRevision != null) return false
         val start = report.adaptiveFromSequence ?: return false
         if (report.controlMode != ResearchControlMode.ADAPTIVE || report.memoryEpoch != epoch ||
             !isResearchUuid(report.id) || start !in 0..report.measurements.size) return false
@@ -177,6 +180,7 @@ internal class AdaptiveMemoryStore private constructor(
      */
     suspend fun shadowForResearch(report: ResearchReport, control: ResearchMeasurement, profile: ResearchProfile,
                                   now: Long): MemoryShadow? {
+        if (report.plan.contentSearchRevision != null) return null
         val local = report.controlMode == ResearchControlMode.ADAPTIVE
         val scope = (if (local) report.localKnowledgeScope(control) else report.knowledgeScope(control, profile))
             ?: return MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_CONFIRMED_ROUTE)

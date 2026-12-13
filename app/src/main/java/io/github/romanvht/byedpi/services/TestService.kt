@@ -551,6 +551,7 @@ class TestService : Service() {
                 }
             }
             suspend fun attachReadyMemoryEpoch(checkpoint: ResearchReport): ResearchReport {
+                if (checkpoint.plan.contentSearchRevision != null) return checkpoint.copy(memoryEpoch = null)
                 if (checkpoint.controlMode != ResearchControlMode.ADAPTIVE) return checkpoint
                 val pending = pendingMemoryEpoch
                 if (pending?.isCompleted == true) {
@@ -574,7 +575,7 @@ class TestService : Service() {
                 },
                 recommendInShadow = { report, baseline, profile ->
                     try {
-                        if (report.controlMode == ResearchControlMode.STANDARD)
+                        if (report.plan.contentSearchRevision != null || report.controlMode == ResearchControlMode.STANDARD)
                             MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_CONFIRMED_ROUTE)
                         else memory.shadowForResearch(report, baseline, profile, System.currentTimeMillis())
                     } catch (cancelled: CancellationException) {
@@ -1072,7 +1073,7 @@ class TestService : Service() {
                     Log.w(TAG, "Adaptive memory unavailable at startup", error)
                     null
                 }
-                if (mode == ResearchControlMode.ADAPTIVE) {
+                if (mode == ResearchControlMode.ADAPTIVE && initial.plan.contentSearchRevision == null) {
                     val hasLocalRows = initial.adaptiveFromSequence?.let { it < initial.measurements.size } == true
                     // No DB wait before worker admission or the first screening result.
                     pendingMemoryEpoch = async(Dispatchers.IO) { loadMemoryEpoch(hasLocalRows) }
@@ -1098,7 +1099,7 @@ class TestService : Service() {
                             }
                         }
                     }
-                } else memoryEpoch = loadMemoryEpoch(initial.measurements.isNotEmpty())
+                } else if (initial.plan.contentSearchRevision == null) memoryEpoch = loadMemoryEpoch(initial.measurements.isNotEmpty())
                 val checkpoint = attachReadyMemoryEpoch(configured.copy(outcome = null, issue = null,
                     elapsedMs = elapsedClock.elapsedAt(SystemClock.elapsedRealtime()),
                     memoryEpoch = initial.memoryEpoch ?: memoryEpoch))

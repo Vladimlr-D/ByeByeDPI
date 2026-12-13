@@ -8,4 +8,10 @@
     <string name="r10_content_calibration_title">YouTube — калибровка контента (2 ресурса)</string>
     <string name="r10_content_calibration_hint">Отдельный ручной тест публичной страницы и JPEG-превью. Проверяется образец содержимого через исполнителя, не воспроизведение видео. Обычные списки и оценка не изменяются.</string>
     <string name="r10_content_calibration_result">Контракт %1$s · %2$s (диагностика содержимого)</string>
+    <string name="r10_content_search_enable">Эксперимент: поиск по содержимому YouTube</string>
+    <string name="r10_content_search_disable">Вернуться к обычным спискам</string>
+    <string name="r10_content_search_title">YouTube — поиск по содержимому (2 ресурса)</string>
+    <string name="r10_content_search_time_required">Для экспериментального поиска задайте ограничение по времени. HTTP-порог не используется.</string>
+    <string name="r10_content_search_explanation">Эксперимент: порядок предварительных кандидатов по образцу страницы и JPEG-префиксу, не по HTTP-рейтингу. Остановка по времени/бюджету. Не подтверждает работу видео или улучшение, не обучает Memory. HTTP-метрики остаются диагностикой.</string>
+    <string name="r10_content_search_result">Образец страницы %1$d/%2$d · JPEG-префикс %3$d/%4$d · контент-сигнал %5$s (не QoE)</string>
 </resources>
