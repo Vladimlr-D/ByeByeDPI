@@ -43,11 +43,13 @@ internal fun interface ResearchDirectConnection {
 // never negative observations about the candidate or the destination.
 internal const val PROBE_EXECUTION_DEADLINE_OVERRUN = "PROBE_EXECUTION_DEADLINE_OVERRUN"
 internal const val PROBE_IO_CLEANUP_UNVERIFIED = "PROBE_IO_CLEANUP_UNVERIFIED"
+internal const val PROBE_IO_CLEANUP_PENDING = "PROBE_IO_CLEANUP_PENDING"
 internal const val PROBE_EXECUTION_CAPACITY_UNAVAILABLE = "PROBE_EXECUTION_CAPACITY_UNAVAILABLE"
 private const val PROBE_EXECUTION_GRACE_MS = 1_000L
 
 internal fun isProbeExecutionFault(reason: String?): Boolean = when (reason) {
-    PROBE_EXECUTION_DEADLINE_OVERRUN, PROBE_IO_CLEANUP_UNVERIFIED, PROBE_EXECUTION_CAPACITY_UNAVAILABLE -> true
+    PROBE_EXECUTION_DEADLINE_OVERRUN, PROBE_IO_CLEANUP_UNVERIFIED, PROBE_IO_CLEANUP_PENDING,
+    PROBE_EXECUTION_CAPACITY_UNAVAILABLE -> true
     else -> false
 }
 
@@ -145,6 +147,7 @@ internal class ResearchProbeClient(
                 else -> ProbeFailure.SOCKS
             })
             ResearchSocketResult.CleanupUnverified -> rejected(PROBE_IO_CLEANUP_UNVERIFIED, ProbeFailure.IO)
+            ResearchSocketResult.CleanupPending -> rejected(PROBE_IO_CLEANUP_PENDING, ProbeFailure.IO)
             ResearchSocketResult.Unavailable -> rejected(PROBE_EXECUTION_CAPACITY_UNAVAILABLE, ProbeFailure.IO)
         }
         val checked = result.enforceExecutionDeadline(timeoutMs, completionElapsed)

@@ -94,6 +94,24 @@ internal fun DomainList.researchResources(): List<ResearchResource> {
     }
 }
 
+/** A renamed/copied/edited list with the exact same complete GET targets as
+ * the shipped YouTube catalog has the same roles. Do not infer optionality
+ * from a hostname, a list name, or a partial/custom catalog. Preserve order,
+ * actual URLs, and all existing frozen ResearchPlans. */
+internal fun DomainList.researchResourcesWithFactoryYoutube(factory: List<ResearchResource>): List<ResearchResource> {
+    val actual = researchResources()
+    if (actual.size != domains.size || factory.isEmpty() || actual.size != factory.size) return actual
+    fun key(resource: ResearchResource): URI {
+        val uri = URI(resource.url)
+        val port = if (uri.port >= 0) uri.port else if (uri.scheme == "https") 443 else 80
+        // Preserve the raw path/query rather than decoding or broadening a URL.
+        return URI("${uri.scheme}://${uri.host}:$port${uri.rawPath.ifEmpty { "/" }}${uri.rawQuery?.let { "?$it" }.orEmpty()}")
+    }
+    val expected = factory.associateBy(::key)
+    if (expected.size != factory.size || actual.map(::key).toSet() != expected.keys) return actual
+    return actual.map { resource -> resource.copy(category = expected.getValue(key(resource)).category) }
+}
+
 /** These factory endpoints need DNS or QUIC measurements of their own. */
 internal fun unsupportedHttpControls(list: io.github.romanvht.byedpi.data.DomainList): Set<String> =
     if (list.id == "cloudflare_universal" && list.isBuiltIn && !list.isModified) {

@@ -83,7 +83,7 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var rankingSection: LinearLayout
     private lateinit var rankingMeta: LinearLayout
     private lateinit var rankingEmpty: TextView
-    private lateinit var rankingFooter: LinearLayout
+    private lateinit var rankingActions: MaterialButton
     private val windowLayout: LaboratoryWindowLayout get() = LaboratoryWindowLayout(
         resources.configuration.screenWidthDp, resources.configuration.fontScale)
     private val compactControls: Boolean get() = windowLayout.compactControls
@@ -143,8 +143,6 @@ class LabResearchActivity : BaseActivity() {
     private val rankingSelected = linkedSetOf<String>()
     private lateinit var rankingTools: LinearLayout
     private lateinit var rankingSearch: EditText
-    private lateinit var rankingCompare: MaterialButton
-    private lateinit var rankingSave: MaterialButton
     private lateinit var rankingUpdate: TextView
     private var rankingExport: String? = null
     private val exportTop = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -200,6 +198,7 @@ class LabResearchActivity : BaseActivity() {
     private var objective = 0
     private var selectedLists = linkedSetOf<String>()
     private var availableLists = emptyList<DomainList>()
+    private var factoryYoutubeResources = emptyList<ResearchResource>()
     private var chosenProfile: ResearchProfile? = null
     private var testProfileOverride = false
     private val profileManager by lazy { TestProfileManager(this) }
@@ -282,6 +281,10 @@ class LabResearchActivity : BaseActivity() {
         rankingSection = ui.column().also { ui.add(panel, it, 8) }.apply { tag = "lab-ranking-section" }
         if (windowLayout.railDp > 0) ui.add(rankingSection, ui.label(getText(R.string.r10_table_title), 20, bold = true))
         rankingMeta = ui.column().also { ui.add(rankingSection, it, 6) }
+        rankingActions = rankingSection.button(R.string.r10_table_actions) { showRankingActions() }.apply {
+            tag = "lab-ranking-actions"
+            isVisible = false
+        }
         rankingEmpty = ui.label(getText(R.string.r10_table_no_results), 14, R.color.lab_muted)
             .also { ui.add(rankingSection, it, 8) }
         rankingFilters = (if (compactControls) ui.column() else ui.row()).apply {
@@ -352,17 +355,6 @@ class LabResearchActivity : BaseActivity() {
             isHorizontalScrollBarEnabled = true
             addView(rankingPanel, android.widget.FrameLayout.LayoutParams(-2, -2))
         }, 6)
-        rankingFooter = ui.panel(padding = 8).apply {
-            isVisible = false
-            pair { left, right ->
-                rankingCompare = left.button(R.string.r10_table_compare) { compareSelected() }
-                rankingSave = right.button(R.string.r10_table_save_top) { saveSelectedTop() }
-            }
-            pair { left, right ->
-                left.button(R.string.r10_table_export) { exportVisibleTop() }
-                right.button(R.string.r2_history) { showHistory() }
-            }
-        }.also { ui.add(rankingSection, it, 8) }
         // Search and live-update controls remain functional, but no longer
         // push every strategy below the initial viewport.
         ui.add(rankingSection, rankingTools, 4)
@@ -672,10 +664,16 @@ class LabResearchActivity : BaseActivity() {
         renderDependencies(loading = true)
         loadingDependencies = lifecycleScope.launch {
             try {
-                availableLists = withContext(Dispatchers.IO) {
+                val (lists, factory) = withContext(Dispatchers.IO) {
                     DomainListUtils.syncLists(this@LabResearchActivity)
-                    DomainListUtils.getLists(this@LabResearchActivity)
+                    val domains = assets.open("proxytest_youtube_universal.sites").bufferedReader().useLines {
+                        lines -> lines.map(String::trim).filter(String::isNotEmpty).distinct().toList()
+                    }
+                    DomainListUtils.getLists(this@LabResearchActivity) to
+                        DomainList("youtube_universal", "YouTube", domains, isBuiltIn = true).researchResources()
                 }
+                availableLists = lists
+                factoryYoutubeResources = factory
                 catalogUnavailable = false
             } catch (failure: IOException) {
                 catalogUnavailable = true
@@ -849,7 +847,7 @@ class LabResearchActivity : BaseActivity() {
     }
 
     private fun selectedResources(): List<ResearchResource> = availableLists.filter { it.id in selectedLists }
-        .flatMap(DomainList::researchResources).uniqueGetTargets()
+        .flatMap { it.researchResourcesWithFactoryYoutube(factoryYoutubeResources) }.uniqueGetTargets()
 
     private fun profileLabel(profile: ResearchProfile) = profileManager.label(profile)
 
@@ -1060,7 +1058,7 @@ class LabResearchActivity : BaseActivity() {
             rankingPanel.isVisible = false
             rankingFilters.isVisible = false
             rankingTools.isVisible = false
-            rankingFooter.isVisible = false
+            rankingActions.isVisible = false
             rankingMeta.removeAllViews()
             rankingEmpty.isVisible = true
             rankingRows = emptyList()
@@ -1244,11 +1242,26 @@ class LabResearchActivity : BaseActivity() {
         renderRanking(report, presentationCache.summary(report).leaders, forceProjection = true)
     }
 
-    private fun updateRankingActions() {
+    private fun showRankingActions() {
         val count = rankingRows.count { it.key in rankingSelected }
-        rankingCompare.text = getString(R.string.r10_table_compare_count, count)
-        rankingCompare.isEnabled = count >= 2
-        rankingSave.isEnabled = rankingRows.isNotEmpty() && (rankingSelected.isEmpty() || count > 0)
+        androidx.appcompat.widget.PopupMenu(this, rankingActions).apply {
+            menu.add(0, 1, 0, getString(R.string.r10_table_compare_count, count)).isEnabled = count >= 2
+            menu.add(0, 2, 1, R.string.r10_table_save_top).isEnabled =
+                rankingRows.isNotEmpty() && (rankingSelected.isEmpty() || count > 0)
+            menu.add(0, 3, 2, R.string.r10_table_export).isEnabled = rankingRows.isNotEmpty()
+            menu.add(0, 4, 3, R.string.r2_history)
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> compareSelected()
+                    2 -> saveSelectedTop()
+                    3 -> exportVisibleTop()
+                    4 -> showHistory()
+                    else -> return@setOnMenuItemClickListener false
+                }
+                true
+            }
+            show()
+        }
     }
 
     private fun compareSelected() {
@@ -1385,10 +1398,9 @@ class LabResearchActivity : BaseActivity() {
         rankingRows = rows
         rankingFilters.isVisible = allRows.isNotEmpty()
         rankingTools.isVisible = allRows.isNotEmpty()
-        rankingFooter.isVisible = allRows.isNotEmpty()
+        rankingActions.isVisible = allRows.isNotEmpty()
         rankingEmpty.isVisible = allRows.isEmpty()
         rankingUpdate.text = getString(R.string.r10_table_updated, java.text.DateFormat.getTimeInstance().format(Date()))
-        updateRankingActions()
         val wanted = rows.mapTo(mutableSetOf()) { it.key }
         (rankingViews.keys - wanted).forEach { key ->
             rankingViews.remove(key)?.let { rankingPanel.removeView(it.view) }
@@ -1516,7 +1528,6 @@ class LabResearchActivity : BaseActivity() {
                 if (!rankingSelected.add(row.key)) rankingSelected.remove(row.key)
                 select.isSelected = row.key in rankingSelected
                 select.text = if (select.isSelected) "✓ ${row.rank}" else row.rank.toString()
-                updateRankingActions()
             }
             head.rankCell(1, row.command, mono = true)
             head.rankCell(2, getText(if (row.confirmed) R.string.r10_table_confirmed else R.string.r10_table_preliminary),

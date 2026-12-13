@@ -17,6 +17,7 @@ internal sealed interface ResearchSocketResult<out T> {
     data class Completed<T>(val result: Result<T>) : ResearchSocketResult<T>
     object Deadline : ResearchSocketResult<Nothing>
     object CleanupUnverified : ResearchSocketResult<Nothing>
+    object CleanupPending : ResearchSocketResult<Nothing>
     object Unavailable : ResearchSocketResult<Nothing>
 }
 
@@ -30,33 +31,52 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
     init { require(capacity in 1..32 && graceMs > 0) }
     private val slots = Semaphore(capacity)
     private val quarantined = AtomicInteger()
+    private val pendingCleanup = AtomicInteger()
     private fun pool(name: String) = ThreadPoolExecutor(capacity, capacity, 30, TimeUnit.SECONDS,
         ArrayBlockingQueue<Runnable>(capacity), { task -> Thread(task, name).apply { isDaemon = true } }
     ).apply { allowCoreThreadTimeOut(true) }
     private val workers = pool("netevolve-research-io")
     private val closers = pool("netevolve-research-close")
+    // Never resume an arbitrary continuation on a timer, closer, or task
+    // monitor. Unconfined/immediate dispatch may execute caller code inline.
+    // Queued deliveries retain their slot; at most capacity can be queued
+    // even if all publisher threads are occupied by resumed callers.
+    private val publishers = pool("netevolve-research-publish")
     private val timer = ScheduledThreadPoolExecutor(1) { task ->
         Thread(task, "netevolve-research-deadline").apply { isDaemon = true }
     }.apply { removeOnCancelPolicy = true }
-    val hasUnverifiedCleanup: Boolean get() = quarantined.get() != 0
+    // Keep the existing fail-closed admission contract. Pending cancellation
+    // is not a permanent quarantine or an exhausted pool.
+    val hasUnverifiedCleanup: Boolean get() = quarantined.get() != 0 || pendingCleanup.get() != 0
+
+    private fun admissionFailure(trace: ResearchSocketTrace?): ResearchSocketResult<Nothing>? {
+        val pending = pendingCleanup.get()
+        val hard = quarantined.get()
+        trace?.admission(pending != 0 || hard != 0, slots.availablePermits(), pending, hard)
+        return when {
+            hard != 0 -> ResearchSocketResult.CleanupUnverified
+            pending != 0 -> ResearchSocketResult.CleanupPending
+            else -> null
+        }
+    }
 
     suspend fun <T> execute(deadlineMs: Long, trace: ResearchSocketTrace? = null,
                             work: (Socket) -> T): ResearchSocketResult<T> =
         suspendCancellableCoroutine { continuation ->
             require(deadlineMs > 0)
-            val blocked = hasUnverifiedCleanup
-            trace?.admission(blocked, slots.availablePermits())
-            if (blocked || !slots.tryAcquire()) {
-                trace?.admission(hasUnverifiedCleanup, slots.availablePermits())
+            val blocked = admissionFailure(trace)
+            if (blocked != null || !slots.tryAcquire()) {
+                val reason = admissionFailure(trace) ?: blocked ?: ResearchSocketResult.Unavailable
                 trace?.publish()
-                continuation.resume(ResearchSocketResult.Unavailable)
+                trace?.deliveryStarted()
+                continuation.resume(reason)
                 return@suspendCancellableCoroutine
             }
-            if (hasUnverifiedCleanup) {
+            admissionFailure(trace)?.let { reason ->
                 slots.release()
-                trace?.admission(true, slots.availablePermits())
                 trace?.publish()
-                continuation.resume(ResearchSocketResult.Unavailable)
+                trace?.deliveryStarted()
+                continuation.resume(reason)
                 return@suspendCancellableCoroutine
             }
             val socket = try { Socket() } catch (error: Exception) {
@@ -84,6 +104,9 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
         private var closeDone = false
         private var closeOk = false
         private var isolated = false
+        private var pending = false
+        private var publicationPending = false
+        private var slotReleased = false
         private var result: Result<T>? = null
 
         @Synchronized fun start(deadlineMs: Long) {
@@ -107,9 +130,10 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             cancelled = true
             delivered = true
             deadline?.cancel(false)
-            // Do not admit replacement probes before a cancelled operation has
-            // actually released its socket and returned from blocking work.
-            quarantine()
+            // A cancellation has a bounded normal cleanup window. Keep
+            // admission closed, but distinguish this from a failed cleanup.
+            pending = true
+            pendingCleanup.incrementAndGet()
             requestClose()
             armGrace()
             settle()
@@ -161,6 +185,21 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
                 isolated = true
                 quarantined.incrementAndGet()
             }
+            clearPending()
+        }
+
+        private fun clearPending() {
+            if (pending) {
+                pending = false
+                pendingCleanup.decrementAndGet()
+            }
+        }
+
+        private fun releaseSlotIfReady() {
+            if (settled && closeOk && !publicationPending && !slotReleased) {
+                slotReleased = true
+                slots.release()
+            }
         }
 
         private fun settle() {
@@ -170,7 +209,7 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             grace?.cancel(false)
             if (closeOk) {
                 if (isolated) quarantined.decrementAndGet()
-                slots.release()
+                clearPending()
             } else {
                 // A failed close has no verified recovery; retain its slot
                 // and block fresh research work until process restart.
@@ -181,13 +220,24 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
                 expired -> ResearchSocketResult.Deadline
                 else -> result?.let { ResearchSocketResult.Completed(it) } ?: ResearchSocketResult.Unavailable
             })
+            releaseSlotIfReady()
         }
 
         private fun deliver(value: ResearchSocketResult<T>) {
             if (delivered) return
             delivered = true
+            publicationPending = true
             trace?.publish()
-            continuation.resume(value)
+            publishers.execute {
+                // Release the slot before resuming caller code, but only
+                // after the actual operation and raw close have returned.
+                synchronized(this) {
+                    publicationPending = false
+                    releaseSlotIfReady()
+                }
+                trace?.deliveryStarted()
+                if (continuation.isActive) continuation.resume(value)
+            }
         }
     }
 }

@@ -16,6 +16,9 @@ internal data class ResearchSocketTiming(
     val callerResumedMs: Long? = null,
     val blockedByCleanup: Boolean? = null,
     val availableSlots: Int? = null,
+    val pendingCleanupCount: Int? = null,
+    val quarantinedCount: Int? = null,
+    val deliveryStartedMs: Long? = null,
 )
 
 /** Only stores scalars; never performs disk IO or invokes caller code. The
@@ -32,6 +35,9 @@ internal class ResearchSocketTrace(private val now: () -> Long, private val star
     @Volatile private var graceFired: Long? = null
     @Volatile private var blockedByCleanup: Boolean? = null
     @Volatile private var availableSlots: Int? = null
+    @Volatile private var pendingCleanupCount: Int? = null
+    @Volatile private var quarantinedCount: Int? = null
+    @Volatile private var deliveryStarted: Long? = null
     @Volatile private var published: ResearchSocketTiming? = null
 
     fun workerStarted() { workerStarted = elapsed() }
@@ -40,14 +46,19 @@ internal class ResearchSocketTrace(private val now: () -> Long, private val star
     fun closeStarted() { closeStarted = elapsed() }
     fun closeReturned() { closeReturned = elapsed() }
     fun graceFired() { graceFired = elapsed() }
-    fun admission(blocked: Boolean, slots: Int) {
+    fun admission(blocked: Boolean, slots: Int, pending: Int, quarantined: Int) {
         blockedByCleanup = blocked
         availableSlots = slots
+        pendingCleanupCount = pending
+        quarantinedCount = quarantined
     }
+    fun deliveryStarted() { deliveryStarted = elapsed() }
     fun publish() {
         published = ResearchSocketTiming(workerStarted, deadlineFired, workReturned,
             closeStarted, closeReturned, graceFired, elapsed(), blockedByCleanup = blockedByCleanup,
-            availableSlots = availableSlots)
+            availableSlots = availableSlots, pendingCleanupCount = pendingCleanupCount,
+            quarantinedCount = quarantinedCount)
     }
-    fun resumed(): ResearchSocketTiming? = published?.copy(callerResumedMs = elapsed())
+    fun resumed(): ResearchSocketTiming? = published?.copy(callerResumedMs = elapsed(),
+        deliveryStartedMs = deliveryStarted)
 }

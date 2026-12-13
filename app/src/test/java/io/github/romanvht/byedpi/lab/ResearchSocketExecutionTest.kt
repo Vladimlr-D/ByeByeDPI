@@ -1,6 +1,7 @@
 package io.github.romanvht.byedpi.lab
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -50,7 +51,7 @@ class ResearchSocketExecutionTest {
             assertEquals(0L, entered.count)
             assertSame(ResearchSocketResult.CleanupUnverified, result)
             assertTrue(executor.hasUnverifiedCleanup)
-            assertSame(ResearchSocketResult.Unavailable, executor.execute(1000) { error("must not start") })
+            assertSame(ResearchSocketResult.CleanupUnverified, executor.execute(1000) { error("must not start") })
         } finally {
             release.countDown()
         }
@@ -59,7 +60,7 @@ class ResearchSocketExecutionTest {
     }
 
     @Test(timeout = 10000) fun parentCancellationDoesNotJoinUninterruptibleSocketWorker() = runBlocking {
-        val executor = ResearchSocketExecutor(1, graceMs = 100)
+        val executor = ResearchSocketExecutor(1, graceMs = 2000)
         val release = CountDownLatch(1)
         val entered = CompletableDeferred<Unit>()
         val task = launch { executor.execute(8000) {
@@ -70,7 +71,10 @@ class ResearchSocketExecutionTest {
         try {
             withTimeout(3000) { entered.await(); task.cancelAndJoin() }
             assertTrue(executor.hasUnverifiedCleanup)
-            assertSame(ResearchSocketResult.Unavailable, executor.execute(1000) { error("must not start") })
+            val trace = ResearchSocketTrace({ System.nanoTime() / 1_000_000L })
+            assertSame(ResearchSocketResult.CleanupPending, executor.execute(1000, trace) { error("must not start") })
+            assertEquals(1, trace.resumed()?.pendingCleanupCount)
+            assertEquals(0, trace.resumed()?.quarantinedCount)
         } finally {
             release.countDown()
             task.cancelAndJoin()
@@ -126,14 +130,53 @@ class ResearchSocketExecutionTest {
             assertNull(timing.workReturnedMs)
             assertNotNull(timing.resultPublishedMs)
             val blocked = ResearchSocketTrace({ System.nanoTime() / 1_000_000L })
-            assertSame(ResearchSocketResult.Unavailable, executor.execute(1000, blocked) { error("must not start") })
+            assertSame(ResearchSocketResult.CleanupUnverified, executor.execute(1000, blocked) { error("must not start") })
             assertEquals(true, blocked.resumed()?.blockedByCleanup)
+            assertEquals(1, blocked.resumed()?.quarantinedCount)
+            assertEquals(0, blocked.resumed()?.pendingCleanupCount)
             assertNull(blocked.resumed()?.workerStartedMs)
         } finally {
             release.countDown()
         }
         withTimeout(3000) { while (executor.hasUnverifiedCleanup) delay(5) }
         assertNull(trace.resumed()?.workReturnedMs)
+    }
+
+    @Test(timeout = 10000) fun blockedInlineContinuationCannotDelayAnotherDeadline() = runBlocking {
+        val executor = ResearchSocketExecutor(2, graceMs = 100)
+        val releaseWork = CountDownLatch(1)
+        val releaseCaller = CountDownLatch(1)
+        val callerEntered = CountDownLatch(1)
+        val trace = ResearchSocketTrace({ System.nanoTime() / 1_000_000L })
+        val first = launch(kotlinx.coroutines.Dispatchers.Unconfined) {
+            assertSame(ResearchSocketResult.CleanupUnverified, executor.execute(500) {
+                releaseWork.await()
+                1
+            })
+            callerEntered.countDown()
+            releaseCaller.await()
+        }
+        try {
+            // Both slots admitted before the first operation reaches quarantine.
+            val second = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                executor.execute(1200, trace) {
+                    releaseWork.await()
+                    2
+                }
+            }
+            assertTrue(callerEntered.await(3, TimeUnit.SECONDS))
+            // The first caller remains blocked inline; the second timer and
+            // publisher still run without waiting for that caller.
+            assertSame(ResearchSocketResult.CleanupUnverified, withTimeout(3000) { second.await() })
+            val timing = checkNotNull(trace.resumed())
+            assertTrue(timing.deadlineFiredMs!! in 1100L..2200L)
+            assertNotNull(timing.deliveryStartedMs)
+        } finally {
+            releaseCaller.countDown()
+            releaseWork.countDown()
+            first.join()
+        }
+        withTimeout(3000) { while (executor.hasUnverifiedCleanup) delay(5) }
     }
 
     @Test fun executionFaultsNeverBecomeOrdinaryNetworkTimeouts() {

@@ -47,6 +47,7 @@
     <string name="r10_depth_summary">Ресурсы: %1$d · скрининг ×%2$d = %3$d · сравнение ×%4$d = %5$d · валидация ×%6$d = %7$d проб</string>
     <string name="r10_depth_explain">Количество запросов на одну серию, без контрольных запросов и дополнительных независимых проверок. Время заранее не гарантируется.</string>
     <string name="r10_table_title">Топ 10 стратегий</string>
+    <string name="r10_table_actions">Действия с рейтингом</string>
     <string name="r10_table_no_results">Пока нет результатов. Начните исследование или выберите другой режим.</string>
     <string name="r10_workspace_overview">Обзор</string>
     <string name="r10_baseline_current">Текущая стратегия</string>
