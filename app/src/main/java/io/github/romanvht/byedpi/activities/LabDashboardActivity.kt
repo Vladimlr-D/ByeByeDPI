@@ -65,6 +65,7 @@ import io.github.romanvht.byedpi.lab.ResearchPresentationCache
 import io.github.romanvht.byedpi.lab.ResearchLiveProgress
 import io.github.romanvht.byedpi.lab.samePresentationEvidence
 import io.github.romanvht.byedpi.ui.LaboratoryWindowLayout
+import io.github.romanvht.byedpi.ui.AppearancePreset
 import io.github.romanvht.byedpi.services.NativeEngine
 import io.github.romanvht.byedpi.services.ServiceManager
 import io.github.romanvht.byedpi.services.ServiceManager.ConnectionPhase
@@ -874,6 +875,11 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(card, ui.label(getString(R.string.r10_dashboard_stats, report.plan.resources.size,
             summary.leaders.size, research.admittedWorkers?.toString() ?: "—",
             summary.bestStability?.let(::localizedResearchPercent) ?: "—"), 12, R.color.lab_muted), 4)
+        if (activeAppearance.preset == AppearancePreset.EXPERT) {
+            ui.add(card, ui.label(getString(R.string.nps_expert_contract,
+                report.controlMode?.name ?: "—", report.algorithmVersion.toString(),
+                report.plan.resources.size.toString()), 12, R.color.lab_muted), 3)
+        }
         dashboardLiveLabel = ui.label("", 12, R.color.lab_muted).also { ui.add(card, it, 4) }
         updateDashboardLive(research.liveProgress)
         if (!research.running && report.outcome == ResearchOutcome.INFRASTRUCTURE) {
@@ -891,7 +897,7 @@ class LabDashboardActivity : BaseActivity() {
         }
         // Only confirmed, comparable observations may feed the trend.
         // The dashboard table below is the complete Top10; no duplicate cards.
-        if (summary.trend.size >= 2) {
+        if (activeAppearance.showOptionalDetails && summary.trend.size >= 2) {
             var high = 0.0
             val points = summary.trend.map { high = maxOf(high, it); (high / 100).toFloat() }
             ui.add(card, ui.label(getText(R.string.r2_confirmed_trend), 12, R.color.lab_muted), 4)

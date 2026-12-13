@@ -28,9 +28,25 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 internal class R2Ui(private val context: Context, private val researchWorkspace: Boolean = false) {
+    private val appearance = context.appearanceSnapshot()
+
     fun dp(value: Int): Int = (context.resources.displayMetrics.density * value + .5f).toInt()
 
-    fun color(@ColorRes id: Int): Int = ContextCompat.getColor(context, if (!researchWorkspace) id else when (id) {
+    fun color(@ColorRes id: Int): Int {
+        if (appearance.theme == AppearanceTheme.AMOLED) {
+            when (id) {
+                R.color.lab_background, R.color.r10_workspace_background, R.color.r2_gradient_top,
+                R.color.r2_gradient_mid -> return Color.BLACK
+                R.color.lab_surface, R.color.r2_card_top, R.color.r10_workspace_surface,
+                R.color.r10_workspace_card -> return Color.rgb(17, 17, 17)
+                R.color.lab_border, R.color.r10_workspace_border -> return Color.rgb(60, 60, 60)
+                R.color.r2_highlight_surface, R.color.r10_workspace_selected -> return Color.rgb(17, 41, 34)
+                R.color.lab_accent, R.color.r2_highlight_border, R.color.r10_workspace_accent -> return Color.rgb(101, 211, 172)
+                R.color.lab_text -> return Color.rgb(243, 243, 243)
+                R.color.lab_muted -> return Color.rgb(184, 184, 184)
+            }
+        }
+        return ContextCompat.getColor(context, if (!researchWorkspace) id else when (id) {
         R.color.lab_background -> R.color.r10_workspace_background
         R.color.lab_surface -> R.color.r10_workspace_surface
         R.color.lab_border -> R.color.r10_workspace_border
@@ -39,7 +55,8 @@ internal class R2Ui(private val context: Context, private val researchWorkspace:
         R.color.r2_highlight_border -> R.color.r10_workspace_accent
         R.color.lab_accent, R.color.lab_success -> R.color.r10_workspace_accent
         else -> id
-    })
+        })
+    }
 
     fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
@@ -55,7 +72,7 @@ internal class R2Ui(private val context: Context, private val researchWorkspace:
         bold: Boolean = false,
     ) = TextView(context).apply {
         text = value
-        textSize = size.toFloat()
+        textSize = size * appearance.textPercent / 100f
         setTextColor(color(tint))
         if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
@@ -74,7 +91,8 @@ internal class R2Ui(private val context: Context, private val researchWorkspace:
         danger: Boolean = false,
     ): LinearLayout = column().apply {
         background = surface(emphasized, danger)
-        setPadding(dp(padding), dp(padding), dp(padding), dp(padding))
+        val inset = dp(appearance.spacing(padding))
+        setPadding(inset, inset, inset, inset)
     }
 
     fun surface(emphasized: Boolean = false, danger: Boolean = false): GradientDrawable {
@@ -92,7 +110,7 @@ internal class R2Ui(private val context: Context, private val researchWorkspace:
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(color(top), color(R.color.lab_surface))
         ).apply {
-            cornerRadius = dp(13).toFloat()
+            cornerRadius = dp(appearance.cornerDp).toFloat()
             setStroke(dp(1), color(stroke))
         }
     }
@@ -136,7 +154,7 @@ internal class R2Ui(private val context: Context, private val researchWorkspace:
             ColorStateList.valueOf(ColorUtils.setAlphaComponent(color(R.color.lab_accent), 48)),
             null,
             GradientDrawable().apply {
-                cornerRadius = dp(13).toFloat()
+                cornerRadius = dp(appearance.cornerDp).toFloat()
                 setColor(Color.WHITE)
             },
         )
@@ -144,11 +162,11 @@ internal class R2Ui(private val context: Context, private val researchWorkspace:
     }
 
     fun add(column: LinearLayout, view: View, gap: Int = 0) {
-        column.addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(gap) })
+        column.addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(appearance.spacing(gap)) })
     }
 
     fun equal(row: LinearLayout, view: View, gap: Int = 0) {
-        row.addView(view, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(gap) })
+        row.addView(view, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(appearance.spacing(gap)) })
     }
 
     fun actionRow(

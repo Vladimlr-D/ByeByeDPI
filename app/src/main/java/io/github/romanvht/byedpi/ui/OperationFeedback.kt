@@ -11,10 +11,13 @@ import androidx.core.view.isVisible
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.github.romanvht.byedpi.R
 
-internal fun Context.operationMotionEnabled(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+internal fun Context.operationMotionEnabled(): Boolean {
+    if (appearanceSnapshot().motion == AppearanceMotion.REDUCED) return false
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
     ValueAnimator.areAnimatorsEnabled()
 } else {
     Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }
 }
 
 /** Projects the controller's counters. A missing or inconsistent denominator cannot display a percentage. */
