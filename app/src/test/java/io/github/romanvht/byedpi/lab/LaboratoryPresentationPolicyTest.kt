@@ -9,6 +9,41 @@ class LaboratoryPresentationPolicyTest {
             90, 60, 0, "fixture", 1L, emptyList(), emptyMap(), "google.com",
             manualCommands = manual, workerPolicy = policy)
 
+    @Test fun elapsedClockAdvancesWithoutReportUpdatesAndIgnoresUnrelatedState() {
+        for (improve in listOf(false, true)) {
+            val report = ResearchReport("run", 0L, plan(improve, ResearchWorkerPolicy.laboratory),
+                elapsedMs = 2_000L)
+            val clock = ResearchElapsedClock(report.id, report.elapsedMs, 10_000L)
+            val active = ResearchStatus(report, running = true, elapsedClock = clock)
+            assertEquals(2_000L, active.displayElapsedMs(10_000L))
+            assertEquals(2_000L, active.displayElapsedMs(9_000L))
+            assertEquals(8_500L, active.displayElapsedMs(16_500L))
+            val noisy = active.copy(report = report.copy(elapsedMs = 3_000L), recovering = true,
+                preflighting = true, busyWorkers = 8, phase = ResearchPhase.VALIDATION)
+            assertEquals(8_500L, noisy.laboratoryPresentation().displayElapsedMs(16_500L))
+            assertEquals(72_000L, noisy.displayElapsedMs(80_000L))
+            val unrelated = report.copy(id = "other", elapsedMs = 123L)
+            assertEquals(123L, noisy.copy(report = unrelated).displayElapsedMs(80_000L))
+            assertEquals(123L, noisy.forInactiveLaboratory(unrelated).displayElapsedMs(80_000L))
+            assertEquals(0L, noisy.copy(report = null).displayElapsedMs(80_000L))
+        }
+    }
+
+    @Test fun elapsedClockFreezesAtStopAndResumesFromAccumulatedTimeWithoutIdleGap() {
+        val report = ResearchReport("run", 0L, plan(false, ResearchWorkerPolicy.laboratory))
+        val clock = ResearchElapsedClock(report.id, 0L, 1_000L)
+        val active = ResearchStatus(report, running = true, elapsedClock = clock)
+        val frozen = clock.freeze(6_750L)
+        assertEquals(5_750L, active.copy(elapsedClock = frozen).displayElapsedMs(50_000L))
+        val saved = report.copy(elapsedMs = frozen.baseMs, outcome = ResearchOutcome.STOPPED)
+        val stopped = ResearchStatus(saved)
+        assertEquals(5_750L, stopped.displayElapsedMs(90_000L))
+        val resumed = ResearchStatus(saved, running = true,
+            elapsedClock = ResearchElapsedClock(saved.id, saved.elapsedMs, 90_000L))
+        assertEquals(8_750L, resumed.displayElapsedMs(93_000L))
+        assertEquals(0L, ResearchStatus().displayElapsedMs(93_000L))
+    }
+
     @Test fun createAndImproveRequestEightRegardlessOfHistoricalPreference() {
         for (improve in listOf(false, true)) {
             for (policy in listOf(null, ResearchWorkerPolicy(false, 1), ResearchWorkerPolicy(true, 3), ResearchWorkerPolicy(false, 8))) {
