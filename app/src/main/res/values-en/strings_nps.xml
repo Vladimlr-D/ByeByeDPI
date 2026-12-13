@@ -79,4 +79,7 @@
     <string name="nps_delete_profile">Delete profile</string>
     <string name="nps_delete_confirm">Delete saved profile “%1$s”? Current appearance will not change.</string>
     <string name="nps_profile_deleted">Profile deleted</string>
+    <string name="nps_expert_title">Technical summary</string>
+    <string name="nps_expert_budget">Committed probes: %1$s · Reserved: %2$s · Reserved HTTP bytes: %3$s</string>
+    <string name="nps_expert_workers">Admitted: %1$s · Active: %2$s · Ready: %3$s · Busy: %4$s · Observed probes: %5$s</string>
 </resources>

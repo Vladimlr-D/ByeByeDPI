@@ -79,4 +79,7 @@
     <string name="nps_delete_profile">Удалить профиль</string>
     <string name="nps_delete_confirm">Удалить сохранённый профиль «%1$s»? Текущее оформление не изменится.</string>
     <string name="nps_profile_deleted">Профиль удалён</string>
+    <string name="nps_expert_title">Техническая сводка</string>
+    <string name="nps_expert_budget">Учтено проб: %1$s · Зарезервировано: %2$s · HTTP-бюджет: %3$s байт</string>
+    <string name="nps_expert_workers">Допуск: %1$s · Активные: %2$s · Готовые: %3$s · Занятые: %4$s · Наблюдалось проб: %5$s</string>
 </resources>

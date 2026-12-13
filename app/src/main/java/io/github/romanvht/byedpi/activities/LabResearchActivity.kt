@@ -53,6 +53,8 @@ import io.github.romanvht.byedpi.utility.getPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import io.github.romanvht.byedpi.ui.ResearchElapsedViews
+import io.github.romanvht.byedpi.ui.ResearchExpertViews
+import io.github.romanvht.byedpi.ui.AppearancePreset
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -190,6 +192,7 @@ class LabResearchActivity : BaseActivity() {
     private var lastRenderedStatus: ResearchStatus? = null
     private var liveProgressLabel: TextView? = null
     private val elapsedViews = ResearchElapsedViews()
+    private val expertViews = ResearchExpertViews()
     private lateinit var seedField: EditText
     private lateinit var goalField: EditText
     private lateinit var durationField: EditText
@@ -1041,6 +1044,7 @@ class LabResearchActivity : BaseActivity() {
     }
 
     private fun renderStatus(raw: ResearchStatus) {
+        expertViews.refresh(TestService.research.value)
         val value = raw.laboratoryPresentation()
         // Worker readiness/PID/candidate-only events no longer rebuild cards or
         // restart the feedback animation. The service retains full telemetry.
@@ -1055,6 +1059,7 @@ class LabResearchActivity : BaseActivity() {
         status.removeAllViews()
         liveProgressLabel = null
         elapsedViews.clear()
+        expertViews.clear()
         if (!workspaceExplicit && value.report != null) workspaceTop = true
         updateWorkspaceVisibility(value.running)
         createMode.isEnabled = !improve || !value.running && !preparing
@@ -1152,6 +1157,10 @@ class LabResearchActivity : BaseActivity() {
         // above is active only while the real controller is running.
         liveProgressLabel = ui.label("", 12, R.color.lab_muted).also { ui.add(header, it, 4) }
         updateLiveProgress(value.liveProgress)
+        if (activeAppearance.preset == AppearancePreset.EXPERT) {
+            expertViews.bind(ui, header, report, summary.probesUsed)
+            expertViews.refresh(TestService.research.value)
+        }
         ui.add(status, header, 6)
         if (!workspaceTop) report.memoryShadow?.let { recommendation ->
             val detail = when (recommendation.reason) {

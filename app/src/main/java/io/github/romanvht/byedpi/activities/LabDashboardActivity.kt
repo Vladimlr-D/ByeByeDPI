@@ -68,6 +68,7 @@ import io.github.romanvht.byedpi.lab.ResearchLiveProgress
 import io.github.romanvht.byedpi.lab.samePresentationEvidence
 import io.github.romanvht.byedpi.ui.LaboratoryWindowLayout
 import io.github.romanvht.byedpi.ui.AppearancePreset
+import io.github.romanvht.byedpi.ui.ResearchExpertViews
 import io.github.romanvht.byedpi.services.NativeEngine
 import io.github.romanvht.byedpi.services.ServiceManager
 import io.github.romanvht.byedpi.services.ServiceManager.ConnectionPhase
@@ -122,6 +123,7 @@ class LabDashboardActivity : BaseActivity() {
     private var lastDashboardResearch: ResearchStatus? = null
     private var dashboardLiveLabel: TextView? = null
     private val elapsedViews = ResearchElapsedViews()
+    private val expertViews = ResearchExpertViews()
     private val networkManager by lazy { getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager }
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -322,6 +324,7 @@ class LabDashboardActivity : BaseActivity() {
         lastDashboardResearch = null
         dashboardLiveLabel = null
         elapsedViews.clear()
+        expertViews.clear()
         labPresentation.clear()
         content.removeAllViews()
         val dnsHost = findViewById<View>(R.id.r2_embedded_tab)
@@ -729,18 +732,22 @@ class LabDashboardActivity : BaseActivity() {
                 activeWorkers = 0, readyWorkers = 0, busyWorkers = 0)
             if (lastDashboardResearch?.copy(liveProgress = null) == projection.copy(liveProgress = null)) {
                 updateDashboardLive(research.liveProgress)
+                expertViews.refresh(research)
                 return
             }
             lastDashboardResearch = projection
             target.removeAllViews()
             dashboardLiveLabel = null
             elapsedViews.clear()
+            expertViews.clear()
             ui.add(target, researchCard(projection))
+            expertViews.refresh(research)
             return
         }
         lastDashboardResearch = null
         dashboardLiveLabel = null
         elapsedViews.clear()
+        expertViews.clear()
         target.removeAllViews()
         val state = when {
             snapshot.isStopping -> R.string.r2_stopping
@@ -938,11 +945,8 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(card, ui.label(getString(R.string.r10_dashboard_stats, report.plan.resources.size,
             summary.leaders.size, research.admittedWorkers?.toString() ?: "—",
             summary.bestStability?.let(::localizedResearchPercent) ?: "—"), 12, R.color.lab_muted), 4)
-        if (activeAppearance.preset == AppearancePreset.EXPERT) {
-            ui.add(card, ui.label(getString(R.string.nps_expert_contract,
-                report.controlMode?.name ?: "—", report.algorithmVersion.toString(),
-                report.plan.resources.size.toString()), 12, R.color.lab_muted), 3)
-        }
+        if (activeAppearance.preset == AppearancePreset.EXPERT)
+            expertViews.bind(ui, card, report, summary.probesUsed)
         dashboardLiveLabel = ui.label("", 12, R.color.lab_muted).also { ui.add(card, it, 4) }
         updateDashboardLive(research.liveProgress)
         if (!research.running && report.outcome == ResearchOutcome.INFRASTRUCTURE) {
