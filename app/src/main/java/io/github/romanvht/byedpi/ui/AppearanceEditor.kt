@@ -5,7 +5,7 @@ import android.content.res.Configuration
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
+import android.os.Bundle
 import android.widget.Button
 import androidx.appcompat.app.AlertDialog
 import androidx.annotation.StringRes
@@ -24,10 +24,15 @@ internal class AppearanceEditor(
     private val context: Context,
     initial: AppearanceProfile,
     private val onApply: (AppearanceProfile) -> Unit,
+    private val restored: Bundle? = null,
+    private val onClosed: () -> Unit = {},
 ) {
     private var draft = initial
     private var editingSlot = WorkspaceSlot.resolve(context.resources.configuration.screenWidthDp,
         initial.preset == AppearancePreset.EXPERT)
+    private var dialog: AlertDialog? = null
+    private var choiceDialog: AlertDialog? = null
+    private var scrollView: ScrollView? = null
     private val ui = R2Ui(context)
     private val body = ui.column().apply {
         val pad = ui.dp(16)
@@ -37,7 +42,28 @@ internal class AppearanceEditor(
     private val controls = ui.column()
     private val summaries = mutableListOf<() -> Unit>()
 
+    fun snapshot(): Bundle? {
+        if (dialog?.isShowing != true) return null
+        return Bundle().apply {
+            putString("draft", AppearanceTransfer.encode(NamedAppearance("draft", draft)))
+            putString("slot", editingSlot.name)
+            putInt("scroll", scrollView?.scrollY ?: 0)
+        }
+    }
+
+    fun dismiss() {
+        choiceDialog?.dismiss()
+        dialog?.dismiss()
+    }
+
     fun show() {
+        if (dialog?.isShowing == true) return
+        restored?.getString("draft")?.let { raw ->
+            AppearanceTransfer.decode(raw)?.let { draft = it.profile }
+        }
+        restored?.getString("slot")?.let { name ->
+            WorkspaceSlot.entries.firstOrNull { it.name == name }?.let { editingSlot = it }
+        }
         ui.add(body, ui.label(context.getText(R.string.nps_preview_title), 16, bold = true))
         ui.add(body, preview, 8)
         ui.add(body, controls, 12)
@@ -107,6 +133,7 @@ internal class AppearanceEditor(
             isFillViewport = true
             addView(body)
         }
+        scrollView = scroll
         val dialog = AlertDialog.Builder(context)
             .setTitle(R.string.nps_appearance_title)
             .setView(scroll)
@@ -122,7 +149,14 @@ internal class AppearanceEditor(
                 refresh()
             }
         }
+        this.dialog = dialog
+        dialog.setOnDismissListener {
+            choiceDialog?.dismiss()
+            this.dialog = null
+            onClosed()
+        }
         dialog.show()
+        scroll.post { scroll.scrollTo(0, restored?.getInt("scroll")?.coerceAtLeast(0) ?: 0) }
     }
 
     private fun workspace(): WorkspacePresentation = draft.workspaces.getValue(editingSlot)
@@ -151,12 +185,15 @@ internal class AppearanceEditor(
             minimumHeight = ui.dp(AdaptiveWorkspace.TOUCH_TARGET_DP)
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             setOnClickListener {
-                AlertDialog.Builder(context).setTitle(title)
+                choiceDialog = AlertDialog.Builder(context).setTitle(title)
                     .setSingleChoiceItems(options.map(label).toTypedArray(), options.indexOf(selected())) { d, i ->
                         change(options[i])
                         d.dismiss()
                         refresh()
-                    }.setNegativeButton(android.R.string.cancel, null).show()
+                    }.setNegativeButton(android.R.string.cancel, null).create().also { child ->
+                        child.setOnDismissListener { if (choiceDialog === child) choiceDialog = null }
+                        child.show()
+                    }
             }
         }
         summaries += { button.text = label(selected()); button.contentDescription =

@@ -34,6 +34,9 @@ import java.nio.charset.CodingErrorAction
 
 class MainSettingsFragment : PreferenceFragmentCompat() {
     private var pendingAppearanceExport: String? = null
+    private var editor: AppearanceEditor? = null
+    private var editorImportName: String? = null
+    private var pendingEditor: Bundle? = null
     private val appearanceExport = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val raw = pendingAppearanceExport
         pendingAppearanceExport = null
@@ -76,9 +79,7 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
             }
             if (host.isFinishing || host.isDestroyed || !isAdded) return@launch
             if (imported == null) Toast.makeText(host, R.string.nps_transfer_error, Toast.LENGTH_LONG).show()
-            else AppearanceEditor(host, imported.profile) { chosen ->
-                persistNamed(imported.copy(profile = chosen)) { applyAppearance(chosen) }
-            }.show()
+            else openAppearanceEditor(imported.profile, imported.name)
         }
     }
 
@@ -86,11 +87,20 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         super.onCreate(savedInstanceState)
         pendingAppearanceExport = savedInstanceState?.getString("nps_pending_export")
             ?.takeIf { AppearanceTransfer.decode(it) != null }
+        pendingEditor = savedInstanceState?.getBundle("nps_editor")
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("nps_pending_export", pendingAppearanceExport)
+        val state = editor?.snapshot()?.apply { putString("importName", editorImportName) } ?: pendingEditor
+        if (state != null) outState.putBundle("nps_editor", state)
+    }
+
+    override fun onDestroyView() {
+        editor?.dismiss()
+        editor = null
+        super.onDestroyView()
     }
 
     private val preferenceListener =
@@ -226,7 +236,29 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
     private fun chooseAppearance() {
         val host = requireActivity()
         val store = AppearancePreferences(host)
-        AppearanceEditor(host, store.read(), ::applyAppearance).show()
+        openAppearanceEditor(store.read())
+    }
+
+    private fun openAppearanceEditor(profile: AppearanceProfile, importName: String? = null, restored: Bundle? = null) {
+        val host = activity ?: return
+        if (host.isFinishing || host.isDestroyed || editor != null) return
+        editorImportName = importName
+        editor = AppearanceEditor(host, profile, { chosen ->
+            if (importName == null) applyAppearance(chosen)
+            else persistNamed(NamedAppearance(importName, chosen)) { applyAppearance(chosen) }
+        }, restored = restored, onClosed = {
+            editor = null
+            editorImportName = null
+        }).also { it.show() }
+    }
+
+    private fun restoreAppearanceEditor() {
+        val state = pendingEditor ?: return
+        pendingEditor = null
+        val draft = state.getString("draft")?.let(AppearanceTransfer::decode)?.profile ?: return
+        val name = state.getString("importName")
+        if (name != null && !NamedAppearance(name, draft).isValid()) return
+        openAppearanceEditor(draft, name, state)
     }
 
     private fun applyAppearance(chosen: AppearanceProfile) {
@@ -322,7 +354,7 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
             .setItems(arrayOf(getString(R.string.nps_preview_apply), getString(R.string.nps_export_profile),
                 getString(R.string.nps_delete_profile))) { _, index ->
                 when (index) {
-                    0 -> AppearanceEditor(host, value.profile, ::applyAppearance).show()
+                    0 -> openAppearanceEditor(value.profile)
                     1 -> exportAppearance(value)
                     2 -> AlertDialog.Builder(host).setMessage(getString(R.string.nps_delete_confirm, value.name))
                         .setNegativeButton(android.R.string.cancel, null)
@@ -346,6 +378,7 @@ class MainSettingsFragment : PreferenceFragmentCompat() {
         updatePreferences()
         updateRefresh()
         updateAppearance()
+        restoreAppearanceEditor()
     }
 
     override fun onPause() {
