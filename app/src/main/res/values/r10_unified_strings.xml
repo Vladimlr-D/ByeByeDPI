@@ -68,4 +68,6 @@
     <string name="r10_catalog_youtube">BT17 · YouTube / Morphe</string>
     <string name="r10_catalog_telegram">BT17-T · Telegram</string>
     <string name="r10_catalog_discord">BT17-D · Discord</string>
+    <string name="r10_projection_loading">Подготовка рейтинга и сводки…</string>
+    <string name="r10_projection_failed">Не удалось подготовить сводку. Измерения сохранены.</string>
 </resources>

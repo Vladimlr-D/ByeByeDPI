@@ -57,14 +57,15 @@ import kotlinx.coroutines.isActive
 import io.github.romanvht.byedpi.lab.assessment
 import io.github.romanvht.byedpi.lab.localizedResearchPercent
 import io.github.romanvht.byedpi.lab.canResume
-import io.github.romanvht.byedpi.lab.weakestCategoryReachability
 import io.github.romanvht.byedpi.lab.ResearchProfile
 import io.github.romanvht.byedpi.lab.ResearchPhase
 import io.github.romanvht.byedpi.lab.ResearchStatus
 import io.github.romanvht.byedpi.lab.displayElapsedMs
 import io.github.romanvht.byedpi.ui.ResearchElapsedViews
 import io.github.romanvht.byedpi.lab.ResearchReport
-import io.github.romanvht.byedpi.lab.ResearchPresentationCache
+import io.github.romanvht.byedpi.lab.ResearchDashboardEvidence
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import io.github.romanvht.byedpi.lab.ResearchLiveProgress
 import io.github.romanvht.byedpi.lab.samePresentationEvidence
 import io.github.romanvht.byedpi.ui.LaboratoryWindowLayout
@@ -120,7 +121,13 @@ class LabDashboardActivity : BaseActivity() {
     private var researchPanel: LinearLayout? = null
     private var inlineRankingPanel: LinearLayout? = null
     private var inlineRankingReport: ResearchReport? = null
-    private val labPresentation = ResearchPresentationCache()
+    private var retainedLeaderboard: LinearLayout? = null
+    private enum class ProjectionState { READY, LOADING, FAILED }
+    private var inlineRankingState: ProjectionState? = null
+    private var lastDashboardProjectionState: ProjectionState? = null
+    private var dashboardEvidence: ResearchDashboardEvidence? = null
+    private var failedProjection: ResearchReport? = null
+    private var projectionJob: Job? = null
     private var lastDashboardResearch: ResearchStatus? = null
     private var dashboardLiveLabel: TextView? = null
     private val elapsedViews = ResearchElapsedViews()
@@ -299,12 +306,11 @@ class LabDashboardActivity : BaseActivity() {
             val changed = rail.isVisible != useRail
             if (changed) rail.isVisible = useRail
             if (navigation.isVisible == useRail) navigation.isVisible = !useRail
-            if (changed && inlineRankingPanel != null) {
-                // The data is unchanged, but available table width is not.
-                inlineRankingReport = null
-                renderInlineLeaderboard(TestService.research.value.report?.takeUnless {
-                    it.isManual || it.id == TestService.research.value.lastResetId
-                })
+            if (changed) {
+                // Invalidate geometry, not evidence. The detached table is
+                // also invalidated when another tab owns the visible window.
+                inlineRankingState = null
+                if (inlineRankingPanel != null) renderMetrics(TestService.state.value)
             }
         }
         val config = resources.configuration
@@ -333,12 +339,11 @@ class LabDashboardActivity : BaseActivity() {
         latencyColumn = null
         researchPanel = null
         inlineRankingPanel = null
-        inlineRankingReport = null
         lastDashboardResearch = null
+        lastDashboardProjectionState = null
         dashboardLiveLabel = null
         elapsedViews.clear()
         expertViews.clear()
-        labPresentation.clear()
         content.removeAllViews()
         val dnsHost = findViewById<View>(R.id.r2_embedded_tab)
         val isDns = section == R.id.ne_dns_tab
@@ -621,7 +626,9 @@ class LabDashboardActivity : BaseActivity() {
         val status = ui.column()
         researchPanel = status
         val leaderboard = if (options.showLeaderboard)
-            ui.column().apply { tag = "lab-dashboard-leaderboard" } else null
+            retainedLeaderboard ?: ui.column().apply { tag = "lab-dashboard-leaderboard" }
+                .also { retainedLeaderboard = it }
+        else null
         inlineRankingPanel = leaderboard
         if (options.leaderboardFirst && leaderboard != null) ui.add(content, leaderboard, 8)
         ui.add(content, status, 8)
@@ -722,6 +729,12 @@ class LabDashboardActivity : BaseActivity() {
     }
 
     private fun renderMetrics(snapshot: TestState, research: ResearchStatus = TestService.research.value) {
+        if (researchPanel != null) {
+            renderResearchStatus(snapshot, research)
+            return
+        }
+        // Connection scoring is unnecessary on DNS, Tools and Allowlist.
+        if (currentSection != R.id.lab_home) return
         val running = appStatus.first == AppStatus.Running
         val cycle = monitorCycle.takeIf { running }
         val fresh = cycle?.takeIf { System.currentTimeMillis() - it.capturedAt < 600_000L }
@@ -743,28 +756,64 @@ class LabDashboardActivity : BaseActivity() {
         latencyColumn?.contentDescription = getString(R.string.r2_metric_result, getString(R.string.r2_latency), latency)
         val availability = metrics?.availability?.let { percent.format(it / 100) } ?: empty
         responseColumn?.contentDescription = getString(R.string.r2_metric_result, getString(R.string.r2_availability), availability)
-        renderResearchStatus(snapshot, research)
+    }
+
+    /** At most one immutable evidence calculation is in flight. CPU-heavy
+     * scoring stays off Main; tab changes never discard completed evidence.
+     * Render only if the latest run/evidence still matches the result. */
+    private fun requestDashboardEvidence(report: ResearchReport): ResearchDashboardEvidence? {
+        dashboardEvidence?.takeIf { it.matches(report) }?.let { return it }
+        if (failedProjection?.samePresentationEvidence(report) == true || projectionJob?.isActive == true)
+            return null
+        projectionJob = lifecycleScope.launch {
+            try {
+                val calculated = withContext(Dispatchers.Default) { ResearchDashboardEvidence.compute(report) }
+                dashboardEvidence = calculated
+                failedProjection = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                failedProjection = report
+                android.util.Log.w("NetEvolveDashboard", "Evidence projection failed: " + failure.javaClass.simpleName)
+            } finally {
+                projectionJob = null
+            }
+            if (currentSection == R.id.lab_tools && researchPanel != null)
+                renderMetrics(TestService.state.value, TestService.research.value)
+        }
+        return null
     }
 
     private fun renderResearchStatus(snapshot: TestState, research: ResearchStatus) {
         val target = researchPanel ?: return
-        val visibleReport = research.report?.takeUnless { it.isManual || it.id == research.lastResetId }
-        renderInlineLeaderboard(visibleReport)
-        if (research.report != null && (!snapshot.isRunning || research.running)) {
+        val report = research.report?.takeUnless { it.id == research.lastResetId }
+        val visibleReport = report?.takeUnless { it.isManual }
+        val needsCard = report != null && (!snapshot.isRunning || research.running)
+        val evidence = if (report != null && (needsCard || visibleReport != null))
+            requestDashboardEvidence(report) else null
+        val state = when {
+            report == null || evidence != null -> ProjectionState.READY
+            failedProjection?.samePresentationEvidence(report) == true -> ProjectionState.FAILED
+            else -> ProjectionState.LOADING
+        }
+        renderInlineLeaderboard(visibleReport, evidence, if (visibleReport == null) ProjectionState.READY else state)
+        if (needsCard) {
             // Candidate/PID and live probe events must not rebuild the table or summary.
             val projection = research.copy(candidate = null, workerPid = null, manualProgress = null,
                 activeWorkers = 0, readyWorkers = 0, busyWorkers = 0)
-            if (lastDashboardResearch?.copy(liveProgress = null) == projection.copy(liveProgress = null)) {
+            if (lastDashboardProjectionState == state &&
+                lastDashboardResearch?.copy(liveProgress = null) == projection.copy(liveProgress = null)) {
                 updateDashboardLive(research.liveProgress)
                 expertViews.refresh(research)
                 return
             }
             lastDashboardResearch = projection
+            lastDashboardProjectionState = state
             target.removeAllViews()
             dashboardLiveLabel = null
             elapsedViews.clear()
             expertViews.clear()
-            ui.add(target, researchCard(projection))
+            ui.add(target, researchCard(projection, evidence, state))
             expertViews.refresh(research)
             return
         }
@@ -798,11 +847,13 @@ class LabDashboardActivity : BaseActivity() {
 
     /** Overview uses the same measured cohort as the detailed table; no new
      * ranking engine, no mixing of reports or promotion of single-repeat results. */
-    private fun renderInlineLeaderboard(report: ResearchReport?) {
+    private fun renderInlineLeaderboard(report: ResearchReport?, evidence: ResearchDashboardEvidence?, state: ProjectionState) {
         val target = inlineRankingPanel ?: return
-        if (report != null && inlineRankingReport?.samePresentationEvidence(report) == true) return
-        if (report == null && inlineRankingReport == null && target.childCount > 0) return
+        if (inlineRankingState == state && target.childCount > 0 &&
+            (report == null && inlineRankingReport == null ||
+                report != null && inlineRankingReport?.samePresentationEvidence(report) == true)) return
         inlineRankingReport = report
+        inlineRankingState = state
         target.removeAllViews()
         val card = ui.panel(padding = 4).apply { tag = "lab-dashboard-top10" }
         ui.add(target, card)
@@ -817,7 +868,12 @@ class LabDashboardActivity : BaseActivity() {
             })
         }
         ui.add(card, title)
-        val rows = report?.let { labPresentation.ranking(it) }.orEmpty()
+        if (state != ProjectionState.READY) {
+            ui.add(card, ui.label(getText(if (state == ProjectionState.FAILED) R.string.r10_projection_failed
+                else R.string.r10_projection_loading), 13, R.color.lab_muted), 4)
+            return
+        }
+        val rows = if (report != null && evidence?.matches(report) == true) evidence.rows else emptyList()
         if (rows.isEmpty()) {
             ui.add(card, ui.label(getText(R.string.r10_table_no_results), 13, R.color.lab_muted), 4)
             return
@@ -896,7 +952,7 @@ class LabDashboardActivity : BaseActivity() {
         }
     }
 
-    private fun researchCard(research: ResearchStatus): View {
+    private fun researchCard(research: ResearchStatus, evidence: ResearchDashboardEvidence?, state: ProjectionState): View {
         val report = checkNotNull(research.report)
         val card = ui.panel(padding = 10, emphasized = research.running)
         val mode = when {
@@ -927,11 +983,10 @@ class LabDashboardActivity : BaseActivity() {
         ui.add(card, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 3)
         if (report.controlMode == ResearchControlMode.STANDARD)
             ui.add(card, ui.label(getText(R.string.r10_control_standard), 12, R.color.lab_muted), 3)
-        val summary = labPresentation.summary(report)
-        val best = summary.leaders.firstOrNull()
+        val summary = evidence?.summary
         val elapsedSeconds = research.displayElapsedMs(SystemClock.elapsedRealtime()) / 1000L
         elapsedViews.runId = report.id
-        val bestText = best?.weakestCategoryReachability()?.let { java.text.NumberFormat.getPercentInstance().format(it / 100.0) }
+        val bestText = evidence?.weakestReachability?.let { java.text.NumberFormat.getPercentInstance().format(it / 100.0) }
             ?: getString(R.string.r2_metric_empty)
         val targetText = report.plan.targetStability?.let(::localizedResearchPercent)
             ?: getString(R.string.r4_maximum_stability)
@@ -940,7 +995,7 @@ class LabDashboardActivity : BaseActivity() {
             gravity = Gravity.TOP
             ui.equal(this, researchMetric(getText(R.string.audit_weakest_category), bestText))
             ui.equal(this, researchMetric(getText(R.string.r2_goal), targetText), 4)
-            ui.equal(this, researchMetric(getText(R.string.r2_checked_candidates), summary.candidatesChecked.toString()), 4)
+            ui.equal(this, researchMetric(getText(R.string.r2_checked_candidates), summary?.candidatesChecked?.toString() ?: "—"), 4)
             ui.equal(this, researchMetric(getText(R.string.r2_elapsed), duration) { elapsedViews.value = it }, 4)
         }
         ui.add(card, stat, 8)
@@ -964,14 +1019,19 @@ class LabDashboardActivity : BaseActivity() {
                 .also { elapsedViews.budget = it }, 7)
             ui.add(card, elapsedProgress, 4)
         }
-        val generation = research.generation.takeIf { it > 0 } ?: report.measurements.maxOfOrNull { it.generation } ?: 0
-        ui.add(card, ui.label(getString(R.string.r10_table_progress_line, generation.toString(), summary.probesUsed,
-            report.reservedProbes), 12, R.color.lab_muted), 5)
-        ui.add(card, ui.label(getString(R.string.r10_dashboard_stats, report.plan.resources.size,
-            summary.leaders.size, research.admittedWorkers?.toString() ?: "—",
-            summary.bestStability?.let(::localizedResearchPercent) ?: "—"), 12, R.color.lab_muted), 4)
-        if (activeAppearance.preset == AppearancePreset.EXPERT)
-            expertViews.bind(ui, card, report, summary.probesUsed)
+        if (summary != null) {
+            val generation = research.generation.takeIf { it > 0 } ?: evidence.maxGeneration
+            ui.add(card, ui.label(getString(R.string.r10_table_progress_line, generation.toString(), summary.probesUsed,
+                report.reservedProbes), 12, R.color.lab_muted), 5)
+            ui.add(card, ui.label(getString(R.string.r10_dashboard_stats, report.plan.resources.size,
+                summary.leaders.size, research.admittedWorkers?.toString() ?: "—",
+                summary.bestStability?.let(::localizedResearchPercent) ?: "—"), 12, R.color.lab_muted), 4)
+            if (activeAppearance.preset == AppearancePreset.EXPERT)
+                expertViews.bind(ui, card, report, summary.probesUsed)
+        } else {
+            ui.add(card, ui.label(getText(if (state == ProjectionState.FAILED) R.string.r10_projection_failed
+                else R.string.r10_projection_loading), 12, R.color.lab_muted), 5)
+        }
         dashboardLiveLabel = ui.label("", 12, R.color.lab_muted).also { ui.add(card, it, 4) }
         updateDashboardLive(research.liveProgress)
         if (!research.running && report.outcome == ResearchOutcome.INFRASTRUCTURE) {
@@ -989,7 +1049,7 @@ class LabDashboardActivity : BaseActivity() {
         }
         // Only confirmed, comparable observations may feed the trend.
         // The dashboard table below is the complete Top10; no duplicate cards.
-        if (activeAppearance.showOptionalDetails && summary.trend.size >= 2) {
+        if (activeAppearance.showOptionalDetails && summary != null && summary.trend.size >= 2) {
             var high = 0.0
             val points = summary.trend.map { high = maxOf(high, it); (high / 100).toFloat() }
             ui.add(card, ui.label(getText(R.string.r2_confirmed_trend), 12, R.color.lab_muted), 4)

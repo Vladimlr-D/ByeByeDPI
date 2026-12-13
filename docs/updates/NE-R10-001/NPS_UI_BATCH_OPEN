@@ -1,0 +1,1 @@
+UI navigation performance repair after physical APK1872 report. Host tests only until regression checks; no intermediate APK. Remove at verified bugfix integration.
