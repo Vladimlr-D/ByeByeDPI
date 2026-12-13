@@ -243,7 +243,7 @@ class NpsIntegrationTest {
             "test network", 17L, emptyList(), emptyMap(), "example.org")
         val row = ResearchMeasurement("-s2", null, 1, ResearchPhase.SCREENING, ResearchProfile.quick,
             listOf(ResearchProbe(resource.url, resource.category, 9L, false)), "fixture", 0)
-        val report = ResearchReport("nps-ranking-fixture", System.currentTimeMillis(), plan,
+        val report = ResearchReport(java.util.UUID.randomUUID().toString(), System.currentTimeMillis(), plan,
             measurements = listOf(row), outcome = ResearchOutcome.STOPPED)
         try {
             runBlocking { ResearchStore(app).write(report) }
