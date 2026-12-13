@@ -112,6 +112,14 @@ internal enum class BenchmarkCapability(
         listOf("resources.catalog-audit.v1"), listOf("01-A12"),
         prerequisites = listOf("explicit-consent", "vpn-and-research-idle", "active-direct-network"),
         timeoutLimit = 120),
+    CATALOG_TELEGRAM("resources.audit_telegram_catalog", EvidenceLevel.LIVE, SafetyClass.RUNTIME_CONSENT,
+        listOf("resources.catalog-audit.v1"), listOf("01-A12"),
+        prerequisites = listOf("explicit-consent", "vpn-and-research-idle", "active-direct-network"),
+        timeoutLimit = 120),
+    CATALOG_DISCORD("resources.audit_discord_catalog", EvidenceLevel.LIVE, SafetyClass.RUNTIME_CONSENT,
+        listOf("resources.catalog-audit.v1"), listOf("01-A12"),
+        prerequisites = listOf("explicit-consent", "vpn-and-research-idle", "active-direct-network"),
+        timeoutLimit = 120),
     ROUTE("monitor.verify_route", EvidenceLevel.LIVE, SafetyClass.LIVE_READ_ONLY,
         emptyList(), listOf("R5-SCORE-CONTROL"),
         mapOf("profileId" to BenchmarkParam.Choice(listOf("selected-strategy"))), reason = "VERIFIED_ACTIVE_ROUTE_REQUIRED",
@@ -127,6 +135,13 @@ internal enum class BenchmarkCapability(
     DOQ("dns.verify_doq", EvidenceLevel.LIVE, SafetyClass.LIVE_READ_ONLY,
         emptyList(), listOf("R5-DNS-TRANSPORT"), reason = "DOQ_TRANSPORT_UNAVAILABLE", prerequisites = listOf("doq-transport"));
 
+    val catalogProfile: CatalogServiceProfile? get() = when (this) {
+        CATALOG_AUDIT -> CatalogServiceProfile.YOUTUBE_MORPHE
+        CATALOG_TELEGRAM -> CatalogServiceProfile.TELEGRAM
+        CATALOG_DISCORD -> CatalogServiceProfile.DISCORD
+        else -> null
+    }
+
     val actionVersion = 1
     val supported get() = reason == null
     fun unavailable(value: JsonObject): String? =
@@ -137,6 +152,8 @@ internal enum class BenchmarkCapability(
         WORKER_ISOLATION, MANUAL_WORKER_ISOLATION -> 16
         RESEARCH_LOOPBACK -> RESEARCH_LOOPBACK_PROBE_LIMIT
         CATALOG_AUDIT -> CATALOG_AUDIT_PROBE_LIMIT
+        CATALOG_TELEGRAM -> 38
+        CATALOG_DISCORD -> 20
         else -> 0
     }
     val trafficLimit get() = probeLimit * 8192
@@ -166,7 +183,7 @@ internal enum class BenchmarkCapability(
 }
 
 internal object BenchmarkRegistry {
-    const val VERSION = "1.14.0"
+    const val VERSION = "1.15.0"
 
     fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
 

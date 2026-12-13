@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "scenarioId": "r10-bt17-catalog-audit",
-  "revision": 2,
-  "name": "BT17 · Аудит публичного каталога",
+  "revision": 3,
+  "name": "BT17 · YouTube / Morphe",
   "profile": "custom",
   "isolation": true,
   "writeToAdaptiveMemory": false,

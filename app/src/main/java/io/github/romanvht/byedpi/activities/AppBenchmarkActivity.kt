@@ -229,8 +229,9 @@ class AppBenchmarkActivity : BaseActivity() {
                 ui.add(plan, ui.label(getText(R.string.r6_low_report), 12, R.color.r2_danger), 4)
             }
             ui.add(plan, button(R.string.r6_start, primary = true, enabled = !state.running && !state.clearingHistory) {
-                if (scenario.steps.any { it.action == BenchmarkCapability.CATALOG_AUDIT.id }) {
-                    AlertDialog.Builder(this).setTitle(R.string.r10_catalog_audit).setMessage(R.string.r10_catalog_audit_consent)
+                val catalogStep = scenario.steps.singleOrNull { BenchmarkRegistry.find(it.action)?.catalogProfile != null }
+                if (catalogStep != null) {
+                    AlertDialog.Builder(this).setTitle(benchmarkTitle(catalogStep)).setMessage(R.string.r10_catalog_audit_consent)
                         .setNegativeButton(android.R.string.cancel, null)
                         .setPositiveButton(R.string.r6_start) { _, _ -> benchmark.start(catalogAuditConsent = true) }.show()
                 } else if (scenario.profile == "load") {

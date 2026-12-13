@@ -65,4 +65,7 @@
     <string name="r10_optional_unresolved_detail">Дополнительные пробы без ответа SOCKS: %1$d из %2$d. Рейтинг только по основным ресурсам; подтверждение не пройдено.</string>
     <string name="r10_catalog_audit">BT17 · Аудит публичного каталога</string>
     <string name="r10_catalog_audit_consent">До 64 HTTPS-проб к фиксированным публичным ресурсам по текущей сети, без VPN и активного исследования. Результаты не влияют на рейтинг стратегий и Adaptive Memory. PASS означает завершение сбора, а не исправность ресурсов.</string>
+    <string name="r10_catalog_youtube">BT17 · YouTube / Morphe</string>
+    <string name="r10_catalog_telegram">BT17-T · Telegram</string>
+    <string name="r10_catalog_discord">BT17-D · Discord</string>
 </resources>

@@ -158,7 +158,7 @@ class AndroidBenchmarkFlowTest {
     @Test fun factoryCatalogKeepsOriginalContractsAndPersistsOnlyValidatedScenarios() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val connected = factoryBenchmarks.filter { it.asset != null }
-        val expectedIds = (1..17).map { "BT" + it.toString().padStart(2, '0') }.toSet() + setOf("BT01B", "BT14-M")
+        val expectedIds = (1..17).map { "BT" + it.toString().padStart(2, '0') }.toSet() + setOf("BT01B", "BT14-M", "BT17-T", "BT17-D")
         assertEquals(expectedIds, factoryBenchmarks.map { it.id }.toSet())
         assertEquals(expectedIds.size, factoryBenchmarks.size)
         assertEquals("BT17_R10_Catalog_Audit.netest", connected.single { it.id == "BT17" }.asset)

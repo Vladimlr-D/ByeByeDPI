@@ -139,7 +139,8 @@ internal object BenchmarkScenarioCodec {
                 registered.validate(params, timeout)
                 BenchmarkStep(id, action, version, params, timeout, dependencies)
             }
-            guard(steps.none { it.action == BenchmarkCapability.CATALOG_AUDIT.id } || steps.size == 1, "CATALOG_AUDIT_STANDALONE_REQUIRED")
+            guard(steps.none { BenchmarkRegistry.find(it.action)?.catalogProfile != null } || steps.size == 1,
+                "CATALOG_AUDIT_STANDALONE_REQUIRED")
             return ImportedBenchmark(BenchmarkScenario(1, root.id("scenarioId"), root.int("revision", 1..65535),
                 root.string("name").also { guard(it.isNotBlank(), "NAME") }, profile, true, false, budget, steps,
                 BenchmarkOptions(report.flag("rawMeasurements"), report.flag("metrics"), report.flag("logs"),
