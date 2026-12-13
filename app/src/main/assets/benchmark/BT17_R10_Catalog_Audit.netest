@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "scenarioId": "r10-bt17-catalog-audit",
-  "revision": 1,
+  "revision": 2,
   "name": "BT17 · Аудит публичного каталога",
   "profile": "custom",
   "isolation": true,

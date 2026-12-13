@@ -376,7 +376,17 @@ class BenchmarkProtocolTest {
             assertEquals("UNQUALIFIED", row.asJsonObject.get("functionalQualification").asString)
             assertEquals("REPEATABLE_HTTP_STATUS_REJECTION", row.asJsonObject.get("classification").asString)
         }
-        assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(result)))
+        assertEquals(64L, result.metrics.single { it.metricId == "catalog_probe_observations" }.value)
+        assertEquals(0L, result.metrics.single { it.metricId == "catalog_http_samples" }.value)
+        assertEquals(8192L, result.metrics.single { it.metricId == "catalog_http_read_bytes" }.value)
+        val wire = result.metrics.single { it.metricId == "wire_traffic" }
+        assertNull(wire.value)
+        assertEquals("DIRECT_NETWORK_WIRE_COUNTER_UNAVAILABLE", wire.missingReason)
+        val archive = BenchmarkReport.archive(result)
+        assertTrue(BenchmarkReport.verify(archive))
+        val manifest = benchmarkJson.fromJson(readArchive(archive).getValue("manifest.json"), JsonObject::class.java)
+        assertEquals("DIRECT_CATALOG_OBSERVATIONS_IN_EVIDENCE",
+            manifest.getAsJsonObject("unavailable").get("measurements.csv").asString)
     }
 
     @Test fun expiredWatchdogAttemptNeverProducesAReportAssertion() = runBlocking {

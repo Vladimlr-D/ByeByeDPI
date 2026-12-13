@@ -62,6 +62,7 @@ internal object BenchmarkReport {
             "files" to files.map { (name, bytes) -> mapOf("path" to name, "sizeBytes" to bytes.size, "sha256" to bytes.benchmarkHash()) },
             "unavailable" to mapOf("measurements.csv" to when {
                 files.containsKey("measurements.csv") -> "INCLUDED"
+                snapshot.raw.any { it.testId == "resources.catalog-audit.v1" } -> "DIRECT_CATALOG_OBSERVATIONS_IN_EVIDENCE"
                 snapshot.results.any { it.contextId != null } -> "OMITTED_LOCAL_LOOPBACK_IN_EVIDENCE"
                 else -> "NO_NETWORK_PROBES"
             }, "engine_events.jsonl" to "ATTEMPTS_AND_WORKER_EVIDENCE_RECORDED_SEPARATELY",
