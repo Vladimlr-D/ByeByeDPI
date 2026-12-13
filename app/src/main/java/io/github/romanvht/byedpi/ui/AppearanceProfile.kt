@@ -41,7 +41,8 @@ internal data class AppearanceProfile(
     /** Existing theme survives layout-only preset choices. */
     fun choosePreset(next: AppearancePreset): AppearanceProfile =
         builtIn(next).copy(theme = if (next == AppearancePreset.AMOLED) AppearanceTheme.AMOLED
-            else theme.takeUnless { it == AppearanceTheme.AMOLED } ?: AppearanceTheme.SYSTEM)
+            else theme.takeUnless { it == AppearanceTheme.AMOLED } ?: AppearanceTheme.SYSTEM,
+            workspaces = workspaces)
 
     companion object {
         const val REVISION = 2

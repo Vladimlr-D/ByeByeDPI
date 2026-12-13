@@ -694,8 +694,12 @@ class AndroidAuditFlowsTest {
         assertEquals(setOf(29, 19, 10, 8), factory.map { it.domains.size }.toSet())
         assertEquals(6, factory.size)
         assertEquals(86, factory.sumOf { it.domains.size })
-        assertEquals(listOf("system", "light", "dark"), app.resources.getStringArray(R.array.themes_entries).toList())
-        assertEquals(3, app.resources.getStringArray(R.array.themes).size)
+        assertEquals(listOf("system", "light", "dark", "amoled"), app.resources.getStringArray(R.array.themes_entries).toList())
+        assertEquals(4, app.resources.getStringArray(R.array.themes).size)
+        app.getPreferences().edit().putString("app_theme", "amoled").apply()
+        assertEquals("amoled", settings.migrateTheme(app))
+        app.getPreferences().edit().putString("app_theme", "dark").apply()
+        assertEquals("dark", settings.migrateTheme(app))
         assertTrue(app.getString(R.string.r2_diag_jitter, 1.25).contains(Regex("1[,.]3")))
 
         val legacy = util.getLists(app).first { it.id == "youtube" }

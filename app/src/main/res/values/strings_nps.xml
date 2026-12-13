@@ -45,4 +45,20 @@
     <string name="nps_show">Показывать</string>
     <string name="nps_hide">Скрывать</string>
     <string name="nps_reset_draft">Сбросить</string>
+    <string name="nps_navigation">Навигация</string>
+    <string name="nps_nav_auto">Автоматическая</string>
+    <string name="nps_nav_bottom">Снизу</string>
+    <string name="nps_nav_side">Сбоку (при достаточной ширине)</string>
+    <string name="nps_workspace_title">Рабочее пространство</string>
+    <string name="nps_workspace_slot">Размер окна и вид оформления</string>
+    <string name="nps_window_compact">Узкое окно</string>
+    <string name="nps_window_medium">Среднее окно</string>
+    <string name="nps_window_expanded">Широкое окно</string>
+    <string name="nps_simple_appearance">Обычное оформление</string>
+    <string name="nps_p50">Столбец P50</string>
+    <string name="nps_p95">Столбец P95</string>
+    <string name="nps_leaderboard">Топ стратегий на экране лаборатории</string>
+    <string name="nps_card_order">Порядок карточек лаборатории</string>
+    <string name="nps_ranking_first">Сначала рейтинг</string>
+    <string name="nps_status_first">Сначала состояние исследования</string>
 </resources>

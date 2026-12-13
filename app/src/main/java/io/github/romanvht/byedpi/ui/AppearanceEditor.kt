@@ -26,6 +26,8 @@ internal class AppearanceEditor(
     private val onApply: (AppearanceProfile) -> Unit,
 ) {
     private var draft = initial
+    private var editingSlot = WorkspaceSlot.resolve(context.resources.configuration.screenWidthDp,
+        initial.preset == AppearancePreset.EXPERT)
     private val ui = R2Ui(context)
     private val body = ui.column().apply {
         val pad = ui.dp(16)
@@ -42,6 +44,8 @@ internal class AppearanceEditor(
         choice(R.string.nps_appearance_title, AppearancePreset.entries,
             { context.getString(it.titleRes()) }, { draft.preset }) {
             draft = draft.choosePreset(it)
+            editingSlot = WorkspaceSlot.resolve(context.resources.configuration.screenWidthDp,
+                it == AppearancePreset.EXPERT)
         }
         choice(R.string.theme_settings, AppearanceTheme.entries,
             { context.getString(when (it) {
@@ -80,6 +84,24 @@ internal class AppearanceEditor(
         choice(R.string.nps_optional_details, listOf(false, true),
             { context.getString(if (it) R.string.nps_show else R.string.nps_hide) },
             { draft.showOptionalDetails }) { draft = draft.copy(showOptionalDetails = it) }
+        choice(R.string.nps_navigation, AppearanceNavigation.entries,
+            { context.getString(when (it) {
+                AppearanceNavigation.AUTO -> R.string.nps_nav_auto
+                AppearanceNavigation.BOTTOM -> R.string.nps_nav_bottom
+                AppearanceNavigation.SIDE -> R.string.nps_nav_side
+            }) }, { draft.navigation }) { draft = draft.copy(navigation = it) }
+        ui.add(controls, ui.label(context.getText(R.string.nps_workspace_title), 16, bold = true), 16)
+        choice(R.string.nps_workspace_slot, WorkspaceSlot.entries, ::slotLabel,
+            { editingSlot }) { editingSlot = it }
+        choice(R.string.nps_p50, listOf(false, true), ::visibilityLabel,
+            { workspace().showP50 }) { setWorkspace(workspace().copy(showP50 = it)) }
+        choice(R.string.nps_p95, listOf(false, true), ::visibilityLabel,
+            { workspace().showP95 }) { setWorkspace(workspace().copy(showP95 = it)) }
+        choice(R.string.nps_leaderboard, listOf(false, true), ::visibilityLabel,
+            { workspace().showLeaderboard }) { setWorkspace(workspace().copy(showLeaderboard = it)) }
+        choice(R.string.nps_card_order, listOf(false, true),
+            { context.getString(if (it) R.string.nps_ranking_first else R.string.nps_status_first) },
+            { workspace().leaderboardFirst }) { setWorkspace(workspace().copy(leaderboardFirst = it)) }
         refresh()
         val scroll = ScrollView(context).apply {
             isFillViewport = true
@@ -96,10 +118,29 @@ internal class AppearanceEditor(
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 draft = AppearanceProfile.builtIn(AppearancePreset.CLASSIC)
+                editingSlot = WorkspaceSlot.resolve(context.resources.configuration.screenWidthDp, false)
                 refresh()
             }
         }
         dialog.show()
+    }
+
+    private fun workspace(): WorkspacePresentation = draft.workspaces.getValue(editingSlot)
+
+    private fun setWorkspace(value: WorkspacePresentation) {
+        draft = draft.copy(workspaces = draft.workspaces + (editingSlot to value))
+    }
+
+    private fun visibilityLabel(value: Boolean): String =
+        context.getString(if (value) R.string.nps_show else R.string.nps_hide)
+
+    private fun slotLabel(slot: WorkspaceSlot): String {
+        val size = context.getString(when (slot.size) {
+            WorkspaceSize.COMPACT -> R.string.nps_window_compact
+            WorkspaceSize.MEDIUM -> R.string.nps_window_medium
+            WorkspaceSize.EXPANDED -> R.string.nps_window_expanded
+        })
+        return size + " · " + context.getString(if (slot.expert) R.string.nps_preset_expert else R.string.nps_simple_appearance)
     }
 
     private fun <T> choice(@StringRes title: Int, options: List<T>, label: (T) -> String,
@@ -127,7 +168,7 @@ internal class AppearanceEditor(
         summaries.forEach { it() }
         val config = Configuration(context.resources.configuration)
         val night = when (draft.theme) {
-            AppearanceTheme.SYSTEM -> config.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            AppearanceTheme.SYSTEM -> context.applicationContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
             AppearanceTheme.LIGHT -> Configuration.UI_MODE_NIGHT_NO
             AppearanceTheme.DARK, AppearanceTheme.AMOLED -> Configuration.UI_MODE_NIGHT_YES
         }
@@ -144,6 +185,17 @@ internal class AppearanceEditor(
         tokens.add(card, tokens.label(context.getText(R.string.nps_preview_text), 13, R.color.lab_muted), 4)
         if (draft.showOptionalDetails)
             tokens.add(card, tokens.label(context.getText(R.string.nps_preview_details), 12), 4)
-        tokens.add(preview, card)
+        val options = workspace()
+        val ranking = tokens.panel().apply {
+            tokens.add(this, tokens.label(context.getText(R.string.r10_table_title), 14, bold = true))
+            val columns = listOf(context.getString(R.string.r10_table_status),
+                context.getString(R.string.r10_table_evidence)) +
+                listOfNotNull("P50".takeIf { options.showP50 }, "P95".takeIf { options.showP95 })
+            tokens.add(this, tokens.label(columns.joinToString(" · "), 12), 4)
+        }
+        if (options.showLeaderboard && options.leaderboardFirst) tokens.add(preview, ranking)
+        tokens.add(preview, card, if (options.showLeaderboard && options.leaderboardFirst) 6 else 0)
+        if (options.showLeaderboard && !options.leaderboardFirst) tokens.add(preview, ranking, 6)
+        tokens.add(preview, tokens.label(slotLabel(editingSlot), 12, R.color.lab_muted), 4)
     }
 }

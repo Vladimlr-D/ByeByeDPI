@@ -45,4 +45,20 @@
     <string name="nps_show">Show</string>
     <string name="nps_hide">Hide</string>
     <string name="nps_reset_draft">Reset</string>
+    <string name="nps_navigation">Navigation</string>
+    <string name="nps_nav_auto">Automatic</string>
+    <string name="nps_nav_bottom">Bottom</string>
+    <string name="nps_nav_side">Side (when space allows)</string>
+    <string name="nps_workspace_title">Workspace</string>
+    <string name="nps_workspace_slot">Window size and presentation</string>
+    <string name="nps_window_compact">Compact window</string>
+    <string name="nps_window_medium">Medium window</string>
+    <string name="nps_window_expanded">Expanded window</string>
+    <string name="nps_simple_appearance">Standard appearance</string>
+    <string name="nps_p50">P50 column</string>
+    <string name="nps_p95">P95 column</string>
+    <string name="nps_leaderboard">Leaderboard on laboratory dashboard</string>
+    <string name="nps_card_order">Laboratory card order</string>
+    <string name="nps_ranking_first">Leaderboard first</string>
+    <string name="nps_status_first">Research status first</string>
 </resources>
