@@ -89,4 +89,21 @@ class ResearchSearchSignalTest {
         val final = a.copy(phase = ResearchPhase.VALIDATION)
         assertEquals(report.assessment(final).networkRating!!, report.ranking(final), 0.0)
     }
+
+    @Test fun responseOnlyRankingCannotOccupyEveryFinalistOrParentSlot() {
+        val resource = ResearchResource("https://a.test/", "core")
+        val responseOnly = row(listOf(response(resource.url)), command = "-s2")
+        val another = responseOnly.copy(command = "-s3")
+        val verified = row(listOf(sample(resource.url)), command = "-s4")
+        val ordered = listOf(responseOnly, another, verified)
+        val p = plan(listOf(resource))
+        assertEquals(listOf(responseOnly, verified), selectScreeningCohort(p, ordered, 2) { it.assessment() })
+        assertEquals(listOf(verified), selectScreeningCohort(p, ordered, 1) { it.assessment() })
+        assertEquals(ordered.take(2), selectScreeningCohort(p.copy(searchSignalVersion = null), ordered, 2) { it.assessment() })
+        assertEquals(ordered.take(2), selectScreeningCohort(p, ordered.take(2), 2) { it.assessment() })
+        assertEquals(emptyList<ResearchMeasurement>(), selectScreeningCohort(p, ordered, 0) { it.assessment() })
+        val bad = verified.copy(probes = listOf(verified.probes.single().copy(pathStage = null)))
+        assertEquals(listOf(responseOnly, another),
+            selectScreeningCohort(p, listOf(responseOnly, another, bad), 2) { it.assessment() })
+    }
 }

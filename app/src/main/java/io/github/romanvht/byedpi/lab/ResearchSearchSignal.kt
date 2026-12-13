@@ -52,3 +52,21 @@ internal fun screeningCandidateHasEvidence(plan: ResearchPlan, assessment: Resea
         assessment.searchSignal?.responseProbes?.let { it > 0 } == true
     else assessment.successfulTrialRate?.let { it > 0 } == true
 }
+
+/** Keep response-only exploration from consuming every parent/finalist slot.
+ * Existing plans retain their original ordering. Never invent or promote a
+ * verified candidate: reserve at most one slot if a valid sample exists. */
+internal fun <T> selectScreeningCohort(plan: ResearchPlan, ordered: List<T>, limit: Int,
+                                      assessment: (T) -> ResearchAssessment): List<T> {
+    require(limit >= 0)
+    val selected = ordered.take(limit)
+    if (selected.isEmpty() || plan.searchSignalVersion != SEARCH_SIGNAL_VERSION) return selected
+    fun verified(item: T): Boolean {
+        val result = assessment(item)
+        return result.validity == MeasurementValidity.VALID &&
+            result.searchSignal?.sampleProbes?.let { it > 0 } == true
+    }
+    if (selected.any(::verified)) return selected
+    val fallback = ordered.firstOrNull(::verified) ?: return selected
+    return selected.dropLast(1) + fallback
+}

@@ -401,11 +401,12 @@ internal class ResearchRunner(
                 }
                 dryGenerations = 0
                 val screenResources = if (staged && !fullCoverage) screeningResources(plan.resources, plan.seed, generation) else plan.resources
-                val ranked = screenGeneration(candidates, generation, screenResources)
+                val rankedAssessments = screenGeneration(candidates, generation, screenResources)
                     .map { it to report.assessment(it.second) }
                     .sortedWith(compareByDescending<Pair<Pair<Candidate, ResearchMeasurement>, ResearchAssessment>> {
                         if (modern) screeningSearchPriority(plan, it.second) ?: Double.NEGATIVE_INFINITY else it.first.second.score
-                    }.thenBy { it.second.latencyP50Ms ?: Long.MAX_VALUE }).map { it.first }
+                    }.thenBy { it.second.latencyP50Ms ?: Long.MAX_VALUE })
+                val ranked = rankedAssessments.map { it.first }
                 if (ranked.isEmpty()) {
                     if (++rejectedGenerations == 2) throw ResearchBatchFault(checkNotNull(report.lastTransportIssue))
                     generation++
@@ -420,7 +421,8 @@ internal class ResearchRunner(
                     }
                 }
                 // A zero score is a legitimate resource result; keep exploring once infrastructure is established.
-                for ((rank, entry) in ranked.take(expert.finalistCount).withIndex()) {
+                val finalists = selectScreeningCohort(plan, rankedAssessments, expert.finalistCount) { it.second }
+                for ((rank, entry) in finalists.map { it.first }.withIndex()) {
                     val (candidate, measured) = entry
                     if (!screeningCandidateHasEvidence(plan, report.assessment(measured))) continue
                     val selection = depth.comparison
