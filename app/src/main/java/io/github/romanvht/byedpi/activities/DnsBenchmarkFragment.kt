@@ -417,7 +417,7 @@ class DnsBenchmarkFragment : Fragment() {
         servers.addView(row().apply {
             addView(AppCompatEditText(requireContext()).apply {
                 tag = "dns-provider-search"
-                hint = getString(R.string.r2_dns_search)
+                hint = getString(R.string.r11_dns_search_short)
                 contentDescription = getText(R.string.r2_dns_search)
                 textSize = 14f
                 setSingleLine()

@@ -154,6 +154,22 @@ class AndroidAuditFlowsTest {
             assertTrue(improve.performClick())
             assertEquals("72", duration().text.toString())
             assertFalse(activity.isFinishing)
+            controller.recreate()
+            val restored = controller.get()
+            val restoredRoot = restored.window.decorView
+            val restoredForm = restoredRoot.findViewWithTag<View>("lab-research-form")
+            fun restoredDuration() = descendants(restoredForm).filterIsInstance<EditText>()
+                .first { it.contentDescription == restored.getText(R.string.r2_duration_minutes) }
+            val restoredCreate = restoredRoot.findViewWithTag<View>("lab-create-mode")
+            val restoredImprove = restoredRoot.findViewWithTag<View>("lab-improve-mode")
+            assertTrue(restoredImprove.isSelected)
+            assertEquals("72", restoredDuration().text.toString())
+            assertTrue(restoredCreate.performClick())
+            assertEquals("31", restoredDuration().text.toString())
+            assertTrue(restoredImprove.performClick())
+            assertEquals("72", restoredDuration().text.toString())
+            assertFalse(restored.isFinishing)
+            assertNull(shadowOf(restored).nextStartedActivity)
             assertFalse(TestService.isRunning)
         }
     }

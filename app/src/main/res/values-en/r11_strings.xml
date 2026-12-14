@@ -5,7 +5,7 @@
     <string name="r11_time_presets">Time</string>
     <string name="r11_content_search_notice">Experimental · time limit required</string>
     <string name="r11_dns_all_providers">All DNS</string>
-    <string name="r11_dns_encrypted">Encrypted</string>
+    <string name="r11_dns_encrypted">DoT + DoH</string>
     <string name="r11_dns_without_system">No Android</string>
     <string name="r11_dns_filtering">Filtering</string>
     <string name="r11_dns_privacy">Privacy</string>
@@ -21,4 +21,5 @@
     <string name="r11_p95_sample_scope">* P95 from a small sample.</string>
     <string name="r11_import_sections_confirm">Replace the selected sections with the backup contents?\n%1$s\n\nUnselected sections are not restored.</string>
     <string name="r11_legacy_library_restore">An older backup may lack folders. If metadata is absent, existing folders remain and strategies with missing folders become saved, unfiled strategies. History and strategies are replaced with the backup contents.</string>
+    <string name="r11_dns_search_short">Search</string>
 </resources>
