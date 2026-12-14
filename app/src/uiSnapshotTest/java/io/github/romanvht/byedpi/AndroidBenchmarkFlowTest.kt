@@ -92,6 +92,35 @@ class AndroidBenchmarkFlowTest {
         File(evidence, "BT19-host-text-readback.zip").writeBytes(BenchmarkReport.archive(result))
     }
 
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun bt20RejectsWrongPixelsAndInvalidPngThroughFactoryRunner() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val entry = factoryBenchmarks.singleOrNull { it.id == "BT20" }
+        assertNotNull("Factory is missing the local image operation control", entry)
+        val asset = checkNotNull(checkNotNull(entry).asset)
+        val plan = BenchmarkScenarioCodec.decode(context.assets.open("benchmark/$asset"))
+        val result = BenchmarkRunner(BenchmarkTestLibrary({ context.assets.open("benchmark/$it") }),
+            { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
+            .run(plan, BenchmarkApp(context).build(), BenchmarkDisk(File(context.noBackupFilesDir, "bt20-test")),
+                BenchmarkControl())
+        assertEquals(result.results.map { it.reasonCode }.toString(), List(3) { Verdict.PASS },
+            result.results.map { it.status })
+        assertEquals(listOf("MATCHED_PIXELS", "DIFFERENT_PIXELS", "DECODE_FAILED"),
+            result.results.map { it.assertions.single().actual.asString })
+        assertEquals(3, result.raw.map { it.fixture.asJsonObject.string("sessionId") }.distinct().size)
+        for ((step, record) in result.results.zip(result.raw)) {
+            val proof = record.fixture.asJsonObject
+            assertEquals(result.runId, proof.string("runId"))
+            assertEquals(plan.hash, proof.string("scenarioHash"))
+            assertEquals(step.stepId, proof.string("stepId"))
+            assertEquals(step.attempts.single().attemptId, proof.string("attemptId"))
+            assertEquals(proof["serverWitness"], proof["readerEvidence"])
+            assertEquals("LOCAL_IMAGE_DECODE_FIXTURE", record.metadata["scope"])
+            assertEquals(false, record.metadata["qualifiedApplicationSession"])
+        }
+    }
+
     @Test fun bt07ExercisesEvidenceGateAndSandboxMemoryWithoutWritingWorkingMemory() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val app = BenchmarkApp(context)
