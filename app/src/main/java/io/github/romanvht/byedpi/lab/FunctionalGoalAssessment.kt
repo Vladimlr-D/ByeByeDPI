@@ -23,9 +23,16 @@ internal data class FunctionalScope(val profileId: String, val revision: Int,
                                     val contextId: String, val strategyId: String)
 internal data class FunctionalScenario(val id: String, val required: Boolean,
                                        val repeats: Int, val minimumPasses: Int, val weight: Int = 1)
+/** Capture at collection time. Operation order does not affect scoring. */
+internal class FunctionalTrialPlan(scenarios: List<FunctionalScenario>) {
+    private val frozen = scenarios.sortedBy { it.id }
+    fun matches(orderedScenarios: List<FunctionalScenario>) = frozen == orderedScenarios
+}
+
 internal data class FunctionalTrial(val scope: FunctionalScope, val scenarioId: String,
                                     val round: Int, val sessionId: String, val evidenceId: String,
-                                    val source: FunctionalEvidenceSource, val outcome: FunctionalTrialOutcome)
+                                    val source: FunctionalEvidenceSource, val outcome: FunctionalTrialOutcome,
+                                    val plan: FunctionalTrialPlan)
 internal data class FunctionalGoalAssessment(val status: FunctionalGoalStatus,
     val requiredScenarios: Int, val qualifiedScenarios: Int,
     val successfulScenarios: Int, val qualityPercent: Double?) {
@@ -50,8 +57,9 @@ internal fun assessFunctionalGoal(scope: FunctionalScope, scenarios: List<Functi
         return result(FunctionalGoalStatus.INVALID)
     }
     val byId = scenarios.associateBy { it.id }
+    val orderedScenarios = scenarios.sortedBy { it.id }
     if (trials.size > scenarios.sumOf { it.repeats } ||
-        trials.any { it.scope != scope || it.sessionId.isBlank() || it.evidenceId.isBlank() ||
+        trials.any { it.scope != scope || !it.plan.matches(orderedScenarios) || it.sessionId.isBlank() || it.evidenceId.isBlank() ||
             it.round !in 1..(byId[it.scenarioId]?.repeats ?: 0) } ||
         trials.map { it.evidenceId }.toSet().size != trials.size ||
         trials.map { it.scenarioId to it.round }.toSet().size != trials.size) {

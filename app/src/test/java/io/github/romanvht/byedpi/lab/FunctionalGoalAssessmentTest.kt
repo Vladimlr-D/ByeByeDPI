@@ -7,10 +7,16 @@ class FunctionalGoalAssessmentTest {
     private val scope = FunctionalScope("video-service", 1, "network-context", "candidate")
     private val scenarios = listOf(FunctionalScenario("playback", true, 3, 3),
         FunctionalScenario("images", true, 2, 2), FunctionalScenario("extra", false, 2, 2))
-    private fun rows() = scenarios.flatMap { s -> (1..s.repeats).map { r ->
-        FunctionalTrial(scope, s.id, r, "session-$r", "${s.id}-$r",
-            FunctionalEvidenceSource.QUALIFIED_AUTOMATED, FunctionalTrialOutcome.PASS)
-    } }
+    private fun rows(scenarios: List<FunctionalScenario> = this.scenarios,
+                     scope: FunctionalScope = this.scope): List<FunctionalTrial> {
+        val plan = FunctionalTrialPlan(scenarios)
+        return scenarios.flatMap { scenario ->
+            (1..scenario.repeats).map { round ->
+                FunctionalTrial(scope, scenario.id, round, "session-$round", "${scenario.id}-$round",
+                    FunctionalEvidenceSource.QUALIFIED_AUTOMATED, FunctionalTrialOutcome.PASS, plan)
+            }
+        }
+    }
     private fun assess(rows: List<FunctionalTrial>) = assessFunctionalGoal(scope, scenarios, rows)
 
     @Test fun optionalFunctionsDoNotDetermineMandatoryGoal() {
@@ -55,6 +61,23 @@ class FunctionalGoalAssessmentTest {
             assertNull(result.qualityPercent)
         }
     }
+    @Test fun observationsRequireTheSameFrozenPlanAcrossProfiles() {
+        val reader = listOf(FunctionalScenario("open", true, 2, 2),
+            FunctionalScenario("read", true, 3, 3), FunctionalScenario("preview", false, 2, 1))
+        for ((profile, plan) in listOf(scope to scenarios, scope.copy(profileId = "reader") to reader)) {
+            val evidence = rows(plan, profile)
+            assertTrue(assessFunctionalGoal(profile, plan.reversed(), evidence).meetsGoal)
+            val optional = plan.last()
+            for (changed in listOf(optional.copy(required = true), optional.copy(weight = 2),
+                optional.copy(repeats = 3), optional.copy(minimumPasses = if (optional.minimumPasses == 1) 2 else 1))) {
+                val foreign = rows(plan.dropLast(1) + changed, profile).first()
+                val result = assessFunctionalGoal(profile, plan, listOf(foreign) + evidence.drop(1))
+                assertEquals(FunctionalGoalStatus.INVALID, result.status)
+                assertNull(result.qualityPercent)
+            }
+        }
+    }
+
     @Test fun emptyOrMalformedContractCannotPass() {
         assertFalse(assessFunctionalGoal(scope, emptyList(), emptyList()).meetsGoal)
         assertFalse(assessFunctionalGoal(scope, scenarios + scenarios.first(), rows()).meetsGoal)
@@ -85,7 +108,7 @@ class FunctionalGoalAssessmentTest {
 
     @Test fun weightedQualifiedScoreDoesNotOverrideMandatoryFailure() {
         val weighted = scenarios.map { if (it.id == "playback") it.copy(weight = 3) else it }
-        val trials = rows().map {
+        val trials = rows(weighted).map {
             if (it.scenarioId == "playback" && it.round == 1) it.copy(outcome = FunctionalTrialOutcome.FAIL) else it
         }
         val result = assessFunctionalGoal(scope, weighted, trials)
