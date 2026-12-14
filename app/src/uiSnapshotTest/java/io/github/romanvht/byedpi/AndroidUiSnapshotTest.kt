@@ -24,6 +24,7 @@ import io.github.romanvht.byedpi.activities.SettingsActivity
 import io.github.romanvht.byedpi.activities.StrategyLibraryActivity
 import io.github.romanvht.byedpi.utility.getPreferences
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith

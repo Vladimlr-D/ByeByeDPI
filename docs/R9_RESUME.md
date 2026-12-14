@@ -499,3 +499,6 @@ Owner requests stable single research workspace; compact one-screen tablet setup
 
 ### R11 · UI batch B: compact setup (WIP)
 Grouped target application/network, catalog/profile and objective/stop settings; removed duplicate summary tiles; one profile entry includes management, strategy baseline operations in one menu, time presets in one menu; kept all stop switches and numeric limits, full guide, experimental time requirement, independent mode drafts. Advanced panel contains seed, budget, binding/catalog, search tuning, retention and guide; moved depth count there. Added landscape start visibility assertion for Huawei API31/34 and wide screens. Exact one-screen fit and full CI pending; no claim of device approval. R11 version not yet reserved until packaging.
+
+
+R11 CI checkpoint: batch A CI49276338754 ran393 tests,6 failures in old navigation/profile/tool-layout expectations. Replaced those expectations with the new exact user-approved contracts while preserving underlying behavior checks. Follow-up CI49276541219 failed at test compilation because new assertFalse assertions lacked import; added explicit import. Batch B remains WIP until exact latest CI proves all regressions.
