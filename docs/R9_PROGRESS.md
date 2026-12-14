@@ -845,3 +845,6 @@ Added persistent backup center from Tools; existing selective settings import/ex
 
 
 R11 DNS CI49277613401: 390/393 passed; guide link count addressed in batch D, preset test matched a duplicate selected-name label rather than its button, and tablet query settings exceeded pane bottom. Removed duplicate visible name, assert the stable actionable preset IDs, reduce only parameter-card padding and button insets (48dp minimum touch target unchanged), lower preset cell width to 49dp to preserve four columns; keep right pane unchanged. Geometry assertion unchanged, new CI required.
+
+### R11 · consolidated owner-authorized plan 14.12.2026
+Saved docs/updates/NE-R11-001/NetEvolve_R11_Development_Plan_v1.0.md and docs/R11_ACCEPTANCE.tsv (12 independent criteria); linked from AGENTS, ROADMAP, REQUIREMENTS. Base f2bb8f76a4e20d0c29525563202732d795318840; retain R10 01–06 and all 24 MASTER_01 statuses unchanged. No claim of final approval. Next check exact CI49278591925 and implement folder-safe selective backup/reset. No APK issued.

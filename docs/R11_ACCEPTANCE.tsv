@@ -1,0 +1,13 @@
+id	criterion	implementation	acceptance	evidence_or_blocker
+R11-01	Навигация и черновики	PARTIAL	NOT_ACCEPTED	A/B; CI до последнего SHA, требуется recreation/physical
+R11-02	Компактная форма	PARTIAL	NOT_ACCEPTED	B; Huawei geometry regression
+R11-03	MINIMAL	PARTIAL	NOT_ACCEPTED	Единая политика и экранный аудит открыты
+R11-04	Статус и топ	PARTIAL	NOT_ACCEPTED	A; evidence contract unchanged
+R11-05	Доменные списки	PARTIAL	NOT_ACCEPTED	A; context actions regression
+R11-06	Manual	PARTIAL	NOT_ACCEPTED	A; profile picker regression
+R11-07	DNS	PARTIAL	NOT_ACCEPTED	C; CI49277613401 geometry/preset fail, fix f2bb8f7 pending
+R11-08	Tools и справочник	PARTIAL	NOT_ACCEPTED	A/D; guide regression corrected
+R11-09	Выборочная копия	PARTIAL	NOT_ACCEPTED	D; independent folder-safe operations open
+R11-10	Deadline fault	PARTIAL	BLOCKED	BT18 local PASS; missing failed ordinary session raw report
+R11-11	Регрессия	PARTIAL	NOT_ACCEPTED	CI49278591925 pending; physical open
+R11-12	APK	NOT_STARTED	NOT_ACCEPTED	1876 last delivered; batch marker remains
