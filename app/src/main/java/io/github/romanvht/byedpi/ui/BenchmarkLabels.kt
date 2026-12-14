@@ -30,6 +30,7 @@ internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step
         BenchmarkCapability.LISTENER -> R.string.r10_benchmark_listener
         BenchmarkCapability.WORKER_ISOLATION -> R.string.r10_benchmark_worker_isolation
         BenchmarkCapability.MANUAL_WORKER_ISOLATION -> R.string.r10_benchmark_manual_worker_isolation
+        BenchmarkCapability.LOCAL_NONCE -> R.string.r10_bt18_nonce
         BenchmarkCapability.RESEARCH_LOOPBACK -> when (step?.params?.get("mode")?.asString) {
             "ANALYZE" -> R.string.r10_benchmark_research_analyze
             "CREATE" -> R.string.r10_benchmark_research_create
@@ -58,6 +59,11 @@ internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step
             val stress = step?.params?.get("stress")?.takeIf { it.isJsonPrimitive }?.asString
             val suffix = if (capability == BenchmarkCapability.EVOLUTION_EXPANDED && stress != null && stress != "CLEAN") " · $stress" else ""
             getString(label, getString(variant)) + suffix
+        }
+        BenchmarkCapability.LOCAL_NONCE -> {
+            val level = step?.params?.get("levelId")?.takeIf { it.isJsonPrimitive }?.asString
+            val profile = step?.params?.get("profileId")?.takeIf { it.isJsonPrimitive }?.asString
+            if (level != null && profile != null) getString(R.string.r10_benchmark_worker_count, getString(label), level) + " · $profile" else getString(label)
         }
         BenchmarkCapability.WORKER_ISOLATION, BenchmarkCapability.MANUAL_WORKER_ISOLATION -> {
             val level = step?.params?.get("levelId")?.takeIf { it.isJsonPrimitive }?.asString

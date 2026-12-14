@@ -22,6 +22,7 @@ internal class BenchmarkTestLibrary(
     private val verifyResearchModes: suspend (ResearchLoopbackMode) -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
     private val auditCatalog: suspend (CatalogServiceProfile) -> Observation = { throw BenchmarkBlocked("CATALOG_AUDIT_CONSENT_REQUIRED") },
     private val verifyMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
+    private val verifyLocalNonce: suspend (Int, LocalNonceBenchmarkProfile) -> Observation = { _, _ -> throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
 ) {
     suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox): Observation =
         when (capability) {
@@ -39,6 +40,8 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.MANUAL_WORKER_ISOLATION -> verifyManualWorkers(step.params.string("levelId").toInt())
             BenchmarkCapability.CATALOG_AUDIT, BenchmarkCapability.CATALOG_TELEGRAM,
             BenchmarkCapability.CATALOG_DISCORD -> auditCatalog(checkNotNull(capability.catalogProfile))
+            BenchmarkCapability.LOCAL_NONCE -> verifyLocalNonce(step.params.string("levelId").toInt(),
+                LocalNonceBenchmarkProfile.valueOf(step.params.string("profileId")))
             BenchmarkCapability.RESEARCH_LOOPBACK -> verifyResearchModes(ResearchLoopbackMode.valueOf(step.params.string("mode")))
             BenchmarkCapability.REPORT -> BenchmarkReport.verifyTestArchive()
             BenchmarkCapability.CRASH_CAPSULE -> verifyCrashCapsule(sandbox)

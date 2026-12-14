@@ -15,4 +15,5 @@
     <string name="r10_content_search_explanation">Experimental: preliminary candidates ordered by page sample and JPEG prefix, not HTTP rating. Stops by time/budget. Does not confirm playback or improvement, does not train Memory. HTTP metrics remain diagnostic.</string>
     <string name="r10_content_search_result">Page sample %1$d/%2$d · JPEG prefix %3$d/%4$d · content signal %5$s (not QoE)</string>
     <string name="r10_content_search_rating">Content signal</string>
+    <string name="r10_bt18_nonce">BT18 · Native two-way nonce control</string>
 </resources>

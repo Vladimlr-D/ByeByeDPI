@@ -184,6 +184,7 @@ internal class BenchmarkApp(private val app: Application) {
                     verifyCheckpoint = ::checkpointRecovery, verifyWorkers = { verifyWorkerPool(app, it) },
                     verifyManualWorkers = { verifyWorkerPool(app, it, manual = true) }, verifyMemory = ::memory,
                     verifyPairedMemory = ::pairedMemory, verifyResearchModes = { verifyResearchLoopback(app, it) },
+                    verifyLocalNonce = { level, profile -> verifyNativeLocalNonce(app, level, profile) },
                     auditCatalog = { profile ->
                         if (!catalogAuditConsent) throw BenchmarkBlocked("CATALOG_AUDIT_CONSENT_REQUIRED")
                         verifyCatalogAudit(app, profile)

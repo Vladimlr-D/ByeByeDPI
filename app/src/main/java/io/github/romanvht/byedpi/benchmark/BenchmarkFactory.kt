@@ -26,4 +26,5 @@ internal val factoryBenchmarks = listOf(
     FactoryBenchmark("BT17", R.string.r10_catalog_youtube, "BT17_R10_Catalog_Audit.netest"),
     FactoryBenchmark("BT17-T", R.string.r10_catalog_telegram, "BT17_T_R10_Catalog_Audit.netest"),
     FactoryBenchmark("BT17-D", R.string.r10_catalog_discord, "BT17_D_R10_Catalog_Audit.netest"),
+    FactoryBenchmark("BT18", R.string.r10_bt18_nonce, "BT18_R10_Local_Nonce.netest"),
 )

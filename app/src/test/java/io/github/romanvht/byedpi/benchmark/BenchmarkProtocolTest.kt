@@ -87,6 +87,32 @@ class BenchmarkProtocolTest {
         }
     }
 
+
+    @Test fun nativeNonceBenchmarkIsBoundedExplicitAndBlockedWithoutDeviceAdapter() = runBlocking {
+        val scenario = fixture("BT18_R10_Local_Nonce.netest")
+        assertEquals("BT18_R10_Local_Nonce.netest", factoryBenchmarks.single { it.id == "BT18" }.asset)
+        val requested = mutableListOf<Pair<Int, LocalNonceBenchmarkProfile>>()
+        val library = BenchmarkTestLibrary(::asset, verifyLocalNonce = { level, profile ->
+            requested.add(level to profile)
+            throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED")
+        })
+        val result = runner(library).run(scenario, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+        assertEquals(listOf(1 to LocalNonceBenchmarkProfile.NEUTRAL, 1 to LocalNonceBenchmarkProfile.SPLIT,
+            8 to LocalNonceBenchmarkProfile.NEUTRAL, 8 to LocalNonceBenchmarkProfile.SPLIT), requested)
+        assertEquals(List(4) { Verdict.BLOCKED }, result.results.map { it.status })
+        assertTrue(result.raw.none { it.testId == "engine.local-nonce.v1" })
+        val original = scenario.original.decodeToString()
+        assertThrows(ScenarioRejected::class.java) {
+            BenchmarkScenarioCodec.decode(original.replace("\"levelId\":\"1\"", "\"levelId\":\"9\"").byteInputStream())
+        }
+        assertThrows(ScenarioRejected::class.java) {
+            BenchmarkScenarioCodec.decode(original.replace("\"profileId\":\"NEUTRAL\"", "\"profileId\":\"CUSTOM\"").byteInputStream())
+        }
+        assertThrows(ScenarioRejected::class.java) {
+            BenchmarkScenarioCodec.decode(original.replace("\"profileId\":\"NEUTRAL\"", "\"profileId\":\"NEUTRAL\",\"host\":\"example.org\"").byteInputStream())
+        }
+    }
+
     @Test fun loopbackBenchmarkProvidesBothTrialOrdinalsWithoutChangingTheWireEvidence() {
         val resource = ResearchResource("http://127.0.0.1/", "web")
         val actual = ResearchProbe("http://127.0.0.1:1234/control", "core", 17, true, 200,

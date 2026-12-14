@@ -104,6 +104,11 @@ internal enum class BenchmarkCapability(
         listOf("engine.manual-worker-isolation.v1"), listOf("R8-007-01", "R8-007-02", "R8-007-03", "R9-005-01"),
         mapOf("levelId" to BenchmarkParam.Choice((1..8).map(Int::toString))),
         prerequisites = listOf("android-native-pool", "vpn-and-research-idle", "local-loopback"), timeoutLimit = 90),
+    LOCAL_NONCE("engine.verify_local_nonce", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
+        listOf("engine.local-nonce.v1"), listOf("01-A05", "01-A07"),
+        mapOf("levelId" to BenchmarkParam.Choice(listOf("1", "8")),
+            "profileId" to BenchmarkParam.Choice(LocalNonceBenchmarkProfile.entries.map { it.name })),
+        prerequisites = listOf("android-native-pool", "vpn-and-research-idle", "local-loopback"), timeoutLimit = 90),
     RESEARCH_LOOPBACK("engine.verify_research_loopback", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
         listOf("engine.research-loopback.v2"), listOf("01-A04", "01-A06", "01-A12"),
         mapOf("mode" to BenchmarkParam.Choice(ResearchLoopbackMode.entries.map { it.name })),
@@ -149,7 +154,7 @@ internal enum class BenchmarkCapability(
 
     val probeLimit get() = when (this) {
         LISTENER -> 1
-        WORKER_ISOLATION, MANUAL_WORKER_ISOLATION -> 16
+        WORKER_ISOLATION, MANUAL_WORKER_ISOLATION, LOCAL_NONCE -> 16
         RESEARCH_LOOPBACK -> RESEARCH_LOOPBACK_PROBE_LIMIT
         CATALOG_AUDIT -> CATALOG_AUDIT_PROBE_LIMIT
         CATALOG_TELEGRAM -> 38
@@ -183,7 +188,7 @@ internal enum class BenchmarkCapability(
 }
 
 internal object BenchmarkRegistry {
-    const val VERSION = "1.15.0"
+    const val VERSION = "1.16.0"
 
     fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
 
