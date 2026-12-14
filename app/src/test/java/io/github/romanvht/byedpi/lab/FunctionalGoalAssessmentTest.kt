@@ -13,7 +13,7 @@ class FunctionalGoalAssessmentTest {
         return scenarios.flatMap { scenario ->
             (1..scenario.repeats).map { round ->
                 FunctionalTrial(scope, scenario.id, round, "session-$round", "${scenario.id}-$round",
-                    FunctionalEvidenceSource.QUALIFIED_AUTOMATED, FunctionalTrialOutcome.PASS, plan)
+                    FunctionalEvidenceSource.SYNTHETIC_FIXTURE, FunctionalTrialOutcome.PASS, plan)
             }
         }
     }
@@ -21,19 +21,19 @@ class FunctionalGoalAssessmentTest {
 
     @Test fun optionalFunctionsDoNotDetermineMandatoryGoal() {
         val result = assess(rows().filterNot { it.scenarioId == "extra" })
-        assertTrue(result.meetsGoal)
-        assertEquals(100.0, result.qualityPercent!!, 0.0)
-        assertEquals(2, result.qualifiedScenarios)
+        assertTrue(result.simulatedThresholdMet)
+        assertEquals(100.0, result.simulatedQualityPercent!!, 0.0)
+        assertEquals(2, result.completeScenarios)
         val optionalFailure = rows().map { if (it.scenarioId == "extra") it.copy(outcome = FunctionalTrialOutcome.FAIL) else it }
-        assertTrue(assess(optionalFailure).meetsGoal)
+        assertTrue(assess(optionalFailure).simulatedThresholdMet)
     }
     @Test fun failedMandatoryFunctionVetoesEvenHighAverage() {
         val result = assess(rows().map {
             if (it.scenarioId == "playback" && it.round == 1) it.copy(outcome = FunctionalTrialOutcome.FAIL) else it
         })
-        assertEquals(FunctionalGoalStatus.CONFIRMED_FAIL, result.status)
-        assertFalse(result.meetsGoal)
-        assertEquals((2.0 / 3 + 1.0) * 50, result.qualityPercent!!, 0.00001)
+        assertEquals(FunctionalGoalStatus.SHADOW_FAIL, result.status)
+        assertFalse(result.simulatedThresholdMet)
+        assertEquals((2.0 / 3 + 1.0) * 50, result.simulatedQualityPercent!!, 0.00001)
     }
     @Test fun incompleteInvalidAndUnqualifiedEvidenceNeverBecomesScoreOrGoal() {
         val all = rows()
@@ -44,8 +44,8 @@ class FunctionalGoalAssessmentTest {
         for ((input, expected) in cases) {
             val result = assess(input)
             assertEquals(expected, result.status)
-            assertNull(result.qualityPercent)
-            assertFalse(result.meetsGoal)
+            assertNull(result.simulatedQualityPercent)
+            assertFalse(result.simulatedThresholdMet)
         }
     }
     @Test fun mismatchedContextReplayAndSubstitutedScenarioAreRejected() {
@@ -58,7 +58,7 @@ class FunctionalGoalAssessmentTest {
             first.copy(evidenceId = all[1].evidenceId), first.copy(sessionId = all[1].sessionId))) {
             val result = assess(listOf(replacement) + all.drop(1))
             assertEquals(FunctionalGoalStatus.INVALID, result.status)
-            assertNull(result.qualityPercent)
+            assertNull(result.simulatedQualityPercent)
         }
     }
     @Test fun observationsRequireTheSameFrozenPlanAcrossProfiles() {
@@ -66,22 +66,22 @@ class FunctionalGoalAssessmentTest {
             FunctionalScenario("read", true, 3, 3), FunctionalScenario("preview", false, 2, 1))
         for ((profile, plan) in listOf(scope to scenarios, scope.copy(profileId = "reader") to reader)) {
             val evidence = rows(plan, profile)
-            assertTrue(assessFunctionalGoal(profile, plan.reversed(), evidence).meetsGoal)
+            assertTrue(assessFunctionalGoal(profile, plan.reversed(), evidence).simulatedThresholdMet)
             val optional = plan.last()
             for (changed in listOf(optional.copy(required = true), optional.copy(weight = 2),
                 optional.copy(repeats = 3), optional.copy(minimumPasses = if (optional.minimumPasses == 1) 2 else 1))) {
                 val foreign = rows(plan.dropLast(1) + changed, profile).first()
                 val result = assessFunctionalGoal(profile, plan, listOf(foreign) + evidence.drop(1))
                 assertEquals(FunctionalGoalStatus.INVALID, result.status)
-                assertNull(result.qualityPercent)
+                assertNull(result.simulatedQualityPercent)
             }
         }
     }
 
     @Test fun emptyOrMalformedContractCannotPass() {
-        assertFalse(assessFunctionalGoal(scope, emptyList(), emptyList()).meetsGoal)
-        assertFalse(assessFunctionalGoal(scope, scenarios + scenarios.first(), rows()).meetsGoal)
-        assertFalse(assessFunctionalGoal(scope, listOf(FunctionalScenario("a", true, 1, 1)), emptyList()).meetsGoal)
+        assertFalse(assessFunctionalGoal(scope, emptyList(), emptyList()).simulatedThresholdMet)
+        assertFalse(assessFunctionalGoal(scope, scenarios + scenarios.first(), rows()).simulatedThresholdMet)
+        assertFalse(assessFunctionalGoal(scope, listOf(FunctionalScenario("a", true, 1, 1)), emptyList()).simulatedThresholdMet)
     }
     @Test fun legacyAutomaticThresholdIsNotRestoredButExplicitNewChoiceIsPreserved() {
         assertEquals(ResearchGoalDraft(false, true), resolveResearchGoalDraft(null, true, true))
@@ -112,8 +112,8 @@ class FunctionalGoalAssessmentTest {
             if (it.scenarioId == "playback" && it.round == 1) it.copy(outcome = FunctionalTrialOutcome.FAIL) else it
         }
         val result = assessFunctionalGoal(scope, weighted, trials)
-        assertEquals(75.0, result.qualityPercent!!, 0.00001)
-        assertFalse(result.meetsGoal)
+        assertEquals(75.0, result.simulatedQualityPercent!!, 0.00001)
+        assertFalse(result.simulatedThresholdMet)
         assertEquals(FunctionalGoalStatus.INVALID,
             assessFunctionalGoal(scope, weighted.map { it.copy(weight = 0) }, trials).status)
     }

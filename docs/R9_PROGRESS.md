@@ -945,3 +945,7 @@ Branch `netevolve/r10-1850-lifecycle-guard`, draft PR #2, base `f64f42ef230e09ac
 
 
 Publication: keep the existing host-only CI marker open for this offline work. Exact-source Android Lab host regression is pending at this checkpoint; APK1880 remains the latest delivered APK. Do not remove the marker until a later release is authorized and its version/contract are updated.
+
+## Functional evidence revision 2 — qualification boundary
+
+Base 68f7641, draft PR #2. Completion requires a frozen operation contract, independently recorded run/attempt/session and route identity, a qualified application oracle, complete mandatory coverage, matched independent reference blocks and physical positive/negative controls. Existing worker receipts bind the network batch only. They contain no application session or function outcome. Owner calibration has no worker-route binding. Removed the self-declared automated source and reserved the numerical evaluator for explicitly synthetic shadow results. No production admission exists.

@@ -8,16 +8,12 @@ internal fun resolveResearchGoalDraft(explicitHttpGoal: Boolean?, timeEnabled: B
     ResearchGoalDraft(explicitHttpGoal ?: false,
         timeEnabled || (explicitHttpGoal == null && legacyGoalEnabled))
 
-/**
- * Higher-level assessment contract for the existing shared scorer. HTTP reachability
- * is not a functional outcome. No production adapter is authorized by this type.
- * Callers must supply qualified, route-bound evidence, not infer it from HTTP,
- * or convert user observations to automated evidence. WIP: not used for active
- * ranking, termination, or Memory until integration/physical qualification.
+/** Shadow-only calculation. No producer of qualified application outcomes exists.
+ * Fixture scores describe the supplied data and cannot grant application success.
  */
-internal enum class FunctionalEvidenceSource { QUALIFIED_AUTOMATED, OWNER_OBSERVATION, DIAGNOSTIC_ONLY }
+internal enum class FunctionalEvidenceSource { SYNTHETIC_FIXTURE, OWNER_OBSERVATION, DIAGNOSTIC_ONLY }
 internal enum class FunctionalTrialOutcome { PASS, FAIL, INVALID }
-internal enum class FunctionalGoalStatus { INVALID, INCOMPLETE, UNQUALIFIED, CONFIRMED_PASS, CONFIRMED_FAIL }
+internal enum class FunctionalGoalStatus { INVALID, INCOMPLETE, UNQUALIFIED, SHADOW_PASS, SHADOW_FAIL }
 
 internal data class FunctionalScope(val profileId: String, val revision: Int,
                                     val contextId: String, val strategyId: String)
@@ -34,9 +30,10 @@ internal data class FunctionalTrial(val scope: FunctionalScope, val scenarioId: 
                                     val source: FunctionalEvidenceSource, val outcome: FunctionalTrialOutcome,
                                     val plan: FunctionalTrialPlan)
 internal data class FunctionalGoalAssessment(val status: FunctionalGoalStatus,
-    val requiredScenarios: Int, val qualifiedScenarios: Int,
-    val successfulScenarios: Int, val qualityPercent: Double?) {
-    val meetsGoal: Boolean get() = status == FunctionalGoalStatus.CONFIRMED_PASS
+    val requiredScenarios: Int, val completeScenarios: Int,
+    val successfulScenarios: Int, val simulatedQualityPercent: Double?) {
+    val scoringRevision: Int get() = 2
+    val simulatedThresholdMet: Boolean get() = status == FunctionalGoalStatus.SHADOW_PASS
 }
 
 /** Frozen weights per mandatory FUNCTION, not per host or number of requests.
@@ -81,7 +78,7 @@ internal fun assessFunctionalGoal(scope: FunctionalScope, scenarios: List<Functi
             invalid = true
             continue
         }
-        if (rows.any { it.source != FunctionalEvidenceSource.QUALIFIED_AUTOMATED }) {
+        if (rows.any { it.source != FunctionalEvidenceSource.SYNTHETIC_FIXTURE }) {
             unqualified = true
             continue
         }
@@ -98,8 +95,8 @@ internal fun assessFunctionalGoal(scope: FunctionalScope, scenarios: List<Functi
         invalid -> FunctionalGoalStatus.INVALID
         unqualified -> FunctionalGoalStatus.UNQUALIFIED
         incomplete -> FunctionalGoalStatus.INCOMPLETE
-        passed == required.size -> FunctionalGoalStatus.CONFIRMED_PASS
-        else -> FunctionalGoalStatus.CONFIRMED_FAIL
+        passed == required.size -> FunctionalGoalStatus.SHADOW_PASS
+        else -> FunctionalGoalStatus.SHADOW_FAIL
     }
     return result(status, qualified, passed,
         if (qualified == required.size) 100.0 * utility / required.sumOf { it.weight } else null)
