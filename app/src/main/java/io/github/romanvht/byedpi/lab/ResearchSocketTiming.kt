@@ -1,6 +1,7 @@
 package io.github.romanvht.byedpi.lab
 
 import androidx.annotation.Keep
+import java.util.concurrent.atomic.AtomicReference
 
 /** Relative monotonic times from one probe start. Null means not observed
  * before the result was published, not zero duration or a failed operation. */
@@ -23,6 +24,10 @@ internal data class ResearchSocketTiming(
     val deadlineObservedMs: Long? = null,
     val deadlineHandledMs: Long? = null,
     val graceHandledMs: Long? = null,
+    val watchdogDeadlineFiredMs: Long? = null,
+    val watchdogDeadlineHandledMs: Long? = null,
+    val watchdogGraceFiredMs: Long? = null,
+    val watchdogGraceHandledMs: Long? = null,
 )
 
 /** Only stores scalars; never performs disk IO or invokes caller code. The
@@ -32,11 +37,15 @@ internal data class ResearchSocketTiming(
 internal class ResearchSocketTrace(private val now: () -> Long, private val started: Long = now()) {
     private fun elapsed() = (now() - started).coerceAtLeast(0L)
     @Volatile private var workerStarted: Long? = null
-    @Volatile private var deadlineFired: Long? = null
+    private val deadlineFired = AtomicReference<Long?>(null)
+    @Volatile private var watchdogDeadlineFired: Long? = null
+    @Volatile private var watchdogDeadlineHandled: Long? = null
     @Volatile private var workReturned: Long? = null
     @Volatile private var closeStarted: Long? = null
     @Volatile private var closeReturned: Long? = null
-    @Volatile private var graceFired: Long? = null
+    private val graceFired = AtomicReference<Long?>(null)
+    @Volatile private var watchdogGraceFired: Long? = null
+    @Volatile private var watchdogGraceHandled: Long? = null
     @Volatile private var blockedByCleanup: Boolean? = null
     @Volatile private var availableSlots: Int? = null
     @Volatile private var pendingCleanupCount: Int? = null
@@ -48,14 +57,24 @@ internal class ResearchSocketTrace(private val now: () -> Long, private val star
     @Volatile private var published: ResearchSocketTiming? = null
 
     fun workerStarted() { workerStarted = elapsed() }
-    fun deadlineFired() { deadlineFired = elapsed() }
+    fun deadlineFired(backup: Boolean = false) {
+        val time = elapsed()
+        deadlineFired.compareAndSet(null, time)
+        if (backup) watchdogDeadlineFired = time
+    }
+    fun watchdogDeadlineHandled() { watchdogDeadlineHandled = elapsed() }
     fun deadlineObserved() { deadlineObserved = elapsed() }
     fun deadlineHandled() { deadlineHandled = elapsed() }
     fun graceHandled() { graceHandled = elapsed() }
     fun workReturned() { workReturned = elapsed() }
     fun closeStarted() { closeStarted = elapsed() }
     fun closeReturned() { closeReturned = elapsed() }
-    fun graceFired() { graceFired = elapsed() }
+    fun graceFired(backup: Boolean = false) {
+        val time = elapsed()
+        graceFired.compareAndSet(null, time)
+        if (backup) watchdogGraceFired = time
+    }
+    fun watchdogGraceHandled() { watchdogGraceHandled = elapsed() }
     fun admission(blocked: Boolean, slots: Int, pending: Int, quarantined: Int) {
         blockedByCleanup = blocked
         availableSlots = slots
@@ -64,11 +83,13 @@ internal class ResearchSocketTrace(private val now: () -> Long, private val star
     }
     fun deliveryStarted() { deliveryStarted = elapsed() }
     fun publish() {
-        published = ResearchSocketTiming(workerStarted, deadlineFired, workReturned,
-            closeStarted, closeReturned, graceFired, elapsed(), blockedByCleanup = blockedByCleanup,
+        published = ResearchSocketTiming(workerStarted, deadlineFired.get(), workReturned,
+            closeStarted, closeReturned, graceFired.get(), elapsed(), blockedByCleanup = blockedByCleanup,
             availableSlots = availableSlots, pendingCleanupCount = pendingCleanupCount,
             quarantinedCount = quarantinedCount, deadlineObservedMs = deadlineObserved,
-            deadlineHandledMs = deadlineHandled, graceHandledMs = graceHandled)
+            deadlineHandledMs = deadlineHandled, graceHandledMs = graceHandled,
+            watchdogDeadlineFiredMs = watchdogDeadlineFired, watchdogDeadlineHandledMs = watchdogDeadlineHandled,
+            watchdogGraceFiredMs = watchdogGraceFired, watchdogGraceHandledMs = watchdogGraceHandled)
     }
     fun resumed(): ResearchSocketTiming? = published?.copy(callerResumedMs = elapsed(),
         deliveryStartedMs = deliveryStarted)

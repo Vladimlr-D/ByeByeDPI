@@ -30,7 +30,8 @@ internal sealed interface ResearchSocketResult<out T> {
  * The permit is returned only after both work and socket close have completed.
  */
 internal class ResearchSocketExecutor(private val capacity: Int = 32, private val graceMs: Long = 1_000L,
-                                      private val nowNanos: () -> Long = { System.nanoTime() }) {
+                                      private val nowNanos: () -> Long = { System.nanoTime() },
+                                      private val timer: ScheduledThreadPoolExecutor = researchDeadlineTimer("netevolve-research-deadline")) {
     init { require(capacity in 1..32 && graceMs > 0) }
     private val slots = Semaphore(capacity)
     private val quarantined = AtomicInteger()
@@ -45,9 +46,10 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
     // Queued deliveries retain their slot; at most capacity can be queued
     // even if all publisher threads are occupied by resumed callers.
     private val publishers = pool("netevolve-research-publish")
-    private val timer = ScheduledThreadPoolExecutor(1) { task ->
-        Thread(task, "netevolve-research-deadline").apply { isDaemon = true }
-    }.apply { removeOnCancelPolicy = true }
+    // Separate queue/thread for the deadline and grace backstop. No per-probe
+    // threads. A process-wide stall may still delay both timers.
+    private val watchdog = researchDeadlineTimer("netevolve-research-watchdog")
+    private val watchdogDelayMs = 100L
     // Keep the existing fail-closed admission contract. Pending cancellation
     // is not a permanent quarantine or an exhausted pool.
     val hasUnverifiedCleanup: Boolean get() = quarantined.get() != 0 || pendingCleanup.get() != 0
@@ -102,6 +104,10 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
         private val budgetNanos = TimeUnit.MILLISECONDS.toNanos(deadlineMs)
         private var deadline: ScheduledFuture<*>? = null
         private var grace: ScheduledFuture<*>? = null
+        private var backupDeadline: ScheduledFuture<*>? = null
+        private var backupGrace: ScheduledFuture<*>? = null
+        @Volatile private var deadlineTransitionDone = false
+        @Volatile private var graceTransitionDone = false
         private var expired = false
         @Volatile private var cancelled = false
         private var delivered = false
@@ -117,7 +123,11 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
         private var result: Result<T>? = null
 
         fun start(deadlineMs: Long) = lock.withLock {
-            if (!cancelled) deadline = timer.schedule({ expire() }, deadlineMs, TimeUnit.MILLISECONDS)
+            if (!cancelled) {
+                deadline = timer.schedule({ expire(timer, false) }, deadlineMs, TimeUnit.MILLISECONDS)
+                backupDeadline = watchdog.schedule({ expire(watchdog, true) },
+                    deadlineMs + watchdogDelayMs, TimeUnit.MILLISECONDS)
+            }
             workers.execute {
                 trace?.workerStarted()
                 val allowed = lock.withLock {
@@ -142,6 +152,7 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             cancelled = true
             delivered = true
             deadline?.cancel(false)
+            backupDeadline?.cancel(false)
             // A cancellation has a bounded normal cleanup window. Keep
             // admission closed, but distinguish this from a failed cleanup.
             pending = true
@@ -162,10 +173,13 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             }
         }
 
-        private fun expire() {
-            trace?.deadlineFired()
-            timerTransition({ settled || cancelled }) {
+        private fun expire(scheduler: ScheduledThreadPoolExecutor, backup: Boolean) {
+            if (settled || cancelled || deadlineTransitionDone) return
+            trace?.deadlineFired(backup)
+            timerTransition(scheduler, { settled || cancelled || deadlineTransitionDone }) {
+                deadlineTransitionDone = true
                 trace?.deadlineHandled()
+                if (backup) trace?.watchdogDeadlineHandled()
                 expired = true
                 requestClose()
                 armGrace()
@@ -177,10 +191,11 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
         // lock. Keep at most one scheduled retry for each active transition;
         // back off while contended and discard stale retries after settlement.
         // Actual close/publication still use the existing bounded pools.
-        private fun timerTransition(skip: () -> Boolean, retryMs: Long = 5L, action: () -> Unit) {
+        private fun timerTransition(scheduler: ScheduledThreadPoolExecutor, skip: () -> Boolean,
+                                    retryMs: Long = 5L, action: () -> Unit) {
             if (skip()) return
             if (!lock.tryLock()) {
-                timer.schedule({ timerTransition(skip, minOf(retryMs * 2, 100L), action) },
+                scheduler.schedule({ timerTransition(scheduler, skip, minOf(retryMs * 2, 100L), action) },
                     retryMs, TimeUnit.MILLISECONDS)
                 return
             }
@@ -209,13 +224,20 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
         }
 
         private fun armGrace() {
-            if (grace == null) grace = timer.schedule({ graceExpired() }, graceMs, TimeUnit.MILLISECONDS)
+            if (grace == null) {
+                grace = timer.schedule({ graceExpired(timer, false) }, graceMs, TimeUnit.MILLISECONDS)
+                backupGrace = watchdog.schedule({ graceExpired(watchdog, true) },
+                    graceMs + watchdogDelayMs, TimeUnit.MILLISECONDS)
+            }
         }
 
-        private fun graceExpired() {
-            trace?.graceFired()
-            timerTransition({ settled }) {
+        private fun graceExpired(scheduler: ScheduledThreadPoolExecutor, backup: Boolean) {
+            if (settled || graceTransitionDone) return
+            trace?.graceFired(backup)
+            timerTransition(scheduler, { settled || graceTransitionDone }) {
+                graceTransitionDone = true
                 trace?.graceHandled()
+                if (backup) trace?.watchdogGraceHandled()
                 quarantine()
                 deliver(ResearchSocketResult.CleanupUnverified)
             }
@@ -248,7 +270,9 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             observeElapsedDeadline()
             settled = true
             deadline?.cancel(false)
+            backupDeadline?.cancel(false)
             grace?.cancel(false)
+            backupGrace?.cancel(false)
             if (closeOk) {
                 if (isolated) quarantined.decrementAndGet()
                 clearPending()
@@ -283,5 +307,9 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
         }
     }
 }
+
+private fun researchDeadlineTimer(name: String) = ScheduledThreadPoolExecutor(1) { task ->
+    Thread(task, name).apply { isDaemon = true }
+}.apply { removeOnCancelPolicy = true }
 
 internal val researchSocketExecutor = ResearchSocketExecutor()

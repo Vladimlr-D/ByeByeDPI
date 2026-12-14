@@ -12,6 +12,7 @@ import org.junit.Test
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -272,6 +273,67 @@ class ResearchSocketExecutionTest {
                 first.await()
             }
             assertFalse(executor.hasUnverifiedCleanup)
+        }
+    }
+
+
+    @Test(timeout = 10000) fun blockedPrimaryTimerStillClosesRealSocketByIndependentWatchdog() = runBlocking {
+        val primary = ScheduledThreadPoolExecutor(1)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        primary.execute { entered.countDown(); release.await() }
+        try {
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            val executor = ResearchSocketExecutor(1, timer = primary)
+            val trace = ResearchSocketTrace({ System.nanoTime() / 1_000_000L })
+            ServerSocket(0).use { server ->
+                val closed = CountDownLatch(1)
+                thread(isDaemon = true) { server.accept().use { if (it.getInputStream().read() == -1) closed.countDown() } }
+                assertSame(ResearchSocketResult.Deadline, withTimeout(2500) {
+                    executor.execute(400, trace) { socket ->
+                        socket.connect(InetSocketAddress("127.0.0.1", server.localPort))
+                        socket.getInputStream().read()
+                    }
+                })
+                assertTrue(closed.await(1, TimeUnit.SECONDS))
+                val timing = checkNotNull(trace.resumed())
+                assertNotNull(timing.watchdogDeadlineHandledMs)
+                assertTrue(timing.deadlineFiredMs!! in 400L..1500L)
+                assertNotNull(timing.closeReturnedMs)
+                assertFalse(executor.hasUnverifiedCleanup)
+            }
+        } finally {
+            release.countDown()
+            primary.shutdown()
+        }
+    }
+
+    @Test(timeout = 10000) fun blockedPrimaryTimerCannotSuppressCleanupQuarantine() = runBlocking {
+        val primary = ScheduledThreadPoolExecutor(1)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val releaseWork = CountDownLatch(1)
+        primary.execute { entered.countDown(); release.await() }
+        val executor = ResearchSocketExecutor(1, graceMs = 100, timer = primary)
+        val trace = ResearchSocketTrace({ System.nanoTime() / 1_000_000L })
+        try {
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            assertSame(ResearchSocketResult.CleanupUnverified, withTimeout(2500) {
+                executor.execute(400, trace) { releaseWork.await(); 1 }
+            })
+            assertNotNull(trace.resumed()?.watchdogDeadlineHandledMs)
+            assertNotNull(trace.resumed()?.watchdogGraceHandledMs)
+            assertTrue(executor.hasUnverifiedCleanup)
+            assertSame(ResearchSocketResult.CleanupUnverified, executor.execute(1000) { error("must not enter") })
+        } finally {
+            releaseWork.countDown()
+            release.countDown()
+        }
+        try {
+            withTimeout(3000) { while (executor.hasUnverifiedCleanup) delay(5) }
+            assertFalse(executor.hasUnverifiedCleanup)
+        } finally {
+            primary.shutdownNow()
         }
     }
 
