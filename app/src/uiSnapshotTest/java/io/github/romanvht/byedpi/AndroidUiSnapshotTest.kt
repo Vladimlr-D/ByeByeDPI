@@ -229,6 +229,9 @@ class AndroidUiSnapshotTest {
                 assertTrue(view("lab-expert-settings").isShown)
                 assertEquals(columns, activity.window.decorView.findViewWithTag<android.view.View>("lab-settings-columns") != null)
                 assertTrue(view("lab-start").height >= 48)
+                if (name == "huawei" || name == "huawei-api31-light" || name == "wide") {
+                    assertTrue("Start visible in the landscape expert workspace", absoluteBottom(view("lab-start")) <= height)
+                }
                 assertEquals(name == "wide", activity.window.decorView.findViewWithTag<android.view.View>("lab-workspace-rail") != null)
                 if (name == "wide") {
                     val rail = view("lab-workspace-rail") as android.view.ViewGroup

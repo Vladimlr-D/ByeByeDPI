@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="r11_results">Results:</string>
+    <string name="r11_baseline_actions">Strategy actions</string>
+    <string name="r11_time_presets">Time</string>
+    <string name="r11_content_search_notice">Experimental · time limit required</string>
 </resources>

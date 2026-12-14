@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="r11_results">Результаты:</string>
+    <string name="r11_baseline_actions">Действия со стратегией</string>
+    <string name="r11_time_presets">Время</string>
+    <string name="r11_content_search_notice">Эксперимент · требуется лимит времени</string>
 </resources>
