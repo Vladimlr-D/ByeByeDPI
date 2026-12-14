@@ -172,6 +172,19 @@ class AndroidBenchmarkFlowTest {
         assertNull(unqualified.simulatedQualityPercent)
     }
 
+    @Test fun playbackObservationV2IsAvailableInTheFactoryWithoutChangingLegacy() {
+        val context = RuntimeEnvironment.getApplication()
+        val entry = factoryBenchmarks.singleOrNull { it.id == "MORPHE-CAL" }
+        assertNotNull("Factory is missing manual playback calibration revision 2", entry)
+        val current = BenchmarkScenarioCodec.decode(context.assets.open("benchmark/${checkNotNull(checkNotNull(entry).asset)}")).scenario
+        val legacy = BenchmarkScenarioCodec.decode(context.assets.open("benchmark/04_Morphe_Manual.netest")).scenario
+        assertEquals("manual.morphe_observe", legacy.steps.single().action)
+        assertEquals("manual.morphe_calibration", current.steps.single().action)
+        assertEquals(0, current.budgets.maxProbes)
+        assertEquals(0L, current.budgets.maxTrafficBytes.toLong())
+        assertFalse(current.writeToAdaptiveMemory)
+    }
+
     @Test fun bt07ExercisesEvidenceGateAndSandboxMemoryWithoutWritingWorkingMemory() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val app = BenchmarkApp(context)
