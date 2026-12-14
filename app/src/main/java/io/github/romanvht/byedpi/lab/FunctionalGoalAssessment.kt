@@ -12,7 +12,7 @@ internal fun resolveResearchGoalDraft(explicitHttpGoal: Boolean?, timeEnabled: B
  * Fixture scores describe the supplied data and cannot grant application success.
  */
 internal enum class FunctionalEvidenceSource { SYNTHETIC_FIXTURE, OWNER_OBSERVATION, DIAGNOSTIC_ONLY }
-internal enum class FunctionalTrialOutcome { PASS, FAIL, INVALID }
+internal enum class FunctionalTrialOutcome { PASS, FAIL, UNKNOWN, INVALID }
 internal enum class FunctionalGoalStatus { INVALID, INCOMPLETE, UNQUALIFIED, SHADOW_PASS, SHADOW_FAIL }
 
 internal data class FunctionalScope(val profileId: String, val revision: Int,
@@ -29,10 +29,11 @@ internal data class FunctionalTrial(val scope: FunctionalScope, val scenarioId: 
                                     val round: Int, val sessionId: String, val evidenceId: String,
                                     val source: FunctionalEvidenceSource, val outcome: FunctionalTrialOutcome,
                                     val plan: FunctionalTrialPlan, val execution: FunctionalFixtureExecution)
-internal data class FunctionalFixtureExecution(val runId: String, val blockId: String, val attemptId: String)
+internal data class FunctionalFixtureExecution(val runId: String, val blockId: String, val attemptId: String,
+    val routeId: String)
 
 internal enum class FunctionalReason { INVALID_PROFILE, INVALID_TRIAL_BINDING, REPLAY, INVALID_OUTCOME,
-    UNSUPPORTED_SOURCE, MISSING_ROUNDS, BELOW_THRESHOLD }
+    UNSUPPORTED_SOURCE, MISSING_ROUNDS, UNKNOWN_OUTCOME, BELOW_THRESHOLD }
 internal data class FunctionalCoverage(val operation: FunctionalScenario, val observedRounds: Int,
     val simulatedPasses: Int, val reasons: Set<FunctionalReason>)
 
@@ -65,15 +66,20 @@ internal fun assessFunctionalGoal(scope: FunctionalScope, scenarios: List<Functi
     if (trials.size > scenarios.sumOf { it.repeats } ||
         trials.any { it.scope != scope || !it.plan.matches(orderedScenarios) || it.sessionId.isBlank() ||
             it.evidenceId.isBlank() || it.execution.runId.isBlank() || it.execution.attemptId.isBlank() ||
-            it.execution.blockId.isBlank() || it.round !in 1..(byId[it.scenarioId]?.repeats ?: 0) } ||
-        trials.map { it.execution.runId }.distinct().size > 1)
+            it.execution.blockId.isBlank() || it.execution.routeId.isBlank() || it.round !in 1..(byId[it.scenarioId]?.repeats ?: 0) } ||
+        trials.distinctBy { it.execution.runId to it.execution.routeId }.size > 1)
+        return reject(FunctionalReason.INVALID_TRIAL_BINDING)
+    val byRound = trials.groupBy { it.round }
+    val rounds = byRound.values.map { it.first() }
+    if (byRound.values.any { rows -> rows.any {
+            it.execution != rows.first().execution || it.sessionId != rows.first().sessionId } } ||
+        rounds.distinctBy { it.sessionId }.size != rounds.size ||
+        rounds.distinctBy { it.execution.blockId }.size != rounds.size ||
+        rounds.distinctBy { it.execution.attemptId }.size != rounds.size)
         return reject(FunctionalReason.INVALID_TRIAL_BINDING)
     val grouped = trials.groupBy { it.scenarioId }
     if (trials.distinctBy { it.evidenceId }.size != trials.size ||
-        grouped.values.any { rows -> rows.distinctBy { it.round }.size != rows.size ||
-            rows.distinctBy { it.sessionId }.size != rows.size ||
-            rows.distinctBy { it.execution.attemptId }.size != rows.size ||
-            rows.distinctBy { it.execution.blockId }.size != rows.size })
+        grouped.values.any { rows -> rows.distinctBy { it.round }.size != rows.size })
         return reject(FunctionalReason.REPLAY)
 
     val coverage = scenarios.map { op ->
@@ -82,6 +88,7 @@ internal fun assessFunctionalGoal(scope: FunctionalScope, scenarios: List<Functi
             it.outcome == FunctionalTrialOutcome.PASS }
         val issues = mutableSetOf<FunctionalReason>()
         if (rows.size < op.repeats) issues += FunctionalReason.MISSING_ROUNDS
+        if (rows.any { it.outcome == FunctionalTrialOutcome.UNKNOWN }) issues += FunctionalReason.UNKNOWN_OUTCOME
         if (rows.any { it.outcome == FunctionalTrialOutcome.INVALID }) issues += FunctionalReason.INVALID_OUTCOME
         if (rows.any { it.source != FunctionalEvidenceSource.SYNTHETIC_FIXTURE }) issues += FunctionalReason.UNSUPPORTED_SOURCE
         if (issues.isEmpty() && passes < op.minimumPasses) issues += FunctionalReason.BELOW_THRESHOLD
@@ -93,7 +100,7 @@ internal fun assessFunctionalGoal(scope: FunctionalScope, scenarios: List<Functi
     val status = when {
         FunctionalReason.INVALID_OUTCOME in reasons -> FunctionalGoalStatus.INVALID
         FunctionalReason.UNSUPPORTED_SOURCE in reasons -> FunctionalGoalStatus.UNQUALIFIED
-        FunctionalReason.MISSING_ROUNDS in reasons -> FunctionalGoalStatus.INCOMPLETE
+        FunctionalReason.MISSING_ROUNDS in reasons || FunctionalReason.UNKNOWN_OUTCOME in reasons -> FunctionalGoalStatus.INCOMPLETE
         FunctionalReason.BELOW_THRESHOLD in reasons -> FunctionalGoalStatus.SHADOW_FAIL
         else -> FunctionalGoalStatus.SHADOW_PASS
     }
@@ -111,7 +118,7 @@ internal data class FunctionalFixtureBlock(val id: String, val baseline: Functio
     val candidate: FunctionalFixtureArm)
 
 internal fun compareFunctionalFixtures(scope: FunctionalScope, candidateId: String,
-    operations: List<FunctionalScenario>, runId: String, blocks: List<FunctionalFixtureBlock>,
+    operations: List<FunctionalScenario>, runId: String, routeId: String, blocks: List<FunctionalFixtureBlock>,
     baseline: List<FunctionalTrial>, candidate: List<FunctionalTrial>): FunctionalShadowComparison {
     val reject = FunctionalShadowComparison.INCOMPARABLE
     if (candidateId == scope.strategyId || blocks.size != operations.maxOfOrNull { it.repeats } ||
@@ -126,7 +133,7 @@ internal fun compareFunctionalFixtures(scope: FunctionalScope, candidateId: Stri
     fun matches(rows: List<FunctionalTrial>, candidateArm: Boolean) = rows.all { row ->
         val block = blocks[row.round - 1]
         val arm = if (candidateArm) block.candidate else block.baseline
-        row.execution == FunctionalFixtureExecution(runId, block.id, arm.attemptId) &&
+        row.execution == FunctionalFixtureExecution(runId, block.id, arm.attemptId, routeId) &&
             row.scope.strategyId == arm.strategyId && row.sessionId == arm.sessionId
     }
     if (!matches(baseline, false) || !matches(candidate, true) ||

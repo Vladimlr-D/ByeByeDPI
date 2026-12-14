@@ -14,7 +14,7 @@ class FunctionalGoalAssessmentTest {
             (1..scenario.repeats).map { round ->
                 FunctionalTrial(scope, scenario.id, round, "session-$round", "${scenario.id}-$round",
                     FunctionalEvidenceSource.SYNTHETIC_FIXTURE, FunctionalTrialOutcome.PASS, plan,
-                    FunctionalFixtureExecution("run", "block-$round", "attempt-$round"))
+                    FunctionalFixtureExecution("run", "block-$round", "attempt-$round", "test-route"))
             }
         }
     }
@@ -91,12 +91,13 @@ class FunctionalGoalAssessmentTest {
                 execution = it.execution.copy(attemptId = "other-" + it.execution.attemptId))
         }
         fun compare(rows: List<FunctionalTrial>) =
-            compareFunctionalFixtures(scope, "other", plan, "run", blocks, reference, rows)
+            compareFunctionalFixtures(scope, "other", plan, "run", "test-route", blocks, reference, rows)
         assertEquals(FunctionalShadowComparison.GAIN, compare(other))
         assertEquals(FunctionalShadowComparison.REQUIRED_REGRESSION, compare(other.map {
             if (it.scenarioId == "images" && it.round == 1) it.copy(outcome = FunctionalTrialOutcome.FAIL) else it }))
         for (bad in listOf(other.drop(1), other.map { it.copy(sessionId = "session-" + it.round) },
             other.map { it.copy(execution = it.execution.copy(runId = "different")) },
+            other.map { it.copy(execution = it.execution.copy(routeId = "wrong-route")) },
             other.map { it.copy(source = FunctionalEvidenceSource.DIAGNOSTIC_ONLY) },
             listOf(other.first().copy(evidenceId = reference.first().evidenceId)) + other.drop(1)))
             assertEquals(FunctionalShadowComparison.INCOMPARABLE, compare(bad))
@@ -111,6 +112,18 @@ class FunctionalGoalAssessmentTest {
         assertEquals(0, optional.observedRounds)
         assertEquals(2, optional.operation.repeats)
         assertEquals(2, result.scoringRevision)
+    }
+
+    @Test fun explicitlyUnknownObservationKeepsCoverageAndWithholdsScore() {
+        val evidence = rows()
+        val unknown = evidence.first().copy(outcome = FunctionalTrialOutcome.UNKNOWN)
+        val result = assess(listOf(unknown) + evidence.drop(1))
+        assertEquals(FunctionalGoalStatus.INCOMPLETE, result.status)
+        assertEquals(setOf(FunctionalReason.UNKNOWN_OUTCOME), result.reasons)
+        assertEquals(3, result.coverage.first().observedRounds)
+        assertNull(result.simulatedQualityPercent)
+        val mixed = evidence.first().copy(execution = evidence.first().execution.copy(routeId = "other"))
+        assertEquals(FunctionalGoalStatus.INVALID, assess(listOf(mixed) + evidence.drop(1)).status)
     }
 
     @Test fun emptyOrMalformedContractCannotPass() {
