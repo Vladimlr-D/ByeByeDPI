@@ -36,7 +36,6 @@ import io.github.romanvht.byedpi.ui.renderOperationProgress
 import io.github.romanvht.byedpi.ui.operationMotionEnabled
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.gson.Gson
-import com.google.gson.GsonBuilder
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.data.DomainList
 import io.github.romanvht.byedpi.diagnostics.DiagnosticRuntime
@@ -246,7 +245,7 @@ class LabResearchActivity : BaseActivity() {
     private val export = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val report = exportReport
         if (uri != null && report != null) lifecycleScope.launch(Dispatchers.IO) {
-            runCatching { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(exportJson(report)) } }
+            runCatching { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(exportResearchJson(report)) } }
         }
         exportReport = null
     }
@@ -2080,20 +2079,6 @@ class LabResearchActivity : BaseActivity() {
                 append(getString(R.string.r5_p95_sample, result.successfulProbes))
             }
         }
-    }
-
-    private fun exportJson(report: ResearchReport): String {
-        val writer = GsonBuilder().serializeNulls().create()
-        val json = writer.toJsonTree(report).asJsonObject
-        json.remove("memoryEpoch")
-        val policy = report.plan.expert ?: ResearchExpert()
-        json.add("networkAssessmentPolicy", writer.toJsonTree(policy))
-        json.addProperty("adaptiveScoringVersion", ADAPTIVE_SCORING_VERSION)
-        json.add("networkAssessments", writer.toJsonTree(report.measurements.map(report::assessment)))
-        json.add("pairedDecisions", writer.toJsonTree(report.pairedDecisions()))
-        json.add("functionalStability", com.google.gson.JsonNull.INSTANCE)
-        json.add("throughput", com.google.gson.JsonNull.INSTANCE)
-        return writer.toJson(json)
     }
 
     private fun copy(text: String) {

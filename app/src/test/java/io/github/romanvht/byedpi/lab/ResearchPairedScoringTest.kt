@@ -38,6 +38,26 @@ class ResearchPairedScoringTest {
             }
         }
 
+    @Test fun creationAndImprovementJsonExportKeepsRouteReceiptsSeparateFromApplicationSessions() {
+        val row = samples(ResearchPairDesign("-s2", 1, 64)) { _, _ -> true }.first()
+        for (improve in listOf(false, true)) {
+            val plan = report.plan.copy(improve = improve)
+            for ((rows, expected) in listOf(listOf(row) to 1, listOf(row, row) to 0,
+                listOf(row.copy(command = "-s999")) to 0, listOf(row.copy(routeReceipt = null)) to 0,
+                emptyList<ResearchMeasurement>() to 0)) {
+                val snapshot = report.copy(plan = plan, measurements = rows)
+                val json = com.google.gson.JsonParser.parseString(exportResearchJson(snapshot)).asJsonObject
+                val shadow = json.getAsJsonObject("functionalEvidenceShadow")
+                assertEquals(expected, shadow["uniqueStrictRouteReceipts"].asInt)
+                assertEquals(if (rows.size == 2) 2 else 0, shadow["replayedStrictRouteReceipts"].asInt)
+                assertEquals(0, shadow["qualifiedApplicationSessions"].asInt)
+                assertEquals("NOT_MEASURED", shadow["status"].asString)
+                assertTrue(json["functionalStability"].isJsonNull)
+                assertEquals(snapshot, Gson().fromJson(json, ResearchReport::class.java))
+            }
+        }
+    }
+
     @Test fun alternatingIndependentBlocksCanConfirmImprovement() {
         val design = ResearchPairDesign("-s2", 1, 64)
         val rows = samples(design) { baseline, _ -> !baseline }
