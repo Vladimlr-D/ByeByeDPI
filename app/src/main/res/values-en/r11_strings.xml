@@ -4,4 +4,12 @@
     <string name="r11_baseline_actions">Strategy actions</string>
     <string name="r11_time_presets">Time</string>
     <string name="r11_content_search_notice">Experimental · time limit required</string>
+    <string name="r11_dns_all_providers">All DNS</string>
+    <string name="r11_dns_encrypted">Encrypted</string>
+    <string name="r11_dns_without_system">No Android</string>
+    <string name="r11_dns_filtering">Filtering</string>
+    <string name="r11_dns_privacy">Privacy</string>
+    <string name="r11_dns_resolvers">Resolvers</string>
+    <string name="r11_dns_domain_catalog">Domains and lists</string>
+    <string name="r11_dns_resolver_count">%1$d of %2$d</string>
 </resources>

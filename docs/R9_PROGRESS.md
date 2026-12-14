@@ -834,3 +834,7 @@ Grouped target application/network, catalog/profile and objective/stop settings;
 
 
 R11 CI checkpoint: batch A CI49276338754 ran393 tests,6 failures in old navigation/profile/tool-layout expectations. Replaced those expectations with the new exact user-approved contracts while preserving underlying behavior checks. Follow-up CI49276541219 failed at test compilation because new assertFalse assertions lacked import; added explicit import. Batch B remains WIP until exact latest CI proves all regressions.
+
+
+### R11 · UI batch C: DNS parameter pane (WIP)
+Correct reference interpretation: owner highlighted the RIGHT results/controls area on photo7 to preserve, not the left. Retain setupResults/renderResults/DnsDistributionView unchanged. Rework left parameter area towards photo8: visible preset grid with 8 real existing presets, rectangular buttons, selection count, resolver categories and expandable rows with transport labels, explicit domain section. Existing protocol support, preset semantics, custom endpoints, filters, query budget, results and export are unchanged. Added direct preset presence regression assertions. Exact reference geometry and tablet fit await CI screenshots and physical review; no claim of pixel equivalence.

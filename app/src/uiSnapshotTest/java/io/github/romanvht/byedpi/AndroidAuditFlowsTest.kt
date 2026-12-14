@@ -1059,6 +1059,8 @@ class AndroidAuditFlowsTest {
                 .first { it.text.toString() == activity.getString(resource) }
             val toolbar = activity.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar)
             assertTrue(toolbar.menu.performIdentifierAction(R.id.dns_workspace_parameters, 0))
+            for (position in 1..8) assertNotNull(window.findViewWithTag<View>("dns-preset-$position"))
+            assertNotNull(window.findViewWithTag<View>("dns-resolver-count"))
             val volume = window.findViewWithTag<TextView>("dns-query-volume")
             val before = volume.text.toString()
             assertTrue(text(R.string.r5_dns_preset_quick).performClick())
