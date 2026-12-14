@@ -24,6 +24,7 @@ internal class ResearchRunner(
     private val onRetryStarted: (Candidate, ResearchPhase, Int) -> Unit = { _, _, _ -> },
     private val prepareCheckpoint: suspend (ResearchReport) -> ResearchReport = { it },
     private val onExitBoundary: suspend () -> Unit = {},
+    private val shadowLane: ResearchShadowLane = researchShadowLane,
 ) {
     var current: ResearchReport? = null
         private set
@@ -48,7 +49,7 @@ internal class ResearchRunner(
             pairedFutilityShadow = null)
         current = report
         val measurementIndex = ResearchMeasurementIndex()
-        val shadow = ResearchShadowRead<MemoryShadow>(this)
+        val shadow = ResearchShadowRead<MemoryShadow>(this, lane = shadowLane)
         val adaptive = checkpoint.controlMode == ResearchControlMode.ADAPTIVE && !checkpoint.isManual
         var adaptiveShadowStarted = false
         val staged = checkpoint.algorithmVersion >= ResearchReport.STRATIFIED_ALGORITHM && plan.stopRules != null

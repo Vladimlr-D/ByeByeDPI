@@ -94,7 +94,7 @@ internal class ResearchShadowLane {
     }
 }
 
-private val researchShadowLane = ResearchShadowLane()
+internal val researchShadowLane = ResearchShadowLane()
 
 /** Run-local consumption. The owner invalidates the handle in its finally. */
 internal class ResearchShadowRead<T>(

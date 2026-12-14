@@ -661,12 +661,14 @@ class ResearchRunnerTest {
             } finally {
                 readCancelled.complete(Unit)
             }
-        })
+        }, shadowLane = ResearchShadowLane())
         val result = withTimeout(3_000) {
             runner.run(report().copy(plan = plan.copy(improve = true, baseline = "-s6+s -d2+s")))
         }
         assertTrue(progressedWhileReading)
-        assertTrue(readCancelled.isCompleted)
+        // The owner must not join optional IO. Verify cooperative cancellation
+        // independently after the runner has already returned.
+        withTimeout(1_000) { readCancelled.await() }
         assertNull(result.memoryShadow)
         assertTrue(result.measurements.count { it.phase == ResearchPhase.SCREENING } >= 2)
         assertNotNull(result.outcome)
@@ -689,7 +691,7 @@ class ResearchRunnerTest {
         }, shadowContextCurrent = {
             checked.complete(Unit)
             false
-        })
+        }, shadowLane = ResearchShadowLane())
         val result = withTimeout(3_000) {
             runner.run(report().copy(plan = plan.copy(improve = true, baseline = "-s6+s -d2+s")))
         }

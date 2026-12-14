@@ -148,4 +148,34 @@ class ResearchShadowReadTest {
         }
         assertEquals("fresh", next.deferred.await())
     }
+
+    @Test(timeout = 10000) fun expiryCancellationHandlerCannotBlockCoroutineTimer() = runBlocking {
+        val lane = ResearchShadowLane()
+        val entered = CompletableDeferred<Unit>()
+        val cancelling = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            checkNotNull(lane.start(Dispatchers.IO, 150) {
+                kotlinx.coroutines.suspendCancellableCoroutine<String> { continuation ->
+                    continuation.invokeOnCancellation { cancelling.countDown(); release.await() }
+                    entered.complete(Unit)
+                }
+            })
+            withTimeout(1000) { entered.await() }
+            assertTrue(cancelling.await(2, TimeUnit.SECONDS))
+            // The cancellation callback is still physically blocked. The
+            // common coroutine delay scheduler must nevertheless advance.
+            withTimeout(1000) { delay(20) }
+            assertNull(lane.start(Dispatchers.IO, 1000) { "must not start" })
+        } finally { release.countDown() }
+        val next = withTimeout(3000) {
+            var handle: ResearchShadowLane.Handle<String>? = null
+            while (handle == null) {
+                handle = lane.start(Dispatchers.IO, 1000) { "fresh" }
+                if (handle == null) delay(5)
+            }
+            handle
+        }
+        assertEquals("fresh", next.deferred.await())
+    }
 }
