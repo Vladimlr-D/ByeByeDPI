@@ -17,4 +17,6 @@
     <string name="r10_content_search_rating">Content signal</string>
     <string name="r10_bt18_nonce">BT18 · Native two-way nonce control</string>
     <string name="r11_bt19_text">BT19 · Local text rendering check</string>
+    <string name="r11_bt19_match">Render the reference text</string>
+    <string name="r11_bt19_different">Render the changed text</string>
 </resources>

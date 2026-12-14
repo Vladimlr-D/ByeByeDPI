@@ -17,4 +17,6 @@
     <string name="r10_content_search_rating">Контент-сигнал</string>
     <string name="r10_bt18_nonce">BT18 · Двусторонний nonce — нативный контроль</string>
     <string name="r11_bt19_text">BT19 · Чтение контрольного текста на локальном стенде</string>
+    <string name="r11_bt19_match">Отрисовка эталонного текста</string>
+    <string name="r11_bt19_different">Отрисовка изменённого текста</string>
 </resources>
