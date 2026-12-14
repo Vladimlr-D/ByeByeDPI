@@ -384,8 +384,8 @@ class DnsBenchmarkFragment : Fragment() {
 
         transportButtons = DnsTransport.entries.associateWith(::transportButton)
         filterPanel.parameterGroup(R.string.r11_dns_transport, listOf(
-            listOf(DnsTransport.UDP, DnsTransport.TCP, DnsTransport.DOT).map(transportButtons::getValue),
-            listOf(DnsTransport.DOH, DnsTransport.DOQ, DnsTransport.SYSTEM).map(transportButtons::getValue)
+            listOf(DnsTransport.UDP, DnsTransport.TCP, DnsTransport.DOT).map { transportButtons.getValue(it) },
+            listOf(DnsTransport.DOH, DnsTransport.DOQ, DnsTransport.SYSTEM).map { transportButtons.getValue(it) }
         ))
 
         val shortLabels = resources.getStringArray(R.array.r10_dns_categories_short)

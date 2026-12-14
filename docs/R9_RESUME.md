@@ -540,3 +540,5 @@ CI49279900783 exact source 34dccbbd52a03442b65eccc33f5bb4c7fbc50274 SUCCESS; evi
 
 ### R11-07 · owner correction: reproduce compact DNS sidebar
 Owner explicitly rejected collapsed filters and oversized 48dp desktop-like controls. Rebuilt only left pane: 3/2/3 preset grouping, inline selected preset, labeled address/transport/type groups always visible, two full-width checks, compact search, dense provider rows with separate protocol badge/count, custom action outside scroll, domain and number fields. Local tablet normal-font density exception 24–28dp, full-size phone/large-font fallback, no global touch-target change. Preserved original preset semantics and query/config/run/exports, unchanged right pane. Regression checks exact compact control sizes, visible filters, query panel fit and independent long provider list scrolling. Prior HEAD 0da9edf CI49280935056 SUCCESS; new exact CI pending. No APK issued; physical visual acceptance pending.
+
+R11-07 follow-up static check: added missing assertNull import for new no-toggle assertion; explicit map lookups avoid Kotlin extension-reference ambiguity. Exact latest CI required; no acceptance promotion.
