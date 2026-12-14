@@ -193,32 +193,59 @@ class AndroidBenchmarkFlowTest {
         val plan = BenchmarkScenarioCodec.decode(assets(checkNotNull(entry.asset))).copy(locallyBuilt = true)
         val answers = mapOf("playback_4k_start" to OwnerObservationOutcome.PASS,
             "continuity_180s" to OwnerObservationOutcome.PARTIAL, "thumbnails" to OwnerObservationOutcome.FAIL)
-        val runtime = BenchmarkTestLibrary(assets, observeMorpheCalibration = {
-            ownerPlaybackObservation("recorded-form", answers)
-        })
-        val result = BenchmarkRunner(runtime, { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
-            .run(plan, BenchmarkApp(app).build(), BenchmarkDisk(File(app.noBackupFilesDir, "owner-v2-test")),
-                BenchmarkControl())
-        val assertion = result.results.single().assertions.single()
-        assertEquals(OWNER_PLAYBACK_TEST_ID, assertion.testId)
-        assertTrue(assertion.actual.asJsonObject.flag("ownerObservationRecorded"))
-        val row = result.raw.single().fixture.asJsonObject
-        assertEquals("OBSERVED_FAILURE", row.string("observationStatus"))
-        val recorded = row["ownerObservations"].asJsonObject
-        assertEquals("PASS", recorded.string("playback_4k_start"))
-        assertEquals("PARTIAL", recorded.string("continuity_180s"))
-        assertEquals("FAIL", recorded.string("thumbnails"))
-        assertEquals("UNOBSERVED", recorded.string("startup_feed"))
-        assertEquals("UNOBSERVED", recorded.string("sponsorblock"))
-        assertFalse(row.has("ownerReportedQualityPercent"))
-        assertFalse(row.flag("strategyBound"))
-        assertFalse(row.flag("networkTelemetryRecorded"))
-        assertFalse(row.flag("qualifiedAutomatedEvidence"))
-        assertFalse(row.flag("eligibleForMemory"))
-        val archive = BenchmarkReport.archive(result)
-        assertTrue(BenchmarkReport.verify(archive))
-        val out = File(System.getProperty("netevolve.snapshot.dir", "build/round2-snapshots")).apply { mkdirs() }
-        File(out, "owner-playback-v2-host.zip").writeBytes(archive)
+        data class Case(val outcome: OwnerObservationOutcome, val submitted: OwnerContinuityDetail?,
+            val exported: OwnerContinuityDetail)
+        val cases = listOf(
+            Case(OwnerObservationOutcome.PARTIAL, null, OwnerContinuityDetail.UNSPECIFIED),
+            Case(OwnerObservationOutcome.PARTIAL, OwnerContinuityDetail.STALLED, OwnerContinuityDetail.STALLED),
+            Case(OwnerObservationOutcome.UNOBSERVED, OwnerContinuityDetail.WINDOW_NOT_COMPLETED,
+                OwnerContinuityDetail.WINDOW_NOT_COMPLETED),
+            Case(OwnerObservationOutcome.PARTIAL, OwnerContinuityDetail.WINDOW_NOT_COMPLETED,
+                OwnerContinuityDetail.UNSPECIFIED),
+            Case(OwnerObservationOutcome.PASS, OwnerContinuityDetail.STALLED, OwnerContinuityDetail.UNSPECIFIED),
+            Case(OwnerObservationOutcome.FAIL, OwnerContinuityDetail.QUALITY_DROPPED, OwnerContinuityDetail.QUALITY_DROPPED),
+        )
+        cases.forEachIndexed { index, case ->
+            val values = answers + (OWNER_CONTINUITY_ID to case.outcome)
+            val submission = case.submitted?.let { OwnerPlaybackAnswers(values, it) } ?: OwnerPlaybackAnswers(values)
+            val runtime = BenchmarkTestLibrary(assets, observeMorpheCalibration = {
+                ownerPlaybackObservation("recorded-form", submission)
+            })
+            val result = BenchmarkRunner(runtime, { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
+                .run(plan, BenchmarkApp(app).build(), BenchmarkDisk(File(app.noBackupFilesDir, "owner-v2-test-$index")),
+                    BenchmarkControl())
+            val step = result.results.single()
+            assertEquals(Verdict.PASS, step.status)
+            assertNull(step.contextId)
+            val assertion = step.assertions.single()
+            assertEquals(OWNER_PLAYBACK_TEST_ID, assertion.testId)
+            assertTrue(assertion.actual.asJsonObject.flag("ownerObservationRecorded"))
+            val archive = BenchmarkReport.archive(result)
+            assertTrue(BenchmarkReport.verify(archive))
+            val row = java.util.zip.ZipInputStream(archive.inputStream()).use { zip ->
+                while (checkNotNull(zip.nextEntry) { "evidence.json missing" }.name != "evidence.json") Unit
+                com.google.gson.JsonParser.parseString(zip.readBytes().decodeToString()).asJsonArray
+                    .single().asJsonObject["fixture"].asJsonObject
+            }
+            assertEquals("OBSERVED_FAILURE", row.string("observationStatus"))
+            val recorded = row["ownerObservations"].asJsonObject
+            assertEquals("PASS", recorded.string("playback_4k_start"))
+            assertEquals(case.outcome.name, recorded.string(OWNER_CONTINUITY_ID))
+            assertEquals(case.exported.name, row["continuityObservation"].asJsonObject.string("detail"))
+            assertEquals("FAIL", recorded.string("thumbnails"))
+            assertEquals("UNOBSERVED", recorded.string("startup_feed"))
+            assertEquals("UNOBSERVED", recorded.string("sponsorblock"))
+            assertEquals("user_observation", row.string("source"))
+            assertFalse(row.has("ownerReportedQualityPercent"))
+            assertFalse(row.flag("strategyBound"))
+            assertFalse(row.flag("networkTelemetryRecorded"))
+            assertFalse(row.flag("qualifiedAutomatedEvidence"))
+            assertFalse(row.flag("eligibleForMemory"))
+            if (index == 0) {
+                val out = File(System.getProperty("netevolve.snapshot.dir", "build/round2-snapshots")).apply { mkdirs() }
+                File(out, "owner-playback-v2-host.zip").writeBytes(archive)
+            }
+        }
     }
 
     @Test fun bt07ExercisesEvidenceGateAndSandboxMemoryWithoutWritingWorkingMemory() = runBlocking {

@@ -32,4 +32,10 @@
     <string name="r11_owner_playback_partial">Частично</string>
     <string name="r11_owner_playback_result_hint">PASS означает только, что ответы записаны. Это ручное наблюдение, не оценка стратегии.</string>
     <string name="r11_owner_playback_row">%1$s: %2$s</string>
+    <string name="r11_owner_continuity_detail_title">Что наблюдалось (необязательно)</string>
+    <string name="r11_owner_continuity_unspecified">Не указано</string>
+    <string name="r11_owner_continuity_stalled">Видео подвисало</string>
+    <string name="r11_owner_continuity_quality_dropped">Качество снизилось ниже 4K</string>
+    <string name="r11_owner_continuity_window_not_completed">Не досмотрел 180 секунд</string>
+    <string name="r11_owner_continuity_other">Другое</string>
 </resources>

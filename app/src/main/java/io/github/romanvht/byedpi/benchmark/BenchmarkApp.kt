@@ -62,7 +62,7 @@ internal class BenchmarkApp(private val app: Application) {
     private var control: BenchmarkControl? = null
     private var buildCache: BenchmarkBuild? = null
     private var manualResult: CompletableDeferred<MorpheOwnerObservation?>? = null
-    private var manualCalibrationResult: CompletableDeferred<Map<String, OwnerObservationOutcome>?>? = null
+    private var manualCalibrationResult: CompletableDeferred<OwnerPlaybackAnswers?>? = null
 
     private val recovery = scope.async {
         val recovered = disk.history(reconcile = true)
@@ -230,16 +230,16 @@ internal class BenchmarkApp(private val app: Application) {
             MorpheOwnerObservation(playback, previews, stallFree, startupFeed, seekSwitch) else null)
     }
 
-    fun submitMorpheCalibration(attemptId: String, observations: Map<String, OwnerObservationOutcome>?) {
+    fun submitMorpheCalibration(attemptId: String, answers: OwnerPlaybackAnswers?) {
         val prompt = state.value.manual ?: return
         if (!prompt.calibration || prompt.attemptId != attemptId) return
-        manualCalibrationResult?.complete(observations?.toMap())
+        manualCalibrationResult?.complete(answers?.copy(outcomes = answers.outcomes.toMap()))
     }
 
     private suspend fun observeMorpheCalibration(step: BenchmarkStep): Observation {
         val window = step.params.int("windowSeconds", 240..600)
         val attempt = checkNotNull(state.value.current?.activeAttempt)
-        val pending = CompletableDeferred<Map<String, OwnerObservationOutcome>?>()
+        val pending = CompletableDeferred<OwnerPlaybackAnswers?>()
         manualCalibrationResult = pending
         model.update { it.copy(manual = BenchmarkManualPrompt(attempt, window, calibration = true)) }
         try {

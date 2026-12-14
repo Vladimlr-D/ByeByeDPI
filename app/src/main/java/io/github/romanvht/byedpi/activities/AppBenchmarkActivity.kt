@@ -10,6 +10,8 @@ import android.text.format.Formatter
 import android.view.Gravity
 import android.view.MenuItem
 import android.view.ViewGroup
+import android.view.View
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.ListView
 import android.widget.LinearLayout
@@ -320,6 +322,19 @@ class AppBenchmarkActivity : BaseActivity() {
                                 ?: OwnerObservationOutcome.UNOBSERVED
                             ui.add(results, ui.label(getString(R.string.r11_owner_playback_row,
                                 getString(label), getString(ownerOutcomeLabel(outcome))), 13), 2)
+                            if (id == OWNER_CONTINUITY_ID) {
+                                val detailName = fixture["continuityObservation"]?.takeIf { it.isJsonObject }
+                                    ?.asJsonObject?.get("detail")
+                                    ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                                val detail = OwnerContinuityDetail.entries.firstOrNull {
+                                    it.name == detailName && it != OwnerContinuityDetail.UNSPECIFIED && it.fits(outcome)
+                                }
+                                detail?.let {
+                                    ui.add(results, ui.label(getString(R.string.r11_owner_playback_row,
+                                        getString(R.string.r11_owner_continuity_detail_title),
+                                        getString(continuityDetailLabel(it))), 13, R.color.lab_muted), 2)
+                                }
+                            }
                         }
                     }
                 }
@@ -391,7 +406,7 @@ class AppBenchmarkActivity : BaseActivity() {
 
     private val ownerPlaybackPrompts = listOf(
         "playback_4k_start" to R.string.r11_owner_playback_start,
-        "continuity_180s" to R.string.r11_owner_playback_continuity,
+        OWNER_CONTINUITY_ID to R.string.r11_owner_playback_continuity,
         "thumbnails" to R.string.r6_manual_previews,
         "startup_feed" to R.string.r10_manual_startup_feed,
         "seek" to R.string.r10_manual_seek_switch,
@@ -407,6 +422,14 @@ class AppBenchmarkActivity : BaseActivity() {
         OwnerObservationOutcome.FAIL -> R.string.r6_no
     }
 
+    private fun continuityDetailLabel(detail: OwnerContinuityDetail) = when (detail) {
+        OwnerContinuityDetail.UNSPECIFIED -> R.string.r11_owner_continuity_unspecified
+        OwnerContinuityDetail.STALLED -> R.string.r11_owner_continuity_stalled
+        OwnerContinuityDetail.QUALITY_DROPPED -> R.string.r11_owner_continuity_quality_dropped
+        OwnerContinuityDetail.WINDOW_NOT_COMPLETED -> R.string.r11_owner_continuity_window_not_completed
+        OwnerContinuityDetail.OTHER -> R.string.r11_owner_continuity_other
+    }
+
     private fun manualDialog(attemptId: String, calibration: Boolean = false) {
         val fields = ui.column()
         val hint = if (calibration) R.string.r11_owner_playback_result_hint else R.string.r10_owner_functional_hint
@@ -416,6 +439,8 @@ class AppBenchmarkActivity : BaseActivity() {
                 R.string.r10_manual_startup_feed, R.string.r10_manual_seek_switch)
         val options = if (calibration) ownerOutcomes.map { getString(ownerOutcomeLabel(it)) } else
             listOf(getString(R.string.r10_manual_unknown), getString(R.string.r6_yes), getString(R.string.r6_no))
+        var detailInput: Spinner? = null
+        var detailOptions = emptyList<OwnerContinuityDetail>()
         val inputs = prompts.map { prompt ->
             ui.add(fields, ui.label(getText(prompt), 14), 8)
             Spinner(this).apply {
@@ -425,6 +450,34 @@ class AppBenchmarkActivity : BaseActivity() {
                 contentDescription = getString(prompt)
                 setSelection(0)
                 ui.add(fields, this, 2)
+            }.also { input ->
+                if (calibration && prompt == R.string.r11_owner_playback_continuity) {
+                    val detailFields = ui.column()
+                    val label = getText(R.string.r11_owner_continuity_detail_title)
+                    val detail = Spinner(this).apply { contentDescription = label }
+                    detailInput = detail
+                    ui.add(detailFields, ui.label(label, 13, R.color.lab_muted), 4)
+                    ui.add(detailFields, detail, 2)
+                    ui.add(fields, detailFields, 2)
+                    fun updateDetailOptions() {
+                        val outcome = ownerOutcomes.getOrElse(input.selectedItemPosition) { OwnerObservationOutcome.UNOBSERVED }
+                        val next = OwnerContinuityDetail.entries.filter { it.fits(outcome) }
+                        detailFields.isVisible = next.size > 1
+                        if (next == detailOptions) return
+                        detailOptions = next
+                        detail.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item,
+                            next.map { getString(continuityDetailLabel(it)) }).also {
+                            it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+                        }
+                        detail.setSelection(0)
+                    }
+                    input.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                        override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) =
+                            updateDetailOptions()
+                        override fun onNothingSelected(parent: AdapterView<*>?) = updateDetailOptions()
+                    }
+                    updateDetailOptions()
+                }
             }
         }
         val scroll = NestedScrollView(this).apply {
@@ -440,7 +493,9 @@ class AppBenchmarkActivity : BaseActivity() {
                     val values = ownerPlaybackPrompts.zip(inputs).associate { (prompt, field) ->
                         prompt.first to ownerOutcomes.getOrElse(field.selectedItemPosition) { OwnerObservationOutcome.UNOBSERVED }
                     }
-                    benchmark.submitMorpheCalibration(attemptId, values)
+                    val detail = detailOptions.getOrNull(detailInput?.selectedItemPosition ?: -1)
+                        ?: OwnerContinuityDetail.UNSPECIFIED
+                    benchmark.submitMorpheCalibration(attemptId, OwnerPlaybackAnswers(values, detail))
                     dialog.dismiss()
                     return@setOnClickListener
                 }

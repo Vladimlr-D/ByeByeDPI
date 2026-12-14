@@ -32,4 +32,10 @@
     <string name="r11_owner_playback_partial">Partial</string>
     <string name="r11_owner_playback_result_hint">PASS means the answers were recorded. This is a manual observation, not a strategy score.</string>
     <string name="r11_owner_playback_row">%1$s: %2$s</string>
+    <string name="r11_owner_continuity_detail_title">What did you observe? (optional)</string>
+    <string name="r11_owner_continuity_unspecified">Not specified</string>
+    <string name="r11_owner_continuity_stalled">Playback stalled</string>
+    <string name="r11_owner_continuity_quality_dropped">Quality dropped below 4K</string>
+    <string name="r11_owner_continuity_window_not_completed">Did not finish watching 180 seconds</string>
+    <string name="r11_owner_continuity_other">Other</string>
 </resources>
