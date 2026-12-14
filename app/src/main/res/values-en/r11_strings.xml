@@ -22,4 +22,8 @@
     <string name="r11_import_sections_confirm">Replace the selected sections with the backup contents?\n%1$s\n\nUnselected sections are not restored.</string>
     <string name="r11_legacy_library_restore">An older backup may lack folders. If metadata is absent, existing folders remain and strategies with missing folders become saved, unfiled strategies. History and strategies are replaced with the backup contents.</string>
     <string name="r11_dns_search_short">Search</string>
+    <string name="r11_dns_quick_short">Quick check</string>
+    <string name="r11_dns_address">Address</string>
+    <string name="r11_dns_transport">Transport</string>
+    <string name="r11_dns_kind">Type</string>
 </resources>

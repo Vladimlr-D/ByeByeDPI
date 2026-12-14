@@ -22,4 +22,8 @@
     <string name="r11_import_sections_confirm">Заменить данные выбранных разделов содержимым копии?\n%1$s\n\nНевыбранные разделы не восстанавливаются.</string>
     <string name="r11_legacy_library_restore">Старая копия может не содержать папок. Если метаданных нет, существующие папки сохраняются, а стратегии без найденной папки становятся сохранёнными стратегиями вне папок. История и стратегии заменяются содержимым копии.</string>
     <string name="r11_dns_search_short">Поиск</string>
+    <string name="r11_dns_quick_short">Быстрая проверка</string>
+    <string name="r11_dns_address">Адрес</string>
+    <string name="r11_dns_transport">Транспорт</string>
+    <string name="r11_dns_kind">Вид</string>
 </resources>
