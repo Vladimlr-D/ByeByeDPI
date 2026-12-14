@@ -457,7 +457,8 @@ class TestService : Service() {
             val shapeReferenceMutex = Mutex()
             lateinit var lease: NativeWorkerPool.Lease
             val activeWorkers = linkedMapOf<String, Int>()
-            val progressTracker = ResearchAttemptProgressTracker()
+            val progressTracker = ResearchAttemptProgressTracker(initial.measurements.sumOf { it.total.toLong() },
+                initial.reservedProbes.toLong())
             var lastLivePublishedAt = Long.MIN_VALUE
             fun publishLiveProgress(force: Boolean = false) {
                 val now = SystemClock.elapsedRealtime()
@@ -1215,7 +1216,7 @@ class TestService : Service() {
                     publicCatalog.cancel()
                     recordDiagnostic(DiagnosticKind.CHECKPOINT, DiagnosticCategory.ENGINE,
                         DiagnosticDetails(decision = outcome.name, checkpointSaved = persisted, workerStopped = stoppedCleanly,
-                            completed = report.probesUsed))
+                            completed = report.probesUsed, probeAccounting = report.probeAccounting(progressTracker.snapshot())))
                     diagnosticId?.let { id ->
                         withContext(Dispatchers.IO) { runCatching { diagnostics.close(id, outcome.name, endResearchRunning = false) } }
                     }

@@ -2,6 +2,7 @@ package io.github.romanvht.byedpi.diagnostics
 
 import androidx.annotation.Keep
 import io.github.romanvht.byedpi.lab.ResearchSocketTiming
+import io.github.romanvht.byedpi.lab.ResearchProbeAccounting
 import io.github.romanvht.byedpi.benchmark.benchmarkJson
 import io.github.romanvht.byedpi.benchmark.benchmarkHash
 import io.github.romanvht.byedpi.benchmark.benchmarkUtc
@@ -84,6 +85,7 @@ internal data class DiagnosticDetails(
     val faultPlanned: Int? = null, val faultCompleted: Int? = null, val faultInvalid: Int? = null,
     // Actual run-relative boundary before journal IO; event elapsedMs is append time.
     val boundaryElapsedMs: Long? = null,
+    val probeAccounting: ResearchProbeAccounting? = null,
 )
 
 @Keep

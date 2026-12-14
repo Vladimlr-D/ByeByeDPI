@@ -11,6 +11,7 @@ import io.github.romanvht.byedpi.benchmark.benchmarkHash
 import io.github.romanvht.byedpi.benchmark.benchmarkJson
 import io.github.romanvht.byedpi.benchmark.benchmarkUtc
 import io.github.romanvht.byedpi.lab.ResearchStatus
+import io.github.romanvht.byedpi.lab.probeAccounting
 import io.github.romanvht.byedpi.lab.StrategyArguments
 import io.github.romanvht.byedpi.lab.AdaptiveMemoryStore
 import io.github.romanvht.byedpi.lab.DNS_BENCHMARK_HISTORY_FILE
@@ -112,6 +113,7 @@ internal object FullDiagnostics {
             "generation" to state.generation,
             "candidatesChecked" to report?.candidatesChecked, "completedMeasuredProbes" to report?.probesUsed,
             "reservedProbes" to report?.reservedProbes, "stopConfirmed" to state.stopConfirmed,
+            "probeAccounting" to report?.probeAccounting(state.liveProgress),
             "liveProgress" to state.liveProgress?.let { live -> mapOf(
                 "preparing" to live.preparing, "measuring" to live.measuring, "closing" to live.closing,
                 "activeCompleted" to live.activeCompleted, "activePlanned" to live.activePlanned,
@@ -127,6 +129,7 @@ internal object FullDiagnostics {
                 mapOf("sessionId" to sessionId, "eventId" to event.eventId, "build" to event.build,
                     "capturedAtUtc" to event.timestampUtc, "runId" to event.details.runId, "outcome" to event.details.decision,
                     "measuredProbes" to event.details.completed, "checkpointSaved" to event.details.checkpointSaved,
+                    "probeAccounting" to event.details.probeAccounting,
                     "workerStopped" to event.details.workerStopped)
             }))
         json("benchmark/registry.json", mapOf("version" to BenchmarkRegistry.VERSION,

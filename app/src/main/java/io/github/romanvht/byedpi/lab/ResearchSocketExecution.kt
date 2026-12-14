@@ -31,7 +31,8 @@ internal sealed interface ResearchSocketResult<out T> {
  */
 internal class ResearchSocketExecutor(private val capacity: Int = 32, private val graceMs: Long = 1_000L,
                                       private val nowNanos: () -> Long = { System.nanoTime() },
-                                      private val timer: ScheduledThreadPoolExecutor = researchDeadlineTimer("netevolve-research-deadline")) {
+                                      private val timer: ScheduledThreadPoolExecutor = researchDeadlineTimer("netevolve-research-deadline"),
+                                      private val watchdog: ScheduledThreadPoolExecutor = researchDeadlineTimer("netevolve-research-watchdog")) {
     init { require(capacity in 1..32 && graceMs > 0) }
     private val slots = Semaphore(capacity)
     private val quarantined = AtomicInteger()
@@ -48,7 +49,6 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
     private val publishers = pool("netevolve-research-publish")
     // Separate queue/thread for the deadline and grace backstop. No per-probe
     // threads. A process-wide stall may still delay both timers.
-    private val watchdog = researchDeadlineTimer("netevolve-research-watchdog")
     private val watchdogDelayMs = 100L
     // Keep the existing fail-closed admission contract. Pending cancellation
     // is not a permanent quarantine or an exhausted pool.
@@ -124,7 +124,9 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
 
         fun start(deadlineMs: Long) = lock.withLock {
             if (!cancelled) {
+                trace?.deadlineScheduled(false, deadlineMs)
                 deadline = timer.schedule({ expire(timer, false) }, deadlineMs, TimeUnit.MILLISECONDS)
+                trace?.deadlineScheduled(true, deadlineMs + watchdogDelayMs)
                 backupDeadline = watchdog.schedule({ expire(watchdog, true) },
                     deadlineMs + watchdogDelayMs, TimeUnit.MILLISECONDS)
             }
@@ -151,8 +153,7 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             if (settled || cancelled) return
             cancelled = true
             delivered = true
-            deadline?.cancel(false)
-            backupDeadline?.cancel(false)
+            cancelDeadlineSchedules()
             // A cancellation has a bounded normal cleanup window. Keep
             // admission closed, but distinguish this from a failed cleanup.
             pending = true
@@ -173,8 +174,21 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             }
         }
 
+        private fun cancelDeadlineSchedules() {
+            deadline?.let { future ->
+                val accepted = future.cancel(false)
+                trace?.deadlineCancelled(false, accepted)
+            }
+            backupDeadline?.let { future ->
+                val accepted = future.cancel(false)
+                trace?.deadlineCancelled(true, accepted)
+            }
+        }
+
         private fun expire(scheduler: ScheduledThreadPoolExecutor, backup: Boolean) {
-            if (settled || cancelled || deadlineTransitionDone) return
+            val skip = settled || cancelled || deadlineTransitionDone
+            trace?.deadlineCallbackEntered(backup, skip)
+            if (skip) return
             trace?.deadlineFired(backup)
             timerTransition(scheduler, { settled || cancelled || deadlineTransitionDone }) {
                 deadlineTransitionDone = true
@@ -269,8 +283,7 @@ internal class ResearchSocketExecutor(private val capacity: Int = 32, private va
             if (settled || !workDone || !closeDone) return
             observeElapsedDeadline()
             settled = true
-            deadline?.cancel(false)
-            backupDeadline?.cancel(false)
+            cancelDeadlineSchedules()
             grace?.cancel(false)
             backupGrace?.cancel(false)
             if (closeOk) {

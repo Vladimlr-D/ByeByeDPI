@@ -298,6 +298,15 @@ class ResearchSocketExecutionTest {
                 assertTrue(closed.await(1, TimeUnit.SECONDS))
                 val timing = checkNotNull(trace.resumed())
                 assertNotNull(timing.watchdogDeadlineHandledMs)
+                val primaryTiming = checkNotNull(timing.primaryDeadline)
+                val backupTiming = checkNotNull(timing.backupDeadline)
+                assertEquals(400L, primaryTiming.requestedDelayMs)
+                assertEquals(500L, backupTiming.requestedDelayMs)
+                assertNull(primaryTiming.callbackAtMs)
+                assertEquals(true, primaryTiming.cancelAccepted)
+                assertNotNull(backupTiming.callbackAtMs)
+                assertNotNull(backupTiming.nanoElapsedMs)
+                assertEquals(false, backupTiming.skippedAtEntry)
                 assertTrue(timing.deadlineFiredMs!! in 400L..1500L)
                 assertNotNull(timing.closeReturnedMs)
                 assertFalse(executor.hasUnverifiedCleanup)
@@ -335,6 +344,71 @@ class ResearchSocketExecutionTest {
         } finally {
             primary.shutdownNow()
         }
+    }
+
+    @Test(timeout = 10000) fun bothBlockedTimersExposeLatePrimaryAndCancelledBackupWithoutReclassifyingEvidence() = runBlocking {
+        val primary = ScheduledThreadPoolExecutor(1)
+        val backup = ScheduledThreadPoolExecutor(1)
+        val entered = CountDownLatch(2)
+        val releasePrimary = CountDownLatch(1)
+        val releaseBackup = CountDownLatch(1)
+        primary.execute { entered.countDown(); releasePrimary.await() }
+        backup.execute { entered.countDown(); releaseBackup.await() }
+        try {
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            val executor = ResearchSocketExecutor(1, timer = primary, watchdog = backup)
+            val trace = ResearchSocketTrace({ System.nanoTime() / 1_000_000L })
+            val started = AtomicBoolean(false)
+            ServerSocket(0).use { server ->
+                thread(isDaemon = true) { server.accept().use { it.getInputStream().read() } }
+                val result = async {
+                    executor.execute(1000, trace) { socket ->
+                        socket.connect(InetSocketAddress("127.0.0.1", server.localPort))
+                        started.set(true)
+                        socket.getInputStream().read()
+                    }
+                }
+                withTimeout(2000) { while (!started.get()) delay(5) }
+                delay(1600)
+                assertFalse(result.isCompleted)
+                releasePrimary.countDown()
+                assertSame(ResearchSocketResult.Deadline, withTimeout(2000) { result.await() })
+                val timing = checkNotNull(trace.resumed())
+                val first = checkNotNull(timing.primaryDeadline)
+                val second = checkNotNull(timing.backupDeadline)
+                assertTrue(first.nanoElapsedMs!! >= 1500L)
+                assertTrue(first.callbackAtMs!! - first.scheduledAtMs >= 1500L)
+                assertEquals(false, first.skippedAtEntry)
+                assertNull(second.callbackAtMs)
+                assertEquals(true, second.cancelAccepted)
+                assertNull(timing.verifiedDeadlinePublication(1000, 100, 1000))
+                assertFalse(executor.hasUnverifiedCleanup)
+            }
+        } finally {
+            releasePrimary.countDown()
+            releaseBackup.countDown()
+            primary.shutdownNow()
+            backup.shutdownNow()
+        }
+    }
+
+    @Test fun scheduleEntryAndCancellationAreDistinctFrozenObservations() {
+        val now = AtomicLong(100)
+        val trace = ResearchSocketTrace(now::get)
+        trace.deadlineScheduled(false, 50)
+        trace.deadlineScheduled(true, 150)
+        now.set(170)
+        trace.deadlineCallbackEntered(false, true)
+        trace.deadlineCancelled(true, true)
+        trace.publish()
+        now.set(500)
+        trace.deadlineCallbackEntered(true, true)
+        val timing = checkNotNull(trace.resumed())
+        assertEquals(70L, timing.primaryDeadline?.callbackAtMs)
+        assertEquals(true, timing.primaryDeadline?.skippedAtEntry)
+        assertNull(timing.deadlineFiredMs)
+        assertNull(timing.backupDeadline?.callbackAtMs)
+        assertEquals(true, timing.backupDeadline?.cancelAccepted)
     }
 
     @Test fun executionFaultsNeverBecomeOrdinaryNetworkTimeouts() {

@@ -20,6 +20,41 @@ class ResearchRunnerTest {
         templates = emptyList(), hostLists = emptyMap(), sni = "example.org",
     )
 
+    @Test fun accountingSeparatesRestoredRowsCommittedSegmentAndRejectedObservations() {
+        fun row(phase: ResearchPhase, count: Int, attempt: String) = ResearchMeasurement(
+            "-s1", null, 1, phase, ResearchProfile.quick,
+            List(count) { ResearchProbe("https://example.org/", "web", 7, true) },
+            "test", 12, workerTask = ResearchWorkerTask("run", attempt, attempt, "worker"))
+        val before = report().copy(measurements = listOf(row(ResearchPhase.SCREENING, 232, "prior")), reservedProbes = 300)
+        val tracker = ResearchAttemptProgressTracker(before.probesUsed.toLong(), before.reservedProbes.toLong())
+        val current = listOf(row(ResearchPhase.SCREENING, 232, "screen"),
+            row(ResearchPhase.COMPARISON, 87, "compare"),
+            row(ResearchPhase.VALIDATION, 145, "v1"),
+            row(ResearchPhase.VALIDATION, 145, "v2"),
+            row(ResearchPhase.VALIDATION, 145, "v3"))
+        for (measurement in current) {
+            val id = checkNotNull(measurement.workerTask).attemptId
+            tracker.begin(id, measurement.total)
+            repeat(measurement.total) { tracker.observed(id) }
+            tracker.finish(id)
+        }
+        tracker.begin("rejected", 145)
+        repeat(142) { tracker.observed("rejected") }
+        tracker.finish("rejected")
+        val end = before.copy(measurements = before.measurements + current, reservedProbes = 5516)
+        val accounting = end.probeAccounting(tracker.snapshot())
+        assertEquals(986L, accounting.committedTotal)
+        assertEquals(232L, accounting.committedAtSegmentStart)
+        assertEquals(754L, accounting.committedInSegment)
+        assertEquals(896L, accounting.observedInSegment)
+        assertEquals(142L, accounting.observedMinusCommittedInSegment)
+        assertEquals(5216L, accounting.reservedInSegment)
+        assertEquals(mapOf("SCREENING" to 464L, "COMPARISON" to 87L, "VALIDATION" to 435L), accounting.committedByPhase)
+        assertEquals(0, accounting.duplicateAttemptRows)
+        assertEquals(1, end.copy(measurements = end.measurements + current.first()).probeAccounting(null).duplicateAttemptRows)
+        assertNull(end.probeAccounting(null).committedInSegment)
+    }
+
     @Test fun resumeSeparatesBusyOrUnavailableFromActualNetworkChange() {
         val same = ResearchConnection(33, "Wi-Fi", null)
         assertNull(researchStartBlocker(plan, false, same))

@@ -2,6 +2,7 @@ package io.github.romanvht.byedpi.lab
 
 import androidx.annotation.Keep
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.TimeUnit
 
 /** Relative monotonic times from one probe start. Null means not observed
  * before the result was published, not zero duration or a failed operation. */
@@ -28,6 +29,26 @@ internal data class ResearchSocketTiming(
     val watchdogDeadlineHandledMs: Long? = null,
     val watchdogGraceFiredMs: Long? = null,
     val watchdogGraceHandledMs: Long? = null,
+    // Legacy deadlineFiredMs is the FIRST timer to enter a transition,
+    // not necessarily the primary. Separate schedules resolve that ambiguity.
+    val primaryDeadline: ResearchDeadlineScheduleTiming? = null,
+    val backupDeadline: ResearchDeadlineScheduleTiming? = null,
+)
+
+/** Bounded scalar observations frozen at publication. The elapsed clock is
+ * the probe's clock; nanoElapsedMs uses the scheduler's System.nanoTime domain.
+ * A missing callback may simply have been cancelled before publication.
+ * cancelAccepted is ScheduledFuture.cancel(false)'s result, not proof that
+ * an already running callback was suppressed.
+ */
+@Keep
+internal data class ResearchDeadlineScheduleTiming(
+    val scheduledAtMs: Long,
+    val requestedDelayMs: Long,
+    val callbackAtMs: Long? = null,
+    val nanoElapsedMs: Long? = null,
+    val skippedAtEntry: Boolean? = null,
+    val cancelAccepted: Boolean? = null,
 )
 
 /** Only stores scalars; never performs disk IO or invokes caller code. The
@@ -55,6 +76,38 @@ internal class ResearchSocketTrace(private val now: () -> Long, private val star
     @Volatile private var deadlineHandled: Long? = null
     @Volatile private var graceHandled: Long? = null
     @Volatile private var published: ResearchSocketTiming? = null
+
+    private class DeadlineSchedule(val atMs: Long, val delayMs: Long, val nanoStart: Long) {
+        @Volatile var callback: Pair<Long, Long>? = null
+        @Volatile var skippedAtEntry: Boolean? = null
+        @Volatile var cancelAccepted: Boolean? = null
+        fun snapshot(): ResearchDeadlineScheduleTiming {
+            val entry = callback
+            return ResearchDeadlineScheduleTiming(atMs, delayMs, entry?.first,
+                entry?.second, skippedAtEntry, cancelAccepted)
+        }
+    }
+    @Volatile private var primarySchedule: DeadlineSchedule? = null
+    @Volatile private var backupSchedule: DeadlineSchedule? = null
+
+    private fun schedule(backup: Boolean) = if (backup) backupSchedule else primarySchedule
+
+    fun deadlineScheduled(backup: Boolean, delayMs: Long) {
+        val mark = DeadlineSchedule(elapsed(), delayMs, System.nanoTime())
+        if (backup) backupSchedule = mark else primarySchedule = mark
+    }
+
+    fun deadlineCallbackEntered(backup: Boolean, skipped: Boolean) {
+        val mark = schedule(backup) ?: return
+        mark.skippedAtEntry = skipped
+        mark.callback = elapsed() to TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - mark.nanoStart)
+    }
+
+    fun deadlineCancelled(backup: Boolean, accepted: Boolean) {
+        val mark = schedule(backup) ?: return
+        // Cancellation/settlement are serialized by the existing task lock.
+        if (mark.cancelAccepted == null) mark.cancelAccepted = accepted
+    }
 
     fun workerStarted() { workerStarted = elapsed() }
     fun deadlineFired(backup: Boolean = false) {
@@ -89,7 +142,8 @@ internal class ResearchSocketTrace(private val now: () -> Long, private val star
             quarantinedCount = quarantinedCount, deadlineObservedMs = deadlineObserved,
             deadlineHandledMs = deadlineHandled, graceHandledMs = graceHandled,
             watchdogDeadlineFiredMs = watchdogDeadlineFired, watchdogDeadlineHandledMs = watchdogDeadlineHandled,
-            watchdogGraceFiredMs = watchdogGraceFired, watchdogGraceHandledMs = watchdogGraceHandled)
+            watchdogGraceFiredMs = watchdogGraceFired, watchdogGraceHandledMs = watchdogGraceHandled,
+            primaryDeadline = primarySchedule?.snapshot(), backupDeadline = backupSchedule?.snapshot())
     }
     fun resumed(): ResearchSocketTiming? = published?.copy(callerResumedMs = elapsed(),
         deliveryStartedMs = deliveryStarted)
