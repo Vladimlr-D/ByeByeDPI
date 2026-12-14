@@ -221,7 +221,7 @@ class SettingsActivity : BaseActivity() {
     }
 
     private fun showResetDialog() {
-        if (!canChangeBackupData()) return
+        if (!canChangeBackupData()) { closeBackup(); return }
         showSectionSelectionDialog(R.string.r2_reset, Section.entries.toSet(), initiallyChecked = false) { sections ->
             val selected = Section.entries.filter { it in sections }.joinToString("\n") { getString(it.label) }
             AlertDialog.Builder(this).setTitle(R.string.r2_reset)
@@ -234,7 +234,7 @@ class SettingsActivity : BaseActivity() {
                         SettingsUtils.resetSettings(this, sections) {
                             if (backupAction == null || backupAction == "center") recreate() else finish()
                         }
-                    }
+                    } else closeBackup()
                 }.show()
         }
     }
@@ -259,11 +259,20 @@ class SettingsActivity : BaseActivity() {
             title = R.string.import_settings,
             availableSections = availableSections
         ) { sections ->
-            if (canChangeBackupData()) {
-                SettingsUtils.importSettings(this, settings, sections) {
-                    if (backupAction == null || backupAction == "center") recreate() else finish()
-                }
-            }
+            val selected = Section.entries.filter { it in sections }.joinToString("\n") { getString(it.label) }
+            val legacyNotice = if (Section.HISTORY in sections && settings.folders == null)
+                "\n\n" + getString(R.string.r11_legacy_library_restore) else ""
+            AlertDialog.Builder(this).setTitle(R.string.import_settings)
+                .setMessage(getString(R.string.r11_import_sections_confirm, selected) + legacyNotice)
+                .setNegativeButton(android.R.string.cancel) { _, _ -> closeBackup() }
+                .setOnCancelListener { closeBackup() }
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    if (canChangeBackupData()) {
+                        SettingsUtils.importSettings(this, settings, sections) {
+                            if (backupAction == null || backupAction == "center") recreate() else finish()
+                        }
+                    } else closeBackup()
+                }.show()
         }
     }
 

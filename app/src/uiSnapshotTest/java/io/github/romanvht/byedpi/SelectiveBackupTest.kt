@@ -6,6 +6,7 @@ import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.data.AppSettings
 import io.github.romanvht.byedpi.data.Command
 import io.github.romanvht.byedpi.data.StrategyFolder
+import io.github.romanvht.byedpi.utility.DomainListUtils
 import io.github.romanvht.byedpi.utility.HistoryUtils
 import io.github.romanvht.byedpi.utility.SettingsUtils
 import io.github.romanvht.byedpi.utility.SettingsUtils.Section
@@ -114,6 +115,48 @@ class SelectiveBackupTest {
         val command = library.getHistory().single()
         assertNull(command.folderId)
         assertTrue(command.saved)
+    }
+
+    @Test fun appsOnlyResetAndRestoreLeaveLibraryAndDomainsUntouched() {
+        seed()
+        DomainListUtils.syncLists(app)
+        assertTrue(DomainListUtils.addList(app, "Personal domains", listOf("private.example")))
+        val domains = DomainListUtils.getAllLists(app)
+        val before = library.snapshot()
+        val source = backup(setOf(Section.APPS))
+        assertEquals(listOf("org.example.keep"), source.apps)
+        assertNull(source.settings)
+        assertNull(source.history)
+        assertNull(source.folders)
+        assertNull(source.domainLists)
+        reset(setOf(Section.APPS))
+        assertFalse(app.getPreferences().contains("selected_apps"))
+        restore(source, setOf(Section.APPS))
+        assertEquals(setOf("org.example.keep"), app.getPreferences().getStringSet("selected_apps", null))
+        assertEquals(domains, DomainListUtils.getAllLists(app))
+        assertEquals(before, library.snapshot())
+        assertEquals("original", app.getPreferences().getString("fixture_setting", null))
+    }
+
+    @Test fun domainOnlyRestoreAndFactoryResetDoNotChangeOtherSections() {
+        seed()
+        DomainListUtils.syncLists(app)
+        assertTrue(DomainListUtils.addList(app, "Personal domains", listOf("private.example")))
+        val before = library.snapshot()
+        val source = backup(setOf(Section.DOMAIN_LISTS))
+        assertNotNull(source.domainLists)
+        assertNull(source.settings)
+        assertNull(source.history)
+        assertNull(source.folders)
+        assertNull(source.apps)
+        assertTrue(DomainListUtils.addList(app, "Temporary domains", listOf("temporary.example")))
+        restore(source, setOf(Section.DOMAIN_LISTS))
+        assertEquals(source.domainLists, DomainListUtils.getAllLists(app))
+        reset(setOf(Section.DOMAIN_LISTS))
+        assertTrue(DomainListUtils.getLists(app).any { it.name == "Personal domains" && it.domains == listOf("private.example") })
+        assertEquals(before, library.snapshot())
+        assertEquals("original", app.getPreferences().getString("fixture_setting", null))
+        assertEquals(setOf("org.example.keep"), app.getPreferences().getStringSet("selected_apps", null))
     }
 
     @Test fun malformedNewLibraryIsRejectedBeforeSettingsChange() {

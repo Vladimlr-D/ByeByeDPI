@@ -528,3 +528,7 @@ Downloaded CI49278591925 evidence artifact16747676704, ZIP CRC and SHA256 bd0589
 
 ### R11-03/04 · progressive detail policy (WIP)
 R2Ui explicit optionalText/showOptionalDetails uses persisted user toggle rather than preset name. Applied to optional Tools subtitles, home/library descriptions (full opened folder/strategy detail retained), guide browse summaries, redundant completed Manual progress indicator and lab trend/hints. Restored required measurement scope in compact and dashboard presentation, all actual live/committed/reserved/confirmed counters and low-sample P95 warning remain; no hiding required evidence. User can enable details within MINIMAL or disable in CLASSIC. Added integration test across four combinations. DNS marked right pane, diagnostic and benchmark evidence unchanged; remaining screen audit and exact CI pending. No acceptance promotion.
+
+
+### R11-09 · restore confirmation and complete section isolation coverage (WIP)
+Exact code 827d3a67 CI49279520762 ran 398 tests, 397 PASS, sole failure inherited DNS geometry; all five new selective backup tests passed. Added explicit named-section replacement confirmation for import, legacy history/folder semantics disclosure and busy cancellation handling. Added independent APPS and DOMAIN_LISTS round-trip/reset tests; factory reset keeps user lists. No change to R10 criteria, no claim of cross-store atomicity or physical acceptance. Latest DNS and MINIMAL CI pending; do not package until final exact-source regression passes.
