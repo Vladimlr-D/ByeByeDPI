@@ -88,7 +88,7 @@ class BenchmarkProtocolTest {
     }
 
 
-    @Test fun nativeNonceBenchmarkIsBoundedExplicitAndBlockedWithoutDeviceAdapter() = runBlocking {
+    @Test fun nativeNonceBenchmarkIsBoundedExplicitAndBlockedWithoutDeviceAdapter() = runBlocking<Unit> {
         val scenario = fixture("BT18_R10_Local_Nonce.netest")
         assertEquals("BT18_R10_Local_Nonce.netest", factoryBenchmarks.single { it.id == "BT18" }.asset)
         val requested = mutableListOf<Pair<Int, LocalNonceBenchmarkProfile>>()
