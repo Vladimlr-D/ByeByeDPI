@@ -24,7 +24,7 @@ android {
         minSdk = 21
         //noinspection OldTargetApi
         targetSdk = 34
-        versionCode = 1876
+        versionCode = 1877
         versionName = "R${netevolveRound}.${versionCode} • N.A.E. ${naeAlgorithm}"
         buildConfigField("int", "NAE_ALGORITHM", naeAlgorithm.toString())
 
