@@ -4,7 +4,7 @@ R11-02	Компактная форма	PARTIAL	NOT_ACCEPTED	B; Huawei geometry r
 R11-03	MINIMAL	PARTIAL	NOT_ACCEPTED	Explicit optionalText policy uses persisted showOptionalDetails; Tools, library, guide, Manual, lab status updated; audit and CI pending; exact ab199cb CI49284817528 401/401 PASS; device acceptance open
 R11-04	Статус и топ	PARTIAL	NOT_ACCEPTED	A; evidence contract unchanged; exact ab199cb CI49284817528 401/401 PASS; device acceptance open
 R11-05	Доменные списки	PARTIAL	NOT_ACCEPTED	A; context actions regression; exact ab199cb CI49284817528 401/401 PASS; device acceptance open
-R11-06	Manual	PARTIAL	NOT_ACCEPTED	A; profile picker regression; exact ab199cb CI49284817528 401/401 PASS; device acceptance open
+R11-06	Manual	PARTIAL	NOT_ACCEPTED	A; profile picker regression; exact ab199cb CI49284817528 401/401 PASS; device acceptance open; 1878 owner requested two-line strategy picker, implemented with native choice rows; CI pending
 R11-07	DNS	PARTIAL	NOT_ACCEPTED	CI49283037456 400/401; actual resolver viewport40 vs required90; compact vertical budget fix, stronger query volume visibility assertion; exact CI and device acceptance pending; exact ab199cb CI49284817528 401/401 PASS; device acceptance open
 R11-08	Tools и справочник	PARTIAL	NOT_ACCEPTED	A/D; guide regression corrected; exact ab199cb CI49284817528 401/401 PASS; device acceptance open; owner 1877 feedback: remove duplicate reliability entry, preserve network summary inside diagnostics; CI pending; exact 6eb61cc CI49320673463 401/401 PASS
 R11-09	Выборочная копия	PARTIAL	NOT_ACCEPTED	CI49279520762: all 5 new backup tests passed; explicit replacement confirmation and 2 app/domain isolation tests added; latest CI pending; exact ab199cb CI49284817528 401/401 PASS; device acceptance open

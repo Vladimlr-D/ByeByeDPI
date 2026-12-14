@@ -1063,7 +1063,11 @@ class AndroidAuditFlowsTest {
             val list = descendants(checkNotNull(dialog.window).decorView).filterIsInstance<android.widget.ListView>()
                 .first { it.adapter != null }
             val index = (0 until list.count).single { list.adapter.getItem(it).toString().contains("Test preset") }
-            assertTrue(list.performItemClick(View(activity), index, list.adapter.getItemId(index)))
+            val row = list.adapter.getView(index, null, list) as android.widget.CheckedTextView
+            assertEquals("Video · Test preset\n$chosen", row.text.toString())
+            assertTrue(row.maxLines >= 2)
+            assertNull(row.ellipsize)
+            assertTrue(list.performItemClick(row, index, list.adapter.getItemId(index)))
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
             shadowOf(Looper.getMainLooper()).idle()
             val commands = descendants(activity.window.decorView).filterIsInstance<EditText>().first()

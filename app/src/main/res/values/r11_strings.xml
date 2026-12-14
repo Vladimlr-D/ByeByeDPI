@@ -26,4 +26,5 @@
     <string name="r11_dns_address">Адрес</string>
     <string name="r11_dns_transport">Транспорт</string>
     <string name="r11_dns_kind">Вид</string>
+    <string name="r11_picker_unnamed">Без названия</string>
 </resources>
