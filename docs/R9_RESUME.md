@@ -516,3 +516,7 @@ R11 DNS CI49277613401: 390/393 passed; guide link count addressed in batch D, pr
 
 ### R11 · consolidated owner-authorized plan 14.12.2026
 Saved docs/updates/NE-R11-001/NetEvolve_R11_Development_Plan_v1.0.md and docs/R11_ACCEPTANCE.tsv (12 independent criteria); linked from AGENTS, ROADMAP, REQUIREMENTS. Base f2bb8f76a4e20d0c29525563202732d795318840; retain R10 01–06 and all 24 MASTER_01 statuses unchanged. No claim of final approval. Next check exact CI49278591925 and implement folder-safe selective backup/reset. No APK issued.
+
+
+### R11-09 · selective backup isolation (WIP)
+Fixed cross-section data loss: folder metadata and selected strategy identity no longer part of generic settings; history export captures folders and strategies together; restores selected library through one durable preferences transaction and preserves active command settings. New JSON optional folders field, legacy combined files recover folder metadata even when SETTINGS not selected, legacy history-only preserves existing folders and rescues orphaned commands as saved/unfiled. New malformed folder references rejected before preferences writes. Selected reset starts unchecked and separately confirms named sections, import/reset blocked by existing engine checks; factory-list reset retains existing custom/modified list policy. Five Robolectric regressions added; full CI pending. No cross-store atomic transaction promised, Memory/diagnostics remain separate. R11-09 PARTIAL/NOT_ACCEPTED; no acceptance promotion.

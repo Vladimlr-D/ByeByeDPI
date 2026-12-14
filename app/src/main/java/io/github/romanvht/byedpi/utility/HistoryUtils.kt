@@ -230,6 +230,20 @@ class HistoryUtils(context: Context) {
         updateShortcuts()
     }
 
+    /** Restore the selected library section, not the active command or unrelated settings. */
+    internal fun replaceBackup(snapshot: StrategyLibraryBackup) {
+        synchronized(lock) {
+            val commands = StrategyLibraryFormat.normalizeIds(snapshot.strategies)
+            val selected = preferences.getString(SELECTED_ID, null)
+            val editor = preferences.edit()
+                .putString(FOLDER_KEY, gson.toJson(snapshot.folders))
+                .putString(HISTORY_KEY, gson.toJson(commands))
+            if (selected != null && commands.none { it.id == selected }) editor.remove(SELECTED_ID)
+            check(editor.commit()) { "Strategy library restore failed" }
+        }
+        updateShortcuts()
+    }
+
     private fun changeHistory(change: (MutableList<Command>) -> Unit) {
         synchronized(lock) {
             val history = getHistory().toMutableList()

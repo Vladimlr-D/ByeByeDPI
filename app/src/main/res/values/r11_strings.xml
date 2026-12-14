@@ -12,4 +12,6 @@
     <string name="r11_dns_resolvers">Резолверы</string>
     <string name="r11_dns_domain_catalog">Домены и справочники</string>
     <string name="r11_dns_resolver_count">%1$d из %2$d</string>
+    <string name="r11_backup_library">Стратегии, история и папки</string>
+    <string name="r11_reset_sections_confirm">Сбросить выбранные разделы?\n%1$s\n\nСтратегии и папки будут удалены, если выбраны. Сброс доменных списков восстанавливает заводские списки, сохраняя пользовательские и изменённые.</string>
 </resources>

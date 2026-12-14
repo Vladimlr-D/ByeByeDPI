@@ -12,4 +12,6 @@
     <string name="r11_dns_resolvers">Resolvers</string>
     <string name="r11_dns_domain_catalog">Domains and lists</string>
     <string name="r11_dns_resolver_count">%1$d of %2$d</string>
+    <string name="r11_backup_library">Strategies, history and folders</string>
+    <string name="r11_reset_sections_confirm">Reset selected sections?\n%1$s\n\nStrategies and folders will be deleted if selected. Domain list reset restores factory lists while preserving custom and modified lists.</string>
 </resources>

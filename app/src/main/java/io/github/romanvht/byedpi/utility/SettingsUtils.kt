@@ -18,7 +18,10 @@ import java.io.File
 object SettingsUtils {
     private const val TAG = "SettingsUtils"
     private const val UPSTREAM_APPLICATION_ID = "io.github.romanvht.byedpi"
-    private val separatePreferenceKeys = setOf("byedpi_command_history", "selected_apps")
+    private const val LEGACY_FOLDERS_KEY = "netevolve_strategy_folders"
+    // The strategy library and app selection must not be changed by SETTINGS alone.
+    private val separatePreferenceKeys = setOf("byedpi_command_history", "selected_apps",
+        LEGACY_FOLDERS_KEY, "netevolve_selected_strategy_id")
 
     enum class Section {
         SETTINGS,
@@ -116,14 +119,12 @@ object SettingsUtils {
 
     private fun settingsJson(context: Context, sections: Set<Section>): String {
         val prefs = context.getPreferences()
+        val library = if (Section.HISTORY in sections) HistoryUtils(context).snapshot() else null
         val export = AppSettings(
             app = BuildConfig.APPLICATION_ID,
             version = BuildConfig.VERSION_NAME,
-            history = if (Section.HISTORY in sections) {
-                HistoryUtils(context).getHistory()
-            } else {
-                null
-            },
+            history = library?.strategies,
+            folders = library?.folders,
             apps = if (Section.APPS in sections) prefs.getSelectedApps() else null,
             domainLists = if (Section.DOMAIN_LISTS in sections) {
                 DomainListUtils.getAllLists(context)
@@ -168,6 +169,33 @@ object SettingsUtils {
         if (settings.domainLists != null) add(Section.DOMAIN_LISTS)
     }
 
+    /** Validate the entire selected library before any preference writes.
+     * Legacy history-only exports had no folder list: retain current folders and
+     * keep otherwise orphaned commands as saved, unfiled strategies.
+     */
+    internal fun libraryForRestore(context: Context, source: AppSettings): StrategyLibraryBackup {
+        val history = requireNotNull(source.history)
+        val legacyRaw = source.settings?.get(LEGACY_FOLDERS_KEY)
+        val legacyFolders = if (source.folders == null && legacyRaw != null) {
+            require(legacyRaw is String)
+            requireNotNull(Gson().fromJson(legacyRaw, Array<io.github.romanvht.byedpi.data.StrategyFolder>::class.java)).toList()
+        } else null
+        val explicitFolders = source.folders ?: legacyFolders
+        val folders = explicitFolders ?: HistoryUtils(context).readFolders()
+        val ids = folders.map { it.id }.toSet()
+        require(ids.size == folders.size) { "Duplicate folder identity" }
+        val commands = history.map { command ->
+            if (command.folderId == null || command.folderId in ids) command
+            else {
+                require(source.folders == null) { "Missing folder in library backup" }
+                command.copy(folderId = null, saved = true)
+            }
+        }
+        val backup = StrategyLibraryBackup(StrategyLibraryFormat.VERSION, folders, commands)
+        // Reuse the library's existing schema, size/count and content validation.
+        return StrategyLibraryFormat.decode(StrategyLibraryFormat.encode(backup))
+    }
+
     fun importSettings(
         context: Context,
         import: AppSettings,
@@ -176,6 +204,8 @@ object SettingsUtils {
     ) {
         try {
             val prefs = context.getPreferences()
+            val library = if (Section.HISTORY in sections && import.history != null)
+                libraryForRestore(context, import) else null
 
             if (Section.SETTINGS in sections && import.settings != null) {
                 prefs.edit(commit = true) {
@@ -220,9 +250,7 @@ object SettingsUtils {
                 prefs.edit(commit = true) { putStringSet("selected_apps", import.apps.toSet()) }
             }
 
-            if (Section.HISTORY in sections && import.history != null) {
-                HistoryUtils(context).saveHistory(import.history)
-            }
+            if (library != null) HistoryUtils(context).replaceBackup(library)
 
             if (Section.DOMAIN_LISTS in sections && import.domainLists != null) {
                 val normalized = import.domainLists.map {
@@ -260,19 +288,27 @@ object SettingsUtils {
         }
     }
 
-    fun resetSettings(context: Context, onRestart: () -> Unit) {
+    fun resetSettings(context: Context, onRestart: () -> Unit) =
+        resetSettings(context, Section.entries.toSet(), onRestart)
+
+    fun resetSettings(context: Context, sections: Set<Section>, onRestart: () -> Unit) {
         try {
             val prefs = context.getPreferences()
-
-            prefs.edit(commit = true) {
-                clear()
+            if (Section.SETTINGS in sections) {
+                prefs.edit(commit = true) {
+                    prefs.all.keys.filter { it !in separatePreferenceKeys }.forEach { remove(it) }
+                }
             }
-
-            HistoryUtils(context).saveHistory(emptyList())
-            DomainListUtils.resetLists(context)
-
-            setLang(context, "system")
-            setTheme("system")
+            if (Section.HISTORY in sections) {
+                HistoryUtils(context).replaceBackup(StrategyLibraryBackup(StrategyLibraryFormat.VERSION,
+                    emptyList(), emptyList()))
+            }
+            if (Section.APPS in sections) prefs.edit(commit = true) { remove("selected_apps") }
+            if (Section.DOMAIN_LISTS in sections) DomainListUtils.resetLists(context)
+            if (Section.SETTINGS in sections) {
+                setLang(context, "system")
+                setTheme("system")
+            }
 
             Handler(Looper.getMainLooper()).post {
                 onRestart()

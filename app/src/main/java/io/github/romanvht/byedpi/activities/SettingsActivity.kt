@@ -213,20 +213,30 @@ class SettingsActivity : BaseActivity() {
         }
     }
 
+    private fun canChangeBackupData(): Boolean {
+        if (!io.github.romanvht.byedpi.services.TestService.isRunning &&
+            io.github.romanvht.byedpi.services.NativeEngine.running(this) == null) return true
+        android.widget.Toast.makeText(this, R.string.settings_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+        return false
+    }
+
     private fun showResetDialog() {
-        AlertDialog.Builder(this).setMessage(R.string.ne_reset_confirm)
-            .setNeutralButton(R.string.export_settings) { _, _ -> showExportDialog() }
-            .setNegativeButton(android.R.string.cancel) { _, _ -> closeBackup() }
-            .setOnCancelListener { closeBackup() }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                if (io.github.romanvht.byedpi.services.TestService.isRunning ||
-                    io.github.romanvht.byedpi.services.NativeEngine.running(this) != null) {
-                    android.widget.Toast.makeText(this, R.string.settings_unavailable, android.widget.Toast.LENGTH_SHORT).show()
-                    closeBackup()
-                } else {
-                    SettingsUtils.resetSettings(this) { if (backupAction == null || backupAction == "center") recreate() else finish() }
-                }
-            }.show()
+        if (!canChangeBackupData()) return
+        showSectionSelectionDialog(R.string.r2_reset, Section.entries.toSet(), initiallyChecked = false) { sections ->
+            val selected = Section.entries.filter { it in sections }.joinToString("\n") { getString(it.label) }
+            AlertDialog.Builder(this).setTitle(R.string.r2_reset)
+                .setMessage(getString(R.string.r11_reset_sections_confirm, selected))
+                .setNeutralButton(R.string.export_settings) { _, _ -> showExportDialog() }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> closeBackup() }
+                .setOnCancelListener { closeBackup() }
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    if (canChangeBackupData()) {
+                        SettingsUtils.resetSettings(this, sections) {
+                            if (backupAction == null || backupAction == "center") recreate() else finish()
+                        }
+                    }
+                }.show()
+        }
     }
 
     private fun showExportDialog() {
@@ -249,8 +259,10 @@ class SettingsActivity : BaseActivity() {
             title = R.string.import_settings,
             availableSections = availableSections
         ) { sections ->
-            SettingsUtils.importSettings(this, settings, sections) {
-                if (backupAction == null || backupAction == "center") recreate() else finish()
+            if (canChangeBackupData()) {
+                SettingsUtils.importSettings(this, settings, sections) {
+                    if (backupAction == null || backupAction == "center") recreate() else finish()
+                }
             }
         }
     }
@@ -258,10 +270,11 @@ class SettingsActivity : BaseActivity() {
     private fun showSectionSelectionDialog(
         @StringRes title: Int,
         availableSections: Set<Section>,
+        initiallyChecked: Boolean = true,
         onConfirmed: (Set<Section>) -> Unit
     ) {
         val sections = Section.entries.filter { it in availableSections }
-        val checkedItems = BooleanArray(sections.size) { true }
+        val checkedItems = BooleanArray(sections.size) { initiallyChecked }
         val labels = sections.map { getString(it.label) }.toTypedArray()
 
         lateinit var dialog: AlertDialog
@@ -300,7 +313,7 @@ class SettingsActivity : BaseActivity() {
     private val Section.label: Int
         get() = when (this) {
             Section.SETTINGS -> R.string.backup_settings
-            Section.HISTORY -> R.string.backup_command_history
+            Section.HISTORY -> R.string.r11_backup_library
             Section.APPS -> R.string.backup_selected_apps
             Section.DOMAIN_LISTS -> R.string.backup_domain_lists
         }
