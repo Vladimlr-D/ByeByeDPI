@@ -207,6 +207,8 @@ class AndroidBenchmarkFlowTest {
         val recorded = row["ownerObservations"].asJsonObject
         assertEquals("PASS", recorded.string("playback_4k_start"))
         assertEquals("PARTIAL", recorded.string("continuity_180s"))
+        assertEquals("Missing explanation must remain explicitly unspecified, not a stall",
+            "UNSPECIFIED", row["continuityObservation"]?.asJsonObject?.get("detail")?.asString)
         assertEquals("FAIL", recorded.string("thumbnails"))
         assertEquals("UNOBSERVED", recorded.string("startup_feed"))
         assertEquals("UNOBSERVED", recorded.string("sponsorblock"))
