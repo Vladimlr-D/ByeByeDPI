@@ -539,4 +539,67 @@ class ResearchSocksProbeTest {
         output.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 0, 0))
         return domain to input.bufferedReader()
     }
+
+    @Test(timeout = 20000) fun nonHttpNonceControlOverActualSocksRelayRejectsWrongRequestAndReply() = runBlocking {
+        suspend fun sample(mode: String): LocalNonceSocksResult {
+            val served = java.util.concurrent.CompletableFuture<Unit>()
+            ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+                server.soTimeout = 4000
+                thread(isDaemon = true) {
+                    try {
+                        server.accept().use { proxy ->
+                            proxy.soTimeout = 4000
+                            val input = DataInputStream(proxy.getInputStream())
+                            val output = proxy.getOutputStream()
+                            check(ByteArray(3).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0)))
+                            output.write(byteArrayOf(5, 0))
+                            check(ByteArray(4).also(input::readFully).contentEquals(byteArrayOf(5, 1, 0, 1)))
+                            check(ByteArray(4).also(input::readFully).contentEquals(byteArrayOf(127, 0, 0, 1)))
+                            val endpointPort = input.readUnsignedShort()
+                            output.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 0, 0))
+                            val request = input.readLine() + "\n"
+                            check(request.startsWith("NE2Q:") && !request.startsWith("GET"))
+                            java.net.Socket("127.0.0.1", endpointPort).use { endpoint ->
+                                endpoint.soTimeout = 4000
+                                val payload = if (mode == "wrong-request")
+                                    request.replaceRange(5, 6, if (request[5] == '0') "1" else "0") else request
+                                endpoint.getOutputStream().write(payload.toByteArray(Charsets.US_ASCII))
+                                val response = endpoint.getInputStream().readBytes()
+                                if (mode == "wrong-request") check(response.isEmpty())
+                                else {
+                                    check(response.isNotEmpty())
+                                    when (mode) {
+                                        "wrong-reply" -> output.write(response.copyOf().apply { this[5] = if (this[5] == 48.toByte()) 49.toByte() else 48.toByte() })
+                                        "truncated-reply" -> output.write(response.copyOf(response.size - 1))
+                                        else -> output.write(response)
+                                    }
+                                }
+                            }
+                        }
+                        served.complete(Unit)
+                    } catch (issue: Throwable) { served.completeExceptionally(issue) }
+                }
+                val result = localNonceSocksProbeWithClock(server.localPort) { System.nanoTime() / 1_000_000L }
+                served.get(5, TimeUnit.SECONDS)
+                return result
+            }
+        }
+        val good = sample("valid")
+        assertTrue(good.verified)
+        assertTrue(good.probe.success)
+        assertNull(good.probe.statusCode)
+        assertEquals(ResearchPathStage.CONTEXT, good.probe.pathStage)
+        assertEquals("LOCAL_NONCE_EXCHANGE_VERIFIED", good.probe.transportDetail)
+        val badRequest = sample("wrong-request")
+        assertFalse(badRequest.verified)
+        assertEquals(LocalControlEndpointState.REQUEST_MISMATCH, badRequest.endpointState)
+        assertEquals(LocalControlRequestShape.NONCE_CHALLENGE_MISMATCH, badRequest.requestShape)
+        for (mode in listOf("wrong-reply", "truncated-reply")) {
+            val bad = sample(mode)
+            assertFalse(bad.verified)
+            assertFalse(bad.probe.success)
+            assertEquals(LocalControlEndpointState.RESPONSE_SENT, bad.endpointState)
+            assertNull(bad.probe.statusCode)
+        }
+    }
 }

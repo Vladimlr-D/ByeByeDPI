@@ -136,6 +136,13 @@ internal class ResearchProbeClient(
             localControlWitness = localControlWitness).copy(deadlineMs = deadlineMs)
     }
 
+    /** Loopback-only nonce exchange. No HTTP status or external route claim. */
+    suspend fun measureLocalNonce(endpointPort: Int, challenge: LocalNonceChallenge, deadlineMs: Int): ResearchProbe {
+        require(listenerHost == "127.0.0.1" && endpointPort in 1..65535 && deadlineMs in 1..60_000)
+        return probe(ResearchResource("http://127.0.0.1:$endpointPort/", "core"), deadlineMs,
+            numericLoopback = true, localNonce = challenge).copy(deadlineMs = deadlineMs)
+    }
+
     suspend fun measureExternalControl(url: String, expected: ResearchControlResponse, deadlineMs: Int,
                                        checkAttestation: (String) -> Boolean): ResearchProbe {
         require(URI(url).scheme == "https" && deadlineMs in 1..60_000)
@@ -167,13 +174,16 @@ internal class ResearchProbeClient(
                               checkAttestation: ((String) -> Boolean)? = null,
                               direct: ResearchDirectConnection? = null,
                               localControlWitness: String? = null,
-                              observeSample: ((ResearchDirectHttpSample) -> Unit)? = null): ResearchProbe {
+                              observeSample: ((ResearchDirectHttpSample) -> Unit)? = null,
+                              localNonce: LocalNonceChallenge? = null): ResearchProbe {
         require(observeSample == null || expected == null)
+        require(localNonce == null || numericLoopback && expected == null && direct == null &&
+            localControlWitness == null && observeSample == null && checkAttestation == null)
         val started = now()
         val progress = ProbeProgress()
         val trace = ResearchSocketTrace(now, started)
         val execution = researchSocketExecutor.execute(timeoutMs.toLong(), trace) { socket ->
-            probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct, localControlWitness, observeSample)
+            probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct, localControlWitness, observeSample, localNonce)
         }
         val timing = trace.resumed()
         val completionElapsed = timing?.callerResumedMs ?: (now() - started)
@@ -203,7 +213,7 @@ internal class ResearchProbeClient(
         // stay compact. Existing evidence classification is deliberately unchanged.
         return if (checked.executionFault != null || execution == ResearchSocketResult.Deadline ||
             checked.failure == ProbeFailure.TIMEOUT || checked.transportDetail == "SOCKET_TIMEOUT" ||
-            expected != null && !checked.success) {
+            (expected != null || localNonce != null) && !checked.success) {
             checked.copy(executionTiming = timing)
         } else checked
     }
@@ -218,7 +228,8 @@ internal class ResearchProbeClient(
                       started: Long, progress: ProbeProgress, numericLoopback: Boolean,
                       checkAttestation: ((String) -> Boolean)?, direct: ResearchDirectConnection?,
                       localControlWitness: String?,
-                      observeSample: ((ResearchDirectHttpSample) -> Unit)?): ResearchProbe {
+                      observeSample: ((ResearchDirectHttpSample) -> Unit)?,
+                      localNonce: LocalNonceChallenge?): ResearchProbe {
         var stage = ProbeFailure.SOCKS
         var tls: SSLSocket? = null
         fun elapsed() = now() - started
@@ -282,6 +293,26 @@ internal class ResearchProbeClient(
                     7 -> "PROXY_COMMAND_UNSUPPORTED"
                     else -> "PROXY_ADDRESS_TYPE_UNSUPPORTED"
                 })
+            }
+            if (localNonce != null) {
+                stage = ProbeFailure.RESPONSE
+                progress.stage = ResearchPathStage.CONTEXT
+                timeout(socket)
+                socket.getOutputStream().write(localNonce.request.toByteArray(Charsets.US_ASCII))
+                val input = socket.getInputStream()
+                val expectedReply = localNonce.reply.toByteArray(Charsets.US_ASCII)
+                for (byte in expectedReply) {
+                    timeout(socket)
+                    val received = input.read()
+                    if (received == -1) return fail(ProbeFailure.RESPONSE, detail = "LOCAL_NONCE_REPLY_TRUNCATED")
+                    progress.bytes++
+                    if (received != (byte.toInt() and 255)) return fail(ProbeFailure.RESPONSE, detail = "LOCAL_NONCE_REPLY_MISMATCH")
+                }
+                // Independent response nonce is known only to the client and
+                // the one-shot endpoint, not derivable from the request.
+                return ResearchProbe(resource.url, resource.category, elapsed(), true,
+                    bytes = progress.bytes, pathStage = progress.stage, socksReplyCode = progress.reply,
+                    transportDetail = "LOCAL_NONCE_EXCHANGE_VERIFIED")
             }
             val tunnel = if (https) {
                 stage = ProbeFailure.TLS

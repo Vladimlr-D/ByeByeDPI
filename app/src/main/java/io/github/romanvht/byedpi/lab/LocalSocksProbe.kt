@@ -29,6 +29,7 @@ internal enum class LocalControlRequestShape {
     OTHER_TARGET_SEPARATOR, OTHER_TARGET_TOKEN_COUNT, OTHER_TARGET_POSITION,
     OTHER_TARGET_METHOD_VERSION, OTHER_TARGET_REPEATED,
     CORRELATED_OTHER, CONTROL_WITNESS_MISMATCH, CORRELATED_TARGET_DAMAGE,
+    EXACT_NONCE_CHALLENGE, NONCE_CHALLENGE_MISMATCH,
 }
 
 internal fun classifyLocalControlRequest(line: String, expectedPath: String): LocalControlRequestShape {
@@ -195,7 +196,40 @@ internal suspend fun localSocksProbe(port: Int, numericLoopback: Boolean = false
 
 internal suspend fun localSocksProbeWithClock(port: Int, numericLoopback: Boolean,
                                               now: () -> Long,
-                                              beforeResponse: suspend () -> Unit = {}): LocalSocksResult {
+                                              beforeResponse: suspend () -> Unit = {}): LocalSocksResult =
+    localSocksExchange(port, numericLoopback, now, null, beforeResponse)
+
+/** Experimental non-HTTP control: exact independent request/reply frames.
+ * A distinct result type cannot enter the existing HTTP Evidence Gate.
+ * Random values are never stored, exported, or returned to the owner. */
+internal class LocalNonceChallenge private constructor(val request: String, val reply: String) {
+    companion object {
+        fun create() = LocalNonceChallenge("NE2Q:${UUID.randomUUID()}\n", "NE2R:${UUID.randomUUID()}\n")
+    }
+}
+
+internal data class LocalNonceSocksResult(val verified: Boolean, val probe: ResearchProbe,
+    val endpointState: LocalControlEndpointState, val endpointRxBytes: Int?, val endpointTxBytes: Int?,
+    val endpointError: LocalControlEndpointError?, val requestShape: LocalControlRequestShape?)
+
+internal suspend fun localNonceSocksProbeWithClock(port: Int, now: () -> Long): LocalNonceSocksResult {
+    val challenge = LocalNonceChallenge.create()
+    val result = localSocksExchange(port, true, now, challenge) {}
+    val probe = result.probe
+    val verified = result.matched && result.endpointState == LocalControlEndpointState.RESPONSE_SENT &&
+        result.endpointError == null && result.requestShape == LocalControlRequestShape.EXACT_NONCE_CHALLENGE &&
+        result.endpointRxBytes == challenge.request.length && result.endpointTxBytes == challenge.reply.length &&
+        probe.success && probe.failure == null && probe.executionFault == null && probe.statusCode == null &&
+        probe.pathStage == ResearchPathStage.CONTEXT && probe.socksReplyCode == 0 &&
+        probe.bytes == challenge.reply.length && probe.elapsedMs in 0..3000L &&
+        probe.transportDetail == "LOCAL_NONCE_EXCHANGE_VERIFIED"
+    return LocalNonceSocksResult(verified, probe, result.endpointState,
+        result.endpointRxBytes, result.endpointTxBytes, result.endpointError, result.requestShape)
+}
+
+private suspend fun localSocksExchange(port: Int, numericLoopback: Boolean, now: () -> Long,
+                                       nonce: LocalNonceChallenge?,
+                                       beforeResponse: suspend () -> Unit): LocalSocksResult {
     val endpoint = withContext(Dispatchers.IO + NonCancellable) {
         ServerSocket().apply { bind(InetSocketAddress(LOOPBACK, 0), 1); soTimeout = 5_000 }
     }
@@ -219,24 +253,33 @@ internal suspend fun localSocksProbeWithClock(port: Int, numericLoopback: Boolea
                         if (!accepted.acquire(socket)) return@async observation(LocalControlEndpointError.SOCKET_CANCELLED)
                         socket.soTimeout = 2_500
                         val input = socket.getInputStream()
-                        while (request.length < 2048 && !request.endsWith("\r\n\r\n")) {
+                        fun complete() = if (nonce == null) request.endsWith("\r\n\r\n") else request.endsWith("\n")
+                        while (request.length < (nonce?.request?.length ?: 2048) && !complete()) {
                             val byte = input.read()
                             if (byte == -1) break
                             request.append(byte.toChar())
                             state = LocalControlEndpointState.INCOMPLETE_REQUEST
                         }
-                        val complete = request.endsWith("\r\n\r\n")
-                        if (complete) shape = classifyLocalControlEnvelope(request.toString(), path, witness)
-                        matched = complete && shape == LocalControlRequestShape.EXACT
+                        val complete = complete()
+                        if (nonce == null) {
+                            if (complete) shape = classifyLocalControlEnvelope(request.toString(), path, witness)
+                            matched = complete && shape == LocalControlRequestShape.EXACT
+                        } else {
+                            matched = complete && request.toString() == nonce.request
+                            if (complete || request.length == nonce.request.length)
+                                shape = if (matched) LocalControlRequestShape.EXACT_NONCE_CHALLENGE
+                                    else LocalControlRequestShape.NONCE_CHALLENGE_MISMATCH
+                        }
                         state = when {
                             matched -> LocalControlEndpointState.NONCE_MATCHED
-                            complete || request.length == 2048 -> LocalControlEndpointState.REQUEST_MISMATCH
+                            complete || request.length == (nonce?.request?.length ?: 2048) -> LocalControlEndpointState.REQUEST_MISMATCH
                             else -> LocalControlEndpointState.INCOMPLETE_REQUEST
                         }
                         if (matched) {
                             beforeResponse()
-                            socket.getOutputStream().write(localReply)
-                            sent = localReply.size
+                            val payload = nonce?.reply?.toByteArray(Charsets.US_ASCII) ?: localReply
+                            socket.getOutputStream().write(payload)
+                            sent = payload.size
                             state = LocalControlEndpointState.RESPONSE_SENT
                         }
                         observation()
@@ -251,7 +294,9 @@ internal suspend fun localSocksProbeWithClock(port: Int, numericLoopback: Boolea
                 }
             }
             val sampled = try {
-                ResearchProbeClient(port, now = now).measureControl("http://$LOOPBACK:${endpoint.localPort}$path",
+                val client = ResearchProbeClient(port, now = now)
+                if (nonce != null) client.measureLocalNonce(endpoint.localPort, nonce, 3000)
+                else client.measureControl("http://$LOOPBACK:${endpoint.localPort}$path",
                     // SHA-256 of the fixed four-byte body in the endpoint contract.
                     ResearchControlResponse(4, "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5"), 3000,
                     numericLoopback, localControlWitness = witness)
