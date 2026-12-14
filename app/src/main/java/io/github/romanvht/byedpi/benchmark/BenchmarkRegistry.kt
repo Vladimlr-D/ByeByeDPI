@@ -49,6 +49,9 @@ internal enum class BenchmarkCapability(
     val prerequisites: List<String> = listOf("private-benchmark-store"),
     val timeoutLimit: Int = 60,
 ) {
+    TEXT_READBACK("functional.verify_text_readback", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
+        listOf("functional.text-readback.v1"), emptyList(),
+        mapOf("control" to BenchmarkParam.Choice(TextControl.entries.map { it.name }))),
     SCORING("scoring.verify_fixture", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
         listOf("scoring.mixed.v1", "scoring.invalid.v1"), listOf("R6-SCORE-01", "R5-SCORE-FORMULA", "R5-SCORE-VALID"),
         mapOf("fixtureId" to BenchmarkParam.Choice(listOf("scoring-mixed-01", "scoring-invalid-01")))),
@@ -153,7 +156,7 @@ internal enum class BenchmarkCapability(
         if (this == MORPHE && value.flag("collectMonitor")) "MANUAL_MONITOR_ADAPTER_UNAVAILABLE" else reason
 
     val probeLimit get() = when (this) {
-        LISTENER -> 1
+        LISTENER, TEXT_READBACK -> 1
         WORKER_ISOLATION, MANUAL_WORKER_ISOLATION, LOCAL_NONCE -> 16
         RESEARCH_LOOPBACK -> RESEARCH_LOOPBACK_PROBE_LIMIT
         CATALOG_AUDIT -> CATALOG_AUDIT_PROBE_LIMIT
@@ -188,7 +191,7 @@ internal enum class BenchmarkCapability(
 }
 
 internal object BenchmarkRegistry {
-    const val VERSION = "1.16.0"
+    const val VERSION = "1.17.0"
 
     fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
 

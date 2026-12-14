@@ -59,6 +59,32 @@ class AndroidBenchmarkFlowTest {
         assertEquals(View.GONE, feedback.visibility)
     }
 
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun bt19ReadsLoopbackBytesAndChecksIndependentRasterForBothControls() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val asset = checkNotNull(factoryBenchmarks.single { it.id == "BT19" }.asset)
+        val plan = BenchmarkScenarioCodec.decode(context.assets.open("benchmark/$asset"))
+        val library = BenchmarkTestLibrary({ context.assets.open("benchmark/$it") })
+        val result = BenchmarkRunner(library, { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
+            .run(plan, BenchmarkApp(context).build(), BenchmarkDisk(File(context.noBackupFilesDir, "bt19-test")),
+                BenchmarkControl())
+        assertEquals(result.results.map { it.reasonCode }.toString(), listOf(Verdict.PASS, Verdict.PASS),
+            result.results.map { it.status })
+        assertEquals(listOf("MATCHED_PIXELS", "DIFFERENT_PIXELS"),
+            result.results.map { it.assertions.single().actual.asString })
+        assertEquals(2, result.raw.map { it.fixture.asJsonObject.string("sessionId") }.distinct().size)
+        for ((step, record) in result.results.zip(result.raw)) {
+            val proof = record.fixture.asJsonObject
+            assertEquals(result.runId, proof.string("runId"))
+            assertEquals(plan.hash, proof.string("scenarioHash"))
+            assertEquals(step.stepId, proof.string("stepId"))
+            assertEquals(step.attempts.single().attemptId, proof.string("attemptId"))
+            assertEquals(proof["serverWitness"], proof["readerEvidence"])
+            assertEquals(false, record.metadata["qualifiedApplicationSession"])
+        }
+    }
+
     @Test fun bt07ExercisesEvidenceGateAndSandboxMemoryWithoutWritingWorkingMemory() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val app = BenchmarkApp(context)
@@ -158,7 +184,7 @@ class AndroidBenchmarkFlowTest {
     @Test fun factoryCatalogKeepsOriginalContractsAndPersistsOnlyValidatedScenarios() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val connected = factoryBenchmarks.filter { it.asset != null }
-        val expectedIds = (1..18).map { "BT" + it.toString().padStart(2, '0') }.toSet() + setOf("BT01B", "BT14-M", "BT17-T", "BT17-D")
+        val expectedIds = (1..19).map { "BT" + it.toString().padStart(2, '0') }.toSet() + setOf("BT01B", "BT14-M", "BT17-T", "BT17-D")
         assertEquals(expectedIds, factoryBenchmarks.map { it.id }.toSet())
         assertEquals(expectedIds.size, factoryBenchmarks.size)
         assertEquals("BT17_R10_Catalog_Audit.netest", connected.single { it.id == "BT17" }.asset)

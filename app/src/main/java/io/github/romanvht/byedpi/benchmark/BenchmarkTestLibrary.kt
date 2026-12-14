@@ -24,8 +24,12 @@ internal class BenchmarkTestLibrary(
     private val verifyLocalNonce: suspend (Int, LocalNonceBenchmarkProfile) -> Observation = { _, _ -> throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
     private val verifyMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
 ) {
-    suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox): Observation =
+    suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox,
+                        identity: BenchmarkAttemptIdentity): Observation =
         when (capability) {
+            BenchmarkCapability.TEXT_READBACK -> withContext(Dispatchers.IO) {
+                verifyTextReadback(identity, TextControl.valueOf(step.params.string("control")))
+            }
             BenchmarkCapability.SCORING -> score(fixture(step), step.params.string("fixtureId"))
             BenchmarkCapability.EVIDENCE_GATE -> verifyEvidenceGate()
             BenchmarkCapability.PAIRED_SCORING -> verifyPairedScoringContract()

@@ -32,6 +32,31 @@ class BenchmarkProtocolTest {
     private fun runner(library: BenchmarkTestLibrary = BenchmarkTestLibrary(::asset)) =
         BenchmarkRunner(library, { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
 
+    @Test fun textReadbackRejectsMissingSubstitutedAndReplayedEvidence() {
+        val identity = BenchmarkAttemptIdentity("run", "attempt", "plan", "step")
+        fun session() = TextReadbackSession(identity, TextControl.MATCH)
+        fun proof(s: TextReadbackSession) = TextFixtureEvidence(s.binding, TextFixtureRoute(41000, 42000), "body")
+        val original = session()
+        val receipt = proof(original)
+        val frame = TextFixtureFrame(receipt, "reference")
+        fun finish(s: TextReadbackSession, w: TextFixtureEvidence?, f: TextFixtureFrame?) =
+            s.finish(w, f, "reference", "negative", "blank")
+        assertEquals(TextReadbackStatus.MATCHED_PIXELS, finish(original, receipt, frame))
+        assertEquals(TextReadbackStatus.REPLAY, finish(original, receipt, frame))
+        assertEquals(TextReadbackStatus.INVALID, finish(session(), receipt, frame))
+        for (change in listOf<(TextFixtureEvidence) -> TextFixtureEvidence>(
+            { it.copy(route = it.route.copy(serverPort = 42001)) }, { it.copy(payloadHash = "other") },
+            { it.copy(binding = receipt.binding) })) {
+            val s = session()
+            val w = proof(s)
+            assertEquals(TextReadbackStatus.INVALID, finish(s, w, TextFixtureFrame(change(w), "reference")))
+        }
+        assertEquals(TextReadbackStatus.MISSING, finish(session(), receipt, null))
+        assertEquals(TextReadbackStatus.MISSING, finish(session(), null, frame))
+        val s = session()
+        assertEquals(TextReadbackStatus.INVALID, finish(s, proof(s), TextFixtureFrame(proof(s), "blank")))
+    }
+
     @Test fun bulkHistoryCleanupRemovesRunNamespacesButPreservesScenarioLibrary() = runBlocking {
         val root = folder.newFolder()
         val disk = BenchmarkDisk(root)

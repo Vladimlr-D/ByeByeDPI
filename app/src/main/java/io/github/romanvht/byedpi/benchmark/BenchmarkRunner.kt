@@ -256,7 +256,7 @@ internal class BenchmarkRunner(
                 var evidence: BenchmarkEvidence? = null
                 val result = try {
                     val observation = withTimeoutOrNull(minOf(limit - elapsed(), step.timeoutSeconds * 1000L)) {
-                        library.execute(capability, step, sandbox)
+                        library.execute(capability, step, sandbox, BenchmarkAttemptIdentity(uuid, attemptId, snapshot.scenarioHash, step.id))
                     }
                     val duration = elapsed() - attemptStarted
                     if (observation == null) step.result(Verdict.ABORTED, "STEP_DEADLINE", duration,
