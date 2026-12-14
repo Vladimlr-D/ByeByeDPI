@@ -176,22 +176,20 @@ class AndroidAuditFlowsTest {
         val entry = Intent(app, LabResearchActivity::class.java).putExtra("improve", true).putExtra("command", "-s2")
         Robolectric.buildActivity(LabResearchActivity::class.java, entry).setup().use { first ->
             val activity = first.get()
-            fun label(id: Int) = descendants(activity.window.decorView).filterIsInstance<TextView>()
-                .first { it.text.toString() == activity.getString(id) && it.isClickable }
-            assertTrue(label(R.string.ne_create).performClick())
-            val next = shadowOf(activity).nextStartedActivity
-            assertFalse(next.getBooleanExtra("improve", true))
-            assertEquals("-s2", next.getBundleExtra("laboratory_draft_true")?.getString("command"))
-            Robolectric.buildActivity(LabResearchActivity::class.java, next).setup().use { second ->
-                val create = second.get()
-                val improve = descendants(create.window.decorView).filterIsInstance<TextView>()
-                    .first { it.text.toString() == create.getString(R.string.ne_improve) && it.isClickable }
-                assertTrue(improve.performClick())
-                val back = shadowOf(create).nextStartedActivity
-                assertTrue(back.getBooleanExtra("improve", false))
-                assertEquals("-s2", back.getBundleExtra("laboratory_draft_true")?.getString("command"))
-                assertFalse(TestService.isRunning)
-            }
+            val root = activity.window.decorView
+            fun command() = descendants(root).filterIsInstance<EditText>()
+                .first { it.contentDescription == activity.getText(R.string.r2_baseline) }
+            val create = root.findViewWithTag<View>("lab-create-mode")
+            val improve = root.findViewWithTag<View>("lab-improve-mode")
+            assertEquals("-s2", command().text.toString())
+            command().setText("-s3")
+            assertTrue(create.performClick())
+            assertNull(shadowOf(activity).nextStartedActivity)
+            assertFalse(activity.isFinishing)
+            assertTrue(improve.performClick())
+            assertEquals("-s3", command().text.toString())
+            assertNull(shadowOf(activity).nextStartedActivity)
+            assertFalse(TestService.isRunning)
         }
     }
 
@@ -750,9 +748,15 @@ class AndroidAuditFlowsTest {
             val root = activity.findViewById<View>(R.id.lab_content)
             val input = descendants(root).filterIsInstance<EditText>().first()
             input.setText("-d1 -s6+s")
-            val manage = descendants(root).filterIsInstance<TextView>()
-                .first { it.text == activity.getText(R.string.r2_profile_manage) }
-            manage.performClick()
+            assertFalse(descendants(root).filterIsInstance<TextView>()
+                .any { it.text == activity.getText(R.string.r2_profile_manage) })
+            val profile = root.findViewWithTag<View>("manual-profile")
+            assertTrue(profile.performClick())
+            val picker = ShadowDialog.getLatestDialog() as AlertDialog
+            val index = (0 until picker.listView.count).first {
+                picker.listView.adapter.getItem(it).toString() == activity.getString(R.string.r2_profile_manage)
+            }
+            picker.listView.performItemClick(picker.listView.adapter.getView(index, null, picker.listView), index, index.toLong())
             val dialog = ShadowDialog.getLatestDialog() as AlertDialog
             assertTrue(dialog.isShowing)
             assertNull(shadowOf(activity).nextStartedActivity)

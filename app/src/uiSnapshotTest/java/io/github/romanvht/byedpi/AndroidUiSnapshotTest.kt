@@ -383,10 +383,9 @@ class AndroidUiSnapshotTest {
     private fun verifyToolRows(activity: Activity) {
         val content = activity.findViewById<android.widget.LinearLayout>(R.id.lab_content)
         val rows = listOf(
-            R.string.lab_backup_title to R.string.lab_vpn,
-            R.string.r3_data_title to R.string.ne_source,
-            R.string.r6_benchmark to R.string.r4_guide,
-            R.string.r5_memory to R.string.ne_latency,
+            R.string.lab_backup_title to R.string.r3_data_title,
+            R.string.r6_benchmark to R.string.ne_latency,
+            R.string.r5_memory to R.string.r4_guide,
         )
         for ((index, titles) in rows.withIndex()) {
             val row = content.getChildAt(index) as android.widget.LinearLayout
@@ -399,7 +398,10 @@ class AndroidUiSnapshotTest {
             assertEquals(left.height, right.height)
             assertTrue(kotlin.math.abs(left.width - right.width) <= 1)
         }
-        val wideCards = listOf(R.string.r9_reliability_center, R.string.r4_diagnostic_reports, R.string.close_app)
+        assertFalse(hasText(content, activity.getString(R.string.lab_vpn)))
+        assertFalse(hasText(content, activity.getString(R.string.r4_diagnostic_summary)))
+        assertFalse(hasText(content, activity.getString(R.string.r4_diagnostic_journal)))
+        val wideCards = listOf(R.string.r9_reliability_center, R.string.r4_diagnostic_reports, R.string.ne_source, R.string.close_app)
         for ((index, title) in wideCards.withIndex()) {
             val card = content.getChildAt(rows.size + index)
             assertTrue(hasText(card, activity.getString(title)))

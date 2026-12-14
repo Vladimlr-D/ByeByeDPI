@@ -130,7 +130,7 @@ class TestActivity : BaseActivity() {
         catalog = ui.panel()
         ui.add(panel, catalog, 9)
         val profiles = ui.panel()
-        profileButton = button(R.string.r3_manual_profile, ::selectProfile)
+        profileButton = button(R.string.r3_manual_profile, ::selectProfile).apply { tag = "manual-profile" }
         planned = ui.label("", 13, R.color.lab_muted)
         ui.add(profiles, profileButton)
         ui.add(profiles, planned)

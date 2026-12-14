@@ -107,7 +107,7 @@ class LabResearchActivity : BaseActivity() {
         modeDrafts[improve] = Bundle().also(::saveFormState)
         loadingDependencies?.cancel()
         improve = mode
-        val draft = modeDrafts[mode]?.let(::Bundle)
+        val draft = modeDrafts[mode]?.let { Bundle(it) }
         val restored = draft?.apply { if (baseline != null) putString("command", baseline) }
         if (baseline != null) {
             workspaceTop = false
