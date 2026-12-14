@@ -78,7 +78,9 @@ class LabResearchActivity : BaseActivity() {
         ResearchEntry.entries.firstOrNull { it.name == intent.getStringExtra(ENTRY_ROUTE) } ?: ResearchEntry.DIRECT
     }
     private var boundFirstReport = false
-    private val improve by lazy { intent.getBooleanExtra("improve", false) }
+    private var improve = false
+    private val modeDrafts = mutableMapOf<Boolean, Bundle>()
+    private var catalogLoaded = false
     private lateinit var createMode: MaterialButton
     private lateinit var improveMode: MaterialButton
     private lateinit var simpleMode: MaterialButton
@@ -102,19 +104,37 @@ class LabResearchActivity : BaseActivity() {
 
     private fun switchLaboratory(mode: Boolean, baseline: String? = null) {
         if (mode == improve || preparing || TestService.isRunning) return
-        val draft = Bundle().also(::saveFormState)
-        val next = Intent(this, LabResearchActivity::class.java)
-            .putExtra("improve", mode)
-            .putExtra(draftKey(improve), draft)
-        val targetDraft = intent.getBundleExtra(draftKey(mode))
-        if (targetDraft != null) next.putExtra(draftKey(mode), Bundle(targetDraft).apply {
-            if (baseline != null) putString("command", baseline)
-        })
-        if (baseline != null) next.putExtra("command", baseline)
-        if (baseline != null) next.putExtra(EXTRA_TOP, false)
-        else if (workspaceExplicit) next.putExtra(EXTRA_TOP, workspaceTop)
-        startActivity(next)
-        finish()
+        modeDrafts[improve] = Bundle().also(::saveFormState)
+        loadingDependencies?.cancel()
+        improve = mode
+        val draft = modeDrafts[mode]?.let(::Bundle)
+        val restored = draft?.apply { if (baseline != null) putString("command", baseline) }
+        if (baseline != null) {
+            workspaceTop = false
+            workspaceExplicit = true
+        }
+        latest = null
+        lastRenderedStatus = null
+        checkpointUnavailable = false
+        unreadableReports = 0
+        pendingRankingState = null
+        form.removeAllViews()
+        expertSideBySide = false
+        buildForm(restored)
+        if (improve && baseline != null) commandField.setText(baseline)
+        styleResearchSelection(createMode, !improve)
+        styleResearchSelection(improveMode, improve)
+        createMode.isSelected = !improve
+        improveMode.isSelected = improve
+        renderStatus(TestService.research.value.forInactiveLaboratory(null))
+        if (catalogLoaded && !catalogUnavailable) {
+            updateResourceLabel()
+            renderDependencies(loading = true, showLoading = false)
+            loadingDependencies = lifecycleScope.launch {
+                refreshCurrentCheckpoint()
+                renderDependencies()
+            }
+        } else refreshDependencies()
     }
 
     private fun setExpertMode(enabled: Boolean) {
@@ -248,7 +268,13 @@ class LabResearchActivity : BaseActivity() {
             setNavigationOnClickListener { finish() }
         }
         panel = findViewById(R.id.lab_content)
-        val formState = savedInstanceState ?: intent.getBundleExtra(draftKey(improve))
+        improve = savedInstanceState?.getBoolean("laboratory_mode", intent.getBooleanExtra("improve", false))
+            ?: intent.getBooleanExtra("improve", false)
+        for (mode in listOf(false, true)) {
+            (savedInstanceState?.getBundle(draftKey(mode)) ?: intent.getBundleExtra(draftKey(mode)))
+                ?.let { modeDrafts[mode] = it }
+        }
+        val formState = savedInstanceState ?: modeDrafts[improve]
         workspaceTop = savedInstanceState?.getBoolean("workspace_top") ?: intent.getBooleanExtra(EXTRA_TOP, false)
         workspaceExplicit = savedInstanceState?.getBoolean("workspace_explicit") ?: intent.hasExtra(EXTRA_TOP)
         rankingExport = savedInstanceState?.getString("ranking_export")
@@ -274,6 +300,8 @@ class LabResearchActivity : BaseActivity() {
             pair { left, right ->
                 createMode = left.button(R.string.ne_create) { switchLaboratory(false) }
                 improveMode = right.button(R.string.ne_improve) { switchLaboratory(true) }
+                createMode.tag = "lab-create-mode"
+                improveMode.tag = "lab-improve-mode"
                 styleResearchSelection(createMode, !improve)
                 styleResearchSelection(improveMode, improve)
                 createMode.isSelected = !improve
@@ -378,6 +406,28 @@ class LabResearchActivity : BaseActivity() {
         // push every strategy below the initial viewport.
         ui.add(rankingSection, rankingTools, 4)
         form = column().also(panel::addView).apply { tag = "lab-research-form" }
+        buildForm(formState)
+        installWideNavigation()
+        updateWorkspaceVisibility(TestService.isRunning)
+        ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.FORM_BOUND)
+        panel.doOnPreDraw { ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.FIRST_DRAW) }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { elapsedViews.tick(TestService.research) }
+                TestService.research.collect { state ->
+                    if (latest?.id == state.lastResetId) latest = null
+                    if (state.report?.isManual == false && state.report.plan.improve == improve) {
+                        latest = state.report
+                        renderStatus(state)
+                    } else {
+                        renderStatus(state.forInactiveLaboratory(latest))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildForm(formState: Bundle?) {
         val prefs = getPreferences()
         chosenProfile = formState?.getString("profile")
             ?.let { runCatching { gson.fromJson(it, ResearchProfile::class.java) }.getOrNull() }
@@ -427,7 +477,6 @@ class LabResearchActivity : BaseActivity() {
             contentSearch = !contentSearch
             updateResourceLabel()
         }
-        ui.add(resourceCard, ui.label(getText(R.string.r10_unified_full_coverage), 12, R.color.lab_muted), 4)
         ui.add(form, resourceCard, 8)
         ui.add(form, ui.row().apply {
             ui.equal(this, smartMetric(R.string.r2_goal, { summaryGoal = it }) { goalSwitch.requestFocus() })
@@ -466,7 +515,6 @@ class LabResearchActivity : BaseActivity() {
         ui.add(goals, ui.label(getText(R.string.r10_objective_title), 15, bold = true))
         objectiveLabel = ui.label("", 13, R.color.lab_accent, true)
         ui.add(goals, objectiveLabel, 3)
-        ui.add(goals, ui.label(getText(R.string.r10_functional_goal_explanation), 12, R.color.lab_muted), 4)
         val objectiveNames = listOf(R.string.r10_objective_balance, R.string.r10_objective_stability,
             R.string.r10_objective_latency, R.string.r10_objective_target)
         goals.pair { left, right ->
@@ -539,12 +587,10 @@ class LabResearchActivity : BaseActivity() {
             generationLimitField = right.field(R.string.r10_budget_generations,
                 formState?.getString("generation_limit") ?: prefs.getString("r10_generation_limit_$improve", "").orEmpty())
         }
-        ui.add(advanced, ui.label(getText(R.string.r10_budget_explain), 12, R.color.lab_muted), 4)
         advanced.button(R.string.audit_expert) { editExpert() }
         ui.add(advanced, ui.label(getText(R.string.r10_protection_title), 15, bold = true), 8)
         ui.add(advanced, ui.label(getText(R.string.r10_protection_summary), 13, R.color.lab_success), 4)
-        ui.add(advanced, ui.label(getText(R.string.r10_adaptive_control_info), 12, R.color.lab_muted), 6)
-        ui.add(advanced, ui.label(getText(R.string.r2_metric_contract), 12, R.color.lab_muted), 6)
+        advanced.button(R.string.r4_guide) { startActivity(GuideActivity.intent(this, "research_controls")) }
         advanced.button(R.string.audit_history_retention) { editRetention() }
         // Tablet: the actual form and advanced controls share the available
         // width; compact screens keep their ordinary vertical reading order.
@@ -570,35 +616,16 @@ class LabResearchActivity : BaseActivity() {
         ui.add(form, ui.panel(padding = 10).apply {
             ui.add(this, ui.label(getText(R.string.r10_depth_title), 15, bold = true))
             ui.add(this, depthSummary, 5)
-            ui.add(this, ui.label(getText(R.string.r10_depth_explain), 12, R.color.lab_muted), 5)
         }, 8)
         updateObjectiveLabel()
         startButton = form.button(if (improve) R.string.r3_start_improve else R.string.r3_start_create) { start() }
         styleResearchSelection(startButton, true)
         startButton.tag = "lab-start"
-        ui.add(form, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r2_history)) { showHistory() }, 9)
+        if (windowLayout.railDp == 0) ui.add(form, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r2_history)) { showHistory() }, 9)
         goalField.doAfterTextChanged { updateSmartMetrics() }
         durationField.doAfterTextChanged { updateSmartMetrics() }
         updateSmartMetrics()
         updateTargetLabels()
-        installWideNavigation()
-        updateWorkspaceVisibility(TestService.isRunning)
-        ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.FORM_BOUND)
-        panel.doOnPreDraw { ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.FIRST_DRAW) }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { elapsedViews.tick(TestService.research) }
-                TestService.research.collect { state ->
-                    if (latest?.id == state.lastResetId) latest = null
-                    if (state.report?.isManual == false && state.report.plan.improve == improve) {
-                        latest = state.report
-                        renderStatus(state)
-                    } else {
-                        renderStatus(state.forInactiveLaboratory(latest))
-                    }
-                }
-            }
-        }
     }
 
     private fun selectWorkspace(top: Boolean) {
@@ -712,6 +739,7 @@ class LabResearchActivity : BaseActivity() {
                 }
                 availableLists = lists
                 factoryYoutubeResources = factory
+                catalogLoaded = true
                 catalogUnavailable = false
             } catch (failure: IOException) {
                 catalogUnavailable = true
@@ -730,10 +758,10 @@ class LabResearchActivity : BaseActivity() {
         super.onDestroy()
     }
 
-    private fun renderDependencies(loading: Boolean = false) {
+    private fun renderDependencies(loading: Boolean = false, showLoading: Boolean = true) {
         dependencyPanel.removeAllViews()
         startButton.isEnabled = !loading && !catalogUnavailable && !checkpointUnavailable
-        if (loading) dependencyPanel.label(getString(R.string.r8_research_loading))
+        if (loading && showLoading) dependencyPanel.label(getString(R.string.r8_research_loading))
         if (loading || !catalogUnavailable && !checkpointUnavailable && unreadableReports == 0) return
         if (catalogUnavailable) dependencyPanel.label(getString(R.string.r8_research_catalog_unavailable))
         if (checkpointUnavailable) dependencyPanel.label(getString(R.string.r8_research_checkpoint_unavailable))
@@ -767,6 +795,8 @@ class LabResearchActivity : BaseActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         saveFormState(outState)
+        outState.putBoolean("laboratory_mode", improve)
+        modeDrafts.forEach { (mode, draft) -> outState.putBundle(draftKey(mode), draft) }
         outState.putBoolean("workspace_top", workspaceTop)
         outState.putBoolean("workspace_explicit", workspaceExplicit)
         outState.putString("ranking_export", rankingExport)
@@ -1178,11 +1208,13 @@ class LabResearchActivity : BaseActivity() {
             addView(ui.label(getText(state), 12, R.color.lab_accent, bold = true))
         })
         if (!workspaceTop) ui.add(header, ui.label(context, 12, R.color.lab_muted), 6)
-        ui.add(header, ui.label(getText(R.string.r10_functional_not_measured), 12, R.color.lab_muted), 3)
-        if (report.plan.contentSearchRevision != null)
-            ui.add(header, ui.label(getText(R.string.r10_content_search_explanation), 12, R.color.lab_muted), 3)
-        else if (report.plan.searchSignalVersion == SEARCH_SIGNAL_VERSION)
-            ui.add(header, ui.label(getText(R.string.r10_search_signal_explanation), 12, R.color.lab_muted), 3)
+        if (activeAppearance.preset != AppearancePreset.MINIMAL) {
+            ui.add(header, ui.label(getText(R.string.r10_functional_not_measured), 12, R.color.lab_muted), 3)
+            if (report.plan.contentSearchRevision != null)
+                ui.add(header, ui.label(getText(R.string.r10_content_search_explanation), 12, R.color.lab_muted), 3)
+            else if (report.plan.searchSignalVersion == SEARCH_SIGNAL_VERSION)
+                ui.add(header, ui.label(getText(R.string.r10_search_signal_explanation), 12, R.color.lab_muted), 3)
+        }
         if (!workspaceTop && report.plan.listNames.isNotEmpty()) {
             ui.add(header, ui.label(report.plan.listNames.joinToString(" · "), 12, R.color.lab_muted), 3)
         }
@@ -1249,7 +1281,7 @@ class LabResearchActivity : BaseActivity() {
                     group.forEachIndexed { index, item -> ui.equal(this, item, if (index == 0) 0 else 6) }
                 }, 4)
             }
-            ui.add(rankingMeta, ui.label(getString(R.string.r10_table_progress_line,
+            if (activeAppearance.preset != AppearancePreset.MINIMAL) ui.add(rankingMeta, ui.label(getString(R.string.r10_table_progress_line,
                 generation?.toString() ?: "—", summary.probesUsed, report.reservedProbes), 12, R.color.lab_muted), 4)
         } else ui.add(status, ui.row().apply {
             ui.equal(this, progressMetric(R.string.r4_generation, generation?.toString() ?: "—"))
@@ -1311,7 +1343,7 @@ class LabResearchActivity : BaseActivity() {
 
     private fun updateLiveProgress(live: ResearchLiveProgress?) {
         liveProgressLabel?.apply {
-            isVisible = live != null
+            isVisible = live != null && activeAppearance.preset != AppearancePreset.MINIMAL
             text = live?.let { getString(R.string.r10_live_progress, it.measuring, it.preparing, it.closing,
                 it.activeCompleted, it.activePlanned, it.observedSinceStart) }.orEmpty()
         }

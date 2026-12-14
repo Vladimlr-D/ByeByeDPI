@@ -688,10 +688,6 @@ class LabDashboardActivity : BaseActivity() {
             getText(R.string.r2_latency_subtitle), trailing = "") {
             startActivity(Intent(this, NetworkDiagnosticsActivity::class.java))
         }
-        val connection = ui.actionRow(R.drawable.ic_computer, getText(R.string.lab_vpn),
-            getText(R.string.r2_connection_subtitle), trailing = "") {
-            startActivity(Intent(this, ConnectionControlsActivity::class.java))
-        }
         val licenses = ui.actionRow(R.drawable.ic_code, getText(R.string.ne_source),
             getText(R.string.r2_licenses_subtitle), trailing = "") {
             startActivity(Intent(this, ToolsDetailsActivity::class.java).putExtra("licenses", true))
@@ -700,7 +696,7 @@ class LabDashboardActivity : BaseActivity() {
             getText(R.string.r4_guide_hint), trailing = "") {
             startActivity(GuideActivity.intent(this))
         }
-        val toolRows = listOf(backup to connection, library to licenses, benchmark to guide, memory to latency)
+        val toolRows = listOf(backup to library, benchmark to latency, memory to guide)
         for ((left, right) in toolRows) {
             ui.add(content, ui.row().apply {
                 ui.equal(this, left)
@@ -720,16 +716,7 @@ class LabDashboardActivity : BaseActivity() {
                 getText(R.string.r7_diagnostic_sessions_hint)) {
                 startActivity(Intent(this@LabDashboardActivity, DiagnosticSessionsActivity::class.java))
             }, 6)
-            ui.add(this, ui.row().apply {
-                ui.equal(this, ui.tile(R.drawable.ic_description,
-                    "${getString(R.string.r4_diagnostic_summary)}\n${getString(R.string.r4_diagnostic_summary_hint)}") {
-                    diagnosticExport.launch("netevolve-diagnostics.txt")
-                })
-                ui.equal(this, ui.tile(R.drawable.ic_documentation,
-                    "${getString(R.string.r4_diagnostic_journal)}\n${getString(R.string.r4_diagnostic_journal_hint)}") {
-                    logsExport.launch("netevolve-logs.txt")
-                }, 6)
-            }, 8)
+
         }
         val stop = ui.actionRow(
             R.drawable.ic_close, getText(R.string.close_app), trailing = "", danger = true,
@@ -740,6 +727,7 @@ class LabDashboardActivity : BaseActivity() {
                 .putExtra(DiagnosticSessionsActivity.EXTRA_RELIABILITY_CENTER, true))
         }, 8)
         ui.add(content, reports, 8)
+        ui.add(content, licenses, 8)
         ui.add(content, stop, 14)
     }
 
@@ -1002,7 +990,7 @@ class LabDashboardActivity : BaseActivity() {
 
     private fun researchCard(research: ResearchStatus, evidence: ResearchDashboardEvidence?, state: ProjectionState): View {
         val report = checkNotNull(research.report)
-        val card = ui.panel(padding = 10, emphasized = research.running)
+        val card = ui.panel(padding = 6, emphasized = research.running)
         val mode = when {
             report.isManual -> R.string.r3_manual_title
             report.plan.improve -> R.string.ne_improve
@@ -1047,11 +1035,6 @@ class LabDashboardActivity : BaseActivity() {
             ui.equal(this, researchMetric(getText(R.string.r2_elapsed), duration) { elapsedViews.value = it }, 4)
         }
         ui.add(card, stat, 8)
-        ui.add(card, ui.label(getText(R.string.r10_functional_not_measured), 12, R.color.lab_muted), 3)
-        if (report.plan.contentSearchRevision != null)
-            ui.add(card, ui.label(getText(R.string.r10_content_search_explanation), 12, R.color.lab_muted), 3)
-        else if (report.plan.searchSignalVersion == SEARCH_SIGNAL_VERSION)
-            ui.add(card, ui.label(getText(R.string.r10_search_signal_explanation), 12, R.color.lab_muted), 3)
         val timeLimit = report.plan.timeLimitSeconds
         elapsedViews.limit = timeLimit
         if (timeLimit == null) {
@@ -1074,9 +1057,9 @@ class LabDashboardActivity : BaseActivity() {
         }
         if (summary != null) {
             val generation = research.generation.takeIf { it > 0 } ?: (evidence?.maxGeneration ?: 0)
-            ui.add(card, ui.label(getString(R.string.r10_table_progress_line, generation.toString(), summary.probesUsed,
+            if (activeAppearance.preset != AppearancePreset.MINIMAL) ui.add(card, ui.label(getString(R.string.r10_table_progress_line, generation.toString(), summary.probesUsed,
                 report.reservedProbes), 12, R.color.lab_muted), 5)
-            ui.add(card, ui.label(getString(R.string.r10_dashboard_stats, report.plan.resources.size,
+            if (activeAppearance.preset != AppearancePreset.MINIMAL) ui.add(card, ui.label(getString(R.string.r10_dashboard_stats, report.plan.resources.size,
                 summary.leaders.size, research.admittedWorkers?.toString() ?: "—",
                 summary.bestStability?.let(::localizedResearchPercent) ?: "—"), 12, R.color.lab_muted), 4)
             if (activeAppearance.preset == AppearancePreset.EXPERT)
@@ -1085,7 +1068,8 @@ class LabDashboardActivity : BaseActivity() {
             ui.add(card, ui.label(getText(if (state == ProjectionState.FAILED) R.string.r10_projection_failed
                 else R.string.r10_projection_loading), 12, R.color.lab_muted), 5)
         }
-        dashboardLiveLabel = ui.label("", 12, R.color.lab_muted).also { ui.add(card, it, 4) }
+        dashboardLiveLabel = if (activeAppearance.preset == AppearancePreset.MINIMAL) null
+            else ui.label("", 12, R.color.lab_muted).also { ui.add(card, it, 4) }
         updateDashboardLive(research.liveProgress)
         if (!research.running && report.outcome == ResearchOutcome.INFRASTRUCTURE) {
             report.lastTransportIssue?.reason?.let { ui.add(card, ui.label(it, 12, R.color.r2_danger), 4) }

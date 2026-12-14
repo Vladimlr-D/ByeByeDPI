@@ -44,6 +44,13 @@ class DomainListAdapter(
             }
         }
 
+        holder.contentLayout.setOnLongClickListener {
+            val position = holder.bindingAdapterPosition
+            if (position == RecyclerView.NO_POSITION) false else {
+                holder.showActionDialog(getItem(position).list, onEdit, onCopy, onDelete)
+                true
+            }
+        }
         holder.menu.setOnClickListener {
             val position = holder.bindingAdapterPosition
             if (position != RecyclerView.NO_POSITION) {
@@ -75,6 +82,7 @@ class DomainListAdapter(
             row.section?.let(sectionText::setText)
             nameText.text = list.name
             countText.text = context.getString(R.string.r4_domain_count, list.domains.size)
+            checkbox.isVisible = false
             checkbox.isChecked = list.isActive
             checkbox.contentDescription = list.name
             menu.contentDescription = context.getString(R.string.r4_domain_actions, list.name)

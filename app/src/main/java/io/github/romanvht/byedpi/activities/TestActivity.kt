@@ -133,17 +133,6 @@ class TestActivity : BaseActivity() {
         profileButton = button(R.string.r3_manual_profile, ::selectProfile)
         planned = ui.label("", 13, R.color.lab_muted)
         ui.add(profiles, profileButton)
-        ui.add(profiles, button(R.string.r2_profile_manage) {
-            profileManager.show { previous, updated ->
-                if (previous == profile.name && updated != null) {
-                    profile = updated
-                } else if (updated == null && (previous == null || previous == profile.name)) {
-                    profile = profileManager.profiles().firstOrNull { it.name == profile.name }
-                        ?: ResearchProfile.balanced
-                }
-                updatePlan()
-            }
-        })
         ui.add(profiles, planned)
         ui.add(panel, profiles, 9)
         resultBox = ui.column()
@@ -227,9 +216,18 @@ class TestActivity : BaseActivity() {
     private fun selectProfile() {
         val available = profileManager.profiles()
         AlertDialog.Builder(this).setTitle(R.string.r3_manual_profile)
-            .setItems(available.map(::profileLabel).toTypedArray()) { _, index ->
-                profile = available[index]
-                updatePlan()
+            .setItems((available.map(::profileLabel) + getString(R.string.r2_profile_manage)).toTypedArray()) { _, index ->
+                if (index == available.size) {
+                    profileManager.show { previous, updated ->
+                        if (previous == profile.name && updated != null) profile = updated
+                        else if (updated == null && (previous == null || previous == profile.name))
+                            profile = profileManager.profiles().firstOrNull { it.name == profile.name } ?: ResearchProfile.balanced
+                        updatePlan()
+                    }
+                } else {
+                    profile = available[index]
+                    updatePlan()
+                }
             }.show()
     }
 
@@ -322,13 +320,8 @@ class TestActivity : BaseActivity() {
                 else -> R.string.r2_interrupted
             }
         }
-        ui.add(resultBox, ui.label(getText(status), bold = true))
-        if (report.controlMode == ResearchControlMode.STANDARD)
-            ui.add(resultBox, ui.label(getText(R.string.r10_control_standard), 13, R.color.lab_muted), 4)
-        ui.add(resultBox, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 2)
-        ui.add(resultBox, ui.label(getText(R.string.r10_functional_not_measured), 12, R.color.lab_muted), 3)
-        if (report.plan.contentCalibrationRevision == CONTENT_CALIBRATION_REVISION)
-            ui.add(resultBox, ui.label(getText(R.string.r10_content_calibration_hint), 12, R.color.lab_muted), 3)
+        ui.add(resultBox, ui.label(getText(if (!active && report.outcome == ResearchOutcome.MANUAL_COMPLETE)
+            R.string.r11_results else status), bold = true))
         if (report.outcome == ResearchOutcome.MANUAL_PARTIAL) {
             val measured = report.measurements.filter { it.phase == ResearchPhase.MANUAL }.map(ResearchMeasurement::generation).toSet()
             report.plan.manualCommands.orEmpty().forEachIndexed { index, command ->

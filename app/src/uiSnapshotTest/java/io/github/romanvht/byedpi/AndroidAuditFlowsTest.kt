@@ -123,11 +123,38 @@ class AndroidAuditFlowsTest {
                 val clickable = generateSequence<View>(advanced) { it.parent as? View }.first { it.isClickable }
                 assertTrue(clickable.performClick())
                 assertFalse(texts().any { it.text.toString() == activity.getString(R.string.r10_control_title) && it.isShown })
-                assertTrue(texts().any { it.text.toString() == activity.getString(R.string.r10_adaptive_control_info) && it.isShown })
+                assertFalse(texts().any { it.text.toString() == activity.getString(R.string.r10_adaptive_control_info) && it.isShown })
+                assertTrue(texts().any { it.text.toString() == activity.getString(R.string.r4_guide) && it.isShown })
                 assertEquals("manual-4", context.getPreferences().getString(key, null))
                 assertEquals(8, report(1L, improve, null).plan.executionWorkerPolicy.requested)
                 assertFalse(TestService.isRunning)
             }
+        }
+    }
+
+    @Test fun researchModesSwitchInsideSameActivityAndKeepIndependentDrafts() {
+        val context = RuntimeEnvironment.getApplication()
+        val intent = Intent(context, LabResearchActivity::class.java).putExtra("improve", false)
+        Robolectric.buildActivity(LabResearchActivity::class.java, intent).setup().use { controller ->
+            val activity = controller.get()
+            val root = activity.window.decorView
+            val form = root.findViewWithTag<View>("lab-research-form")
+            val create = root.findViewWithTag<View>("lab-create-mode")
+            val improve = root.findViewWithTag<View>("lab-improve-mode")
+            fun duration() = descendants(form).filterIsInstance<android.widget.EditText>()
+                .first { it.contentDescription == activity.getText(R.string.r2_duration_minutes) }
+            duration().setText("31")
+            assertTrue(improve.performClick())
+            assertFalse(activity.isFinishing)
+            assertSame(form, root.findViewWithTag<View>("lab-research-form"))
+            assertTrue(improve.isSelected)
+            duration().setText("72")
+            assertTrue(create.performClick())
+            assertEquals("31", duration().text.toString())
+            assertTrue(improve.performClick())
+            assertEquals("72", duration().text.toString())
+            assertFalse(activity.isFinishing)
+            assertFalse(TestService.isRunning)
         }
     }
 
