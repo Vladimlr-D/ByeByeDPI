@@ -4,6 +4,10 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
+import android.widget.LinearLayout
+import com.google.android.material.appbar.MaterialToolbar
+import io.github.romanvht.byedpi.ui.R2Ui
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -24,10 +28,10 @@ import java.io.File
 
 class SettingsActivity : BaseActivity() {
     private var exportSections = Section.entries.toSet()
-    private val backupAction by lazy { intent.getStringExtra("backup_action")?.takeIf { it in setOf("import", "export", "reset") } }
+    private val backupAction by lazy { intent.getStringExtra("backup_action")?.takeIf { it in setOf("import", "export", "reset", "center") } }
 
     private fun closeBackup() {
-        if (backupAction != null) finish()
+        if (backupAction != null && backupAction != "center") finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +43,10 @@ class SettingsActivity : BaseActivity() {
             ?.toSet()
             ?: Section.entries.toSet()
 
+        if (backupAction == "center") {
+            showBackupCenter()
+            return
+        }
         setContentView(R.layout.activity_settings)
         setupToolbar()
 
@@ -94,6 +102,35 @@ class SettingsActivity : BaseActivity() {
                 }
             }
         }
+    }
+
+    private fun showBackupCenter() {
+        setContentView(R.layout.activity_lab)
+        findViewById<View>(R.id.lab_navigation).visibility = View.GONE
+        findViewById<MaterialToolbar>(R.id.toolbar).apply {
+            setTitle(R.string.lab_backup_title)
+            setNavigationIcon(R.drawable.ic_close)
+            setNavigationContentDescription(android.R.string.cancel)
+            setNavigationOnClickListener { finish() }
+        }
+        val panel = findViewById<LinearLayout>(R.id.lab_content)
+        val ui = R2Ui(this)
+        ui.add(panel, ui.actionRow(R.drawable.r2_export, getText(R.string.export_settings)) { showExportDialog() })
+        ui.add(panel, ui.actionRow(R.drawable.r2_import, getText(R.string.import_settings)) {
+            openFile(FileActivity.MODE_OPEN)
+        }, 8)
+        ui.add(panel, ui.actionRow(R.drawable.r2_database, getText(R.string.ne_folders)) {
+            startActivity(Intent(this, StrategyLibraryActivity::class.java))
+        }, 8)
+        ui.add(panel, ui.actionRow(R.drawable.r2_database, getText(R.string.r5_memory)) {
+            startActivity(Intent(this, AdaptiveMemoryActivity::class.java))
+        }, 8)
+        ui.add(panel, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r7_diagnostic_sessions)) {
+            startActivity(Intent(this, DiagnosticSessionsActivity::class.java))
+        }, 8)
+        ui.add(panel, ui.actionRow(R.drawable.ic_close, getText(R.string.r2_reset), danger = true) {
+            showResetDialog()
+        }, 16)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -187,7 +224,7 @@ class SettingsActivity : BaseActivity() {
                     android.widget.Toast.makeText(this, R.string.settings_unavailable, android.widget.Toast.LENGTH_SHORT).show()
                     closeBackup()
                 } else {
-                    SettingsUtils.resetSettings(this) { if (backupAction == null) recreate() else finish() }
+                    SettingsUtils.resetSettings(this) { if (backupAction == null || backupAction == "center") recreate() else finish() }
                 }
             }.show()
     }
@@ -213,7 +250,7 @@ class SettingsActivity : BaseActivity() {
             availableSections = availableSections
         ) { sections ->
             SettingsUtils.importSettings(this, settings, sections) {
-                if (backupAction == null) recreate() else finish()
+                if (backupAction == null || backupAction == "center") recreate() else finish()
             }
         }
     }

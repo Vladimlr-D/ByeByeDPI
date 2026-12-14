@@ -24,10 +24,11 @@ class GuideCatalogTest {
             assertTrue(article.related.all { catalog.find(it) != null })
         }
         val contextIds = File(source, "java").walkTopDown().filter { it.extension == "kt" }.flatMap { file ->
-            Regex("""guideHelp\([^\r\n]*?,\s*"([a-z_]+)"\)""").findAll(file.readText())
+            Regex("""(?:guideHelp|GuideActivity\.intent)\([^\r\n]*?,\s*"([a-z_]+)"\)""").findAll(file.readText())
                 .map { it.groupValues[1] }
         }.toSet()
         assertTrue(contextIds.size >= 5)
+        assertTrue("research_controls" in contextIds)
         assertTrue(contextIds.all { catalog.find(it) != null })
     }
 
@@ -37,6 +38,9 @@ class GuideCatalogTest {
             "-s" to "arguments", "NetworkOnMainThreadException" to "diagnostics")
         for ((query, id) in queries) assertEquals(query, id, catalog.search(query).first().id)
         assertTrue(catalog.search("selected resolvers").any { it.id == "dns" })
+        for (query in listOf("Лимит проб", "HTTP-порог", "research profile", "PROBE_EXECUTION_DEADLINE_OVERRUN")) {
+            assertEquals(query, "research_controls", catalog.search(query).first().id)
+        }
         assertEquals(catalog.all, catalog.search(""))
         assertTrue(catalog.search("unmatchedzzzzzz").isEmpty())
     }

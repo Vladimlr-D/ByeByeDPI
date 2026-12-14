@@ -666,11 +666,7 @@ class LabDashboardActivity : BaseActivity() {
     private fun showTools() {
         val backup = ui.actionRow(R.drawable.r2_database, getText(R.string.lab_backup_title),
             getText(R.string.r2_backup_explanation), trailing = "") {
-            val choices = listOf(R.string.r2_import to "import", R.string.r2_export to "export", R.string.r2_reset to "reset")
-            AlertDialog.Builder(this).setTitle(R.string.lab_backup_title)
-                .setItems(choices.map { getText(it.first) }.toTypedArray()) { _, index ->
-                    openSettings(backup = choices[index].second)
-                }.setNegativeButton(android.R.string.cancel, null).show()
+            openSettings(backup = "center")
         }
         val library = ui.actionRow(R.drawable.r2_database, getText(R.string.r3_data_title),
             getText(R.string.r3_data_total), trailing = "") {
