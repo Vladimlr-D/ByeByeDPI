@@ -229,6 +229,32 @@ class NpsIntegrationTest {
         }
     }
 
+    @Test fun optionalDetailToggleIsAuthoritativeAndRequiredRowsRemain() {
+        val app = RuntimeEnvironment.getApplication()
+        val store = AppearancePreferences(app)
+        val classic = AppearanceProfile.builtIn(AppearancePreset.CLASSIC)
+        val minimal = AppearanceProfile.builtIn(AppearancePreset.MINIMAL)
+        for ((profile, expected) in listOf(classic to true, minimal to false,
+            minimal.copy(showOptionalDetails = true) to true, classic.copy(showOptionalDetails = false) to false)) {
+            runBlocking { assertTrue(store.save(profile)) }
+            Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+                val activity = controller.get()
+                activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_data
+                val root = activity.window.decorView
+                val texts = descendants(root).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+                assertEquals(expected, texts.contains(activity.getString(R.string.r2_backup_explanation)))
+                assertTrue(texts.contains(activity.getString(R.string.lab_backup_title)))
+                assertTrue(texts.contains(activity.getString(R.string.r5_memory_protected)))
+                assertTrue(texts.contains(activity.getString(R.string.r8_full_diagnostics)))
+                val ui = R2Ui(activity)
+                assertEquals(expected, ui.showOptionalDetails)
+                assertEquals(if (expected) "extra" else null, ui.optionalText("extra"))
+                val required = ui.actionRow(R.drawable.ic_info, "required", "warning") {}
+                assertTrue(descendants(required).filterIsInstance<TextView>().any { it.text.toString() == "warning" })
+            }
+        }
+    }
+
     @Test fun optionalRankingColumnsDoNotHideEvidenceAndSameRunRestoresSelection() {
         val app = RuntimeEnvironment.getApplication()
         val base = AppearanceProfile.builtIn(AppearancePreset.EXPERT)

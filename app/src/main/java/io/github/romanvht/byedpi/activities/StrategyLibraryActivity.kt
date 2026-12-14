@@ -292,7 +292,7 @@ class StrategyLibraryActivity : BaseActivity() {
         }
         header.addView(menuButton { anchor -> folderMenu(anchor, folder) }, actionSize())
         content.addView(header)
-        folder.description?.takeIf(String::isNotBlank)?.let {
+        if (details || appearanceUi.showOptionalDetails) folder.description?.takeIf(String::isNotBlank)?.let {
             content.addView(label(it, 13, R.color.lab_muted).apply {
                 setPadding(dp(8), dp(6), dp(8), dp(4))
             })
@@ -327,7 +327,7 @@ class StrategyLibraryActivity : BaseActivity() {
         header.addView(fields, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(menuButton { anchor -> strategyMenu(anchor, command) }, actionSize())
         content.addView(header)
-        command.description?.takeIf(String::isNotBlank)?.let {
+        if (appearanceUi.showOptionalDetails) command.description?.takeIf(String::isNotBlank)?.let {
             content.addView(label(it, 13, R.color.lab_muted).apply {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END

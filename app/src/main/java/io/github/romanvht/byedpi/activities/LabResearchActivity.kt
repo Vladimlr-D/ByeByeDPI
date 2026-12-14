@@ -362,7 +362,7 @@ class LabResearchActivity : BaseActivity() {
                 }
             }
             ui.add(this, rankingSearch)
-            ui.add(this, ui.label(getText(R.string.r10_table_selection_hint), 12, R.color.lab_muted), 2)
+            if (ui.showOptionalDetails) ui.add(this, ui.label(getText(R.string.r10_table_selection_hint), 12, R.color.lab_muted), 2)
             ui.add(this, (if (compactControls) ui.column() else ui.row()).apply {
                 val liveSwitch = laboratorySwitch().apply {
                     setText(R.string.r10_table_live)
@@ -1188,12 +1188,16 @@ class LabResearchActivity : BaseActivity() {
             addView(ui.label(getText(state), 12, R.color.lab_accent, bold = true))
         })
         if (!workspaceTop) ui.add(header, ui.label(context, 12, R.color.lab_muted), 6)
-        if (activeAppearance.preset != AppearancePreset.MINIMAL) {
+        // Compact presentation still discloses the measurement scope.
+        if (ui.showOptionalDetails) {
             ui.add(header, ui.label(getText(R.string.r10_functional_not_measured), 12, R.color.lab_muted), 3)
             if (report.plan.contentSearchRevision != null)
                 ui.add(header, ui.label(getText(R.string.r10_content_search_explanation), 12, R.color.lab_muted), 3)
             else if (report.plan.searchSignalVersion == SEARCH_SIGNAL_VERSION)
                 ui.add(header, ui.label(getText(R.string.r10_search_signal_explanation), 12, R.color.lab_muted), 3)
+        } else {
+            ui.add(header, ui.label(getText(if (report.plan.contentSearchRevision != null)
+                R.string.r11_content_scope else R.string.r11_http_scope), 12, R.color.lab_muted), 3)
         }
         if (!workspaceTop && report.plan.listNames.isNotEmpty()) {
             ui.add(header, ui.label(report.plan.listNames.joinToString(" · "), 12, R.color.lab_muted), 3)
@@ -1261,7 +1265,7 @@ class LabResearchActivity : BaseActivity() {
                     group.forEachIndexed { index, item -> ui.equal(this, item, if (index == 0) 0 else 6) }
                 }, 4)
             }
-            if (activeAppearance.preset != AppearancePreset.MINIMAL) ui.add(rankingMeta, ui.label(getString(R.string.r10_table_progress_line,
+            ui.add(rankingMeta, ui.label(getString(R.string.r10_table_progress_line,
                 generation?.toString() ?: "—", summary.probesUsed, report.reservedProbes), 12, R.color.lab_muted), 4)
         } else ui.add(status, ui.row().apply {
             ui.equal(this, progressMetric(R.string.r4_generation, generation?.toString() ?: "—"))
@@ -1272,7 +1276,7 @@ class LabResearchActivity : BaseActivity() {
             ui.equal(this, progressMetric(R.string.r4_reserve, report.reservedProbes.toString()))
         }, 6)
         val trend = summary.trend
-        if (!workspaceTop && trend.size >= 2) {
+        if (!workspaceTop && ui.showOptionalDetails && trend.size >= 2) {
             var highest = 0.0
             val points = trend.map { highest = maxOf(highest, it); (highest / 100.0).toFloat() }
             ui.add(status, ui.panel(padding = 10).apply {
@@ -1323,7 +1327,7 @@ class LabResearchActivity : BaseActivity() {
 
     private fun updateLiveProgress(live: ResearchLiveProgress?) {
         liveProgressLabel?.apply {
-            isVisible = live != null && activeAppearance.preset != AppearancePreset.MINIMAL
+            isVisible = live != null
             text = live?.let { getString(R.string.r10_live_progress, it.measuring, it.preparing, it.closing,
                 it.activeCompleted, it.activePlanned, it.observedSinceStart) }.orEmpty()
         }

@@ -485,7 +485,7 @@ class LabDashboardActivity : BaseActivity() {
             val folderRow = ui.row()
             val title = if (folder.pinned) getString(R.string.r5_library_pinned_folder, folder.name) else folder.name
             folderRow.addView(ui.actionRow(
-                R.drawable.ic_folder, title, folder.description?.takeIf(String::isNotBlank),
+                R.drawable.ic_folder, title, ui.optionalText(folder.description?.takeIf(String::isNotBlank)),
                 "${strategyList.size} ${if (expanded) "▴" else "▾"}",
             ) {
                 if (!expandedFolders.add(folder.id)) expandedFolders.remove(folder.id)
@@ -514,7 +514,7 @@ class LabDashboardActivity : BaseActivity() {
                 for (command in strategyList) {
                     val name = command.name?.takeIf(String::isNotBlank) ?: command.text
                     val strategyRow = ui.row()
-                    strategyRow.addView(ui.actionRow(R.drawable.ic_terminal, name, command.description,
+                    strategyRow.addView(ui.actionRow(R.drawable.ic_terminal, name, ui.optionalText(command.description),
                         if (selected?.id == command.id) getText(R.string.r5_library_selected) else "›",
                     ) { selectHomeStrategy(history, command) }, LinearLayout.LayoutParams(0, -2, 1f))
                     val actions = iconButton(android.R.drawable.ic_menu_more, R.string.r5_library_strategy_actions) {}
@@ -665,15 +665,15 @@ class LabDashboardActivity : BaseActivity() {
 
     private fun showTools() {
         val backup = ui.actionRow(R.drawable.r2_database, getText(R.string.lab_backup_title),
-            getText(R.string.r2_backup_explanation), trailing = "") {
+            ui.optionalText(getText(R.string.r2_backup_explanation)), trailing = "") {
             openSettings(backup = "center")
         }
         val library = ui.actionRow(R.drawable.r2_database, getText(R.string.r3_data_title),
-            getText(R.string.r3_data_total), trailing = "") {
+            ui.optionalText(getText(R.string.r3_data_total)), trailing = "") {
             startActivity(Intent(this, DataManagerActivity::class.java))
         }
         val benchmark = ui.actionRow(R.drawable.ne_flask, getText(R.string.r6_benchmark),
-            getText(R.string.r6_entry_subtitle), trailing = "") {
+            ui.optionalText(getText(R.string.r6_entry_subtitle)), trailing = "") {
             startActivity(Intent(this, AppBenchmarkActivity::class.java))
         }
         val memory = ui.actionRow(R.drawable.r2_database, getText(R.string.r5_memory),
@@ -681,15 +681,15 @@ class LabDashboardActivity : BaseActivity() {
             startActivity(Intent(this, AdaptiveMemoryActivity::class.java))
         }
         val latency = ui.actionRow(R.drawable.ic_speed, getText(R.string.ne_latency),
-            getText(R.string.r2_latency_subtitle), trailing = "") {
+            ui.optionalText(getText(R.string.r2_latency_subtitle)), trailing = "") {
             startActivity(Intent(this, NetworkDiagnosticsActivity::class.java))
         }
         val licenses = ui.actionRow(R.drawable.ic_code, getText(R.string.ne_source),
-            getText(R.string.r2_licenses_subtitle), trailing = "") {
+            ui.optionalText(getText(R.string.r2_licenses_subtitle)), trailing = "") {
             startActivity(Intent(this, ToolsDetailsActivity::class.java).putExtra("licenses", true))
         }
         val guide = ui.actionRow(R.drawable.ic_documentation, getText(R.string.r4_guide),
-            getText(R.string.r4_guide_hint), trailing = "") {
+            ui.optionalText(getText(R.string.r4_guide_hint)), trailing = "") {
             startActivity(GuideActivity.intent(this))
         }
         val toolRows = listOf(backup to library, benchmark to latency, memory to guide)
@@ -702,14 +702,14 @@ class LabDashboardActivity : BaseActivity() {
         }
         val reports = ui.panel(padding = 10).apply {
             ui.add(this, ui.label(getText(R.string.r4_diagnostic_reports), 15, bold = true))
-            ui.add(this, ui.label(getText(R.string.r4_diagnostic_subtitle), 12, R.color.lab_muted), 2)
+            if (ui.showOptionalDetails) ui.add(this, ui.label(getText(R.string.r4_diagnostic_subtitle), 12, R.color.lab_muted), 2)
             ui.add(this, MaterialButton(this@LabDashboardActivity).apply {
                 setText(R.string.r8_full_diagnostics)
                 ui.styleR3Button(this, primary = true)
                 setOnClickListener { fullExport.launch("NetEvolve_Full_Diagnostics.zip") }
             }, 8)
             ui.add(this, ui.actionRow(R.drawable.r2_database, getText(R.string.r7_diagnostic_sessions),
-                getText(R.string.r7_diagnostic_sessions_hint)) {
+                ui.optionalText(getText(R.string.r7_diagnostic_sessions_hint))) {
                 startActivity(Intent(this@LabDashboardActivity, DiagnosticSessionsActivity::class.java))
             }, 6)
 
@@ -718,7 +718,7 @@ class LabDashboardActivity : BaseActivity() {
             R.drawable.ic_close, getText(R.string.close_app), trailing = "", danger = true,
         ) { confirmStop() }
         ui.add(content, ui.actionRow(R.drawable.r2_latency, getText(R.string.r9_reliability_center),
-            getText(R.string.r9_reliability_center_hint)) {
+            ui.optionalText(getText(R.string.r9_reliability_center_hint))) {
             startActivity(Intent(this, DiagnosticSessionsActivity::class.java)
                 .putExtra(DiagnosticSessionsActivity.EXTRA_RELIABILITY_CENTER, true))
         }, 8)
@@ -973,7 +973,8 @@ class LabDashboardActivity : BaseActivity() {
             isFillViewport = true
             addView(table, FrameLayout.LayoutParams(-2, -2))
         }, 4)
-        ui.add(card, ui.label(getText(R.string.r10_dashboard_rank_hint), 11, R.color.lab_muted), 3)
+        ui.add(card, ui.label(getText(if (ui.showOptionalDetails) R.string.r10_dashboard_rank_hint
+            else R.string.r11_p95_sample_scope), 11, R.color.lab_muted), 3)
     }
 
     private fun updateDashboardLive(live: ResearchLiveProgress?) {
@@ -1013,6 +1014,8 @@ class LabDashboardActivity : BaseActivity() {
         title.addView(ui.label(getText(status), 12, R.color.lab_success, true))
         ui.add(card, title)
         ui.add(card, ui.label(report.plan.networkLabel, 12, R.color.lab_muted), 3)
+        ui.add(card, ui.label(getText(if (report.plan.contentSearchRevision != null)
+            R.string.r11_content_scope else R.string.r11_http_scope), 12, R.color.lab_muted), 2)
         if (report.controlMode == ResearchControlMode.STANDARD)
             ui.add(card, ui.label(getText(R.string.r10_control_standard), 12, R.color.lab_muted), 3)
         val summary = evidence?.summary
@@ -1053,9 +1056,9 @@ class LabDashboardActivity : BaseActivity() {
         }
         if (summary != null) {
             val generation = research.generation.takeIf { it > 0 } ?: (evidence?.maxGeneration ?: 0)
-            if (activeAppearance.preset != AppearancePreset.MINIMAL) ui.add(card, ui.label(getString(R.string.r10_table_progress_line, generation.toString(), summary.probesUsed,
+            ui.add(card, ui.label(getString(R.string.r10_table_progress_line, generation.toString(), summary.probesUsed,
                 report.reservedProbes), 12, R.color.lab_muted), 5)
-            if (activeAppearance.preset != AppearancePreset.MINIMAL) ui.add(card, ui.label(getString(R.string.r10_dashboard_stats, report.plan.resources.size,
+            ui.add(card, ui.label(getString(R.string.r10_dashboard_stats, report.plan.resources.size,
                 summary.leaders.size, research.admittedWorkers?.toString() ?: "—",
                 summary.bestStability?.let(::localizedResearchPercent) ?: "—"), 12, R.color.lab_muted), 4)
             if (activeAppearance.preset == AppearancePreset.EXPERT)
@@ -1064,8 +1067,7 @@ class LabDashboardActivity : BaseActivity() {
             ui.add(card, ui.label(getText(if (state == ProjectionState.FAILED) R.string.r10_projection_failed
                 else R.string.r10_projection_loading), 12, R.color.lab_muted), 5)
         }
-        dashboardLiveLabel = if (activeAppearance.preset == AppearancePreset.MINIMAL) null
-            else ui.label("", 12, R.color.lab_muted).also { ui.add(card, it, 4) }
+        dashboardLiveLabel = ui.label("", 12, R.color.lab_muted).also { ui.add(card, it, 4) }
         updateDashboardLive(research.liveProgress)
         if (!research.running && report.outcome == ResearchOutcome.INFRASTRUCTURE) {
             report.lastTransportIssue?.reason?.let { ui.add(card, ui.label(it, 12, R.color.r2_danger), 4) }

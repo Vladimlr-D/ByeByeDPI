@@ -30,6 +30,14 @@ import kotlin.math.sin
 internal class R2Ui(private val context: Context, private val researchWorkspace: Boolean = false,
     private val appearance: AppearanceProfile = context.appearanceSnapshot()) {
 
+    /** Only callers that explicitly classify a detail as optional may suppress it.
+     * Required warnings, statuses, metrics and actions never use this helper.
+     * The persisted user toggle, not the preset name, is authoritative.
+     */
+    val showOptionalDetails: Boolean get() = appearance.showOptionalDetails
+
+    fun optionalText(value: CharSequence?): CharSequence? = value.takeIf { showOptionalDetails }
+
     fun dp(value: Int): Int = (context.resources.displayMetrics.density * value + .5f).toInt()
 
     private fun baseColor(@ColorRes id: Int): Int {

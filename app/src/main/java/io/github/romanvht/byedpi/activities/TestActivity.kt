@@ -372,7 +372,7 @@ class TestActivity : BaseActivity() {
                         ui.label(getString(R.string.r5_p95_sample, assessment.successfulProbes), 12, R.color.lab_muted), 2)
                 }
             }
-            ui.add(card, LinearProgressIndicator(this).apply {
+            if (ui.showOptionalDetails || active || row.total < expected) ui.add(card, LinearProgressIndicator(this).apply {
                 max = expected.coerceAtLeast(1)
                 progress = row.total.coerceIn(0, max)
             }, 4)
