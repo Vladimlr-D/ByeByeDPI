@@ -223,9 +223,16 @@ class AndroidAuditFlowsTest {
                 assertTrue(prefs.getBoolean("auto_connect", false))
                 assertEquals(AppStatus.Halted, appStatus.first)
                 activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_data
-                assertTrue(descendants(activity.window.decorView).filterIsInstance<TextView>().any {
-                    it.text.toString() == activity.getString(R.string.r7_diagnostic_sessions)
-                })
+                val labels = descendants(activity.window.decorView).filterIsInstance<TextView>().toList()
+                assertFalse(labels.any { it.text.toString() == activity.getString(R.string.r9_reliability_center) })
+                val sessions = labels.single { it.text.toString() == activity.getString(R.string.r7_diagnostic_sessions) }
+                val action = generateSequence<View>(sessions) { it.parent as? View }.first { it.isClickable }
+                assertTrue(action.performClick())
+                val destination = checkNotNull(shadowOf(activity).nextStartedActivity)
+                assertEquals(io.github.romanvht.byedpi.activities.DiagnosticSessionsActivity::class.java.name,
+                    destination.component?.className)
+                assertFalse(destination.getBooleanExtra(
+                    io.github.romanvht.byedpi.activities.DiagnosticSessionsActivity.EXTRA_RELIABILITY_CENTER, false))
             }
         } finally {
             RecoveryMode.set(context, false)

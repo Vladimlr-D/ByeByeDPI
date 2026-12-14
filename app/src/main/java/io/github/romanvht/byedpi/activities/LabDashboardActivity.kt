@@ -717,11 +717,6 @@ class LabDashboardActivity : BaseActivity() {
         val stop = ui.actionRow(
             R.drawable.ic_close, getText(R.string.close_app), trailing = "", danger = true,
         ) { confirmStop() }
-        ui.add(content, ui.actionRow(R.drawable.r2_latency, getText(R.string.r9_reliability_center),
-            ui.optionalText(getText(R.string.r9_reliability_center_hint))) {
-            startActivity(Intent(this, DiagnosticSessionsActivity::class.java)
-                .putExtra(DiagnosticSessionsActivity.EXTRA_RELIABILITY_CENTER, true))
-        }, 8)
         ui.add(content, reports, 8)
         ui.add(content, licenses, 8)
         ui.add(content, stop, 14)
