@@ -475,3 +475,7 @@ Exact prior HEAD5db6be7e48c9a2b732f30e842e18c01651e2936b CI49257178809 SUCCESS; 
 
 ### R10 · BT18 compatibility follow-up
 Preserved BenchmarkTestLibrary's trailing verifyMemory lambda contract when registering new nonce adapter. Existing catalog diagnostic regression still targets Memory, not new adapter. Source-only correction, no changes to evidence, budget or policy. Combined CI pending.
+
+
+### R10 · reserve stabilization / BT18 test APK1876 (14.12.2026)
+Last delivered1875. Prior combined stabilization HEAD5db6be7 passed391/391 host tests (CI49257178809). BT18 native nonce qualification and adapter compatibility at bb594d8470054518294f074f085aa28d08ed7347; host CI49259106811 still pending at reservation. Reserve1876, remove host-only marker on this exact build commit. Android CI mandatory unit/fixture/integration/snapshot step must pass before packaging. No signature policy change, no native-control activation, no physical acceptance promotion. APK NOT yet delivered. Verify exact release CI and final APK with prior1875 signer, source SHA, package/version/ABI/alignment/hash before release. Field protocol: App Benchmark BT18 with existing idle/hard safety; export native nonce report. Separately test bounded ordinary/content pilot runs on Huawei if needed to reproduce deadline/finalization and content observations; no repeat on1875. Existing TARGET_MISMATCH remains fatal pending qualified replacement. MASTER_01 unchanged.
