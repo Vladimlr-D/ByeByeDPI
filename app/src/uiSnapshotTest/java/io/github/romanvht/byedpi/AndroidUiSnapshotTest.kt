@@ -96,6 +96,9 @@ class AndroidUiSnapshotTest {
             assertTrue("Compact query input: ${repeat.height}", repeat.height in 24..32)
             assertTrue("Resolver viewport: ${providerList.height}", providerList.height >= 90)
             assertTrue(absoluteBottom(queries) <= absoluteBottom(parameters))
+            val volume = root.findViewWithTag<android.view.View>("dns-query-volume")
+            assertTrue("Query volume bottom ${absoluteBottom(volume)}, pane bottom ${absoluteBottom(parameters)}",
+                absoluteBottom(volume) <= absoluteBottom(parameters))
             val all = root.findViewWithTag<android.view.View>("dns-preset-2")
             assertTrue(all.performClick())
             captureView(activity, "huawei-proxy-light-dns-all-providers", 1024, 674)

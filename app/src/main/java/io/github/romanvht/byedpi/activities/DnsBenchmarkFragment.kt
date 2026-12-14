@@ -409,7 +409,7 @@ class DnsBenchmarkFragment : Fragment() {
                 if (compactParameters) parameterInput()
                 minimumHeight = dp(if (compactParameters) 24 else 48)
                 doAfterTextChanged { search = it.toString().trim(); renderEndpoints() }
-            }, LinearLayout.LayoutParams(0, if (compactParameters) dp(26) else -2, 1f))
+            }, LinearLayout.LayoutParams(0, if (compactParameters) dp(24) else -2, 1f))
             for ((label, action) in listOf<Pair<Int, () -> Unit>>(
                 R.string.r2_dns_all to { selected.addAll(visibleEndpoints().map { it.id }); renderEndpoints() },
                 R.string.r2_dns_none to { selected.clear(); renderEndpoints() })) {
@@ -446,7 +446,7 @@ class DnsBenchmarkFragment : Fragment() {
             addView(number(R.string.r2_dns_warmups, restored.warmups) { warmups = it })
         }
         plan = parameterText("", 10).apply { tag = "dns-query-volume" }
-        panel.addView(plan, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
+        panel.addView(plan, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (compactParameters) 1 else 3) })
         useParameters = panel.action(getString(R.string.r2_dns_use_parameters), false) {
             narrowParameters = false
             updatePanes()
@@ -464,18 +464,22 @@ class DnsBenchmarkFragment : Fragment() {
     }
 
     private fun LinearLayout.parameterCard(): LinearLayout {
-        val content = card(null, compactPadding = if (compactParameters) 5 else 6)
+        val content = card(null, compactPadding = if (compactParameters) 3 else 6)
         return content
     }
 
     private fun LinearLayout.parameterRow(controls: List<View>) {
         addView(row().apply {
             controls.forEachIndexed { index, control ->
-                addView(control, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                    if (index > 0) marginStart = dp(3)
+                // Give longer preset names more width instead of wrapping a row
+                // and consuming the resolver viewport's vertical budget.
+                val weight = if (compactParameters && control is MaterialButton)
+                    control.paint.measureText(control.text.toString()) + dp(18) else 1f
+                addView(control, LinearLayout.LayoutParams(0, -2, weight).apply {
+                    if (index > 0) marginStart = dp(if (compactParameters) 2 else 3)
                 })
             }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (compactParameters) 1 else 2) })
     }
 
     private fun LinearLayout.parameterGroup(title: Int, groups: List<List<View>>) {
@@ -484,7 +488,7 @@ class DnsBenchmarkFragment : Fragment() {
             addView(column().apply {
                 groups.forEach { parameterRow(it) }
             }, LinearLayout.LayoutParams(0, -2, 1f))
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (compactParameters) 1 else 2) })
     }
 
     private fun AppCompatEditText.parameterInput() {
@@ -1063,14 +1067,15 @@ class DnsBenchmarkFragment : Fragment() {
             insetBottom = 0
             setPaddingRelative(dp(4), dp(2), dp(4), dp(2))
             if (compactParameters) {
-                minHeight = dp(24)
-                minimumHeight = dp(24)
+                minHeight = dp(20)
+                minimumHeight = dp(20)
                 minWidth = 0
                 minimumWidth = 0
                 textSize = 10f
                 letterSpacing = 0f
                 includeFontPadding = false
-                maxLines = 2
+                setPaddingRelative(dp(3), 0, dp(3), 0)
+                setSingleLine()
                 strokeColor = android.content.res.ColorStateList.valueOf(color(R.color.lab_border))
                 backgroundTintList = android.content.res.ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf(android.R.attr.state_selected), intArrayOf()),
@@ -1086,16 +1091,20 @@ class DnsBenchmarkFragment : Fragment() {
     private fun LinearLayout.check(value: String, checked: Boolean, weighted: Boolean = false, change: (Boolean) -> Unit): CheckBox =
         CheckBox(context).also {
             it.text = value
-            it.minimumHeight = dp(if (compactParameters) 24 else AdaptiveWorkspace.TOUCH_TARGET_DP)
+            it.minimumHeight = dp(if (compactParameters) 22 else AdaptiveWorkspace.TOUCH_TARGET_DP)
             it.minimumWidth = dp(if (compactParameters) 24 else AdaptiveWorkspace.TOUCH_TARGET_DP)
             if (compactParameters) {
                 it.textSize = 11f
                 it.includeFontPadding = false
+                it.gravity = Gravity.CENTER_VERTICAL
                 it.setPadding(0, 0, dp(3), 0)
             }
             it.isChecked = checked
             it.setOnCheckedChangeListener { _, selected -> change(selected) }
-            addView(it, LinearLayout.LayoutParams(if (weighted) 0 else -2, -2, if (weighted) 1f else 0f))
+            // The platform checkbox drawable normally imposes a 32dp row
+            // even after minimumHeight is lowered. Use the actual compact row.
+            addView(it, LinearLayout.LayoutParams(if (weighted) 0 else -2,
+                if (compactParameters) dp(22) else -2, if (weighted) 1f else 0f))
         }
 
     private fun number(label: Int, value: Int, captionLabel: Int = label, bind: (AppCompatEditText) -> Unit): LinearLayout {
@@ -1116,7 +1125,7 @@ class DnsBenchmarkFragment : Fragment() {
         }
         caption.labelFor = input.id
         if (label != captionLabel) caption.contentDescription = getText(label)
-        field.addView(input, LinearLayout.LayoutParams(-1, dp(if (compactParameters) 26 else 48)))
+        field.addView(input, LinearLayout.LayoutParams(-1, dp(if (compactParameters) 24 else 48)))
         bind(input)
         return field
     }

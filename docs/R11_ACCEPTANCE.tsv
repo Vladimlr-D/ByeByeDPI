@@ -5,7 +5,7 @@ R11-03	MINIMAL	PARTIAL	NOT_ACCEPTED	Explicit optionalText policy uses persisted 
 R11-04	Статус и топ	PARTIAL	NOT_ACCEPTED	A; evidence contract unchanged
 R11-05	Доменные списки	PARTIAL	NOT_ACCEPTED	A; context actions regression
 R11-06	Manual	PARTIAL	NOT_ACCEPTED	A; profile picker regression
-R11-07	DNS	PARTIAL	NOT_ACCEPTED	Owner rejected collapsed filter layout; reference-density left pane rebuilt, controls 24–28dp on tablet; exact CI and physical visual acceptance pending
+R11-07	DNS	PARTIAL	NOT_ACCEPTED	CI49283037456 400/401; actual resolver viewport40 vs required90; compact vertical budget fix, stronger query volume visibility assertion; exact CI and device acceptance pending
 R11-08	Tools и справочник	PARTIAL	NOT_ACCEPTED	A/D; guide regression corrected
 R11-09	Выборочная копия	PARTIAL	NOT_ACCEPTED	CI49279520762: all 5 new backup tests passed; explicit replacement confirmation and 2 app/domain isolation tests added; latest CI pending
 R11-10	Deadline fault	PARTIAL	BLOCKED	BT18 local PASS; missing failed ordinary session raw report
