@@ -28,10 +28,18 @@ internal class FunctionalTrialPlan(scenarios: List<FunctionalScenario>) {
 internal data class FunctionalTrial(val scope: FunctionalScope, val scenarioId: String,
                                     val round: Int, val sessionId: String, val evidenceId: String,
                                     val source: FunctionalEvidenceSource, val outcome: FunctionalTrialOutcome,
-                                    val plan: FunctionalTrialPlan)
+                                    val plan: FunctionalTrialPlan, val execution: FunctionalFixtureExecution)
+internal data class FunctionalFixtureExecution(val runId: String, val blockId: String, val attemptId: String)
+
+internal enum class FunctionalReason { INVALID_PROFILE, INVALID_TRIAL_BINDING, REPLAY, INVALID_OUTCOME,
+    UNSUPPORTED_SOURCE, MISSING_ROUNDS, BELOW_THRESHOLD }
+internal data class FunctionalCoverage(val operation: FunctionalScenario, val observedRounds: Int,
+    val simulatedPasses: Int, val reasons: Set<FunctionalReason>)
+
 internal data class FunctionalGoalAssessment(val status: FunctionalGoalStatus,
     val requiredScenarios: Int, val completeScenarios: Int,
-    val successfulScenarios: Int, val simulatedQualityPercent: Double?) {
+    val successfulScenarios: Int, val simulatedQualityPercent: Double?,
+    val coverage: List<FunctionalCoverage>, val reasons: Set<FunctionalReason>) {
     val scoringRevision: Int get() = 2
     val simulatedThresholdMet: Boolean get() = status == FunctionalGoalStatus.SHADOW_PASS
 }
@@ -44,62 +52,92 @@ internal data class FunctionalGoalAssessment(val status: FunctionalGoalStatus,
 internal fun assessFunctionalGoal(scope: FunctionalScope, scenarios: List<FunctionalScenario>,
                                   trials: List<FunctionalTrial>): FunctionalGoalAssessment {
     val required = scenarios.filter { it.required }
-    fun result(status: FunctionalGoalStatus, qualified: Int = 0, passed: Int = 0,
-               score: Double? = null) =
-        FunctionalGoalAssessment(status, required.size, qualified, passed, score)
+    fun reject(reason: FunctionalReason) = FunctionalGoalAssessment(FunctionalGoalStatus.INVALID,
+        required.size, 0, 0, null, emptyList(), setOf(reason))
     if (scope.profileId.isBlank() || scope.revision <= 0 || scope.contextId.isBlank() ||
         scope.strategyId.isBlank() || required.isEmpty() || scenarios.size > 64 ||
         scenarios.map { it.id }.toSet().size != scenarios.size ||
         scenarios.any { it.id.isBlank() || it.repeats !in 2..20 || it.minimumPasses !in 1..it.repeats || it.weight !in 1..100 }) {
-        return result(FunctionalGoalStatus.INVALID)
+        return reject(FunctionalReason.INVALID_PROFILE)
     }
     val byId = scenarios.associateBy { it.id }
     val orderedScenarios = scenarios.sortedBy { it.id }
     if (trials.size > scenarios.sumOf { it.repeats } ||
-        trials.any { it.scope != scope || !it.plan.matches(orderedScenarios) || it.sessionId.isBlank() || it.evidenceId.isBlank() ||
-            it.round !in 1..(byId[it.scenarioId]?.repeats ?: 0) } ||
-        trials.map { it.evidenceId }.toSet().size != trials.size ||
-        trials.map { it.scenarioId to it.round }.toSet().size != trials.size) {
-        return result(FunctionalGoalStatus.INVALID)
-    }
+        trials.any { it.scope != scope || !it.plan.matches(orderedScenarios) || it.sessionId.isBlank() ||
+            it.evidenceId.isBlank() || it.execution.runId.isBlank() || it.execution.attemptId.isBlank() ||
+            it.execution.blockId.isBlank() || it.round !in 1..(byId[it.scenarioId]?.repeats ?: 0) } ||
+        trials.map { it.execution.runId }.distinct().size > 1)
+        return reject(FunctionalReason.INVALID_TRIAL_BINDING)
     val grouped = trials.groupBy { it.scenarioId }
-    if (grouped.values.any { rows -> rows.map { it.sessionId }.toSet().size != rows.size }) {
-        return result(FunctionalGoalStatus.INVALID)
+    if (trials.distinctBy { it.evidenceId }.size != trials.size ||
+        grouped.values.any { rows -> rows.distinctBy { it.round }.size != rows.size ||
+            rows.distinctBy { it.sessionId }.size != rows.size ||
+            rows.distinctBy { it.execution.attemptId }.size != rows.size ||
+            rows.distinctBy { it.execution.blockId }.size != rows.size })
+        return reject(FunctionalReason.REPLAY)
+
+    val coverage = scenarios.map { op ->
+        val rows = grouped[op.id].orEmpty()
+        val passes = rows.count { it.source == FunctionalEvidenceSource.SYNTHETIC_FIXTURE &&
+            it.outcome == FunctionalTrialOutcome.PASS }
+        val issues = mutableSetOf<FunctionalReason>()
+        if (rows.size < op.repeats) issues += FunctionalReason.MISSING_ROUNDS
+        if (rows.any { it.outcome == FunctionalTrialOutcome.INVALID }) issues += FunctionalReason.INVALID_OUTCOME
+        if (rows.any { it.source != FunctionalEvidenceSource.SYNTHETIC_FIXTURE }) issues += FunctionalReason.UNSUPPORTED_SOURCE
+        if (issues.isEmpty() && passes < op.minimumPasses) issues += FunctionalReason.BELOW_THRESHOLD
+        FunctionalCoverage(op, rows.size, passes, issues)
     }
-    var qualified = 0
-    var passed = 0
-    var utility = 0.0
-    var invalid = false
-    var incomplete = false
-    var unqualified = false
-    for (scenario in required) {
-        val rows = grouped[scenario.id].orEmpty()
-        if (rows.any { it.outcome == FunctionalTrialOutcome.INVALID }) {
-            invalid = true
-            continue
-        }
-        if (rows.any { it.source != FunctionalEvidenceSource.SYNTHETIC_FIXTURE }) {
-            unqualified = true
-            continue
-        }
-        if (rows.size != scenario.repeats) {
-            incomplete = true
-            continue
-        }
-        val successes = rows.count { it.outcome == FunctionalTrialOutcome.PASS }
-        qualified++
-        if (successes >= scenario.minimumPasses) passed++
-        utility += scenario.weight * successes.toDouble() / scenario.repeats
-    }
+    val core = coverage.filter { it.operation.required }
+    val complete = core.filter { c -> c.reasons.all { it == FunctionalReason.BELOW_THRESHOLD } }
+    val reasons = core.flatMap { it.reasons }.toSet()
     val status = when {
-        invalid -> FunctionalGoalStatus.INVALID
-        unqualified -> FunctionalGoalStatus.UNQUALIFIED
-        incomplete -> FunctionalGoalStatus.INCOMPLETE
-        passed == required.size -> FunctionalGoalStatus.SHADOW_PASS
-        else -> FunctionalGoalStatus.SHADOW_FAIL
+        FunctionalReason.INVALID_OUTCOME in reasons -> FunctionalGoalStatus.INVALID
+        FunctionalReason.UNSUPPORTED_SOURCE in reasons -> FunctionalGoalStatus.UNQUALIFIED
+        FunctionalReason.MISSING_ROUNDS in reasons -> FunctionalGoalStatus.INCOMPLETE
+        FunctionalReason.BELOW_THRESHOLD in reasons -> FunctionalGoalStatus.SHADOW_FAIL
+        else -> FunctionalGoalStatus.SHADOW_PASS
     }
-    return result(status, qualified, passed,
-        if (qualified == required.size) 100.0 * utility / required.sumOf { it.weight } else null)
+    val score = if (complete.size == required.size) core.sumOf {
+        it.operation.weight * it.simulatedPasses.toDouble() / it.operation.repeats
+    } * 100 / required.sumOf { it.weight } else null
+    return FunctionalGoalAssessment(status, required.size, complete.size, core.count { it.reasons.isEmpty() },
+        score, coverage, reasons)
+}
+
+/** Synthetic matched blocks only. Each arm uses separate attempts, sessions and evidence. */
+internal enum class FunctionalShadowComparison { INCOMPARABLE, REQUIRED_REGRESSION, BELOW_GOAL, GAIN, NO_GAIN }
+internal data class FunctionalFixtureArm(val strategyId: String, val attemptId: String, val sessionId: String)
+internal data class FunctionalFixtureBlock(val id: String, val baseline: FunctionalFixtureArm,
+    val candidate: FunctionalFixtureArm)
+
+internal fun compareFunctionalFixtures(scope: FunctionalScope, candidateId: String,
+    operations: List<FunctionalScenario>, runId: String, blocks: List<FunctionalFixtureBlock>,
+    baseline: List<FunctionalTrial>, candidate: List<FunctionalTrial>): FunctionalShadowComparison {
+    val reject = FunctionalShadowComparison.INCOMPARABLE
+    if (candidateId == scope.strategyId || blocks.size != operations.maxOfOrNull { it.repeats } ||
+        blocks.size !in 2..20 || blocks.distinctBy { it.id }.size != blocks.size) return reject
+    val arms = blocks.flatMap { listOf(it.baseline, it.candidate) }
+    if (arms.distinctBy { it.sessionId }.size != arms.size ||
+        arms.distinctBy { it.attemptId }.size != arms.size) return reject
+    val before = assessFunctionalGoal(scope, operations, baseline)
+    val after = assessFunctionalGoal(scope.copy(strategyId = candidateId), operations, candidate)
+    val oldScore = before.simulatedQualityPercent ?: return reject
+    val newScore = after.simulatedQualityPercent ?: return reject
+    fun matches(rows: List<FunctionalTrial>, candidateArm: Boolean) = rows.all { row ->
+        val block = blocks[row.round - 1]
+        val arm = if (candidateArm) block.candidate else block.baseline
+        row.execution == FunctionalFixtureExecution(runId, block.id, arm.attemptId) &&
+            row.scope.strategyId == arm.strategyId && row.sessionId == arm.sessionId
+    }
+    if (!matches(baseline, false) || !matches(candidate, true) ||
+        (baseline + candidate).distinctBy { it.evidenceId }.size != baseline.size + candidate.size) return reject
+    if (before.coverage.zip(after.coverage).any { (old, new) ->
+            old.operation.required && new.simulatedPasses < old.simulatedPasses }) return FunctionalShadowComparison.REQUIRED_REGRESSION
+    return when {
+        !after.simulatedThresholdMet -> FunctionalShadowComparison.BELOW_GOAL
+        newScore > oldScore -> FunctionalShadowComparison.GAIN
+        else -> FunctionalShadowComparison.NO_GAIN
+    }
 }
 
 /** Owner calibration is a distinct, single-session evidence tier. It cannot

@@ -13,7 +13,8 @@ class FunctionalGoalAssessmentTest {
         return scenarios.flatMap { scenario ->
             (1..scenario.repeats).map { round ->
                 FunctionalTrial(scope, scenario.id, round, "session-$round", "${scenario.id}-$round",
-                    FunctionalEvidenceSource.SYNTHETIC_FIXTURE, FunctionalTrialOutcome.PASS, plan)
+                    FunctionalEvidenceSource.SYNTHETIC_FIXTURE, FunctionalTrialOutcome.PASS, plan,
+                    FunctionalFixtureExecution("run", "block-$round", "attempt-$round"))
             }
         }
     }
@@ -76,6 +77,40 @@ class FunctionalGoalAssessmentTest {
                 assertNull(result.simulatedQualityPercent)
             }
         }
+    }
+
+    @Test fun pairedShadowComparisonRequiresIndependentFrozenArmsAndNoMandatoryRegression() {
+        val plan = scenarios.map { it.copy(minimumPasses = 1) }
+        val blocks = (1..3).map { r -> FunctionalFixtureBlock("block-$r",
+            FunctionalFixtureArm(scope.strategyId, "attempt-$r", "session-$r"),
+            FunctionalFixtureArm("other", "other-attempt-$r", "other-session-$r")) }
+        val reference = rows(plan).map { if (it.scenarioId == "playback" && it.round < 3)
+            it.copy(outcome = FunctionalTrialOutcome.FAIL) else it }
+        val other = rows(plan, scope.copy(strategyId = "other")).map {
+            it.copy(evidenceId = "other-" + it.evidenceId, sessionId = "other-" + it.sessionId,
+                execution = it.execution.copy(attemptId = "other-" + it.execution.attemptId))
+        }
+        fun compare(rows: List<FunctionalTrial>) =
+            compareFunctionalFixtures(scope, "other", plan, "run", blocks, reference, rows)
+        assertEquals(FunctionalShadowComparison.GAIN, compare(other))
+        assertEquals(FunctionalShadowComparison.REQUIRED_REGRESSION, compare(other.map {
+            if (it.scenarioId == "images" && it.round == 1) it.copy(outcome = FunctionalTrialOutcome.FAIL) else it }))
+        for (bad in listOf(other.drop(1), other.map { it.copy(sessionId = "session-" + it.round) },
+            other.map { it.copy(execution = it.execution.copy(runId = "different")) },
+            other.map { it.copy(source = FunctionalEvidenceSource.DIAGNOSTIC_ONLY) },
+            listOf(other.first().copy(evidenceId = reference.first().evidenceId)) + other.drop(1)))
+            assertEquals(FunctionalShadowComparison.INCOMPARABLE, compare(bad))
+    }
+
+    @Test fun coverageRetainsMissingOptionalAndIndependentMandatoryReasons() {
+        val result = assess(rows().drop(1).filterNot { it.scenarioId == "extra" }.map {
+            if (it.scenarioId == "images") it.copy(source = FunctionalEvidenceSource.OWNER_OBSERVATION) else it })
+        assertNull(result.simulatedQualityPercent)
+        assertEquals(setOf(FunctionalReason.MISSING_ROUNDS, FunctionalReason.UNSUPPORTED_SOURCE), result.reasons)
+        val optional = result.coverage.single { !it.operation.required }
+        assertEquals(0, optional.observedRounds)
+        assertEquals(2, optional.operation.repeats)
+        assertEquals(2, result.scoringRevision)
     }
 
     @Test fun emptyOrMalformedContractCannotPass() {
