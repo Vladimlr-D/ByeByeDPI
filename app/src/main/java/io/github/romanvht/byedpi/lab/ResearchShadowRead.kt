@@ -12,7 +12,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Optional read-only advice has one process-wide lane, independent of the
@@ -64,9 +65,12 @@ internal class ResearchShadowLane {
                   read: suspend () -> T?): Handle<T>? {
         require(timeoutMs > 0)
         if (!busy.compareAndSet(false, true)) return null
+        val started = System.nanoTime()
+        val budgetNanos = TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         val task = scope.async(dispatcher, start = CoroutineStart.LAZY) {
             try {
-                withTimeoutOrNull(timeoutMs) { read() }
+                val value = read()
+                value.takeIf { System.nanoTime() - started <= budgetNanos }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -74,7 +78,17 @@ internal class ResearchShadowLane {
             }
         }
         val handle = Handle(task, scope) { busy.set(false) }
-        task.invokeOnCompletion { handle.completed() }
+        // Timeout dispatches cancellation via the lane, not Kotlin's shared
+        // delay scheduler. A native CancellationSignal handler cannot block it.
+        val expiry = scope.launch(start = CoroutineStart.LAZY) {
+            delay(timeoutMs)
+            handle.cancel()
+        }
+        task.invokeOnCompletion {
+            expiry.cancel()
+            handle.completed()
+        }
+        expiry.start()
         task.start()
         return handle
     }

@@ -33,7 +33,8 @@ internal data class DiagnosticProbe(val probeId: String, val stage: String?, val
     val elapsedMs: Long?, val responseCode: Int?, val outcome: String, val resourceId: String? = null,
     val plannedOrdinal: Int? = null, val completionOrdinal: Int? = null, val repeatOrdinal: Int? = null,
     val deadlineMs: Int? = null, val transportDetail: String? = null,
-    val resourceOrdinal: Int? = null, val executionTiming: ResearchSocketTiming? = null)
+    val resourceOrdinal: Int? = null, val executionTiming: ResearchSocketTiming? = null,
+    val contentContractId: String? = null, val contentOutcome: String? = null, val contentCheck: String? = null)
 
 /** Local loopback control metadata only; never export the request, nonce,
  * endpoint address, response body or candidate command. */
@@ -81,6 +82,8 @@ internal data class DiagnosticDetails(
     // Terminal counts describe target observations. Preserve the original
     // fault scope separately, e.g. one failed local control with zero targets.
     val faultPlanned: Int? = null, val faultCompleted: Int? = null, val faultInvalid: Int? = null,
+    // Actual run-relative boundary before journal IO; event elapsedMs is append time.
+    val boundaryElapsedMs: Long? = null,
 )
 
 @Keep
@@ -234,6 +237,7 @@ internal class DiagnosticSessions(
             httpCodes = details.httpCodes?.filterKeys { it in 100..599 }?.entries?.take(32)?.associate { it.toPair() },
             exceptionType = safe(details.exceptionType), exceptionData = safe(details.exceptionData),
             cpuSuspendSinceRunStartMs = details.cpuSuspendSinceRunStartMs?.takeIf { it >= 0 },
+            boundaryElapsedMs = details.boundaryElapsedMs?.takeIf { it >= 0 },
             localControl = details.localControl?.let { control ->
                 control.copy(endpointState = safe(control.endpointState) ?: "UNKNOWN",
                     endpointRxBytes = control.endpointRxBytes?.takeIf { it in 0..2048 },
@@ -252,6 +256,8 @@ internal class DiagnosticSessions(
                 probe.copy(probeId = probeId, stage = safe(probe.stage),
                     outcome = safe(probe.outcome) ?: "UNKNOWN", resourceId = safe(probe.resourceId),
                     transportDetail = safe(probe.transportDetail),
+                    contentContractId = safe(probe.contentContractId), contentOutcome = safe(probe.contentOutcome),
+                    contentCheck = safe(probe.contentCheck),
                     resourceOrdinal = probe.resourceOrdinal?.takeIf { it in 1..DIAGNOSTIC_RESOURCE_LIMIT })
             },
         )

@@ -564,8 +564,14 @@ class TestService : Service() {
                 research.first { it.stopping }
                 owner.cancel()
             }
+            suspend fun finalizationBoundary(state: String) {
+                recordDiagnostic(DiagnosticKind.RUN_STATE, DiagnosticCategory.PERFORMANCE,
+                    DiagnosticDetails(stage = "FINALIZATION", decision = state,
+                        boundaryElapsedMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0)))
+            }
             val runner = ResearchRunner(
                 now = SystemClock::elapsedRealtime,
+                onExitBoundary = { finalizationBoundary("RUNNER_SCOPE_EXIT_REQUESTED") },
                 pauseRequested = { research.value.pausing },
                 runRouteControl = true,
                 currentMeasurementOrigin = measurementOrigin,
@@ -656,7 +662,10 @@ class TestService : Service() {
                                 completionOrdinal = index + 1, repeatOrdinal = probe.repeatOrdinal,
                                 deadlineMs = probe.deadlineMs, transportDetail = probe.transportDetail,
                                 resourceOrdinal = resourceIdentities[ResearchResource(probe.url, probe.category)]?.ordinal,
-                                executionTiming = probe.executionTiming)
+                                executionTiming = probe.executionTiming,
+                                contentContractId = probe.contentObservation?.contractId,
+                                contentOutcome = probe.contentObservation?.outcome?.name,
+                                contentCheck = probe.contentObservation?.contentCheck)
                         } to (observedProbes.size - selected.size)
                     }
                     var terminalStage = ResearchPathStage.WORKER_START
@@ -1121,7 +1130,7 @@ class TestService : Service() {
                 outcome = withResearchCpuWakeLease(this@TestService, onState = { state ->
                     recordDiagnostic(DiagnosticKind.RUN_STATE, DiagnosticCategory.PERFORMANCE,
                         DiagnosticDetails(stage = "CONTEXT", decision = state))
-                }) {
+                }, onFinalizeStep = ::finalizationBoundary) {
                     NativeWorkerPool.use(this@TestService, admission.count, onState = { ready, busy ->
                         mutableResearch.value = research.value.copy(readyWorkers = ready, busyWorkers = busy, activeWorkers = ready)
                     }) {
@@ -1141,12 +1150,16 @@ class TestService : Service() {
                         mutableResearch.value = research.value.copy(preflighting = false)
                     }
                     // The stop budget and displayed duration include the same admitted startup/preflight.
-                    runner.run(checkpoint.copy(elapsedMs = elapsedClock.elapsedAt(SystemClock.elapsedRealtime())),
-                        screeningWorkers = admission.count, currentScreeningLimit = {
-                        requireWorkerResources()
-                        if (policy.fixed) admission.count else ResearchWorkerPolicy.certificationLevels
-                            .lastOrNull { level -> level <= minOf(admission.count, workerRuntimeLimit(this@TestService)) } ?: 0
-                    }).outcome ?: ResearchOutcome.INFRASTRUCTURE
+                    try {
+                        runner.run(checkpoint.copy(elapsedMs = elapsedClock.elapsedAt(SystemClock.elapsedRealtime())),
+                            screeningWorkers = admission.count, currentScreeningLimit = {
+                            requireWorkerResources()
+                            if (policy.fixed) admission.count else ResearchWorkerPolicy.certificationLevels
+                                .lastOrNull { level -> level <= minOf(admission.count, workerRuntimeLimit(this@TestService)) } ?: 0
+                        }).outcome ?: ResearchOutcome.INFRASTRUCTURE
+                    } finally {
+                        finalizationBoundary("RUNNER_SCOPE_EXITED")
+                    }
                     }
                 }
             } catch (_: CheckpointDiscarded) {
@@ -1182,17 +1195,21 @@ class TestService : Service() {
                         elapsedMs = finalClock.baseMs,
                         issue = issue, lastTransportIssue = latestIssue ?: checkpoint.lastTransportIssue,
                         lastWorkerStopConfirmed = stoppedCleanly)
+                    finalizationBoundary("FINAL_CHECKPOINT_BEGIN")
                     val persisted = if (discarded) false else try {
                         store.write(report).also { written -> if (!written) discarded = true }
                     } catch (error: Exception) {
                         Log.e(TAG, "Checkpoint save failed", error)
                         false
                     }
+                    finalizationBoundary("FINAL_CHECKPOINT_END")
                     if (persisted && report.controlMode == ResearchControlMode.ADAPTIVE && memoryEpoch != null)
                         localMemoryQueue.trySend(report)
                     localMemoryQueue.close()
                     // Do not wait indefinitely for optional storage after stopping the native workers.
+                    finalizationBoundary("OPTIONAL_MEMORY_JOIN_BEGIN")
                     withTimeoutOrNull(500L) { localMemoryWriter?.join() }
+                    finalizationBoundary("OPTIONAL_MEMORY_JOIN_END")
                     localMemoryWriter?.cancel()
                     pendingMemoryEpoch?.cancel()
                     publicCatalog.cancel()

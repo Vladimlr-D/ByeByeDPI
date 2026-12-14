@@ -23,6 +23,7 @@ internal class ResearchRunner(
     private val shadowContextCurrent: (ResearchReport) -> Boolean = { true },
     private val onRetryStarted: (Candidate, ResearchPhase, Int) -> Unit = { _, _, _ -> },
     private val prepareCheckpoint: suspend (ResearchReport) -> ResearchReport = { it },
+    private val onExitBoundary: suspend () -> Unit = {},
 ) {
     var current: ResearchReport? = null
         private set
@@ -484,6 +485,7 @@ internal class ResearchRunner(
             done.reason
         } finally {
             shadow.cancel()
+            onExitBoundary()
         }
         report = report.copy(outcome = outcome, elapsedMs = initialElapsed + now() - started)
         persist()

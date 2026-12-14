@@ -29,6 +29,7 @@ internal suspend fun <T> withResearchCpuLease(
     release: () -> Unit,
     onState: suspend (String) -> Unit,
     renewalDelayMs: Long = CPU_RENEWAL_MS,
+    onFinalizeStep: suspend (String) -> Unit = {},
     work: suspend () -> T,
 ): T = coroutineScope {
     require(renewalDelayMs > 0)
@@ -51,7 +52,9 @@ internal suspend fun <T> withResearchCpuLease(
     } finally {
         withContext(NonCancellable) {
             // Join before releasing so a renewal cannot reacquire after close.
+            onFinalizeStep("WAKE_RENEWAL_JOIN_BEGIN")
             renewal?.cancelAndJoin()
+            onFinalizeStep("WAKE_RENEWAL_JOIN_END")
             val released = try { release(); true } catch (_: RuntimeException) { false }
             if (held || !released) {
                 onState(if (released) "RESEARCH_CPU_WAKE_LEASE_ENDED" else "RESEARCH_CPU_WAKE_LOCK_RELEASE_FAILED")
@@ -63,6 +66,7 @@ internal suspend fun <T> withResearchCpuLease(
 internal suspend fun <T> withResearchCpuWakeLease(
     context: Context,
     onState: suspend (String) -> Unit,
+    onFinalizeStep: suspend (String) -> Unit = {},
     work: suspend () -> T,
 ): T {
     var lock: PowerManager.WakeLock? = null
@@ -76,6 +80,7 @@ internal suspend fun <T> withResearchCpuWakeLease(
         },
         release = { lock?.takeIf { it.isHeld }?.release() },
         onState = onState,
+        onFinalizeStep = onFinalizeStep,
         work = work,
     )
 }
