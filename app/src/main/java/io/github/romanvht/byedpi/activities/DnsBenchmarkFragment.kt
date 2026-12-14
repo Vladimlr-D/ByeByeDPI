@@ -334,20 +334,11 @@ class DnsBenchmarkFragment : Fragment() {
     }
 
     private fun setupParameters(panel: LinearLayout, restored: DnsBenchmarkConfig) {
-        val presets = panel.card(null).apply { tag = "dns-presets-panel" }
-        presets.addView(row().apply {
-            addView(TextView(context).apply {
-                setText(R.string.r10_dns_presets)
-                textSize = 12f
-                setTypeface(null, android.graphics.Typeface.BOLD)
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            presetState = TextView(context).apply {
-                textSize = 11f
-                setTextColor(color(R.color.lab_muted))
-            }
-            addView(presetState, LinearLayout.LayoutParams(0, -2, 1f))
-        })
-        presets.grid(57, 4) {
+        val presets = panel.card(null, compactPadding = 2).apply { tag = "dns-presets-panel" }
+        presetState = presets.label(getString(R.string.r10_dns_presets), 12).apply {
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }
+        presets.grid(49, 4) {
             val titles = listOf(R.string.r5_dns_preset_quick, R.string.r11_dns_all_providers,
                 R.string.r11_dns_encrypted, R.string.r11_dns_without_system, R.string.r5_dns_preset_dot,
                 R.string.r11_dns_filtering, R.string.r11_dns_privacy, R.string.r10_dns_research_short)
@@ -363,7 +354,7 @@ class DnsBenchmarkFragment : Fragment() {
             }.toMap()
         }
         markPreset()
-        val servers = panel.card(null)
+        val servers = panel.card(null, compactPadding = 2)
         servers.addView(row().apply {
             addView(TextView(context).apply {
                 setText(R.string.r11_dns_resolvers)
@@ -428,8 +419,10 @@ class DnsBenchmarkFragment : Fragment() {
             addView(selectors)
         }
         servers.addView(providerScroll, LinearLayout.LayoutParams(-1, dp(152)))
-        val queries = panel.card(null).apply { tag = "dns-query-settings" }
-        queries.label(getString(R.string.r11_dns_domain_catalog), 12).setTypeface(null, android.graphics.Typeface.BOLD)
+        val queries = panel.card(null, compactPadding = 2).apply {
+            tag = "dns-query-settings"
+            contentDescription = getString(R.string.r11_dns_domain_catalog)
+        }
         queries.addView(row().apply {
             domainButton = action("", perRow = true, ::domainsDialog)
             a = check("A", DnsQueryType.A in restored.types) { updatePlan() }
@@ -510,7 +503,8 @@ class DnsBenchmarkFragment : Fragment() {
             button.setTypeface(button.typeface, if (button.isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             button.strokeWidth = dp(if (button.isSelected) 2 else 1)
         }
-        presetState.text = resources.getStringArray(R.array.r2_dns_presets).getOrNull(selectedPreset).orEmpty()
+        presetState.contentDescription = getString(R.string.r10_dns_presets) + ": " +
+            resources.getStringArray(R.array.r2_dns_presets).getOrNull(selectedPreset).orEmpty()
     }
 
     private fun applyPreset(position: Int) {
@@ -964,9 +958,9 @@ class DnsBenchmarkFragment : Fragment() {
             addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
 
-    private fun LinearLayout.card(title: String?, titleSize: Int = 18): LinearLayout {
+    private fun LinearLayout.card(title: String?, titleSize: Int = 18, compactPadding: Int = 6): LinearLayout {
         val compact = title == null
-        val body = column(if (compact) 6 else 10)
+        val body = column(if (compact) compactPadding else 10)
         if (title != null) body.label(title, titleSize).setTypeface(null, android.graphics.Typeface.BOLD)
         val card = MaterialCardView(context).apply {
             val radiusDp = (activity as? BaseActivity)?.activeAppearance?.cornerDp ?: 13
@@ -997,7 +991,12 @@ class DnsBenchmarkFragment : Fragment() {
         }
 
     private fun parameterButton(value: String, click: () -> Unit): MaterialButton =
-        button(value, click).apply { cornerRadius = dp(6) }
+        button(value, click).apply {
+            cornerRadius = dp(6)
+            insetTop = 0
+            insetBottom = 0
+            setPaddingRelative(dp(3), dp(2), dp(3), dp(2))
+        }
 
     private fun LinearLayout.action(value: String, perRow: Boolean, click: () -> Unit): MaterialButton =
         button(value, click).also {

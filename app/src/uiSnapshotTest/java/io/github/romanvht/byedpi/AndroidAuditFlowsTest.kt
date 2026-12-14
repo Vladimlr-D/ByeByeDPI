@@ -1063,13 +1063,15 @@ class AndroidAuditFlowsTest {
             assertNotNull(window.findViewWithTag<View>("dns-resolver-count"))
             val volume = window.findViewWithTag<TextView>("dns-query-volume")
             val before = volume.text.toString()
-            assertTrue(text(R.string.r5_dns_preset_quick).performClick())
-            assertTrue(text(R.string.r5_dns_preset_quick).isSelected)
-            assertFalse(text(R.string.r10_dns_research_short).isSelected)
+            val quick = window.findViewWithTag<View>("dns-preset-1")
+            val research = window.findViewWithTag<View>("dns-preset-8")
+            assertTrue(quick.performClick())
+            assertTrue(quick.isSelected)
+            assertFalse(research.isSelected)
             assertNotEquals(before, volume.text.toString())
             assertEquals(View.VISIBLE, text(R.string.r5_dns_kpi_median).visibility)
             assertTrue(toolbar.menu.performIdentifierAction(R.id.dns_workspace_parameters, 0))
-            assertTrue(generateSequence<View>(text(R.string.r5_dns_preset_quick)) { it.parent as? View }
+            assertTrue(generateSequence<View>(quick) { it.parent as? View }
                 .any { it.visibility == View.GONE })
         }
     }
