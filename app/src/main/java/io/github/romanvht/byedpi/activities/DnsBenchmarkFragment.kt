@@ -88,6 +88,8 @@ class DnsBenchmarkFragment : Fragment() {
     private lateinit var presetButtons: Map<Int, MaterialButton>
     private lateinit var presetState: TextView
     private lateinit var resolverCount: TextView
+    private lateinit var filterToggle: MaterialButton
+    private lateinit var filterPanel: LinearLayout
     private lateinit var reset: MaterialButton
     private lateinit var plan: TextView
     private lateinit var status: TextView
@@ -126,6 +128,7 @@ class DnsBenchmarkFragment : Fragment() {
     private var firstAddress = false
     private var narrowParameters = false
     private var wideParameters = true
+    private var filtersExpanded = true
     private var wide = false
     private var kpiColumns = 2
     private var selectedPreset = 0
@@ -139,6 +142,8 @@ class DnsBenchmarkFragment : Fragment() {
         val root = column().apply { setBackgroundColor(color(R.color.lab_background)) }
         narrowParameters = state?.getBoolean("parametersExpanded") ?: narrowParameters
         wideParameters = state?.getBoolean("wideParameters", true) ?: wideParameters
+        filtersExpanded = state?.getBoolean("filtersExpanded") ?:
+            !(resources.configuration.screenWidthDp >= 720 && resources.configuration.screenHeightDp <= 720)
         selectedPreset = state?.getInt("selectedPreset") ?: selectedPreset
         sortBy = state?.getInt("sortBy") ?: sortBy
         search = state?.getString("search") ?: search
@@ -251,6 +256,7 @@ class DnsBenchmarkFragment : Fragment() {
         super.onSaveInstanceState(outState)
         outState.putBoolean("parametersExpanded", narrowParameters)
         outState.putBoolean("wideParameters", wideParameters)
+        outState.putBoolean("filtersExpanded", filtersExpanded)
         outState.putInt("selectedPreset", selectedPreset)
         outState.putInt("sortBy", sortBy)
         outState.putString("search", search)
@@ -356,19 +362,28 @@ class DnsBenchmarkFragment : Fragment() {
         markPreset()
         val servers = panel.card(null, compactPadding = 2)
         servers.addView(row().apply {
-            addView(TextView(context).apply {
-                setText(R.string.r11_dns_resolvers)
-                textSize = 12f
-                setTypeface(null, android.graphics.Typeface.BOLD)
+            addView(column().apply {
+                addView(TextView(context).apply {
+                    setText(R.string.r11_dns_resolvers)
+                    textSize = 12f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                })
+                resolverCount = TextView(context).apply {
+                    textSize = 11f
+                    setTextColor(color(R.color.lab_muted))
+                    tag = "dns-resolver-count"
+                }
+                addView(resolverCount)
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            resolverCount = TextView(context).apply {
-                textSize = 11f
-                setTextColor(color(R.color.lab_muted))
-                tag = "dns-resolver-count"
-            }
-            addView(resolverCount, LinearLayout.LayoutParams(0, -2, 1f))
+            filterToggle = parameterButton("") {
+                filtersExpanded = !filtersExpanded
+                updateFilterVisibility()
+            }.apply { tag = "dns-filters-toggle" }
+            addView(filterToggle, LinearLayout.LayoutParams(-2, -2))
         })
-        servers.grid(55, 4) {
+        filterPanel = column().apply { tag = "dns-filter-panel" }
+        servers.addView(filterPanel)
+        filterPanel.grid(55, 4) {
             familyButtons = DnsAddressFamily.entries.associateWith { family ->
                 parameterButton(family(family)) { families = families.toggled(family); renderEndpoints() }.apply {
                     isCheckable = true
@@ -378,12 +393,12 @@ class DnsBenchmarkFragment : Fragment() {
             }
             addView(transportButton(DnsTransport.SYSTEM).also { transportButtons = mapOf(DnsTransport.SYSTEM to it) })
         }
-        servers.grid(49, 5) {
+        filterPanel.grid(49, 5) {
             transportButtons = transportButtons + DnsTransport.entries.filterNot { it == DnsTransport.SYSTEM }.associateWith {
                 transportButton(it).also(::addView)
             }
         }
-        servers.grid(49, 5) {
+        filterPanel.grid(49, 5) {
             val shortLabels = resources.getStringArray(R.array.r10_dns_categories_short)
             categoryButtons = DnsProviderCategory.entries.associateWith { category ->
                 parameterButton(shortLabels[category.ordinal]) { categories = categories.toggled(category); renderEndpoints() }.apply {
@@ -394,10 +409,11 @@ class DnsBenchmarkFragment : Fragment() {
                 }
             }
         }
-        servers.addView(row().apply {
+        filterPanel.addView(row().apply {
             majorFilter = check(getString(R.string.r2_dns_major), onlyMajor, weighted = true) { onlyMajor = it; renderEndpoints() }
             firstFilter = check(getString(R.string.r2_dns_first), firstAddress, weighted = true) { firstAddress = it; renderEndpoints() }
         })
+        updateFilterVisibility()
         servers.addView(row().apply {
             addView(AppCompatEditText(requireContext()).apply {
                 tag = "dns-provider-search"
@@ -441,6 +457,16 @@ class DnsBenchmarkFragment : Fragment() {
             startRun()
         }
         renderEndpoints()
+    }
+
+    private fun updateFilterVisibility() {
+        filterPanel.isVisible = filtersExpanded
+        filterToggle.setText(if (filtersExpanded) R.string.r11_dns_hide_filters else R.string.r11_dns_show_filters)
+        filterToggle.isSelected = filtersExpanded
+        if (::providerScroll.isInitialized) {
+            // Recompute after the actual translated controls have been laid out.
+            parameters.post { if (view != null) resizeProviderList() }
+        }
     }
 
     private fun transportButton(transport: DnsTransport) = parameterButton(transport.label) {
