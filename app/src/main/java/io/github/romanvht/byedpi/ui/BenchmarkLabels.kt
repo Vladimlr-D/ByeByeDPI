@@ -11,6 +11,7 @@ import io.github.romanvht.byedpi.benchmark.EvolutionComparisonMode
 internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step?.action): String {
     val capability = BenchmarkCapability.entries.firstOrNull { it.id == action }
     val label = when (capability) {
+        BenchmarkCapability.MORPHE_CALIBRATION -> R.string.r11_owner_playback_title
         BenchmarkCapability.IMAGE_READBACK -> when (step?.params?.get("control")?.asString) {
             "MATCH" -> R.string.r11_bt20_match
             "DIFFERENT" -> R.string.r11_bt20_different

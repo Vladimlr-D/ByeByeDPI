@@ -23,4 +23,13 @@
     <string name="r11_bt20_match">Декодировать контрольное изображение</string>
     <string name="r11_bt20_different">Распознать другие пиксели</string>
     <string name="r11_bt20_truncated">Отклонить усечённый PNG</string>
+    <string name="r11_owner_playback_title">Morphe · Ручные наблюдения</string>
+    <string name="r11_owner_playback_instruction">Окно ввода: %1$d с. Это не таймер воспроизведения. Запиши только то, что наблюдал сам.</string>
+    <string name="r11_owner_playback_start">Старт видео в 4K</string>
+    <string name="r11_owner_playback_continuity">Воспроизведение без пауз 180 секунд</string>
+    <string name="r11_owner_playback_optional">SponsorBlock (необязательно)</string>
+    <string name="r11_owner_playback_unobserved">Не проверено</string>
+    <string name="r11_owner_playback_partial">Частично</string>
+    <string name="r11_owner_playback_result_hint">PASS означает только, что ответы записаны. Это ручное наблюдение, не оценка стратегии.</string>
+    <string name="r11_owner_playback_row">%1$s: %2$s</string>
 </resources>

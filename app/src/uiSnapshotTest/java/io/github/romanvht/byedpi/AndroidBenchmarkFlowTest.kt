@@ -19,6 +19,7 @@ import io.github.romanvht.byedpi.lab.FunctionalTrial
 import io.github.romanvht.byedpi.lab.FunctionalTrialOutcome
 import io.github.romanvht.byedpi.lab.FunctionalTrialPlan
 import io.github.romanvht.byedpi.lab.assessFunctionalGoal
+import io.github.romanvht.byedpi.lab.OwnerObservationOutcome
 import io.github.romanvht.byedpi.lab.WorkerIsolationCertificate
 import io.github.romanvht.byedpi.lab.WorkerIsolationStore
 import io.github.romanvht.byedpi.ui.benchmarkEvidence
@@ -172,6 +173,54 @@ class AndroidBenchmarkFlowTest {
         assertNull(unqualified.simulatedQualityPercent)
     }
 
+    @Test fun playbackObservationV2IsAvailableInTheFactoryWithoutChangingLegacy() {
+        val context = RuntimeEnvironment.getApplication()
+        val entry = factoryBenchmarks.singleOrNull { it.id == "MORPHE-CAL" }
+        assertNotNull("Factory is missing manual playback calibration revision 2", entry)
+        val current = BenchmarkScenarioCodec.decode(context.assets.open("benchmark/${checkNotNull(checkNotNull(entry).asset)}")).scenario
+        val legacy = BenchmarkScenarioCodec.decode(context.assets.open("benchmark/04_Morphe_Manual.netest")).scenario
+        assertEquals("manual.morphe_observe", legacy.steps.single().action)
+        assertEquals("manual.morphe_calibration", current.steps.single().action)
+        assertEquals(0, current.budgets.maxProbes)
+        assertEquals(0L, current.budgets.maxTrafficBytes.toLong())
+        assertFalse(current.writeToAdaptiveMemory)
+    }
+
+    @Test fun playbackObservationV2KeepsPartialAndMissedOperationsInTheArchive() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val entry = factoryBenchmarks.single { it.id == "MORPHE-CAL" }
+        val assets = { id: String -> app.assets.open("benchmark/$id") }
+        val plan = BenchmarkScenarioCodec.decode(assets(checkNotNull(entry.asset))).copy(locallyBuilt = true)
+        val answers = mapOf("playback_4k_start" to OwnerObservationOutcome.PASS,
+            "continuity_180s" to OwnerObservationOutcome.PARTIAL, "thumbnails" to OwnerObservationOutcome.FAIL)
+        val runtime = BenchmarkTestLibrary(assets, observeMorpheCalibration = {
+            ownerPlaybackObservation("recorded-form", answers)
+        })
+        val result = BenchmarkRunner(runtime, { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
+            .run(plan, BenchmarkApp(app).build(), BenchmarkDisk(File(app.noBackupFilesDir, "owner-v2-test")),
+                BenchmarkControl())
+        val assertion = result.results.single().assertions.single()
+        assertEquals(OWNER_PLAYBACK_TEST_ID, assertion.testId)
+        assertTrue(assertion.actual.asJsonObject.flag("ownerObservationRecorded"))
+        val row = result.raw.single().fixture.asJsonObject
+        assertEquals("OBSERVED_FAILURE", row.string("observationStatus"))
+        val recorded = row["ownerObservations"].asJsonObject
+        assertEquals("PASS", recorded.string("playback_4k_start"))
+        assertEquals("PARTIAL", recorded.string("continuity_180s"))
+        assertEquals("FAIL", recorded.string("thumbnails"))
+        assertEquals("UNOBSERVED", recorded.string("startup_feed"))
+        assertEquals("UNOBSERVED", recorded.string("sponsorblock"))
+        assertFalse(row.has("ownerReportedQualityPercent"))
+        assertFalse(row.flag("strategyBound"))
+        assertFalse(row.flag("networkTelemetryRecorded"))
+        assertFalse(row.flag("qualifiedAutomatedEvidence"))
+        assertFalse(row.flag("eligibleForMemory"))
+        val archive = BenchmarkReport.archive(result)
+        assertTrue(BenchmarkReport.verify(archive))
+        val out = File(System.getProperty("netevolve.snapshot.dir", "build/round2-snapshots")).apply { mkdirs() }
+        File(out, "owner-playback-v2-host.zip").writeBytes(archive)
+    }
+
     @Test fun bt07ExercisesEvidenceGateAndSandboxMemoryWithoutWritingWorkingMemory() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val app = BenchmarkApp(context)
@@ -271,7 +320,7 @@ class AndroidBenchmarkFlowTest {
     @Test fun factoryCatalogKeepsOriginalContractsAndPersistsOnlyValidatedScenarios() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val connected = factoryBenchmarks.filter { it.asset != null }
-        val expectedIds = (1..20).map { "BT" + it.toString().padStart(2, '0') }.toSet() + setOf("BT01B", "BT14-M", "BT17-T", "BT17-D")
+        val expectedIds = (1..20).map { "BT" + it.toString().padStart(2, '0') }.toSet() + setOf("BT01B", "BT14-M", "BT17-T", "BT17-D", "MORPHE-CAL")
         assertEquals(expectedIds, factoryBenchmarks.map { it.id }.toSet())
         assertEquals(expectedIds.size, factoryBenchmarks.size)
         assertEquals("BT17_R10_Catalog_Audit.netest", connected.single { it.id == "BT17" }.asset)

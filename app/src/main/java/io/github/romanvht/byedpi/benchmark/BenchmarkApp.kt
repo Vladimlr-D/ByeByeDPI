@@ -46,7 +46,7 @@ internal data class BenchmarkUiState(
     val clearingHistory: Boolean = false,
 )
 
-internal data class BenchmarkManualPrompt(val attemptId: String, val windowSeconds: Int)
+internal data class BenchmarkManualPrompt(val attemptId: String, val windowSeconds: Int, val calibration: Boolean = false)
 
 internal data class BenchmarkCoverage(val inherited: Int, val linked: Int, val witnessed: Int)
 
@@ -62,6 +62,7 @@ internal class BenchmarkApp(private val app: Application) {
     private var control: BenchmarkControl? = null
     private var buildCache: BenchmarkBuild? = null
     private var manualResult: CompletableDeferred<MorpheOwnerObservation?>? = null
+    private var manualCalibrationResult: CompletableDeferred<Map<String, OwnerObservationOutcome>?>? = null
 
     private val recovery = scope.async {
         val recovered = disk.history(reconcile = true)
@@ -185,6 +186,7 @@ internal class BenchmarkApp(private val app: Application) {
                     verifyManualWorkers = { verifyWorkerPool(app, it, manual = true) }, verifyMemory = ::memory,
                     verifyPairedMemory = ::pairedMemory, verifyResearchModes = { verifyResearchLoopback(app, it) },
                     verifyLocalNonce = { level, profile -> verifyNativeLocalNonce(app, level, profile) },
+                    observeMorpheCalibration = ::observeMorpheCalibration,
                     auditCatalog = { profile ->
                         if (!catalogAuditConsent) throw BenchmarkBlocked("CATALOG_AUDIT_CONSENT_REQUIRED")
                         verifyCatalogAudit(app, profile)
@@ -226,6 +228,28 @@ internal class BenchmarkApp(private val app: Application) {
         if (state.value.manual?.attemptId != attemptId) return
         manualResult?.complete(if (playback != null && previews != null)
             MorpheOwnerObservation(playback, previews, stallFree, startupFeed, seekSwitch) else null)
+    }
+
+    fun submitMorpheCalibration(attemptId: String, observations: Map<String, OwnerObservationOutcome>?) {
+        val prompt = state.value.manual ?: return
+        if (!prompt.calibration || prompt.attemptId != attemptId) return
+        manualCalibrationResult?.complete(observations?.toMap())
+    }
+
+    private suspend fun observeMorpheCalibration(step: BenchmarkStep): Observation {
+        val window = step.params.int("windowSeconds", 240..600)
+        val attempt = checkNotNull(state.value.current?.activeAttempt)
+        val pending = CompletableDeferred<Map<String, OwnerObservationOutcome>?>()
+        manualCalibrationResult = pending
+        model.update { it.copy(manual = BenchmarkManualPrompt(attempt, window, calibration = true)) }
+        try {
+            val observations = withTimeoutOrNull(window * 1000L) { pending.await() }
+                ?: throw BenchmarkBlocked("USER_OBSERVATION_UNAVAILABLE")
+            return ownerPlaybackObservation(attempt, observations)
+        } finally {
+            manualCalibrationResult = null
+            model.update { it.copy(manual = null) }
+        }
     }
 
     private suspend fun observeMorphe(step: BenchmarkStep): Observation {

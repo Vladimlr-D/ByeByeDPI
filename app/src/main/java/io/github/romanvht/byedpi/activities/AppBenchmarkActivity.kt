@@ -33,6 +33,8 @@ import io.github.romanvht.byedpi.benchmark.*
 import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.lab.MORPHE_FUNCTIONAL_PROFILE_ID
 import io.github.romanvht.byedpi.lab.MORPHE_FUNCTIONAL_PROFILE_REVISION
+import io.github.romanvht.byedpi.lab.MORPHE_OWNER_OBSERVATION_REVISION
+import io.github.romanvht.byedpi.lab.OwnerObservationOutcome
 import io.github.romanvht.byedpi.lab.assessOwnerFunctionalObservation
 import io.github.romanvht.byedpi.lab.morpheFunctionalScenarios
 import io.github.romanvht.byedpi.lab.localizedResearchPercent
@@ -262,9 +264,13 @@ class AppBenchmarkActivity : BaseActivity() {
         }, 4)
         state.manual?.let { prompt ->
             val manual = panel(right, R.string.r6_manual_title, gap = 8)
-            ui.add(manual, ui.label(getString(R.string.r6_manual_instruction, prompt.windowSeconds), 13), 4)
-            ui.add(manual, button(R.string.r6_manual_record) { manualDialog(prompt.attemptId) })
-            ui.add(manual, button(R.string.r6_manual_skip) { benchmark.submitManual(prompt.attemptId, null, null) })
+            val instruction = if (prompt.calibration) R.string.r11_owner_playback_instruction else R.string.r6_manual_instruction
+            ui.add(manual, ui.label(getString(instruction, prompt.windowSeconds), 13), 4)
+            ui.add(manual, button(R.string.r6_manual_record) { manualDialog(prompt.attemptId, prompt.calibration) })
+            ui.add(manual, button(R.string.r6_manual_skip) {
+                if (prompt.calibration) benchmark.submitMorpheCalibration(prompt.attemptId, null)
+                else benchmark.submitManual(prompt.attemptId, null, null)
+            })
         }
         if (report != null) {
             val done = report.results.size
@@ -302,6 +308,21 @@ class AppBenchmarkActivity : BaseActivity() {
                         result.observedFunctions, result.requiredFunctions), 13, R.color.lab_muted), 4)
                 }
             }
+            report.raw.lastOrNull { it.testId == OWNER_PLAYBACK_TEST_ID }?.fixture
+                ?.takeIf { it.isJsonObject }?.asJsonObject?.let { fixture ->
+                    val revision = fixture["revision"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asString
+                    val values = fixture["ownerObservations"]?.takeIf { it.isJsonObject }?.asJsonObject
+                    if (revision == MORPHE_OWNER_OBSERVATION_REVISION.toString() && values != null) {
+                        ui.add(results, ui.label(getText(R.string.r11_owner_playback_result_hint), 13, R.color.lab_muted), 4)
+                        ownerPlaybackPrompts.forEach { (id, label) ->
+                            val name = values[id]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                            val outcome = OwnerObservationOutcome.entries.firstOrNull { it.name == name }
+                                ?: OwnerObservationOutcome.UNOBSERVED
+                            ui.add(results, ui.label(getString(R.string.r11_owner_playback_row,
+                                getString(label), getString(ownerOutcomeLabel(outcome))), 13), 2)
+                        }
+                    }
+                }
             report.results.takeLast(4).forEach { row ->
                 val title = resultTitle(report, row)
                 val subtitle = listOfNotNull(benchmarkEvidence(row), row.reasonCode?.let(::noticeText)).joinToString("\n")
@@ -368,12 +389,33 @@ class AppBenchmarkActivity : BaseActivity() {
         })
     }
 
-    private fun manualDialog(attemptId: String) {
+    private val ownerPlaybackPrompts = listOf(
+        "playback_4k_start" to R.string.r11_owner_playback_start,
+        "continuity_180s" to R.string.r11_owner_playback_continuity,
+        "thumbnails" to R.string.r6_manual_previews,
+        "startup_feed" to R.string.r10_manual_startup_feed,
+        "seek" to R.string.r10_manual_seek_switch,
+        "sponsorblock" to R.string.r11_owner_playback_optional,
+    )
+    private val ownerOutcomes = listOf(OwnerObservationOutcome.UNOBSERVED, OwnerObservationOutcome.PASS,
+        OwnerObservationOutcome.PARTIAL, OwnerObservationOutcome.FAIL)
+
+    private fun ownerOutcomeLabel(outcome: OwnerObservationOutcome) = when (outcome) {
+        OwnerObservationOutcome.UNOBSERVED -> R.string.r11_owner_playback_unobserved
+        OwnerObservationOutcome.PASS -> R.string.r6_yes
+        OwnerObservationOutcome.PARTIAL -> R.string.r11_owner_playback_partial
+        OwnerObservationOutcome.FAIL -> R.string.r6_no
+    }
+
+    private fun manualDialog(attemptId: String, calibration: Boolean = false) {
         val fields = ui.column()
-        ui.add(fields, ui.label(getText(R.string.r10_owner_functional_hint), 13, R.color.lab_muted), 4)
-        val prompts = listOf(R.string.r6_manual_playback, R.string.r10_manual_stall_free,
-            R.string.r6_manual_previews, R.string.r10_manual_startup_feed, R.string.r10_manual_seek_switch)
-        val options = listOf(getString(R.string.r10_manual_unknown), getString(R.string.r6_yes), getString(R.string.r6_no))
+        val hint = if (calibration) R.string.r11_owner_playback_result_hint else R.string.r10_owner_functional_hint
+        ui.add(fields, ui.label(getText(hint), 13, R.color.lab_muted), 4)
+        val prompts = if (calibration) ownerPlaybackPrompts.map { it.second } else
+            listOf(R.string.r6_manual_playback, R.string.r10_manual_stall_free, R.string.r6_manual_previews,
+                R.string.r10_manual_startup_feed, R.string.r10_manual_seek_switch)
+        val options = if (calibration) ownerOutcomes.map { getString(ownerOutcomeLabel(it)) } else
+            listOf(getString(R.string.r10_manual_unknown), getString(R.string.r6_yes), getString(R.string.r6_no))
         val inputs = prompts.map { prompt ->
             ui.add(fields, ui.label(getText(prompt), 14), 8)
             Spinner(this).apply {
@@ -394,6 +436,14 @@ class AppBenchmarkActivity : BaseActivity() {
             .setPositiveButton(R.string.r6_manual_record, null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (calibration) {
+                    val values = ownerPlaybackPrompts.zip(inputs).associate { (prompt, field) ->
+                        prompt.first to ownerOutcomes.getOrElse(field.selectedItemPosition) { OwnerObservationOutcome.UNOBSERVED }
+                    }
+                    benchmark.submitMorpheCalibration(attemptId, values)
+                    dialog.dismiss()
+                    return@setOnClickListener
+                }
                 val values = inputs.map { when (it.selectedItemPosition) { 1 -> true; 2 -> false; else -> null } }
                 if (values[0] == null || values[2] == null) {
                     Toast.makeText(this, R.string.r10_manual_core_required, Toast.LENGTH_SHORT).show()

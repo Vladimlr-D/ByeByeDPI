@@ -23,6 +23,7 @@ internal class BenchmarkTestLibrary(
     private val auditCatalog: suspend (CatalogServiceProfile) -> Observation = { throw BenchmarkBlocked("CATALOG_AUDIT_CONSENT_REQUIRED") },
     private val verifyLocalNonce: suspend (Int, LocalNonceBenchmarkProfile) -> Observation = { _, _ -> throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
     private val verifyMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
+    private val observeMorpheCalibration: suspend (BenchmarkStep) -> Observation = { throw BenchmarkBlocked("USER_OBSERVATION_REQUIRED") },
 ) {
     suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox,
                         identity: BenchmarkAttemptIdentity): Observation =
@@ -60,6 +61,7 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.PARSER -> parser()
             BenchmarkCapability.RECOVERY -> researchRecoveryFixture(step.params.string("fixtureId"))
             BenchmarkCapability.MORPHE -> observeMorphe(step)
+            BenchmarkCapability.MORPHE_CALIBRATION -> observeMorpheCalibration(step)
             else -> throw BenchmarkBlocked(capability.reason ?: "HANDLER_UNAVAILABLE")
         }
 
