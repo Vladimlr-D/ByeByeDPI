@@ -5,9 +5,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.annotation.Keep
 import java.io.DataInputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.ByteBuffer
@@ -18,12 +20,15 @@ private const val REVISION = 1
 internal enum class TextControl { MATCH, DIFFERENT }
 internal enum class TextReadbackStatus { MATCHED_PIXELS, DIFFERENT_PIXELS, MISSING, INVALID, REPLAY }
 
+@Keep
 internal data class TextFixtureRoute(val clientPort: Int, val serverPort: Int)
+@Keep
 internal data class TextFixtureEvidence(val binding: String, val route: TextFixtureRoute, val payloadHash: String)
 internal data class TextFixtureFrame(val input: TextFixtureEvidence, val pixels: String)
 
-/** One joint evaluation per live fixture session. No API accepts imported benchmark records. */
 internal data class BenchmarkAttemptIdentity(val runId: String, val attemptId: String, val scenarioHash: String, val stepId: String)
+
+/** One joint evaluation per live fixture session. No API accepts imported benchmark records. */
 internal class TextReadbackSession(identity: BenchmarkAttemptIdentity, control: TextControl) {
     val sessionId = UUID.randomUUID().toString()
     val binding = listOf(PROFILE, REVISION.toString(), identity.scenarioHash, identity.stepId, identity.runId,
@@ -75,16 +80,17 @@ internal fun verifyTextReadback(identity: BenchmarkAttemptIdentity, control: Tex
     val loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
     return ServerSocket(0, 1, loopback).use { listener ->
         listener.soTimeout = 2000
-        Socket().use { reader ->
+        Socket(Proxy.NO_PROXY).use { reader ->
             reader.connect(InetSocketAddress(loopback, listener.localPort), 2000)
             reader.soTimeout = 2000
             listener.accept().use { server ->
                 server.soTimeout = 2000
-                check(server.inetAddress == loopback && reader.inetAddress == loopback)
+                check(server.inetAddress == loopback && reader.inetAddress == loopback && server.port == reader.localPort)
                 val request = session.binding.toByteArray(Charsets.US_ASCII)
                 reader.getOutputStream().write(request)
                 val received = ByteArray(request.size)
                 DataInputStream(server.getInputStream()).readFully(received)
+                check(received.contentEquals(request))
                 val challenge = UUID.randomUUID().toString()
                 val referenceText = "READ · $challenge"
                 val servedText = if (control == TextControl.MATCH) referenceText else "MISS · $challenge"
@@ -102,13 +108,17 @@ internal fun verifyTextReadback(identity: BenchmarkAttemptIdentity, control: Tex
                     TextFixtureRoute(reader.localPort, reader.port), response.benchmarkHash()), renderText(decoded))
                 val reference = renderText(referenceText)
                 val negative = renderText("MISS · $challenge")
-                val actual = session.finish(witness, frame, reference, negative, renderText(""))
+                // A renderer which only draws the fixed READ/MISS prefix must fail the fixture.
+                val changed = (if (challenge.first() == '0') "1" else "0") + challenge.drop(1)
+                val challengeVisible = reference != renderText("READ · $changed") && negative != renderText("MISS · $changed")
+                val actual = if (!challengeVisible) TextReadbackStatus.INVALID else session.finish(witness, frame, reference, negative, renderText(""))
                 val expected = if (control == TextControl.MATCH) TextReadbackStatus.MATCHED_PIXELS
                     else TextReadbackStatus.DIFFERENT_PIXELS
-                Observation("functional.text-readback.v1", benchmarkJson.toJsonTree(expected), benchmarkJson.toJsonTree(actual),
+                Observation("functional.text-readback.v1", benchmarkJson.toJsonTree(expected.name), benchmarkJson.toJsonTree(actual.name),
                     benchmarkJson.toJsonTree(mapOf("profile" to PROFILE, "revision" to REVISION, "control" to control.name,
                         "runId" to identity.runId, "attemptId" to identity.attemptId,
                         "scenarioHash" to identity.scenarioHash, "stepId" to identity.stepId, "sessionId" to session.sessionId,
+                        "challenge" to challenge, "challengeVisible" to challengeVisible,
                         "serverWitness" to witness, "readerEvidence" to frame.input,
                         "referencePixels" to reference, "negativePixels" to negative, "observedPixels" to frame.pixels)),
                     mapOf("scope" to "LOCAL_OFFSCREEN_FIXTURE", "qualifiedApplicationSession" to false))

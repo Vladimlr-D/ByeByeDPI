@@ -80,9 +80,16 @@ class AndroidBenchmarkFlowTest {
             assertEquals(plan.hash, proof.string("scenarioHash"))
             assertEquals(step.stepId, proof.string("stepId"))
             assertEquals(step.attempts.single().attemptId, proof.string("attemptId"))
+            assertTrue(proof.flag("challengeVisible"))
+            val expectedPixels = if (proof.string("control") == "MATCH") "referencePixels" else "negativePixels"
+            assertEquals(proof.string(expectedPixels), proof.string("observedPixels"))
+            assertNotEquals(proof.string("referencePixels"), proof.string("negativePixels"))
             assertEquals(proof["serverWitness"], proof["readerEvidence"])
             assertEquals(false, record.metadata["qualifiedApplicationSession"])
         }
+        val evidence = File(System.getProperty("netevolve.snapshot.dir", "build/round2-snapshots"))
+        evidence.mkdirs()
+        File(evidence, "BT19-host-text-readback.zip").writeBytes(BenchmarkReport.archive(result))
     }
 
     @Test fun bt07ExercisesEvidenceGateAndSandboxMemoryWithoutWritingWorkingMemory() = runBlocking {
