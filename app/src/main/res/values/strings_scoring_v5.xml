@@ -19,4 +19,8 @@
     <string name="r11_bt19_text">BT19 · Чтение контрольного текста на локальном стенде</string>
     <string name="r11_bt19_match">Отрисовка эталонного текста</string>
     <string name="r11_bt19_different">Отрисовка изменённого текста</string>
+    <string name="r11_bt20_image">BT20 · Локальное декодирование PNG</string>
+    <string name="r11_bt20_match">Декодировать контрольное изображение</string>
+    <string name="r11_bt20_different">Распознать другие пиксели</string>
+    <string name="r11_bt20_truncated">Отклонить усечённый PNG</string>
 </resources>

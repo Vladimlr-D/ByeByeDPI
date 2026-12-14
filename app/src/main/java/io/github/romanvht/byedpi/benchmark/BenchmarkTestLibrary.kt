@@ -27,6 +27,9 @@ internal class BenchmarkTestLibrary(
     suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox,
                         identity: BenchmarkAttemptIdentity): Observation =
         when (capability) {
+            BenchmarkCapability.IMAGE_READBACK -> withContext(Dispatchers.IO) {
+                verifyImageReadback(identity, ImageControl.valueOf(step.params.string("control")))
+            }
             BenchmarkCapability.TEXT_READBACK -> withContext(Dispatchers.IO) {
                 verifyTextReadback(identity, TextControl.valueOf(step.params.string("control")))
             }

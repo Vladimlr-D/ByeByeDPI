@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT20-local-image-readback",
+  "revision": 1,
+  "name": "BT20 · Local PNG decoding",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 35,
+    "maxProbes": 3,
+    "maxTrafficBytes": 24576,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "image-match",
+      "action": "functional.verify_image_readback",
+      "actionVersion": 1,
+      "params": {
+        "control": "MATCH"
+      },
+      "timeoutSeconds": 10,
+      "dependsOn": []
+    },
+    {
+      "id": "image-different",
+      "action": "functional.verify_image_readback",
+      "actionVersion": 1,
+      "params": {
+        "control": "DIFFERENT"
+      },
+      "timeoutSeconds": 10,
+      "dependsOn": []
+    },
+    {
+      "id": "image-truncated",
+      "action": "functional.verify_image_readback",
+      "actionVersion": 1,
+      "params": {
+        "control": "TRUNCATED"
+      },
+      "timeoutSeconds": 10,
+      "dependsOn": []
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

@@ -49,6 +49,9 @@ internal enum class BenchmarkCapability(
     val prerequisites: List<String> = listOf("private-benchmark-store"),
     val timeoutLimit: Int = 60,
 ) {
+    IMAGE_READBACK("functional.verify_image_readback", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
+        listOf("functional.image-readback.v1"), emptyList(),
+        mapOf("control" to BenchmarkParam.Choice(ImageControl.entries.map { it.name }))),
     TEXT_READBACK("functional.verify_text_readback", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
         listOf("functional.text-readback.v1"), emptyList(),
         mapOf("control" to BenchmarkParam.Choice(TextControl.entries.map { it.name }))),
@@ -156,7 +159,7 @@ internal enum class BenchmarkCapability(
         if (this == MORPHE && value.flag("collectMonitor")) "MANUAL_MONITOR_ADAPTER_UNAVAILABLE" else reason
 
     val probeLimit get() = when (this) {
-        LISTENER, TEXT_READBACK -> 1
+        LISTENER, TEXT_READBACK, IMAGE_READBACK -> 1
         WORKER_ISOLATION, MANUAL_WORKER_ISOLATION, LOCAL_NONCE -> 16
         RESEARCH_LOOPBACK -> RESEARCH_LOOPBACK_PROBE_LIMIT
         CATALOG_AUDIT -> CATALOG_AUDIT_PROBE_LIMIT

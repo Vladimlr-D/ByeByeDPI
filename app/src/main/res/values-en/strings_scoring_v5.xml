@@ -19,4 +19,8 @@
     <string name="r11_bt19_text">BT19 · Local text rendering check</string>
     <string name="r11_bt19_match">Render the reference text</string>
     <string name="r11_bt19_different">Render the changed text</string>
+    <string name="r11_bt20_image">BT20 · Local PNG decoding</string>
+    <string name="r11_bt20_match">Decode reference image</string>
+    <string name="r11_bt20_different">Recognize different pixels</string>
+    <string name="r11_bt20_truncated">Reject truncated PNG</string>
 </resources>

@@ -11,6 +11,12 @@ import io.github.romanvht.byedpi.benchmark.EvolutionComparisonMode
 internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step?.action): String {
     val capability = BenchmarkCapability.entries.firstOrNull { it.id == action }
     val label = when (capability) {
+        BenchmarkCapability.IMAGE_READBACK -> when (step?.params?.get("control")?.asString) {
+            "MATCH" -> R.string.r11_bt20_match
+            "DIFFERENT" -> R.string.r11_bt20_different
+            "TRUNCATED" -> R.string.r11_bt20_truncated
+            else -> R.string.r11_bt20_image
+        }
         BenchmarkCapability.TEXT_READBACK -> when (step?.params?.get("control")?.asString) {
             "MATCH" -> R.string.r11_bt19_match
             "DIFFERENT" -> R.string.r11_bt19_different
