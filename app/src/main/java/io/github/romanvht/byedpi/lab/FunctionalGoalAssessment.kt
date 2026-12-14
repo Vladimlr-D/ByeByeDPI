@@ -143,3 +143,76 @@ internal fun assessOwnerFunctionalObservation(
     return OwnerFunctionalAssessment(observed, required.size,
         100.0 * passed.sumOf { it.weight } / weight, passed.size == required.size)
 }
+
+/** Revision 2 of owner-only Morphe calibration. No fixed utility weights,
+ * no automatic FunctionalTrial conversion and no ranking/Memory authority.
+ * The original revision-1 Boolean contract remains readable and unchanged.
+ */
+internal const val MORPHE_OWNER_OBSERVATION_REVISION = 2
+
+internal enum class OwnerObservationOutcome { PASS, PARTIAL, FAIL, UNOBSERVED }
+internal enum class OwnerCalibrationStatus {
+    INVALID, NO_OBSERVATIONS, INCOMPLETE, OBSERVED_FAILURE, OBSERVED_UNSTABLE, OBSERVED_PASS
+}
+
+internal val morpheOwnerCoreFunctions = listOf("startup_feed", "thumbnails",
+    "playback_4k_start", "continuity_180s", "seek")
+internal val morpheOwnerOptionalFunctions = listOf("sponsorblock")
+
+internal data class OwnerCalibrationSession(
+    val scope: FunctionalScope,
+    val sessionId: String,
+    val observations: Map<String, OwnerObservationOutcome>,
+)
+
+internal data class OwnerFunctionCounts(
+    val passed: Int, val partial: Int, val failed: Int, val unobserved: Int,
+)
+
+internal data class OwnerCalibrationSummary(
+    val status: OwnerCalibrationStatus,
+    val sessions: Int,
+    val allCorePassedSessions: Int,
+    val core: Map<String, OwnerFunctionCounts>,
+    val optional: Map<String, OwnerFunctionCounts>,
+)
+
+/** Summarize only the selected owner-observation cohort. One session is
+ * allowed but never qualifies automatic evidence or establishes stability.
+ * A partial observation is distinct from failure and unknown; optional
+ * functions cannot compensate for a failed or partial core operation.
+ */
+internal fun assessMorpheOwnerCalibration(scope: FunctionalScope,
+                                         sessions: List<OwnerCalibrationSession>): OwnerCalibrationSummary {
+    val allowed = morpheOwnerCoreFunctions + morpheOwnerOptionalFunctions
+    if (scope.profileId != MORPHE_FUNCTIONAL_PROFILE_ID ||
+        scope.revision != MORPHE_OWNER_OBSERVATION_REVISION ||
+        scope.contextId.isBlank() || scope.strategyId.isBlank() ||
+        sessions.size > 20 || sessions.any { session ->
+            session.scope != scope || session.sessionId.isBlank() ||
+                session.observations.keys.any { it !in allowed }
+        } || sessions.map { it.sessionId }.toSet().size != sessions.size) {
+        return OwnerCalibrationSummary(OwnerCalibrationStatus.INVALID, 0, 0, emptyMap(), emptyMap())
+    }
+    fun counts(ids: List<String>) = ids.associateWith { id ->
+        val values = sessions.map { it.observations[id] ?: OwnerObservationOutcome.UNOBSERVED }
+        OwnerFunctionCounts(values.count { it == OwnerObservationOutcome.PASS },
+            values.count { it == OwnerObservationOutcome.PARTIAL },
+            values.count { it == OwnerObservationOutcome.FAIL },
+            values.count { it == OwnerObservationOutcome.UNOBSERVED })
+    }
+    val core = counts(morpheOwnerCoreFunctions)
+    val optional = counts(morpheOwnerOptionalFunctions)
+    val allCorePassed = sessions.count { session ->
+        morpheOwnerCoreFunctions.all { session.observations[it] == OwnerObservationOutcome.PASS }
+    }
+    val status = when {
+        sessions.isEmpty() || core.values.all { it.unobserved == sessions.size } ->
+            OwnerCalibrationStatus.NO_OBSERVATIONS
+        core.values.any { it.failed > 0 } -> OwnerCalibrationStatus.OBSERVED_FAILURE
+        core.values.any { it.partial > 0 } -> OwnerCalibrationStatus.OBSERVED_UNSTABLE
+        core.values.any { it.unobserved > 0 } -> OwnerCalibrationStatus.INCOMPLETE
+        else -> OwnerCalibrationStatus.OBSERVED_PASS
+    }
+    return OwnerCalibrationSummary(status, sessions.size, allCorePassed, core, optional)
+}

@@ -22,3 +22,7 @@ Earlier standard Manual calibration export (two resources, eight candidates) sho
 - Existing HTTP V5, ranking/Memory/Evolution gates remain unchanged until independently validated. No production learning from these observations. No additional long user repeat runs requested now; use existing data to specify tests first. Deadline root cause remains separate open issue.
 
 No raw screenshot, user network identifiers, or diagnostic archive committed.
+
+## Implemented offline owner calibration contract, revision 2
+
+Existing revision 1 stays unchanged. `assessMorpheOwnerCalibration` separates 4K start from sustained 180-second playback, five mandatory observed functions and optional SponsorBlock. PASS/PARTIAL/FAIL/UNOBSERVED counts remain per function; one observation is accepted as descriptive only. Replayed sessions, mixed strategy/context/profile and unsupported functions rejected. No assumed numeric weights, no percentage computed from owner labels, no automated qualification or learning. Across repeat observations any core failure is explicitly retained even if another run passed; optional failure never vetoes the core. Tests use synthetic IDs and patterns observed in field runs. CI and integration pending. Qualified adapter and field proof remain future work.

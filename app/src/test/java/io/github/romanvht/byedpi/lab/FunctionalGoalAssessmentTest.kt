@@ -94,4 +94,59 @@ class FunctionalGoalAssessmentTest {
         assertEquals(FunctionalGoalStatus.INVALID,
             assessFunctionalGoal(scope, weighted.map { it.copy(weight = 0) }, trials).status)
     }
+
+    @Test fun ownerCalibrationV2SeparatesStartupContinuityOptionalAndUnknownWithoutWeights() {
+        val scope = FunctionalScope(MORPHE_FUNCTIONAL_PROFILE_ID, MORPHE_OWNER_OBSERVATION_REVISION,
+            "owner-context", "candidate")
+        val passed = morpheOwnerCoreFunctions.associateWith { OwnerObservationOutcome.PASS }
+        fun session(id: String, continuation: OwnerObservationOutcome, sponsor: OwnerObservationOutcome) =
+            OwnerCalibrationSession(scope, id, passed + mapOf("continuity_180s" to continuation, "sponsorblock" to sponsor))
+        val first = session("first", OwnerObservationOutcome.PARTIAL, OwnerObservationOutcome.PASS)
+        val mixed = assessMorpheOwnerCalibration(scope, listOf(first))
+        assertEquals(OwnerCalibrationStatus.OBSERVED_UNSTABLE, mixed.status)
+        assertEquals(1, mixed.core.getValue("playback_4k_start").passed)
+        assertEquals(1, mixed.core.getValue("continuity_180s").partial)
+        assertEquals(1, mixed.optional.getValue("sponsorblock").passed)
+        assertEquals(0, mixed.allCorePassedSessions)
+
+        val failed = session("second", OwnerObservationOutcome.FAIL, OwnerObservationOutcome.PASS)
+        val result = assessMorpheOwnerCalibration(scope, listOf(first, failed))
+        assertEquals(OwnerCalibrationStatus.OBSERVED_FAILURE, result.status)
+        assertEquals(OwnerFunctionCounts(0, 1, 1, 0), result.core.getValue("continuity_180s"))
+        assertEquals(2, result.core.getValue("playback_4k_start").passed)
+
+        val good = session("third", OwnerObservationOutcome.PASS, OwnerObservationOutcome.FAIL)
+        val goodOnly = assessMorpheOwnerCalibration(scope, listOf(good))
+        assertEquals(OwnerCalibrationStatus.OBSERVED_PASS, goodOnly.status)
+        assertEquals(1, goodOnly.allCorePassedSessions)
+        assertEquals(1, goodOnly.optional.getValue("sponsorblock").failed)
+        val repeated = assessMorpheOwnerCalibration(scope, listOf(good, failed))
+        assertEquals(OwnerCalibrationStatus.OBSERVED_FAILURE, repeated.status)
+        assertEquals(1, repeated.allCorePassedSessions)
+        val unknown = assessMorpheOwnerCalibration(scope, listOf(good.copy(observations = passed - "continuity_180s")))
+        assertEquals(OwnerCalibrationStatus.INCOMPLETE, unknown.status)
+        assertEquals(1, unknown.core.getValue("continuity_180s").unobserved)
+        assertEquals(1, unknown.optional.getValue("sponsorblock").unobserved)
+        assertEquals(OwnerCalibrationStatus.NO_OBSERVATIONS,
+            assessMorpheOwnerCalibration(scope, emptyList()).status)
+        assertEquals(OwnerCalibrationStatus.NO_OBSERVATIONS,
+            assessMorpheOwnerCalibration(scope, listOf(good.copy(observations = emptyMap()))).status)
+    }
+
+    @Test fun ownerCalibrationV2RejectsMixedScopeReplayAndUnknownFunction() {
+        val scope = FunctionalScope(MORPHE_FUNCTIONAL_PROFILE_ID, MORPHE_OWNER_OBSERVATION_REVISION,
+            "context", "candidate")
+        val row = OwnerCalibrationSession(scope, "session", mapOf("startup_feed" to OwnerObservationOutcome.PASS))
+        for (invalid in listOf(listOf(row, row),
+            listOf(row.copy(scope = scope.copy(contextId = "other"))),
+            listOf(row.copy(scope = scope.copy(strategyId = "other"))),
+            listOf(row.copy(sessionId = "")),
+            listOf(row.copy(observations = mapOf("http_status" to OwnerObservationOutcome.PASS))))) {
+            val result = assessMorpheOwnerCalibration(scope, invalid)
+            assertEquals(OwnerCalibrationStatus.INVALID, result.status)
+            assertTrue(result.core.isEmpty())
+        }
+        assertEquals(OwnerCalibrationStatus.INVALID,
+            assessMorpheOwnerCalibration(scope.copy(revision = 1), listOf(row)).status)
+    }
 }
