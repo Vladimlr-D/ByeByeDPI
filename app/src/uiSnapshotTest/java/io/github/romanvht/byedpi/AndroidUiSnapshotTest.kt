@@ -269,6 +269,14 @@ class AndroidUiSnapshotTest {
                 assertTrue(section.indexOfChild(view("lab-results-pane")) <
                     section.indexOfChild(view("lab-results-run-summary")))
                 assertEquals(view("lab-results-simple").top, view("lab-results-expert").top)
+                if (name == "wide" || name == "huawei" || name == "huawei-api31-light") {
+                    val copy = view("lab-results-copy")
+                    val recheck = view("lab-results-recheck")
+                    assertTrue(copy.isShown && recheck.isShown)
+                    assertTrue(copy.height >= 48 && recheck.height >= 48)
+                    assertEquals("Wrapped recheck label must not lower the button", copy.top, recheck.top)
+                    assertEquals("Action buttons share the same lower edge", copy.bottom, recheck.bottom)
+                }
                 if (name == "large-font") {
                     assertTrue("Both results mode selectors are reachable in the first viewport",
                         absoluteBottom(view("lab-results-expert")) <= height)

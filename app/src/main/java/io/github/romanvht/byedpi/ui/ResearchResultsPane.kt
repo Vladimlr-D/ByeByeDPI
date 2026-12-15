@@ -237,10 +237,21 @@ internal class ResearchResultsPane(
             setOnClickListener { callback() }
         }
     private fun actions(compact: Boolean, vararg views: View): LinearLayout =
-        (if (compact) ui.column() else ui.row().apply { gravity = Gravity.TOP }).apply {
+        (if (compact) ui.column() else ui.row().apply {
+            gravity = Gravity.TOP
+            // A wrapped button must not shift down to match its neighbour's text baseline.
+            isBaselineAligned = false
+        }).apply {
+            val equalButtonHeights = !compact && views.all { it is MaterialButton }
             views.forEachIndexed { index, view ->
                 if (compact) ui.add(this, view, if (index == 0) 0 else 5)
-                else ui.equal(this, view, if (index == 0) 0 else 6)
+                else {
+                    ui.equal(this, view, if (index == 0) 0 else 6)
+                    // The wrap-content row measures its tallest button, then fills both cells.
+                    if (equalButtonHeights) view.layoutParams = (view.layoutParams as LinearLayout.LayoutParams).apply {
+                        height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    }
+                }
             }
         }
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density + 0.5f).toInt()
