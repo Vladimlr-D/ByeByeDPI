@@ -2,7 +2,7 @@ id	criterion	implementation	acceptance	evidence_or_blocker
 R11-01	Навигация и черновики	PARTIAL	NOT_ACCEPTED	A/B exact host PASS in CI49279900783; added independent draft recreation assertion; newer CI and physical pending; exact ab199cb CI49284817528 401/401 PASS; device acceptance open
 R11-02	Компактная форма	PARTIAL	NOT_ACCEPTED	B; Huawei geometry regression; exact ab199cb CI49284817528 401/401 PASS; device acceptance open
 R11-03	MINIMAL	PARTIAL	NOT_ACCEPTED	Explicit optionalText policy uses persisted showOptionalDetails; Tools, library, guide, Manual, lab status updated; audit and CI pending; exact ab199cb CI49284817528 401/401 PASS; device acceptance open
-R11-04	Статус и топ	PARTIAL	NOT_ACCEPTED	R11 Results Simple/Expert; existing evidence, ranking and actions unchanged; exact host layout and Huawei acceptance pending
+R11-04	Статус и топ	PARTIAL	NOT_ACCEPTED	Simple/Expert; exact 28cec903 422/422 PASS; signed 1884 delivered for Huawei visual acceptance; evidence contract unchanged
 R11-05	Доменные списки	PARTIAL	NOT_ACCEPTED	A; context actions regression; exact ab199cb CI49284817528 401/401 PASS; device acceptance open
 R11-06	Manual	PARTIAL	NOT_ACCEPTED	A; profile picker regression; exact ab199cb CI49284817528 401/401 PASS; device acceptance open; 1878 owner requested two-line strategy picker, implemented with native choice rows; CI pending; exact ffd136e CI49343209170 SUCCESS
 R11-07	DNS	PARTIAL	NOT_ACCEPTED	CI49283037456 400/401; actual resolver viewport40 vs required90; compact vertical budget fix, stronger query volume visibility assertion; exact CI and device acceptance pending; exact ab199cb CI49284817528 401/401 PASS; device acceptance open
