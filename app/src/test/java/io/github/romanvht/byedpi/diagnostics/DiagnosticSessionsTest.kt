@@ -636,6 +636,24 @@ class DiagnosticSessionsTest {
         assertTrue(summary().contains("Root cause: unknown."))
     }
 
+    @Test fun archiveDistinguishesOutcomeSourceFromRootCause() {
+        val runId = UUID.randomUUID().toString()
+        val journal = store()
+        val session = journal.begin(DiagnosticOrigin.RESEARCH, runId)
+        for (source in CheckpointOutcomeSource.entries) {
+            assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+                DiagnosticDetails(runId = runId, decision = "INFRASTRUCTURE", stage = source.name)))
+            val files = unzip(archive(listOf(checkNotNull(journal.read(session.sessionId))), emptyList()))
+            val snapshot = JsonParser.parseString(files.getValue("nae/snapshot.json").decodeToString())
+                .asJsonObject.getAsJsonObject("lastTerminalInSelectedSessions")
+            assertEquals(source.name, snapshot.get("outcomeSource").asString)
+            assertTrue(snapshot.get("recordedReason").isJsonNull)
+            val summary = files.getValue("ANALYSIS.md").decodeToString()
+            assertTrue(summary.contains("Outcome source: ${source.name} (not a root cause)."))
+            assertTrue(summary.contains("Root cause: unknown."))
+        }
+    }
+
     private fun archive(sessions: List<DiagnosticSession>, crashes: List<CrashCapsule>, baseline: DiagnosticArchiveBaseline? = null) =
         ByteArrayOutputStream().also { bytes ->
             FullDiagnostics.write(bytes, currentBuild, sessions.first().startSnapshot, ResearchStatus(), sessions, 0,

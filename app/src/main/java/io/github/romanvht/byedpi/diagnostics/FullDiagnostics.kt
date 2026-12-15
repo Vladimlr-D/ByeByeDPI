@@ -122,6 +122,9 @@ internal object FullDiagnostics {
         val terminal = timeline.lastOrNull { (_, event) -> event.kind == DiagnosticKind.CHECKPOINT &&
             event.details.runId != null && event.details.decision != null }
         val recordedReason = checkpointDiagnosticCode(terminal?.second?.details?.reason)
+        val outcomeSource = terminal?.second?.details?.takeIf { it.decision == "INFRASTRUCTURE" }?.let { details ->
+            CheckpointOutcomeSource.entries.firstOrNull { it.name == details.stage }?.name
+        }
         json("nae/snapshot.json", mapOf("capturedAtUtc" to captured,
             "active" to inProcess.takeIf { state.running },
             "restored" to inProcess.takeIf { !state.running && state.restoredFromDisk },
@@ -131,7 +134,8 @@ internal object FullDiagnostics {
                     "capturedAtUtc" to event.timestampUtc, "runId" to event.details.runId, "outcome" to event.details.decision,
                     "measuredProbes" to event.details.completed, "checkpointSaved" to event.details.checkpointSaved,
                     "probeAccounting" to event.details.probeAccounting,
-                    "workerStopped" to event.details.workerStopped, "recordedReason" to recordedReason)
+                    "workerStopped" to event.details.workerStopped, "recordedReason" to recordedReason,
+                    "outcomeSource" to outcomeSource)
             }))
         json("benchmark/registry.json", mapOf("version" to BenchmarkRegistry.VERSION,
             "actions" to BenchmarkCapability.entries.map(BenchmarkCapability::exported)))
@@ -184,6 +188,7 @@ internal object FullDiagnostics {
                     null -> "not recorded"
                 }
                 appendLine("Progress at last checkpoint: $progress.")
+                if (outcomeSource != null) appendLine("Outcome source: $outcomeSource (not a root cause).")
             }
             appendLine(if (recordedReason == null) "Root cause: unknown."
                 else "Reason recorded at last checkpoint: $recordedReason. Root cause not inferred.")
@@ -284,3 +289,10 @@ private val checkpointDiagnosticPattern = Regex("[A-Z][A-Z0-9_]{0,63}")
 
 internal fun checkpointDiagnosticCode(value: String?): String? =
     value?.takeIf(checkpointDiagnosticPattern::matches)
+
+
+internal enum class CheckpointOutcomeSource {
+    REPORTED_OUTCOME,
+    NO_REPORTED_OUTCOME,
+    CAUGHT_EXCEPTION,
+}

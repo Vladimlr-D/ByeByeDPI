@@ -1048,6 +1048,7 @@ class TestService : Service() {
             var issue: String? = null
             // Only set for a fault caught by this run's finalization path, never from earlier attempts.
             var finalCheckpointReason: String? = null
+            var finalOutcomeSource: CheckpointOutcomeSource? = null
             try {
                 ensureActive()
                 // Acquire and publish the journal ID even if cancellation arrives while its file is being written.
@@ -1159,7 +1160,14 @@ class TestService : Service() {
                             requireWorkerResources()
                             if (policy.fixed) admission.count else ResearchWorkerPolicy.certificationLevels
                                 .lastOrNull { level -> level <= minOf(admission.count, workerRuntimeLimit(this@TestService)) } ?: 0
-                        }).outcome ?: ResearchOutcome.INFRASTRUCTURE
+                        }).outcome.let { reportedOutcome ->
+                            finalOutcomeSource = when (reportedOutcome) {
+                                null -> CheckpointOutcomeSource.NO_REPORTED_OUTCOME
+                                ResearchOutcome.INFRASTRUCTURE -> CheckpointOutcomeSource.REPORTED_OUTCOME
+                                else -> null
+                            }
+                            reportedOutcome ?: ResearchOutcome.INFRASTRUCTURE
+                        }
                     } finally {
                         finalizationBoundary("RUNNER_SCOPE_EXITED")
                     }
@@ -1175,6 +1183,7 @@ class TestService : Service() {
                 throw exception
             } catch (exception: Exception) {
                 outcome = ResearchOutcome.INFRASTRUCTURE
+                finalOutcomeSource = CheckpointOutcomeSource.CAUGHT_EXCEPTION
                 issue = exception.message?.take(240) ?: exception.javaClass.simpleName
                 // Preserve the fatal selected fault; later sibling terminal
                 // events must not replace the cause of the run's stop.
@@ -1219,7 +1228,9 @@ class TestService : Service() {
                     publicCatalog.cancel()
                     recordDiagnostic(DiagnosticKind.CHECKPOINT, DiagnosticCategory.ENGINE,
                         DiagnosticDetails(decision = outcome.name, checkpointSaved = persisted, workerStopped = stoppedCleanly,
-                            reason = finalCheckpointReason, completed = report.probesUsed,
+                            reason = finalCheckpointReason,
+                            stage = finalOutcomeSource?.name.takeIf { outcome == ResearchOutcome.INFRASTRUCTURE },
+                            completed = report.probesUsed,
                             probeAccounting = report.probeAccounting(progressTracker.snapshot())))
                     diagnosticId?.let { id ->
                         withContext(Dispatchers.IO) { runCatching { diagnostics.close(id, outcome.name, endResearchRunning = false) } }
