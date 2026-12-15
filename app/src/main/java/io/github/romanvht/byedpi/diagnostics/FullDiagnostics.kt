@@ -171,7 +171,23 @@ internal object FullDiagnostics {
             appendLine("Event loss reported by selected sessions: ${sessions.sumOf { it.omittedEvents }}.")
             appendLine("Exported Java/Kotlin fatal events: ${exportedCrashes.size}. See reliability/crash-capsules.json.")
             appendLine("Route attestation: ${device.routeUnknownReason ?: "SEE_DEVICE_SNAPSHOT"}.")
-            appendLine("Root cause: unknown. See session and event identifiers in timeline.jsonl and source coverage in manifest.json.")
+            val lastCheckpoint = terminal?.second?.details
+            if (lastCheckpoint == null) {
+                appendLine("Run outcome: no checkpoint recorded in selected sessions.")
+            } else {
+                appendLine("Run outcome at last checkpoint: " +
+                    (lastCheckpoint.decision?.takeIf(::isDiagnosticCode) ?: "unavailable") + ".")
+                val progress = when (lastCheckpoint.checkpointSaved) {
+                    true -> "saved"
+                    false -> "not saved"
+                    null -> "not recorded"
+                }
+                appendLine("Progress at last checkpoint: $progress.")
+            }
+            val recordedReason = lastCheckpoint?.reason?.takeIf(::isDiagnosticCode)
+            appendLine(if (recordedReason == null) "Root cause: unknown."
+                else "Reason recorded at last checkpoint: $recordedReason. Root cause not inferred.")
+            appendLine("See timeline.jsonl for events and manifest.json for source coverage.")
         }.toByteArray(Charsets.UTF_8)
         val files = entries.map { (path, data) -> mapOf("path" to path, "sizeBytes" to data.size, "sha256" to data.benchmarkHash()) }
         json("manifest.json", mapOf("schemaVersion" to 3, "reportId" to reportId, "capturedAtUtc" to captured,
@@ -197,6 +213,10 @@ internal object FullDiagnostics {
             }
         }
     }
+
+    private val diagnosticCode = Regex("[A-Z][A-Z0-9_]{0,63}")
+
+    private fun isDiagnosticCode(value: String) = diagnosticCode.matches(value)
 
     private fun isUuid(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
 

@@ -587,6 +587,41 @@ class DiagnosticSessionsTest {
             IllegalStateException("The specified child already has a parent").crashTrace())
     }
 
+    @Test fun analysisSeparatesOutcomeFromProgressAndExplicitReason() {
+        val runId = UUID.randomUUID().toString()
+        val journal = store()
+        val session = journal.begin(DiagnosticOrigin.RESEARCH, runId)
+        fun summary() = unzip(archive(listOf(checkNotNull(journal.read(session.sessionId))), emptyList()))
+            .getValue("ANALYSIS.md").decodeToString()
+        fun checkpoint(outcome: String, saved: Boolean, reason: String? = null) {
+            assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+                DiagnosticDetails(runId = runId, decision = outcome, checkpointSaved = saved, reason = reason)))
+        }
+
+        assertTrue(summary().contains("Run outcome: no checkpoint recorded"))
+        checkpoint("COMPLETED", true)
+        val completed = summary()
+        assertTrue(completed.contains("Run outcome at last checkpoint: COMPLETED."))
+        assertTrue(completed.contains("Progress at last checkpoint: saved."))
+
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.TERMINAL,
+            DiagnosticDetails(runId = runId, reason = "UNRELATED_ATTEMPT_FAILURE")))
+        checkpoint("INFRASTRUCTURE", true)
+        val unknown = summary()
+        assertTrue(unknown.contains("Run outcome at last checkpoint: INFRASTRUCTURE."))
+        assertTrue(unknown.contains("Root cause: unknown."))
+        assertFalse(unknown.contains("UNRELATED_ATTEMPT_FAILURE"))
+
+        checkpoint("INFRASTRUCTURE", false, "TEST_RECORDED_FAILURE")
+        val recorded = summary()
+        assertTrue(recorded.contains("Progress at last checkpoint: not saved."))
+        assertTrue(recorded.contains("Reason recorded at last checkpoint: TEST_RECORDED_FAILURE. Root cause not inferred."))
+
+        checkpoint("INFRASTRUCTURE", true, "unstructured test text")
+        assertFalse(summary().contains("unstructured test text"))
+        assertTrue(summary().contains("Root cause: unknown."))
+    }
+
     private fun archive(sessions: List<DiagnosticSession>, crashes: List<CrashCapsule>, baseline: DiagnosticArchiveBaseline? = null) =
         ByteArrayOutputStream().also { bytes ->
             FullDiagnostics.write(bytes, currentBuild, sessions.first().startSnapshot, ResearchStatus(), sessions, 0,

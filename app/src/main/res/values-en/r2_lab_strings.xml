@@ -20,7 +20,7 @@
     <string name="r10_preliminary_candidates">Preliminary leaders · comparable screening results</string>
     <string name="r10_confirmed_candidate">Confirmed strategy</string>
     <string name="r10_preliminary_candidate">Preliminary result pending independent confirmation</string>
-    <string name="r10_candidate_coverage">Resources: %1$d of %2$d · repeats: %3$d</string>
+    <string name="r10_candidate_coverage">Resources checked: %1$d of %2$d · repeats: %3$d</string>
     <string name="r10_candidate_recheck">Open for retest</string>
     <string name="r2_paused">Paused</string>
     <string name="r2_probe_budget">Probe budget</string>
