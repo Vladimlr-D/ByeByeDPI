@@ -1,0 +1,90 @@
+name: NetEvolve local video device smoke
+on:
+  push:
+    branches:
+      - netevolve/local-video-emulator-smoke
+    paths:
+      - .github/workflows/local-video-device-smoke.yml
+      - app/src/debug/java/io/github/romanvht/byedpi/benchmark/**
+      - app/src/androidTest/java/io/github/romanvht/byedpi/benchmark/**
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9
+        with:
+          distribution: temurin
+          java-version: '21.0.9'
+          cache: gradle
+      - name: Confirm hardware acceleration and install official SDK packages
+        shell: bash
+        run: |
+          test -c /dev/kvm || { echo "::error::KVM is unavailable on this runner"; exit 1; }
+          sudo chmod a+rw /dev/kvm
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --licenses > "$RUNNER_TEMP/emulator-licenses.log"
+          set -o pipefail
+          "$sdkmanager" 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1' 'emulator' 'platform-tools' 'system-images;android-34;default;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Build disposable debug test APKs
+        run: |
+          ./gradlew --no-daemon -PnetevolveSourceCommit="$(git rev-parse HEAD)" :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Run existing instrumentation on a generated local clip
+        shell: bash
+        run: |
+          output="$RUNNER_TEMP/local-video-evidence"
+          mkdir -p "$output"
+          git rev-parse HEAD > "$output/source.txt"
+          ffmpeg -y -v error -f lavfi -i testsrc2=size=320x180:rate=5 -t 5 -an -c:v libx264 -pix_fmt yuv420p -g 5 -bf 0 "$RUNNER_TEMP/owned-video.mp4"
+          printf '%s\n' no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name LocalVideo34 --package 'system-images;android-34;default;x86_64'
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/emulator/emulator" @LocalVideo34 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader > "$output/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap '"$adb" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 180 "$adb" wait-for-device
+          for i in {1..120}; do
+            if [[ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1
+          "$adb" shell getprop ro.build.fingerprint > "$output/device.txt"
+          "$adb" shell cmd connectivity airplane-mode enable
+          "$adb" shell svc wifi disable
+          "$adb" shell svc data disable
+          main="$(find app/build/outputs/apk/debug -name 'app-x86_64-debug.apk' -print -quit)"
+          test_apk="$(find app/build/outputs/apk/androidTest/debug -name '*.apk' -print -quit)"
+          test -n "$main"; test -n "$test_apk"
+          "$adb" install "$main"
+          "$adb" install "$test_apk"
+          app=io.github.romanvht.byedpi.lab
+          "$adb" push "$RUNNER_TEMP/owned-video.mp4" /data/local/tmp/owned-video.mp4
+          "$adb" shell "run-as $app sh -c 'mkdir -p files && cat /data/local/tmp/owned-video.mp4 > files/owned-video.mp4 && test -s files/owned-video.mp4'"
+          set +e
+          timeout 120 "$adb" shell am instrument -w -r -e class io.github.romanvht.byedpi.benchmark.LocalVideoDeviceTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$output/instrumentation.txt"
+          verdict=${PIPESTATUS[0]}
+          set -e
+          for mode in SHORT PAUSE SEEK; do
+            "$adb" exec-out run-as "$app" cat "files/local-video-$mode.txt" > "$output/$mode.txt" || true
+          done
+          test "$verdict" = 0
+          grep -Eq '^OK \(1 test\)' "$output/instrumentation.txt"
+          for mode in SHORT PAUSE SEEK; do
+            grep -q '^LOCAL_ANDROID_OFFSCREEN qualified=false$' "$output/$mode.txt"
+            grep -q "^end END $mode " "$output/$mode.txt"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: local-video-emulator-diagnostic
+          path: ${{ runner.temp }}/local-video-evidence/
+          if-no-files-found: warn
+          retention-days: 7
