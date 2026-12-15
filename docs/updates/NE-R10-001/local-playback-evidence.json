@@ -1,0 +1,75 @@
+{
+  "source": "LOCAL_CONTROLLED_PLAYER",
+  "qualifiedApplicationEvidence": false,
+  "strategyBound": false,
+  "eligibleForMemory": false,
+  "target_seconds": 180,
+  "minimum_buffer_wait_seconds": 1,
+  "source_fps": 5,
+  "renderer": "SDL dummy surface",
+  "fixture_sha256": "c70fac55351d5bb48a5a70fdda949ac6c1719c70bed38fbbbca6b18638b35f37",
+  "runs": {
+    "interrupted_observation": {
+      "observation": {
+        "started_4k": true,
+        "media_seconds": 5,
+        "wall_seconds": 5.006832894000013,
+        "stalls": 0,
+        "lower_resolution": false,
+        "valid": true
+      },
+      "outcomes": [
+        "PASS",
+        "UNKNOWN"
+      ],
+      "presented_frames": 26,
+      "first_decoded_size": [
+        3840,
+        2160
+      ],
+      "longest_frame_gap_seconds": 0.20050612900001852
+    },
+    "induced_buffer_starvation": {
+      "observation": {
+        "started_4k": true,
+        "media_seconds": 3,
+        "wall_seconds": 4.903767173000006,
+        "stalls": 1,
+        "lower_resolution": false,
+        "valid": true
+      },
+      "outcomes": [
+        "PASS",
+        "STALLED"
+      ],
+      "presented_frames": 16,
+      "first_decoded_size": [
+        3840,
+        2160
+      ],
+      "longest_frame_gap_seconds": 2.1001223760000016
+    },
+    "stable_180_seconds": {
+      "observation": {
+        "started_4k": true,
+        "media_seconds": 180,
+        "wall_seconds": 180.24206259599993,
+        "stalls": 0,
+        "lower_resolution": false,
+        "valid": true
+      },
+      "outcomes": [
+        "PASS",
+        "PASS"
+      ],
+      "presented_frames": 901,
+      "first_decoded_size": [
+        3840,
+        2160
+      ],
+      "longest_frame_gap_seconds": 0.20246070800004645
+    }
+  },
+  "source_commit": "762731afe68028f0419645de31ac1ee71a1c1edb",
+  "environment": "Linux / Python 3.12.16 / FFmpeg 7.1.6"
+}
