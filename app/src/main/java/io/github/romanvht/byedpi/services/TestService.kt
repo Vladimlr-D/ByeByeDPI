@@ -1048,6 +1048,7 @@ class TestService : Service() {
             var issue: String? = null
             // Only set for a fault caught by this run's finalization path, never from earlier attempts.
             var finalCheckpointReason: String? = null
+            var finalBatchDiagnostic: ResearchTransportIssue? = null
             var finalOutcomeSource: CheckpointOutcomeSource? = null
             try {
                 ensureActive()
@@ -1187,7 +1188,10 @@ class TestService : Service() {
                 issue = exception.message?.take(240) ?: exception.javaClass.simpleName
                 // Preserve the fatal selected fault; later sibling terminal
                 // events must not replace the cause of the run's stop.
-                if (exception is ResearchBatchFault) latestIssue = exception.issue
+                if (exception is ResearchBatchFault) {
+                    latestIssue = exception.issue
+                    finalBatchDiagnostic = exception.issue
+                }
                 val code = (exception as? NativeWorkerUnavailable)?.code
                 finalCheckpointReason = checkpointDiagnosticCode(code ?: (exception as? ResearchBatchFault)?.issue?.reason)
                 if (code != null) {
@@ -1230,6 +1234,10 @@ class TestService : Service() {
                         DiagnosticDetails(decision = outcome.name, checkpointSaved = persisted, workerStopped = stoppedCleanly,
                             reason = finalCheckpointReason,
                             stage = finalOutcomeSource?.name.takeIf { outcome == ResearchOutcome.INFRASTRUCTURE },
+                            faultPlanned = finalBatchDiagnostic?.planned, faultCompleted = finalBatchDiagnostic?.completed,
+                            faultInvalid = finalBatchDiagnostic?.invalid,
+                            stageCounts = finalBatchDiagnostic?.stageCounts,
+                            replyCodes = finalBatchDiagnostic?.replyCodes,
                             completed = report.probesUsed,
                             probeAccounting = report.probeAccounting(progressTracker.snapshot())))
                     diagnosticId?.let { id ->

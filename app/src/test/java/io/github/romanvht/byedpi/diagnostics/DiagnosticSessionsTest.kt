@@ -654,6 +654,37 @@ class DiagnosticSessionsTest {
         }
     }
 
+    @Test fun archiveKeepsOnlyFinalFaultCountersAndDistinguishesMissingFromZeroReplies() {
+        val runId = UUID.randomUUID().toString()
+        val journal = store()
+        val session = journal.begin(DiagnosticOrigin.RESEARCH, runId)
+        fun archiveFiles() = unzip(archive(listOf(checkNotNull(journal.read(session.sessionId))), emptyList()))
+        fun snapshot(files: Map<String, ByteArray>) =
+            JsonParser.parseString(files.getValue("nae/snapshot.json").decodeToString()).asJsonObject
+                .getAsJsonObject("lastTerminalInSelectedSessions")
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.TERMINAL,
+            DiagnosticDetails(runId = runId, faultPlanned = 9, faultCompleted = 9, faultInvalid = 9)))
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+            DiagnosticDetails(runId = runId, decision = "INFRASTRUCTURE", stage = CheckpointOutcomeSource.CAUGHT_EXCEPTION.name)))
+        assertTrue(snapshot(archiveFiles()).get("finalBatch").isJsonNull)
+        for (replies in listOf(null, emptyMap(), mapOf(1 to 2))) {
+            assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+                DiagnosticDetails(runId = runId, decision = "INFRASTRUCTURE",
+                    stage = CheckpointOutcomeSource.CAUGHT_EXCEPTION.name, reason = "TEST_FAILURE",
+                    faultPlanned = 7, faultCompleted = 5, faultInvalid = 3,
+                    stageCounts = mapOf("CONTEXT" to 3), replyCodes = replies)))
+            val files = archiveFiles()
+            val batch = snapshot(files).getAsJsonObject("finalBatch")
+            assertEquals(7, batch.get("planned").asInt)
+            assertEquals(5, batch.get("completed").asInt)
+            assertEquals(3, batch.get("invalid").asInt)
+            assertEquals(3, batch.getAsJsonObject("stageCounts").get("CONTEXT").asInt)
+            val actual = batch.get("protocolReplyCount")
+            if (replies == null) assertTrue(actual.isJsonNull) else assertEquals(replies.values.sum(), actual.asInt)
+            assertTrue(files.getValue("ANALYSIS.md").decodeToString().contains("Final failed batch: 3 invalid / 5 completed"))
+        }
+    }
+
     private fun archive(sessions: List<DiagnosticSession>, crashes: List<CrashCapsule>, baseline: DiagnosticArchiveBaseline? = null) =
         ByteArrayOutputStream().also { bytes ->
             FullDiagnostics.write(bytes, currentBuild, sessions.first().startSnapshot, ResearchStatus(), sessions, 0,

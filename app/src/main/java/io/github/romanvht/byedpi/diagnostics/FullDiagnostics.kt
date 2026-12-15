@@ -125,6 +125,10 @@ internal object FullDiagnostics {
         val outcomeSource = terminal?.second?.details?.takeIf { it.decision == "INFRASTRUCTURE" }?.let { details ->
             CheckpointOutcomeSource.entries.firstOrNull { it.name == details.stage }?.name
         }
+        val finalBatch = terminal?.second?.details?.takeIf {
+            outcomeSource == CheckpointOutcomeSource.CAUGHT_EXCEPTION.name && it.faultPlanned != null
+        }
+        val finalReplyCount = finalBatch?.replyCodes?.values?.sumOf(Int::toLong)
         json("nae/snapshot.json", mapOf("capturedAtUtc" to captured,
             "active" to inProcess.takeIf { state.running },
             "restored" to inProcess.takeIf { !state.running && state.restoredFromDisk },
@@ -135,7 +139,12 @@ internal object FullDiagnostics {
                     "measuredProbes" to event.details.completed, "checkpointSaved" to event.details.checkpointSaved,
                     "probeAccounting" to event.details.probeAccounting,
                     "workerStopped" to event.details.workerStopped, "recordedReason" to recordedReason,
-                    "outcomeSource" to outcomeSource)
+                    "outcomeSource" to outcomeSource,
+                    "finalBatch" to finalBatch?.let { fault ->
+                        mapOf("planned" to fault.faultPlanned, "completed" to fault.faultCompleted,
+                            "invalid" to fault.faultInvalid, "stageCounts" to fault.stageCounts,
+                            "protocolReplyCount" to finalReplyCount)
+                    })
             }))
         json("benchmark/registry.json", mapOf("version" to BenchmarkRegistry.VERSION,
             "actions" to BenchmarkCapability.entries.map(BenchmarkCapability::exported)))
@@ -189,6 +198,11 @@ internal object FullDiagnostics {
                 }
                 appendLine("Progress at last checkpoint: $progress.")
                 if (outcomeSource != null) appendLine("Outcome source: $outcomeSource (not a root cause).")
+                if (finalBatch != null) {
+                    appendLine("Final failed batch: ${finalBatch.faultInvalid ?: "unknown"} invalid / " +
+                        "${finalBatch.faultCompleted ?: "unknown"} completed; ${finalBatch.faultPlanned} planned.")
+                    appendLine("Protocol replies recorded for final batch: ${finalReplyCount ?: "not recorded"}.")
+                }
             }
             appendLine(if (recordedReason == null) "Root cause: unknown."
                 else "Reason recorded at last checkpoint: $recordedReason. Root cause not inferred.")
