@@ -259,8 +259,14 @@ class AndroidUiSnapshotTest {
                         it.text == activity.getText(R.string.title_settings) })
                 }
                 assertTrue(view("lab-workspace-top").performClick())
-                awaitBenchmark { activity.window.decorView.findViewWithTag<android.view.View>("rank-table-header") != null }
-                captureView(activity, "1852-$name-top-fixture", width, height)
+                awaitBenchmark { activity.window.decorView.findViewWithTag<android.view.View>("lab-results-row-1")?.isShown == true }
+                captureView(activity, "r11-$name-results-simple", width, height)
+                assertTrue(view("lab-results-expert").performClick())
+                captureView(activity, "r11-$name-results-expert", width, height)
+                assertTrue(view("lab-results-pane").isShown)
+                assertTrue(view("lab-results-simple").height >= 48)
+                assertTrue(view("lab-results-full-table").performClick())
+                captureView(activity, "r11-$name-results-full-table", width, height)
                 assertTrue(view("lab-ranking-section").isShown)
                 val viewport = view("lab-table-viewport") as android.widget.HorizontalScrollView
                 val header = view("rank-table-header") as android.widget.LinearLayout
@@ -280,8 +286,8 @@ class AndroidUiSnapshotTest {
                     assertTrue("Full landscape table fits the medium tablet viewport",
                         header.width <= viewport.width)
                     assertTrue(!viewport.canScrollHorizontally(1))
-                    assertTrue("At least the first ranked row is visible without vertical scrolling",
-                        absoluteBottom(rows.first()) <= height)
+                    assertTrue("The full-metrics table is still available",
+                        view("lab-table-viewport").isShown)
                 }
                 assertTrue(view("lab-sort-P50").performClick())
                 assertTrue(view("lab-select-1").performClick())

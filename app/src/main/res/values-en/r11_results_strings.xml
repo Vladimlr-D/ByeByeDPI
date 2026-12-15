@@ -1,0 +1,21 @@
+<resources>
+    <string name="r11_results_title">Research results</string>
+    <string name="r11_results_simple">Simple</string>
+    <string name="r11_results_expert">Expert</string>
+    <string name="r11_results_candidate">Candidate</string>
+    <string name="r11_results_rank">Candidate #%1$d</string>
+    <string name="r11_results_details">Details</string>
+    <string name="r11_results_confirmed_lead">Best confirmed result</string>
+    <string name="r11_results_other">Other results</string>
+    <string name="r11_results_plus">%1$d more · see Expert mode</string>
+    <string name="r11_results_count">%1$s · %2$d</string>
+    <string name="r11_results_empty">No results</string>
+    <string name="r11_results_running">Verification in progress</string>
+    <string name="r11_results_running_hint">The list may change. The final result is not yet known.</string>
+    <string name="r11_results_blocked">Not enough evidence</string>
+    <string name="r11_results_blocked_hint">The test conditions were disrupted. This does not show that the candidate failed.</string>
+    <string name="r11_results_no_comparison">The report has no results suitable for comparison.</string>
+    <string name="r11_results_not_failed">Lack of confirmation does not mean the candidate failed.</string>
+    <string name="r11_results_full_table">All metrics, comparison, and export</string>
+    <string name="r11_results_hide_table">Collapse the detailed table</string>
+</resources>

@@ -517,7 +517,13 @@ class AndroidAuditFlowsTest {
                 val activity = screen.get()
                 fun label(resourceId: Int): TextView? = descendants(activity.window.decorView).filterIsInstance<TextView>()
                     .firstOrNull { it.text.toString() == activity.getString(resourceId) }
-                awaitUi { label(R.string.r10_preliminary_candidate) != null }
+                fun tagged(tag: String) = activity.window.decorView.findViewWithTag<View>(tag)
+                awaitUi { tagged("lab-results-row-1")?.isShown == true }
+                assertTrue(checkNotNull(label(R.string.r2_no_confirmed)).isShown)
+                assertFalse(label(R.string.r11_results_confirmed_lead)?.isShown == true)
+                assertTrue(checkNotNull(tagged("lab-results-expert")).performClick())
+                assertTrue(checkNotNull(tagged("lab-results-full-table")).performClick())
+                awaitUi { tagged("rank-table-header")?.isShown == true }
                 assertNull(label(R.string.r10_confirmed_candidate))
                 val leader = activity.window.decorView.findViewWithTag<View>("lab-ranked-leader")
                 assertNotNull(leader)

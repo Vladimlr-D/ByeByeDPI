@@ -56,6 +56,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import io.github.romanvht.byedpi.ui.ResearchElapsedViews
 import io.github.romanvht.byedpi.ui.ResearchExpertViews
+import io.github.romanvht.byedpi.ui.ResearchResultsPane
+import io.github.romanvht.byedpi.ui.ResultsItem
+import io.github.romanvht.byedpi.ui.resultsColumns
+import io.github.romanvht.byedpi.ui.resultsState
 import io.github.romanvht.byedpi.ui.AppearancePreset
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,6 +96,20 @@ class LabResearchActivity : BaseActivity() {
     private lateinit var rankingMeta: LinearLayout
     private lateinit var rankingEmpty: TextView
     private lateinit var rankingActions: MaterialButton
+    private lateinit var resultsPane: ResearchResultsPane
+    private lateinit var resultsFullTable: MaterialButton
+    private lateinit var rankingLegacy: LinearLayout
+    private var resultsExpert = false
+    private var resultsShowTable = false
+    private var resultsFocusKey: String? = null
+    private var resultsItems = emptyList<ResultsItem>()
+    private var resultsRunning = false
+
+    private val splitResults: Boolean
+        get() = resultsColumns(windowLayout.contentDp, resources.configuration.fontScale)
+    private val compactResults: Boolean
+        get() = windowLayout.contentDp < 590 || resources.configuration.fontScale > 1.15f
+
     private val windowLayout: LaboratoryWindowLayout get() = LaboratoryWindowLayout(
         resources.configuration.screenWidthDp, resources.configuration.fontScale,
         navigation = activeAppearance.navigation, heightDp = resources.configuration.screenHeightDp)
@@ -273,6 +291,8 @@ class LabResearchActivity : BaseActivity() {
         workspaceTop = savedInstanceState?.getBoolean("workspace_top") ?: intent.getBooleanExtra(EXTRA_TOP, false)
         workspaceExplicit = savedInstanceState?.getBoolean("workspace_explicit") ?: intent.hasExtra(EXTRA_TOP)
         rankingExport = savedInstanceState?.getString("ranking_export")
+        resultsExpert = savedInstanceState?.getBoolean("results_expert") ?: false
+        resultsShowTable = savedInstanceState?.getBoolean("results_full_table") ?: false
         pendingRankingState = savedInstanceState?.getBundle("ranking_ui_state")
         workspaceTabs = ui.row().apply {
             workspaceResearch = MaterialButton(this@LabResearchActivity).apply {
@@ -319,14 +339,38 @@ class LabResearchActivity : BaseActivity() {
         }.also { ui.add(panel, it, 4) }
         status = column().also(panel::addView)
         rankingSection = ui.column().also { ui.add(panel, it, 8) }.apply { tag = "lab-ranking-section" }
-        if (windowLayout.railDp > 0) ui.add(rankingSection, ui.label(getText(R.string.r10_table_title), 20, bold = true))
         rankingMeta = ui.column().also { ui.add(rankingSection, it, 6) }
-        rankingActions = rankingSection.button(R.string.r10_table_actions) { showRankingActions() }.apply {
+        resultsPane = ResearchResultsPane(this, ui,
+            changeMode = { resultsExpert = it; resultsShowTable = false; renderResultsPane() },
+            select = { key ->
+                resultsFocusKey = key
+                renderResultsPane()
+                if (!splitResults) resultsItems.firstOrNull { it.key == key }?.let(resultsPane::openDetails)
+            },
+            showDetails = { key ->
+                resultsFocusKey = key
+                resultsExpert = true
+                resultsShowTable = false
+                renderResultsPane()
+                if (!splitResults) resultsItems.firstOrNull { it.key == key }?.let(resultsPane::openDetails)
+            },
+            save = { item -> rankingReport?.let { saveRankedStrategy(it, item.command) } },
+            copy = { item -> copy(item.command) },
+            recheck = { item -> openRankedRecheck(item.command) },
+            baseline = { item -> useAsBaseline(item.command) },
+        )
+        ui.add(rankingSection, resultsPane.root, 8)
+        resultsFullTable = rankingSection.button(R.string.r11_results_full_table, gap = 8) {
+            resultsShowTable = !resultsShowTable
+            renderResultsPane()
+        }.apply { tag = "lab-results-full-table"; isVisible = false }
+        rankingLegacy = ui.column().also { ui.add(rankingSection, it, 4) }.apply { isVisible = false }
+        rankingActions = rankingLegacy.button(R.string.r10_table_actions) { showRankingActions() }.apply {
             tag = "lab-ranking-actions"
             isVisible = false
         }
         rankingEmpty = ui.label(getText(R.string.r10_table_no_results), 14, R.color.lab_muted)
-            .also { ui.add(rankingSection, it, 8) }
+            .also { ui.add(rankingLegacy, it, 8) }
         rankingFilters = (if (compactControls) ui.column() else ui.row()).apply {
             isVisible = false
             listOf(R.string.r10_table_all, R.string.r10_table_confirmed_plural,
@@ -347,7 +391,7 @@ class LabResearchActivity : BaseActivity() {
                 if (compactControls) ui.add(this, button, if (index == 0) 0 else 4)
                 else ui.equal(this, button, if (index == 0) 0 else 4)
             }
-        }.also { ui.add(rankingSection, it, 4) }
+        }.also { ui.add(rankingLegacy, it, 4) }
         rankingTools = ui.column().apply {
             isVisible = false
             rankingSearch = EditText(this@LabResearchActivity).apply {
@@ -396,14 +440,15 @@ class LabResearchActivity : BaseActivity() {
             isHorizontalScrollBarEnabled = true
             addView(rankingPanel, android.widget.FrameLayout.LayoutParams(-2, -2))
         }
-        ui.add(rankingSection, rankingViewport, 6)
+        ui.add(rankingLegacy, rankingViewport, 6)
         // Search and live-update controls remain functional, but no longer
         // push every strategy below the initial viewport.
-        ui.add(rankingSection, rankingTools, 4)
+        ui.add(rankingLegacy, rankingTools, 4)
         form = column().also(panel::addView).apply { tag = "lab-research-form" }
         buildForm(formState)
         installWideNavigation()
         updateWorkspaceVisibility(TestService.isRunning)
+        renderResultsPane()
         ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.FORM_BOUND)
         panel.doOnPreDraw { ReliabilityRuntime.mark(entryId, entryRoute, EntryMilestone.FIRST_DRAW) }
         lifecycleScope.launch {
@@ -777,10 +822,13 @@ class LabResearchActivity : BaseActivity() {
         outState.putBoolean("workspace_top", workspaceTop)
         outState.putBoolean("workspace_explicit", workspaceExplicit)
         outState.putString("ranking_export", rankingExport)
+        outState.putBoolean("results_expert", resultsExpert)
+        outState.putBoolean("results_full_table", resultsShowTable)
         val state = rankingRunId?.let { id ->
             Bundle().apply {
                 putString("run", id)
                 putInt("filter", rankingFilter)
+                putString("results_focus", resultsFocusKey)
                 putString("sort", rankingSort.name)
                 putBoolean("descending", rankingDescending)
                 putString("query", rankingQuery.take(512))
@@ -1117,6 +1165,7 @@ class LabResearchActivity : BaseActivity() {
         if (value == lastRenderedStatus) return
         val previous = lastRenderedStatus
         lastRenderedStatus = value
+        resultsRunning = value.running
         if (previous != null && previous.copy(liveProgress = null) == value.copy(liveProgress = null)) {
             updateLiveProgress(value.liveProgress)
             return
@@ -1147,6 +1196,9 @@ class LabResearchActivity : BaseActivity() {
             if (pendingRankingState?.getString("run") == value.lastResetId) pendingRankingState = null
             rankingRunId = null
             rankingReport = null
+            resultsFocusKey = null
+            resultsItems = emptyList()
+            renderResultsPane()
             presentationCache.clear()
             if (value.running) status.label(getString(R.string.r2_research_active))
             return
@@ -1322,6 +1374,24 @@ class LabResearchActivity : BaseActivity() {
             } else if (!report.issue.isNullOrBlank()) status.label(report.issue)
         }
         renderRanking(report, leaders)
+        renderResultsPane()
+    }
+
+    private fun renderResultsPane() {
+        val report = rankingReport
+        val resolution = resultsState(resultsRunning, report != null,
+            report?.outcome == ResearchOutcome.INFRASTRUCTURE || report?.outcome == ResearchOutcome.NETWORK_CHANGED,
+            resultsItems.isNotEmpty())
+        resultsPane.render(resultsItems, resultsExpert, resultsFocusKey, resolution, splitResults, compactResults,
+            resultsExpert && resultsShowTable)
+        resultsFullTable.isVisible = resultsExpert && resultsItems.isNotEmpty()
+        resultsFullTable.isSelected = resultsShowTable
+        resultsFullTable.setText(if (resultsShowTable) R.string.r11_results_hide_table else R.string.r11_results_full_table)
+        rankingLegacy.isVisible = resultsExpert && resultsShowTable && resultsItems.isNotEmpty()
+    }
+
+    private fun openRankedRecheck(command: String) {
+        startActivity(Intent(this, TestActivity::class.java).putExtra(TestActivity.EXTRA_COMMAND_DRAFT, command))
     }
 
     private fun updateLiveProgress(live: ResearchLiveProgress?) {
@@ -1463,10 +1533,12 @@ class LabResearchActivity : BaseActivity() {
             rankingQuery = ""
             rankingReport = null
             rankingRunId = report.id
+            resultsFocusKey = null
             val restored = pendingRankingState?.takeIf { it.getString("run") == report.id }
             pendingRankingState = null
             if (restored != null) {
                 rankingFilter = restored.getInt("filter").coerceIn(0, 2)
+                resultsFocusKey = restored.getString("results_focus")
                 rankingSort = RankingColumn.entries.firstOrNull { it.name == restored.getString("sort") }
                     ?: RankingColumn.RANK
                 if (rankingSort == RankingColumn.P50 && !workspacePresentation.showP50 ||
@@ -1515,6 +1587,12 @@ class LabResearchActivity : BaseActivity() {
         }.mapIndexed { index, row -> row.copy(rank = index + 1, featured = index == 0,
             sortValue = row.sortValue.copy(rank = index + 1)) }
         val validKeys = allRows.map { it.key }.toSet()
+        resultsItems = allRows.map {
+            ResultsItem(it.key, it.rank, it.confirmed, it.localVerified, it.command, it.score,
+                it.coverage, it.details, it.trials)
+        }
+        if (resultsFocusKey?.let { it in validKeys } != true) resultsFocusKey = null
+        renderResultsPane()
         rankingSelected.retainAll(validKeys)
         expandedRankingKeys.retainAll(validKeys)
         val filtered = allRows.filter { (rankingFilter == 0 || it.confirmed == (rankingFilter == 1)) &&
@@ -1638,10 +1716,7 @@ class LabResearchActivity : BaseActivity() {
                     right.button(R.string.r2_save_strategy) { saveRankedStrategy(report, row.command) }
                 }
                 pair { left, right ->
-                    left.button(R.string.r10_candidate_recheck) {
-                        startActivity(Intent(this@LabResearchActivity, TestActivity::class.java)
-                            .putExtra(TestActivity.EXTRA_COMMAND_DRAFT, row.command))
-                    }
+                    left.button(R.string.r10_candidate_recheck) { openRankedRecheck(row.command) }
                     right.button(R.string.r10_baseline_use) { useAsBaseline(row.command) }
                 }
                 isVisible = row.key in expandedRankingKeys
