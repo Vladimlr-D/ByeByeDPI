@@ -587,6 +587,14 @@ class DiagnosticSessionsTest {
             IllegalStateException("The specified child already has a parent").crashTrace())
     }
 
+    @Test fun checkpointDiagnosticCodeDropsUnstructuredAndOversizedReasons() {
+        assertNull(checkpointDiagnosticCode(null))
+        assertNull(checkpointDiagnosticCode("unstructured exception text"))
+        assertNull(checkpointDiagnosticCode("A".repeat(65)))
+        assertNull(checkpointDiagnosticCode("CODE" + '\n'))
+        assertEquals("TEST_CAPTURED_FAILURE", checkpointDiagnosticCode("TEST_CAPTURED_FAILURE"))
+    }
+
     @Test fun analysisSeparatesOutcomeFromProgressAndExplicitReason() {
         val runId = UUID.randomUUID().toString()
         val journal = store()

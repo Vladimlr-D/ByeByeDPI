@@ -121,7 +121,7 @@ internal object FullDiagnostics {
             "pairedFutilityShadow" to report?.pairedFutilityShadow)
         val terminal = timeline.lastOrNull { (_, event) -> event.kind == DiagnosticKind.CHECKPOINT &&
             event.details.runId != null && event.details.decision != null }
-        val recordedReason = terminal?.second?.details?.reason?.takeIf(::isDiagnosticCode)
+        val recordedReason = checkpointDiagnosticCode(terminal?.second?.details?.reason)
         json("nae/snapshot.json", mapOf("capturedAtUtc" to captured,
             "active" to inProcess.takeIf { state.running },
             "restored" to inProcess.takeIf { !state.running && state.restoredFromDisk },
@@ -177,7 +177,7 @@ internal object FullDiagnostics {
                 appendLine("Run outcome: no checkpoint recorded in selected sessions.")
             } else {
                 appendLine("Run outcome at last checkpoint: " +
-                    (lastCheckpoint.decision?.takeIf(::isDiagnosticCode) ?: "unavailable") + ".")
+                    (checkpointDiagnosticCode(lastCheckpoint.decision) ?: "unavailable") + ".")
                 val progress = when (lastCheckpoint.checkpointSaved) {
                     true -> "saved"
                     false -> "not saved"
@@ -214,9 +214,6 @@ internal object FullDiagnostics {
         }
     }
 
-    private val diagnosticCode = Regex("[A-Z][A-Z0-9_]{0,63}")
-
-    private fun isDiagnosticCode(value: String) = diagnosticCode.matches(value)
 
     private fun isUuid(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
 
@@ -282,3 +279,8 @@ internal object FullDiagnostics {
                 "processRole" to ReliabilityRuntime.processRole(context.packageName, exit.processName),
                 "processSummary" to ReliabilityRuntime.decodeProcessSummary(exit.processStateSummary)) }
 }
+
+private val checkpointDiagnosticPattern = Regex("[A-Z][A-Z0-9_]{0,63}")
+
+internal fun checkpointDiagnosticCode(value: String?): String? =
+    value?.takeIf(checkpointDiagnosticPattern::matches)

@@ -1046,6 +1046,8 @@ class TestService : Service() {
             )
             var outcome = ResearchOutcome.STOPPED
             var issue: String? = null
+            // Only set for a fault caught by this run's finalization path, never from earlier attempts.
+            var finalCheckpointReason: String? = null
             try {
                 ensureActive()
                 // Acquire and publish the journal ID even if cancellation arrives while its file is being written.
@@ -1178,6 +1180,7 @@ class TestService : Service() {
                 // events must not replace the cause of the run's stop.
                 if (exception is ResearchBatchFault) latestIssue = exception.issue
                 val code = (exception as? NativeWorkerUnavailable)?.code
+                finalCheckpointReason = checkpointDiagnosticCode(code ?: (exception as? ResearchBatchFault)?.issue?.reason)
                 if (code != null) {
                     if (code == "WORKER_CLEANUP_UNVERIFIED" ||
                         exception.suppressed.any { it is NativeWorkerUnavailable && it.code == "WORKER_CLEANUP_UNVERIFIED" }) stoppedCleanly = false
@@ -1216,7 +1219,8 @@ class TestService : Service() {
                     publicCatalog.cancel()
                     recordDiagnostic(DiagnosticKind.CHECKPOINT, DiagnosticCategory.ENGINE,
                         DiagnosticDetails(decision = outcome.name, checkpointSaved = persisted, workerStopped = stoppedCleanly,
-                            completed = report.probesUsed, probeAccounting = report.probeAccounting(progressTracker.snapshot())))
+                            reason = finalCheckpointReason, completed = report.probesUsed,
+                            probeAccounting = report.probeAccounting(progressTracker.snapshot())))
                     diagnosticId?.let { id ->
                         withContext(Dispatchers.IO) { runCatching { diagnostics.close(id, outcome.name, endResearchRunning = false) } }
                     }
