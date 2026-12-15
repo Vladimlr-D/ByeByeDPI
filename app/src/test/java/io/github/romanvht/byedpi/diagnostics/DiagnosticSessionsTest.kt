@@ -591,8 +591,10 @@ class DiagnosticSessionsTest {
         val runId = UUID.randomUUID().toString()
         val journal = store()
         val session = journal.begin(DiagnosticOrigin.RESEARCH, runId)
-        fun summary() = unzip(archive(listOf(checkNotNull(journal.read(session.sessionId))), emptyList()))
-            .getValue("ANALYSIS.md").decodeToString()
+        fun files() = unzip(archive(listOf(checkNotNull(journal.read(session.sessionId))), emptyList()))
+        fun summary() = files().getValue("ANALYSIS.md").decodeToString()
+        fun snapshot() = JsonParser.parseString(files().getValue("nae/snapshot.json").decodeToString())
+            .asJsonObject.getAsJsonObject("lastTerminalInSelectedSessions")
         fun checkpoint(outcome: String, saved: Boolean, reason: String? = null) {
             assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
                 DiagnosticDetails(runId = runId, decision = outcome, checkpointSaved = saved, reason = reason)))
@@ -611,14 +613,18 @@ class DiagnosticSessionsTest {
         assertTrue(unknown.contains("Run outcome at last checkpoint: INFRASTRUCTURE."))
         assertTrue(unknown.contains("Root cause: unknown."))
         assertFalse(unknown.contains("UNRELATED_ATTEMPT_FAILURE"))
+        assertTrue(snapshot().get("recordedReason").isJsonNull)
 
         checkpoint("INFRASTRUCTURE", false, "TEST_RECORDED_FAILURE")
         val recorded = summary()
+        assertEquals("TEST_RECORDED_FAILURE", snapshot().get("recordedReason").asString)
+        assertFalse(snapshot().get("checkpointSaved").asBoolean)
         assertTrue(recorded.contains("Progress at last checkpoint: not saved."))
         assertTrue(recorded.contains("Reason recorded at last checkpoint: TEST_RECORDED_FAILURE. Root cause not inferred."))
 
         checkpoint("INFRASTRUCTURE", true, "unstructured test text")
         assertFalse(summary().contains("unstructured test text"))
+        assertTrue(snapshot().get("recordedReason").isJsonNull)
         assertTrue(summary().contains("Root cause: unknown."))
     }
 

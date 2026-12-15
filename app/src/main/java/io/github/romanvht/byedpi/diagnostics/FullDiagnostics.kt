@@ -121,6 +121,7 @@ internal object FullDiagnostics {
             "pairedFutilityShadow" to report?.pairedFutilityShadow)
         val terminal = timeline.lastOrNull { (_, event) -> event.kind == DiagnosticKind.CHECKPOINT &&
             event.details.runId != null && event.details.decision != null }
+        val recordedReason = terminal?.second?.details?.reason?.takeIf(::isDiagnosticCode)
         json("nae/snapshot.json", mapOf("capturedAtUtc" to captured,
             "active" to inProcess.takeIf { state.running },
             "restored" to inProcess.takeIf { !state.running && state.restoredFromDisk },
@@ -130,7 +131,7 @@ internal object FullDiagnostics {
                     "capturedAtUtc" to event.timestampUtc, "runId" to event.details.runId, "outcome" to event.details.decision,
                     "measuredProbes" to event.details.completed, "checkpointSaved" to event.details.checkpointSaved,
                     "probeAccounting" to event.details.probeAccounting,
-                    "workerStopped" to event.details.workerStopped)
+                    "workerStopped" to event.details.workerStopped, "recordedReason" to recordedReason)
             }))
         json("benchmark/registry.json", mapOf("version" to BenchmarkRegistry.VERSION,
             "actions" to BenchmarkCapability.entries.map(BenchmarkCapability::exported)))
@@ -184,7 +185,6 @@ internal object FullDiagnostics {
                 }
                 appendLine("Progress at last checkpoint: $progress.")
             }
-            val recordedReason = lastCheckpoint?.reason?.takeIf(::isDiagnosticCode)
             appendLine(if (recordedReason == null) "Root cause: unknown."
                 else "Reason recorded at last checkpoint: $recordedReason. Root cause not inferred.")
             appendLine("See timeline.jsonl for events and manifest.json for source coverage.")
