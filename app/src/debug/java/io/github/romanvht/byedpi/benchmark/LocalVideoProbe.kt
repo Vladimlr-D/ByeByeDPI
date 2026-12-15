@@ -12,7 +12,8 @@ import java.io.FileInputStream
 
 /** Call only on the owning looper. Fixed local file, silent offscreen playback. */
 @RequiresApi(23)
-internal class LocalVideoProbe(private val directory: File, private val done: (File) -> Unit) {
+internal class LocalVideoProbe(private val directory: File, private val interruption: String?,
+                               private val done: (File) -> Unit) {
     private val handler = Handler(checkNotNull(Looper.myLooper()))
     private val player = MediaPlayer()
     private val reader = ImageReader.newInstance(320, 180, ImageFormat.PRIVATE, 3)
@@ -32,6 +33,20 @@ internal class LocalVideoProbe(private val directory: File, private val done: (F
                     trace.frame(now, timestamp, image.width, image.height)
                     events.appendLine("frame $now $timestamp ${image.width} ${image.height}")
                     frames++
+                    if (frames == 3 && interruption != null) {
+                        trace.interrupt(interruption)
+                        events.appendLine("command $now $interruption")
+                        if (interruption == "PAUSE") {
+                            player.pause()
+                            handler.postDelayed({ if (!closed) guarded {
+                                trace.interrupt("PAUSE")
+                                events.appendLine("resume ${elapsed()}")
+                                player.start()
+                            } }, 1300)
+                        } else {
+                            player.seekTo(2000)
+                        }
+                    }
                 }
             }
         }, handler)
@@ -44,6 +59,15 @@ internal class LocalVideoProbe(private val directory: File, private val done: (F
                 }
             }
             true
+        }
+        player.setOnSeekCompleteListener {
+            if (!closed) {
+                trace.interrupt("SEEK")
+                events.appendLine("seekComplete ${elapsed()}")
+            }
+        }
+        player.setOnVideoSizeChangedListener { _, width, height ->
+            if (!closed) events.appendLine("videoSize ${elapsed()} $width $height")
         }
         player.setOnErrorListener { _, what, extra ->
             events.appendLine("error $what $extra")
@@ -77,7 +101,7 @@ internal class LocalVideoProbe(private val directory: File, private val done: (F
         reader.close()
         if (failed) trace.error()
         events.appendLine("end $reason ${trace.status} frames=$frames firstMs=${trace.firstMs} surfaceDeltaMs=${trace.progressMs}")
-        val output = File(directory, "local-video-trace.txt")
+        val output = File(directory, "local-video-${interruption ?: "SHORT"}.txt")
         output.writeText(events.toString())
         done(output)
     }
