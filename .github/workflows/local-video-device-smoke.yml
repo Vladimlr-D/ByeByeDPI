@@ -53,13 +53,34 @@ jobs:
           mkdir -p "$output"
           git rev-parse HEAD > "$output/source.txt"
           ffmpeg -y -v error -f lavfi -i testsrc2=size=320x180:rate=5 -t 5 -an -c:v libx264 -pix_fmt yuv420p -g 5 -bf 0 "$RUNNER_TEMP/owned-video.mp4"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/local-video-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           printf '%s\n' no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name LocalVideo34 --package 'system-images;android-34;default;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee "$output/avds.txt"
+          grep -Fxq LocalVideo34 "$output/avds.txt"
           adb="$ANDROID_HOME/platform-tools/adb"
           "$ANDROID_HOME/emulator/emulator" @LocalVideo34 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader > "$output/emulator.log" 2>&1 &
           emulator_pid=$!
           trap '"$adb" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
-          timeout 180 "$adb" wait-for-device
+          check_emulator() {
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              tail -100 "$output/emulator.log"
+              exit 1
+            fi
+          }
+          "$adb" start-server
+          deadline=$((SECONDS + 180))
+          until timeout 3 "$adb" get-state 2>/dev/null | grep -qx device; do
+            check_emulator
+            if (( SECONDS >= deadline )); then
+              tail -100 "$output/emulator.log"
+              exit 1
+            fi
+            sleep 2
+          done
           for i in {1..120}; do
+            check_emulator
             if [[ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
             sleep 2
           done
