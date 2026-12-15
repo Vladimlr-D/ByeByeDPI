@@ -23,7 +23,10 @@ jobs:
       - name: Determine batch packaging policy
         id: ui_batch
         run: |
-          if [ -f docs/updates/NE-R10-001/NPS_UI_BATCH_OPEN ] || [ -f docs/updates/NE-R10-001/R10_EXECUTION_WIP ]; then
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/netevolve/ui-results-1885" ]; then
+            echo "package_apk=true" >> "$GITHUB_OUTPUT"
+            echo "Exact-source device-test package for local signing; no publication." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -f docs/updates/NE-R10-001/NPS_UI_BATCH_OPEN ] || [ -f docs/updates/NE-R10-001/R10_EXECUTION_WIP ]; then
             echo "package_apk=false" >> "$GITHUB_OUTPUT"
             echo "Development batch open: host tests only, APK packaging deferred." >> "$GITHUB_STEP_SUMMARY"
           else
