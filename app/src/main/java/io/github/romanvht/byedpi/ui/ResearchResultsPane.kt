@@ -67,7 +67,8 @@ internal class ResearchResultsPane(
         val advanced = button(R.string.r11_results_expert, "lab-results-expert", expert) { changeMode(true) }.apply {
             isSelected = expert
         }
-        ui.add(root, actions(compact, simple, advanced), 6)
+        // Both short labels fit side by side even when other controls need reflow.
+        ui.add(root, actions(false, simple, advanced), 6)
         if (state != ResultsState.RESULTS) {
             val (title, explain) = when (state) {
                 ResultsState.RUNNING -> R.string.r11_results_running to R.string.r11_results_running_hint

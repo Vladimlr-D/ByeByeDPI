@@ -265,6 +265,14 @@ class AndroidUiSnapshotTest {
                 captureView(activity, "r11-$name-results-expert", width, height)
                 assertTrue(view("lab-results-pane").isShown)
                 assertTrue(view("lab-results-simple").height >= 48)
+                val section = view("lab-ranking-section") as android.widget.LinearLayout
+                assertTrue(section.indexOfChild(view("lab-results-pane")) <
+                    section.indexOfChild(view("lab-results-run-summary")))
+                assertEquals(view("lab-results-simple").top, view("lab-results-expert").top)
+                if (name == "large-font") {
+                    assertTrue("Both results mode selectors are reachable in the first viewport",
+                        absoluteBottom(view("lab-results-expert")) <= height)
+                }
                 assertTrue(view("lab-results-full-table").performClick())
                 captureView(activity, "r11-$name-results-full-table", width, height)
                 assertTrue(view("lab-ranking-section").isShown)

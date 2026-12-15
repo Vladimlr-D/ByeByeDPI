@@ -339,7 +339,6 @@ class LabResearchActivity : BaseActivity() {
         }.also { ui.add(panel, it, 4) }
         status = column().also(panel::addView)
         rankingSection = ui.column().also { ui.add(panel, it, 8) }.apply { tag = "lab-ranking-section" }
-        rankingMeta = ui.column().also { ui.add(rankingSection, it, 6) }
         resultsPane = ResearchResultsPane(this, ui,
             changeMode = { resultsExpert = it; resultsShowTable = false; renderResultsPane() },
             select = { key ->
@@ -444,6 +443,8 @@ class LabResearchActivity : BaseActivity() {
         // Search and live-update controls remain functional, but no longer
         // push every strategy below the initial viewport.
         ui.add(rankingLegacy, rankingTools, 4)
+        // Detailed run counters follow the primary readout, not the first viewport.
+        rankingMeta = ui.column().also { ui.add(rankingSection, it, 8) }.apply { tag = "lab-results-run-summary" }
         form = column().also(panel::addView).apply { tag = "lab-research-form" }
         buildForm(formState)
         installWideNavigation()
