@@ -48,6 +48,45 @@ def deadline_timer_evidence(events):
             "interpretation": "Timer callback evidence only. Not a cause of the missing response or a count of independent tests."}
 
 
+def _interval_ms(begin, end):
+    return end - begin if type(begin) is int and type(end) is int and 0 <= begin <= end else None
+
+
+def _callback_past_request_ms(schedule):
+    schedule = schedule or {}
+    budget, elapsed = schedule.get("requestedDelayMs"), schedule.get("nanoElapsedMs")
+    if type(budget) is not int or type(elapsed) is not int or budget <= 0 or elapsed < 0:
+        return None
+    return elapsed - budget
+
+
+def execution_overrun_evidence(events):
+    """Separate timer ingress, execution, publication and caller dispatch for fault rows."""
+    rows = []
+    for event in events:
+        kind = event.get("kind")
+        if kind not in {"BATCH", "TERMINAL"}:
+            continue
+        for probe in event["details"].get("probes") or []:
+            if probe.get("transportDetail") != "PROBE_EXECUTION_DEADLINE_OVERRUN":
+                continue
+            t = probe.get("executionTiming") or {}
+            fired, handled = t.get("deadlineFiredMs"), t.get("deadlineHandledMs")
+            published, delivered = t.get("resultPublishedMs"), t.get("deliveryStartedMs")
+            rows.append({
+                "eventKind": kind,
+                "primaryCallbackPastRequestMs": _callback_past_request_ms(t.get("primaryDeadline")),
+                "backupCallbackPastRequestMs": _callback_past_request_ms(t.get("backupDeadline")),
+                "callbackToHandlingMs": _interval_ms(fired, handled),
+                "handlingToPublicationMs": _interval_ms(handled, published),
+                "publicationToDeliveryMs": _interval_ms(published, delivered),
+                "deliveryToCallerMs": _interval_ms(delivered, t.get("callerResumedMs")),
+            })
+    return {"scope": "RETAINED_EXECUTION_OVERRUN_ROWS_IN_SELECTED_SESSION",
+            "overrunRows": len(rows), "timingRows": rows,
+            "interpretation": "Observed timing segments only. Null is not zero; these observations do not identify why a thread ran late."}
+
+
 def audit(path, build=None, session_id=None):
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
@@ -130,6 +169,7 @@ def audit(path, build=None, session_id=None):
             "unclassifiedReportedAfterControlExclusion": reported - control_only - tracked if reported is not None and rows else None,
             "trackedRoleTotals": role_totals if rows else None, "sampledTargetOutcomes": dict(sampled),
             "deadlineTimerEvidence": deadline_timer_evidence(events),
+            "executionOverrunEvidence": execution_overrun_evidence(events),
             "resources": resources, "interpretation": "Tracked raw observations, not accepted strategies; sampled rows are not exhaustive. Unknown or untracked data are not inferred."}
 
 

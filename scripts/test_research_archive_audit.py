@@ -51,5 +51,55 @@ class DeadlineTimerEvidenceTest(unittest.TestCase):
         self.assertEqual([], report["primaryCallbackByBudget"])
 
 
+def overrun(primary=11175, backup=11175, *, handled=11175,
+            published=11184, delivered=11184, resumed=11185):
+    return {"transportDetail": "PROBE_EXECUTION_DEADLINE_OVERRUN", "executionTiming": {
+        "primaryDeadline": {"requestedDelayMs": 10000, "nanoElapsedMs": primary,
+                            "callbackAtMs": primary, "skippedAtEntry": False},
+        "backupDeadline": {"requestedDelayMs": 10100, "nanoElapsedMs": backup,
+                           "callbackAtMs": backup, "skippedAtEntry": True},
+        "deadlineFiredMs": primary, "deadlineHandledMs": handled,
+        "resultPublishedMs": published, "deliveryStartedMs": delivered,
+        "callerResumedMs": resumed,
+    }}
+
+
+class ExecutionOverrunEvidenceTest(unittest.TestCase):
+    def test_both_late_is_not_late_delivery_or_a_normal_timeout(self):
+        events = [event(overrun(), timer(3000, 3002))]
+        self.assertEqual(1, AUDIT.deadline_timer_evidence(events)["deadlineRows"])
+        report = AUDIT.execution_overrun_evidence(events)
+        self.assertEqual(1, report["overrunRows"])
+        self.assertEqual([{
+            "eventKind": "TERMINAL",
+            "primaryCallbackPastRequestMs": 1175,
+            "backupCallbackPastRequestMs": 1075,
+            "callbackToHandlingMs": 0,
+            "handlingToPublicationMs": 9,
+            "publicationToDeliveryMs": 0,
+            "deliveryToCallerMs": 1,
+        }], report["timingRows"])
+
+    def test_on_time_callbacks_and_delayed_caller_are_distinct(self):
+        report = AUDIT.execution_overrun_evidence([event(overrun(
+            primary=10000, backup=10100, handled=10000, published=10010,
+            delivered=10012, resumed=11185), kind="BATCH")])
+        row = report["timingRows"][0]
+        self.assertEqual(0, row["primaryCallbackPastRequestMs"])
+        self.assertEqual(0, row["backupCallbackPastRequestMs"])
+        self.assertEqual(2, row["publicationToDeliveryMs"])
+        self.assertEqual(1173, row["deliveryToCallerMs"])
+
+    def test_missing_and_invalid_intervals_stay_unknown(self):
+        report = AUDIT.execution_overrun_evidence([
+            event(overrun(primary=True, backup=None, handled=50,
+                          published=49, delivered=-1, resumed=200)),
+            event(overrun(), kind="PREFLIGHT"),
+        ])
+        self.assertEqual(1, report["overrunRows"])
+        row = report["timingRows"][0]
+        self.assertTrue(all(v is None for k, v in row.items() if k != "eventKind"))
+
+
 if __name__ == "__main__":
     unittest.main()
