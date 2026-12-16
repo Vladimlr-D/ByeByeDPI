@@ -187,7 +187,8 @@ class AdaptiveMemoryActivity : BaseActivity() {
         } else {
             val rows = history.map { run ->
                 val contracts = run.results.filter { it.action == BenchmarkCapability.EVOLUTION_CONTRACT.id }
-                val executions = run.results.filter { it.action == BenchmarkCapability.EVOLUTION_EXECUTION.id }
+                val executions = run.results.filter { it.action in setOf(BenchmarkCapability.EVOLUTION_EXECUTION.id,
+                    BenchmarkCapability.EVOLUTION_EXPANDED.id) }
                 val title = getString(R.string.r10_evolution_test_row, run.startedAtUtc, run.build.versionCode?.toString() ?: "—",
                     contracts.count { it.status == Verdict.PASS }, contracts.size)
                 if (executions.isEmpty()) title else "$title\n" + getString(R.string.r10_evolution_execution_row,

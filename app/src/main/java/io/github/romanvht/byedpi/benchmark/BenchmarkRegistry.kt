@@ -49,6 +49,12 @@ internal enum class BenchmarkCapability(
     val prerequisites: List<String> = listOf("private-benchmark-store"),
     val timeoutLimit: Int = 60,
 ) {
+    IMAGE_READBACK("functional.verify_image_readback", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
+        listOf("functional.image-readback.v1"), emptyList(),
+        mapOf("control" to BenchmarkParam.Choice(ImageControl.entries.map { it.name }))),
+    TEXT_READBACK("functional.verify_text_readback", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
+        listOf("functional.text-readback.v1"), emptyList(),
+        mapOf("control" to BenchmarkParam.Choice(TextControl.entries.map { it.name }))),
     SCORING("scoring.verify_fixture", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
         listOf("scoring.mixed.v1", "scoring.invalid.v1"), listOf("R6-SCORE-01", "R5-SCORE-FORMULA", "R5-SCORE-VALID"),
         mapOf("fixtureId" to BenchmarkParam.Choice(listOf("scoring-mixed-01", "scoring-invalid-01")))),
@@ -62,6 +68,10 @@ internal enum class BenchmarkCapability(
     EVOLUTION_EXECUTION("evolution.execute_holdout", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
         listOf("evolution.research-holdout.v1"), listOf("R8-012-01", "R8-012-02", "R8-012-03"),
         mapOf("mode" to BenchmarkParam.Choice(EvolutionComparisonMode.entries.map { it.name }))),
+    EVOLUTION_EXPANDED("evolution.execute_expanded_holdout", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
+        listOf("evolution.research-holdout.v2"), listOf("R8-012-01", "R8-012-02", "R8-012-03"),
+        mapOf("mode" to BenchmarkParam.Choice(EvolutionComparisonMode.entries.map { it.name }),
+            "stress" to BenchmarkParam.Choice(EvolutionMemoryStress.entries.map { it.name }))),
     WHITELIST("whitelist.verify_fixture", EvidenceLevel.FIXTURE, SafetyClass.SANDBOX_ONLY,
         listOf("whitelist.clear.v1"), listOf("R5-WHITE-FAST"),
         mapOf("fixtureId" to BenchmarkParam.Choice(listOf("whitelist-clear-01")))),
@@ -100,10 +110,27 @@ internal enum class BenchmarkCapability(
         listOf("engine.manual-worker-isolation.v1"), listOf("R8-007-01", "R8-007-02", "R8-007-03", "R9-005-01"),
         mapOf("levelId" to BenchmarkParam.Choice((1..8).map(Int::toString))),
         prerequisites = listOf("android-native-pool", "vpn-and-research-idle", "local-loopback"), timeoutLimit = 90),
+    LOCAL_NONCE("engine.verify_local_nonce", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
+        listOf("engine.local-nonce.v1"), listOf("01-A05", "01-A07"),
+        mapOf("levelId" to BenchmarkParam.Choice(listOf("1", "8")),
+            "profileId" to BenchmarkParam.Choice(LocalNonceBenchmarkProfile.entries.map { it.name })),
+        prerequisites = listOf("android-native-pool", "vpn-and-research-idle", "local-loopback"), timeoutLimit = 90),
     RESEARCH_LOOPBACK("engine.verify_research_loopback", EvidenceLevel.INTEGRATION, SafetyClass.SANDBOX_ONLY,
         listOf("engine.research-loopback.v2"), listOf("01-A04", "01-A06", "01-A12"),
         mapOf("mode" to BenchmarkParam.Choice(ResearchLoopbackMode.entries.map { it.name })),
         prerequisites = listOf("android-native-pool", "vpn-and-research-idle", "local-loopback")),
+    CATALOG_AUDIT("resources.audit_public_catalog", EvidenceLevel.LIVE, SafetyClass.RUNTIME_CONSENT,
+        listOf("resources.catalog-audit.v1"), listOf("01-A12"),
+        prerequisites = listOf("explicit-consent", "vpn-and-research-idle", "active-direct-network"),
+        timeoutLimit = 120),
+    CATALOG_TELEGRAM("resources.audit_telegram_catalog", EvidenceLevel.LIVE, SafetyClass.RUNTIME_CONSENT,
+        listOf("resources.catalog-audit.v1"), listOf("01-A12"),
+        prerequisites = listOf("explicit-consent", "vpn-and-research-idle", "active-direct-network"),
+        timeoutLimit = 120),
+    CATALOG_DISCORD("resources.audit_discord_catalog", EvidenceLevel.LIVE, SafetyClass.RUNTIME_CONSENT,
+        listOf("resources.catalog-audit.v1"), listOf("01-A12"),
+        prerequisites = listOf("explicit-consent", "vpn-and-research-idle", "active-direct-network"),
+        timeoutLimit = 120),
     ROUTE("monitor.verify_route", EvidenceLevel.LIVE, SafetyClass.LIVE_READ_ONLY,
         emptyList(), listOf("R5-SCORE-CONTROL"),
         mapOf("profileId" to BenchmarkParam.Choice(listOf("selected-strategy"))), reason = "VERIFIED_ACTIVE_ROUTE_REQUIRED",
@@ -112,6 +139,10 @@ internal enum class BenchmarkCapability(
         emptyList(), listOf("R5-SCORE-MONITOR"),
         mapOf("profileId" to BenchmarkParam.Choice(listOf("selected-strategy")), "durationSeconds" to BenchmarkParam.Number(1..900)),
         reason = "ISOLATED_MONITOR_ADAPTER_UNAVAILABLE", prerequisites = listOf("verified-active-vpn"), timeoutLimit = 3600),
+    MORPHE_CALIBRATION("manual.morphe_calibration", EvidenceLevel.MANUAL, SafetyClass.MANUAL,
+        listOf(OWNER_PLAYBACK_TEST_ID), emptyList(),
+        mapOf("windowSeconds" to BenchmarkParam.Number(240..600)),
+        prerequisites = listOf("physical-device", "user-reported-observation"), timeoutLimit = 650),
     MORPHE("manual.morphe_observe", EvidenceLevel.MANUAL, SafetyClass.MANUAL,
         listOf("manual.morphe.user-observation.v1"), listOf("R6-SCORE-02", "R5-SCORE-CONTROL"),
         mapOf("durationSeconds" to BenchmarkParam.Number(1..900), "collectMonitor" to BenchmarkParam.Flag),
@@ -119,15 +150,25 @@ internal enum class BenchmarkCapability(
     DOQ("dns.verify_doq", EvidenceLevel.LIVE, SafetyClass.LIVE_READ_ONLY,
         emptyList(), listOf("R5-DNS-TRANSPORT"), reason = "DOQ_TRANSPORT_UNAVAILABLE", prerequisites = listOf("doq-transport"));
 
+    val catalogProfile: CatalogServiceProfile? get() = when (this) {
+        CATALOG_AUDIT -> CatalogServiceProfile.YOUTUBE_MORPHE
+        CATALOG_TELEGRAM -> CatalogServiceProfile.TELEGRAM
+        CATALOG_DISCORD -> CatalogServiceProfile.DISCORD
+        else -> null
+    }
+
     val actionVersion = 1
     val supported get() = reason == null
     fun unavailable(value: JsonObject): String? =
         if (this == MORPHE && value.flag("collectMonitor")) "MANUAL_MONITOR_ADAPTER_UNAVAILABLE" else reason
 
     val probeLimit get() = when (this) {
-        LISTENER -> 1
-        WORKER_ISOLATION, MANUAL_WORKER_ISOLATION -> 16
+        LISTENER, TEXT_READBACK, IMAGE_READBACK -> 1
+        WORKER_ISOLATION, MANUAL_WORKER_ISOLATION, LOCAL_NONCE -> 16
         RESEARCH_LOOPBACK -> RESEARCH_LOOPBACK_PROBE_LIMIT
+        CATALOG_AUDIT -> CATALOG_AUDIT_PROBE_LIMIT
+        CATALOG_TELEGRAM -> 38
+        CATALOG_DISCORD -> 20
         else -> 0
     }
     val trafficLimit get() = probeLimit * 8192
@@ -136,6 +177,12 @@ internal enum class BenchmarkCapability(
         guard(timeout <= timeoutLimit, "ACTION_TIMEOUT_LIMIT")
         value.keys(*params.keys.toTypedArray())
         params.forEach { (key, parameter) -> parameter.validate(value, key) }
+        if (this == EVOLUTION_EXPANDED) {
+            val mode = value.string("mode")
+            val stress = value.string("stress")
+            guard(stress == "CLEAN" || stress == "STALE" && mode == "LEARNED" ||
+                stress == "MISLEADING" && mode == "CROSS_NETWORK", "PARAMETER_VALUE")
+        }
         if (value.has("durationSeconds")) guard(value.get("durationSeconds").asInt <= timeout, "STEP_DURATION")
     }
 
@@ -151,7 +198,7 @@ internal enum class BenchmarkCapability(
 }
 
 internal object BenchmarkRegistry {
-    const val VERSION = "1.12.0"
+    const val VERSION = "1.17.0"
 
     fun find(id: String) = BenchmarkCapability.entries.firstOrNull { it.id == id }
 

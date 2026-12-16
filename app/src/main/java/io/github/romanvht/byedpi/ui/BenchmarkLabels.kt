@@ -11,11 +11,23 @@ import io.github.romanvht.byedpi.benchmark.EvolutionComparisonMode
 internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step?.action): String {
     val capability = BenchmarkCapability.entries.firstOrNull { it.id == action }
     val label = when (capability) {
+        BenchmarkCapability.MORPHE_CALIBRATION -> R.string.r11_owner_playback_title
+        BenchmarkCapability.IMAGE_READBACK -> when (step?.params?.get("control")?.asString) {
+            "MATCH" -> R.string.r11_bt20_match
+            "DIFFERENT" -> R.string.r11_bt20_different
+            "TRUNCATED" -> R.string.r11_bt20_truncated
+            else -> R.string.r11_bt20_image
+        }
+        BenchmarkCapability.TEXT_READBACK -> when (step?.params?.get("control")?.asString) {
+            "MATCH" -> R.string.r11_bt19_match
+            "DIFFERENT" -> R.string.r11_bt19_different
+            else -> R.string.r11_bt19_text
+        }
         BenchmarkCapability.SCORING -> R.string.r10_benchmark_scoring
         BenchmarkCapability.EVIDENCE_GATE -> R.string.r10_benchmark_evidence_gate
         BenchmarkCapability.PAIRED_SCORING -> R.string.r10_benchmark_paired_scoring
         BenchmarkCapability.EVOLUTION_CONTRACT -> R.string.r10_benchmark_evolution_contract
-        BenchmarkCapability.EVOLUTION_EXECUTION -> R.string.r10_benchmark_evolution_execution
+        BenchmarkCapability.EVOLUTION_EXECUTION, BenchmarkCapability.EVOLUTION_EXPANDED -> R.string.r10_benchmark_evolution_execution
         BenchmarkCapability.WHITELIST -> R.string.r10_benchmark_whitelist
         BenchmarkCapability.ISOLATION -> R.string.r10_benchmark_isolation
         BenchmarkCapability.REPORT -> R.string.r10_benchmark_report
@@ -30,12 +42,16 @@ internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step
         BenchmarkCapability.LISTENER -> R.string.r10_benchmark_listener
         BenchmarkCapability.WORKER_ISOLATION -> R.string.r10_benchmark_worker_isolation
         BenchmarkCapability.MANUAL_WORKER_ISOLATION -> R.string.r10_benchmark_manual_worker_isolation
+        BenchmarkCapability.LOCAL_NONCE -> R.string.r10_bt18_nonce
         BenchmarkCapability.RESEARCH_LOOPBACK -> when (step?.params?.get("mode")?.asString) {
             "ANALYZE" -> R.string.r10_benchmark_research_analyze
             "CREATE" -> R.string.r10_benchmark_research_create
             "IMPROVE" -> R.string.r10_benchmark_research_improve
             else -> R.string.r8_bt04
         }
+        BenchmarkCapability.CATALOG_AUDIT -> R.string.r10_catalog_youtube
+        BenchmarkCapability.CATALOG_TELEGRAM -> R.string.r10_catalog_telegram
+        BenchmarkCapability.CATALOG_DISCORD -> R.string.r10_catalog_discord
         BenchmarkCapability.ROUTE -> R.string.r10_benchmark_route
         BenchmarkCapability.MONITOR -> R.string.r10_benchmark_monitor
         BenchmarkCapability.MORPHE -> R.string.r10_benchmark_morphe
@@ -43,7 +59,7 @@ internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step
         null -> R.string.r10_benchmark_unknown
     }
     return when (capability) {
-        BenchmarkCapability.EVOLUTION_CONTRACT, BenchmarkCapability.EVOLUTION_EXECUTION -> {
+        BenchmarkCapability.EVOLUTION_CONTRACT, BenchmarkCapability.EVOLUTION_EXECUTION, BenchmarkCapability.EVOLUTION_EXPANDED -> {
             val mode = step?.params?.get("mode")?.takeIf { it.isJsonPrimitive }?.asString
             val variant = when (EvolutionComparisonMode.entries.find { it.name == mode }) {
                 EvolutionComparisonMode.VERSION -> R.string.r10_benchmark_version
@@ -52,7 +68,14 @@ internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step
                 EvolutionComparisonMode.ABLATION -> R.string.r10_benchmark_ablation
                 null -> R.string.r10_benchmark_unknown
             }
-            getString(label, getString(variant))
+            val stress = step?.params?.get("stress")?.takeIf { it.isJsonPrimitive }?.asString
+            val suffix = if (capability == BenchmarkCapability.EVOLUTION_EXPANDED && stress != null && stress != "CLEAN") " · $stress" else ""
+            getString(label, getString(variant)) + suffix
+        }
+        BenchmarkCapability.LOCAL_NONCE -> {
+            val level = step?.params?.get("levelId")?.takeIf { it.isJsonPrimitive }?.asString
+            val profile = step?.params?.get("profileId")?.takeIf { it.isJsonPrimitive }?.asString
+            if (level != null && profile != null) getString(R.string.r10_benchmark_worker_count, getString(label), level) + " · $profile" else getString(label)
         }
         BenchmarkCapability.WORKER_ISOLATION, BenchmarkCapability.MANUAL_WORKER_ISOLATION -> {
             val level = step?.params?.get("levelId")?.takeIf { it.isJsonPrimitive }?.asString

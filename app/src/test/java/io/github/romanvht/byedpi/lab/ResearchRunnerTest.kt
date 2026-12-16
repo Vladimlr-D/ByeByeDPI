@@ -20,6 +20,41 @@ class ResearchRunnerTest {
         templates = emptyList(), hostLists = emptyMap(), sni = "example.org",
     )
 
+    @Test fun accountingSeparatesRestoredRowsCommittedSegmentAndRejectedObservations() {
+        fun row(phase: ResearchPhase, count: Int, attempt: String) = ResearchMeasurement(
+            "-s1", null, 1, phase, ResearchProfile.quick,
+            List(count) { ResearchProbe("https://example.org/", "web", 7, true) },
+            "test", 12, workerTask = ResearchWorkerTask("run", attempt, attempt, "worker"))
+        val before = report().copy(measurements = listOf(row(ResearchPhase.SCREENING, 232, "prior")), reservedProbes = 300)
+        val tracker = ResearchAttemptProgressTracker(before.probesUsed.toLong(), before.reservedProbes.toLong())
+        val current = listOf(row(ResearchPhase.SCREENING, 232, "screen"),
+            row(ResearchPhase.COMPARISON, 87, "compare"),
+            row(ResearchPhase.VALIDATION, 145, "v1"),
+            row(ResearchPhase.VALIDATION, 145, "v2"),
+            row(ResearchPhase.VALIDATION, 145, "v3"))
+        for (measurement in current) {
+            val id = checkNotNull(measurement.workerTask).attemptId
+            tracker.begin(id, measurement.total)
+            repeat(measurement.total) { tracker.observed(id) }
+            tracker.finish(id)
+        }
+        tracker.begin("rejected", 145)
+        repeat(142) { tracker.observed("rejected") }
+        tracker.finish("rejected")
+        val end = before.copy(measurements = before.measurements + current, reservedProbes = 5516)
+        val accounting = end.probeAccounting(tracker.snapshot())
+        assertEquals(986L, accounting.committedTotal)
+        assertEquals(232L, accounting.committedAtSegmentStart)
+        assertEquals(754L, accounting.committedInSegment)
+        assertEquals(896L, accounting.observedInSegment)
+        assertEquals(142L, accounting.observedMinusCommittedInSegment)
+        assertEquals(5216L, accounting.reservedInSegment)
+        assertEquals(mapOf("SCREENING" to 464L, "COMPARISON" to 87L, "VALIDATION" to 435L), accounting.committedByPhase)
+        assertEquals(0, accounting.duplicateAttemptRows)
+        assertEquals(1, end.copy(measurements = end.measurements + current.first()).probeAccounting(null).duplicateAttemptRows)
+        assertNull(end.probeAccounting(null).committedInSegment)
+    }
+
     @Test fun resumeSeparatesBusyOrUnavailableFromActualNetworkChange() {
         val same = ResearchConnection(33, "Wi-Fi", null)
         assertNull(researchStartBlocker(plan, false, same))
@@ -109,6 +144,7 @@ class ResearchRunnerTest {
             val attempts = mutableMapOf<Pair<ResearchPhase, String>, Int>()
             var affectedCandidate: String? = null
             var recoveries = 0
+            val retryStarts = mutableListOf<Pair<ResearchPhase, String>>()
             val initial = report().copy(plan = plan.copy(maxProbes = 40,
                 resources = plan.resources + ResearchResource("https://other.invalid/", "web")))
             val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
@@ -121,16 +157,78 @@ class ResearchRunnerTest {
                 }
                 ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
                     resources.map { ResearchProbe(it.url, it.category, 3, true) }, "fixture", 321)
-            }, save = {}, runRouteControl = true, recoverTransport = { recoveries++ })
+            }, save = {}, runRouteControl = true, recoverTransport = { recoveries++ },
+                onRetryStarted = { candidate, phase, _ -> retryStarts.add(phase to candidate.args.original) })
             val result = runner.run(initial, screeningWorkers = workers)
             assertEquals(ResearchOutcome.TARGET, result.outcome)
             assertEquals(2, attempts.getValue(ResearchPhase.CONTROL to ""))
             assertEquals(2, attempts.getValue(ResearchPhase.SCREENING to checkNotNull(affectedCandidate)))
             assertEquals(2, recoveries)
+            assertEquals(listOf(ResearchPhase.CONTROL to "", ResearchPhase.SCREENING to checkNotNull(affectedCandidate)), retryStarts)
             assertTrue(result.measurements.none { it.phase == ResearchPhase.CONTROL || it.command == affectedCandidate })
             assertEquals(result.probesUsed + 8, result.reservedProbes)
             assertEquals("SOCKS_BATCH", result.lastTransportIssue?.reason)
         }
+    }
+
+    @Test fun adaptiveScreeningSkipsOnlyReferenceVerifiedShapeRejectionWithoutRetry() = runBlocking {
+        for (workers in listOf(1, 2)) {
+            var affected: String? = null
+            var failures = 0
+            val initial = report().copy(controlMode = ResearchControlMode.ADAPTIVE,
+                plan = plan.copy(maxProbes = 100, expert = ResearchExpert(finalistCount = 2)))
+            val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+                if (phase == ResearchPhase.SCREENING) {
+                    if (affected == null) affected = candidate.args.original
+                    if (candidate.args.original == affected) {
+                        failures++
+                        throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.DESTINATION_HTTP,
+                            "LOCAL_CONTROL_SHAPE_REJECTED", 1, 1, 1, false,
+                            isolatedRequestShapeRejected = true))
+                    }
+                }
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                    resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, true) } },
+                    "fixture", 321)
+            }, save = {}, recoverTransport = { error("reference-verified rejection must not retry the candidate") })
+            val result = withTimeout(3_000) { runner.run(initial, screeningWorkers = workers) }
+            assertEquals(1, failures)
+            assertEquals(ResearchOutcome.TARGET, result.outcome)
+            assertTrue(result.measurements.none { it.command == affected })
+            assertTrue(result.measurements.any { it.phase == ResearchPhase.VALIDATION })
+        }
+    }
+
+    @Test fun adaptiveScreeningSurvivesRepeatedIsolatedHttpControlInterruption() = runBlocking {
+        var affected: String? = null
+        var retries = 0
+        var failed = 0
+        val initial = report().copy(controlMode = ResearchControlMode.ADAPTIVE,
+            plan = plan.copy(maxProbes = 100, expert = ResearchExpert(finalistCount = 2)))
+        val runner = ResearchRunner({ 0L }, { candidate, profile, phase, generation, resources ->
+            if (phase == ResearchPhase.SCREENING) {
+                if (affected == null) affected = candidate.args.original
+                if (candidate.args.original == affected) {
+                    failed++
+                    val probe = ResearchProbe("http://127.0.0.1/", "core", 100, false,
+                        failure = ProbeFailure.RESPONSE, pathStage = ResearchPathStage.DESTINATION_HTTP,
+                        socksReplyCode = 0, transportDetail = "IO_ERROR")
+                    val local = LocalSocksResult(probe, false, 0, null,
+                        LocalControlEndpointState.INCOMPLETE_REQUEST)
+                    throw ResearchBatchFault(checkNotNull(local.preflightIssue(true)))
+                }
+            }
+            ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                resources.flatMap { resource -> List(profile.repeats) { ResearchProbe(resource.url, resource.category, 3, true) } },
+                "fixture", 321)
+        }, save = {}, recoverTransport = { retries++ })
+        val result = withTimeout(3_000) { runner.run(initial, screeningWorkers = 2) }
+        assertEquals(2, failed)
+        assertEquals(1, retries)
+        assertEquals(ResearchOutcome.TARGET, result.outcome)
+        assertTrue(result.measurements.none { it.command == affected })
+        assertTrue(result.measurements.any { it.phase == ResearchPhase.VALIDATION })
+        assertTrue(result.reservedProbes > result.probesUsed)
     }
 
     @Test fun adaptiveFinalistLocalFailureDoesNotDiscardOtherCandidates() = runBlocking {
@@ -450,13 +548,102 @@ class ResearchRunnerTest {
             ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
                 samples, "test engine", 12)
         }, {})
-        val result = runner.run(report().copy(plan = testPlan))
+        val result = runner.run(report().copy(plan = testPlan, algorithmVersion = ResearchReport.CREATION_POOL_ALGORITHM))
         assertEquals(ResearchOutcome.TARGET, result.outcome)
         val quick = byPhase.getValue(ResearchPhase.SCREENING)
         assertTrue(quick.all { it.size == 6 && it.map(ResearchResource::category).toSet() == categories.toSet() })
         assertTrue(quick.all { it == screeningResources(resources, testPlan.seed, 1) })
         assertTrue(byPhase.getValue(ResearchPhase.COMPARISON).all { it == resources })
         assertEquals(listOf(resources, resources), byPhase.getValue(ResearchPhase.VALIDATION))
+    }
+
+    @Test fun fullCoverageScreeningUsesEveryResourceInBothModesAndRespectsExplicitProfile() = runBlocking {
+        val targets = (1..29).map { ResearchResource("https://example.org/$it", "web") }
+        for (improve in listOf(false, true)) for (profile in listOf(null, ResearchProfile.precise)) {
+            val seen = mutableListOf<Pair<List<ResearchResource>, ResearchProfile>>()
+            val testPlan = plan.copy(improve = improve, baseline = if (improve) "-s2" else "",
+                resources = targets, profile = profile, stopRules = ResearchStopRules(null, null))
+            val runner = ResearchRunner({ 0L }, { candidate, actual, phase, generation, selected ->
+                if (phase == ResearchPhase.SCREENING) {
+                    seen += selected to actual
+                    throw CancellationException("screening fixture")
+                }
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, actual,
+                    selected.flatMap { resource -> List(actual.repeats) { ResearchProbe(resource.url, resource.category, 9L, true) } },
+                    "fixture", 100)
+            }, {})
+            assertTrue(runCatching { runner.run(report().copy(plan = testPlan, algorithmVersion = ResearchReport.FULL_COVERAGE_ALGORITHM)) }
+                .exceptionOrNull() is CancellationException)
+            assertEquals(listOf(targets to (profile ?: ResearchProfile.quick)), seen)
+        }
+    }
+
+    @Test fun progressiveDepthAlwaysScreensOnceBeforeSelectedProfileInBothModes() = runBlocking {
+        val targets = (1..29).map { ResearchResource("https://example.org/$it", "web") }
+        val custom = ResearchProfile("fixture", 0, 7, 6, 9, "fixture.test")
+        for (improve in listOf(false, true)) for (profile in listOf(null) + ResearchProfile.builtIns + custom) {
+            val stages = mutableListOf<Pair<ResearchPhase, ResearchProfile>>()
+            val testPlan = plan.copy(improve = improve, baseline = if (improve) "-s2" else "",
+                resources = targets, profile = profile, stopRules = ResearchStopRules(null, null))
+            val runner = ResearchRunner({ 0L }, { candidate, actual, phase, generation, selected ->
+                assertEquals(targets, selected)
+                stages += phase to actual
+                if (phase == ResearchPhase.VALIDATION) throw CancellationException("validation fixture")
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, actual,
+                    selected.flatMap { resource -> List(actual.repeats) { ResearchProbe(resource.url, resource.category, 9L, true) } },
+                    "fixture", 100)
+            }, {})
+            val failure = runCatching { runner.run(report().copy(plan = testPlan,
+                algorithmVersion = ResearchReport.PROGRESSIVE_DEPTH_ALGORITHM,
+                controlMode = ResearchControlMode.ADAPTIVE)) }.exceptionOrNull()
+            assertTrue(failure is CancellationException)
+            assertTrue(stages.any { it.first == ResearchPhase.SCREENING })
+            assertTrue(stages.filter { it.first == ResearchPhase.SCREENING }.all { it.second == (profile ?: ResearchProfile.quick).copy(repeats = 1) })
+            assertEquals((profile ?: ResearchProfile.balanced).repeats.coerceAtMost(3),
+                stages.first { it.first == ResearchPhase.COMPARISON }.second.repeats)
+            assertEquals(profile ?: ResearchProfile.precise, stages.last().second)
+        }
+    }
+
+    @Test fun fullCoverageAdaptiveScreenDoesNotReplaceControlComparison() = runBlocking {
+        for (improve in listOf(false, true)) {
+            val phases = mutableListOf<ResearchPhase>()
+            val testPlan = plan.copy(improve = improve, baseline = if (improve) "-s2" else "",
+                stopRules = ResearchStopRules(null, null))
+            val runner = ResearchRunner({ 0L }, { candidate, actual, phase, generation, selected ->
+                phases.add(phase)
+                if (phase == ResearchPhase.COMPARISON) throw CancellationException("control comparison reached")
+                ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, actual,
+                    selected.flatMap { resource -> List(actual.repeats) { ResearchProbe(resource.url, resource.category, 9L, true) } },
+                    "fixture", 100)
+            }, {})
+            val failure = runCatching { runner.run(report().copy(plan = testPlan,
+                algorithmVersion = ResearchReport.FULL_COVERAGE_ALGORITHM,
+                controlMode = ResearchControlMode.ADAPTIVE)) }.exceptionOrNull()
+            assertTrue(failure is CancellationException)
+            assertTrue(phases.contains(ResearchPhase.SCREENING))
+            assertEquals(ResearchPhase.COMPARISON, phases.last())
+            assertFalse(ResearchPhase.VALIDATION in phases)
+        }
+    }
+
+    @Test fun stagedProbeAndGenerationLimitsAreDurableAndIndependent() = runBlocking {
+        for (improve in listOf(false, true)) {
+            val bounded = plan.copy(improve = improve, baseline = if (improve) "-s2" else "",
+                stopRules = ResearchStopRules(null, null, probeLimit = 3))
+            val initial = report().copy(plan = bounded, controlMode = ResearchControlMode.ADAPTIVE)
+            val runner = runner({ 0L }, { _, _ -> false })
+            val result = runner.run(initial, screeningWorkers = 8)
+            assertEquals(ResearchOutcome.BUDGET, result.outcome)
+            assertEquals(3, result.reservedProbes)
+            assertEquals(3, result.probesUsed)
+            val byGeneration = bounded.copy(stopRules = ResearchStopRules(null, null, generationLimit = 1))
+            val last = runner.run(report().copy(plan = byGeneration, controlMode = ResearchControlMode.ADAPTIVE), screeningWorkers = 8)
+            assertEquals(ResearchOutcome.BUDGET, last.outcome)
+            assertTrue(last.measurements.isNotEmpty())
+            assertTrue(last.measurements.all { it.generation <= 1 })
+            assertFalse(ResearchStopRules(null, null, probeLimit = -1).validExtraLimits())
+        }
     }
 
     @Test fun pauseSavesCompletedBatchAndResumeDoesNotRepeatIt() = runBlocking {
@@ -509,12 +696,14 @@ class ResearchRunnerTest {
             } finally {
                 readCancelled.complete(Unit)
             }
-        })
+        }, shadowLane = ResearchShadowLane())
         val result = withTimeout(3_000) {
             runner.run(report().copy(plan = plan.copy(improve = true, baseline = "-s6+s -d2+s")))
         }
         assertTrue(progressedWhileReading)
-        assertTrue(readCancelled.isCompleted)
+        // The owner must not join optional IO. Verify cooperative cancellation
+        // independently after the runner has already returned.
+        withTimeout(1_000) { readCancelled.await() }
         assertNull(result.memoryShadow)
         assertTrue(result.measurements.count { it.phase == ResearchPhase.SCREENING } >= 2)
         assertNotNull(result.outcome)
@@ -537,7 +726,7 @@ class ResearchRunnerTest {
         }, shadowContextCurrent = {
             checked.complete(Unit)
             false
-        })
+        }, shadowLane = ResearchShadowLane())
         val result = withTimeout(3_000) {
             runner.run(report().copy(plan = plan.copy(improve = true, baseline = "-s6+s -d2+s")))
         }
@@ -571,6 +760,25 @@ class ResearchRunnerTest {
             assertEquals(3, result.reservedProbes)
             assertEquals(3, result.probesUsed)
         }
+    }
+
+    @Test fun retryEligibilityDoesNotMarkAnAttemptWhenTheRetryBudgetIsExhausted() = runBlocking {
+        var attempts = 0
+        var retryStarts = 0
+        var recoveries = 0
+        val initial = report().copy(controlMode = ResearchControlMode.ADAPTIVE,
+            plan = plan.copy(maxProbes = 1))
+        val runner = ResearchRunner({ 0L }, { _, _, _, _, _ ->
+            attempts++
+            throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.SOCKS_CONNECT,
+                "SOCKS_BATCH", 1, 1, 1, true, isolatedConnectTimeout = true))
+        }, save = {}, recoverTransport = { recoveries++ }, onRetryStarted = { _, _, _ -> retryStarts++ })
+        val result = runner.run(initial)
+        assertEquals(ResearchOutcome.BUDGET, result.outcome)
+        assertEquals(1, attempts)
+        assertEquals(1, recoveries)
+        assertEquals(0, retryStarts)
+        assertEquals(1, result.reservedProbes)
     }
 
     @Test fun failedWaveReservationNeverStartsAnyWorker() = runBlocking {

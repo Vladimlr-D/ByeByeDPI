@@ -18,12 +18,18 @@ def main():
     contract = json.loads((root / "docs/R9_APK_VERSION.json").read_text())
     try:
         badging = subprocess.check_output([args.build_tools / "aapt", "dump", "badging", args.apk], text=True)
-        package = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)'", badging, re.MULTILINE)
+        package = re.search(r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'", badging, re.MULTILINE)
         if package is None:
             raise ValueError("Missing APK package metadata")
         name, code = package.group(1), int(package.group(2))
         if name != contract["packageName"] or code != contract["expectedVersionCode"]:
             raise ValueError(f"Unexpected package/version {name} {code}")
+        properties = dict(line.split("=", 1) for line in (root / "gradle.properties").read_text(encoding="utf-8").splitlines()
+                          if line.startswith(("netevolveRound=", "netevolveAlgorithm=")))
+        expected_name = f"R{int(properties['netevolveRound'])}.{code} • N.A.E. {int(properties['netevolveAlgorithm'])}"
+        version_name = package.group(3)
+        if version_name != expected_name:
+            raise ValueError(f"Unexpected APK versionName {version_name!r}; expected {expected_name!r}")
         if code <= contract["previousDistributedVersionCode"]:
             raise ValueError("APK versionCode must exceed the last distributed build")
         signature = subprocess.check_output([args.build_tools / "apksigner", "verify", "--print-certs", args.apk], text=True)
@@ -36,7 +42,7 @@ def main():
                 raise ValueError("APK signer does not match the authorized migration certificate")
     except (ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"APK verification failed: {error}\n")
-    print(json.dumps({"packageName": name, "versionCode": code, "signersSha256": signers,
+    print(json.dumps({"packageName": name, "versionCode": code, "versionName": version_name, "signersSha256": signers,
                       "distributionSignerChecked": args.delivery,
                       "migrationSignerChecked": args.migration}))
 

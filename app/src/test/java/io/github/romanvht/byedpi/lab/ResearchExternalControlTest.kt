@@ -120,6 +120,62 @@ class ResearchExternalControlTest {
         }
     }
 
+    @Test fun directAuditSampleKeepsBoundedBodyAndNeverCapturesRejectedHttp() = runBlocking {
+        val contract = contract()
+        val body = """{"id":"kxOuG8jMIgI","likes":20,"dislikes":1,"viewCount":100,"deleted":false}"""
+        val pieces = listOf(body.substring(0, 15), body.substring(15))
+        val chunked = pieces.joinToString("") { it.length.toString(16) + "\r\n" + it + "\r\n" } + "0\r\n\r\n"
+        val headers = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+        val responses = listOf(
+            headers + "Content-Length: " + body.length + "\r\n\r\n" + body,
+            headers + "Transfer-Encoding: chunked\r\n\r\n" + chunked,
+            headers + "Connection: close\r\n\r\n" + body,
+            headers + "Content-Length: 3000\r\n\r\n" + "x".repeat(3000),
+            headers + "Content-Type: text/html\r\nContent-Length: " + body.length + "\r\n\r\n" + body,
+            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n",
+            "HTTP/1.1 206 Partial Content\r\nContent-Type: image/jpeg\r\nContent-Range: bytes 0-3/10\r\nContent-Length: 4\r\n\r\nabcd"
+        )
+        for ((index, response) in responses.withIndex()) {
+            var captured: ResearchDirectHttpSample? = null
+            val result = exchange(contract, 1, { response }, checkContract = false,
+                socketsThroughProxy = listOf(false)) { client ->
+                val direct = ResearchDirectConnection { socket, _, _, remaining ->
+                    socket.connect(java.net.InetSocketAddress(InetAddress.getLoopbackAddress(), directFixturePort), remaining())
+                }
+                client.measureDirectResource(ResearchResource("${contract.endpoint}?probe=fixture", "core"),
+                    3000, direct) { captured = it }
+            }
+            if (index == 5) {
+                assertFalse(result.success)
+                assertNull(captured)
+                continue
+            }
+            assertTrue(result.toString(), result.success)
+            assertNull(result.socksReplyCode)
+            val sample = checkNotNull(captured)
+            assertEquals(result.statusCode, sample.status)
+            when (index) {
+                0, 1, 2 -> {
+                    assertTrue(sample.complete)
+                    assertArrayEquals(body.toByteArray(), sample.body)
+                    assertEquals("application/json", sample.contentType)
+                }
+                3 -> {
+                    assertFalse(sample.complete)
+                    assertEquals(2048, sample.body.size)
+                }
+                4 -> {
+                    assertTrue(sample.complete)
+                    assertNull(sample.contentType)
+                }
+                6 -> {
+                    assertFalse(sample.complete)
+                    assertArrayEquals("abcd".toByteArray(), sample.body)
+                }
+            }
+        }
+    }
+
     private var directFixturePort = 0
 
     private fun contract(host: String = "control.fixture.test") = ResearchExternalControl.parse(

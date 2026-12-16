@@ -11,6 +11,7 @@ import io.github.romanvht.byedpi.benchmark.benchmarkHash
 import io.github.romanvht.byedpi.benchmark.benchmarkJson
 import io.github.romanvht.byedpi.benchmark.benchmarkUtc
 import io.github.romanvht.byedpi.lab.ResearchStatus
+import io.github.romanvht.byedpi.lab.probeAccounting
 import io.github.romanvht.byedpi.lab.StrategyArguments
 import io.github.romanvht.byedpi.lab.AdaptiveMemoryStore
 import io.github.romanvht.byedpi.lab.DNS_BENCHMARK_HISTORY_FILE
@@ -111,9 +112,60 @@ internal object FullDiagnostics {
             "workerAdmissionReason" to state.workerAdmissionReason,
             "generation" to state.generation,
             "candidatesChecked" to report?.candidatesChecked, "completedMeasuredProbes" to report?.probesUsed,
-            "reservedProbes" to report?.reservedProbes, "stopConfirmed" to state.stopConfirmed)
-        val terminal = timeline.lastOrNull { (_, event) -> event.kind == DiagnosticKind.CHECKPOINT &&
-            event.details.runId != null && event.details.decision != null }
+            "reservedProbes" to report?.reservedProbes, "stopConfirmed" to state.stopConfirmed,
+            "probeAccounting" to report?.probeAccounting(state.liveProgress),
+            "liveProgress" to state.liveProgress?.let { live -> mapOf(
+                "preparing" to live.preparing, "measuring" to live.measuring, "closing" to live.closing,
+                "activeCompleted" to live.activeCompleted, "activePlanned" to live.activePlanned,
+                "observedSinceStart" to live.observedSinceStart) },
+            "pairedFutilityShadow" to report?.pairedFutilityShadow)
+        // The sequence is authoritative within a journal. Wall time can
+        // move backwards; only compare UTC across the latest rows of separate journals.
+        val terminal = sessions.mapNotNull { session ->
+            session.events.asSequence()
+                .filter { it.kind == DiagnosticKind.CHECKPOINT && it.details.runId != null && it.details.decision != null }
+                .maxByOrNull { it.seq }?.let { session.sessionId to it }
+        }.maxWithOrNull(compareBy({ it.second.timestampUtc }, { it.first }, { it.second.seq }))
+        val recordedReason = checkpointDiagnosticCode(terminal?.second?.details?.reason)
+        val outcomeSource = terminal?.second?.details?.takeIf { it.decision == "INFRASTRUCTURE" }?.let { details ->
+            CheckpointOutcomeSource.entries.firstOrNull { it.name == details.stage }?.name
+        }
+        val finalBatch = terminal?.second?.details?.takeIf {
+            outcomeSource == CheckpointOutcomeSource.CAUGHT_EXCEPTION.name && it.faultPlanned != null
+        }
+        val finalReplyCount = finalBatch?.replyCodes?.values?.sumOf(Int::toLong)
+        val caught = terminal?.second?.details?.takeIf {
+            outcomeSource == CheckpointOutcomeSource.CAUGHT_EXCEPTION.name && it.exceptionType != null
+        }
+        // This is where the recorded exception originated, not why a response was missing.
+        val appFrame = caught?.causes?.firstOrNull()?.frames?.firstOrNull {
+            it.symbol.startsWith("io.github.romanvht.byedpi.")
+        }
+        // A preceding attempt is context, not evidence that it caused the stop.
+        // Count only rows visible in this ZIP, including differential exports.
+        val precedingRejectedProbeDetails = terminal?.takeIf {
+            finalBatch != null && recordedReason != null
+        }?.let { (sessionId, checkpoint) ->
+            exportedEvents.asSequence()
+                .filter { (id, event) ->
+                    id == sessionId && event.seq < checkpoint.seq &&
+                        event.details.runId == checkpoint.details.runId &&
+                        event.kind == DiagnosticKind.TERMINAL &&
+                        event.details.decision == "ATTEMPT_REJECTED" &&
+                        event.details.reason == recordedReason
+                }
+                .flatMap { (_, event) -> event.details.probes.orEmpty().asSequence() }
+                .groupingBy { probe ->
+                    when (probe.transportDetail) {
+                        "PROBE_DEADLINE" -> "PROBE_DEADLINE"
+                        "SOCKET_TIMEOUT" -> "SOCKET_TIMEOUT"
+                        "UNEXPECTED_EOF" -> "UNEXPECTED_EOF"
+                        "IO_ERROR" -> "IO_ERROR"
+                        null -> "NOT_RECORDED"
+                        else -> "OTHER"
+                    }
+                }.eachCount().toSortedMap().takeIf { it.isNotEmpty() }
+        }
         json("nae/snapshot.json", mapOf("capturedAtUtc" to captured,
             "active" to inProcess.takeIf { state.running },
             "restored" to inProcess.takeIf { !state.running && state.restoredFromDisk },
@@ -122,7 +174,19 @@ internal object FullDiagnostics {
                 mapOf("sessionId" to sessionId, "eventId" to event.eventId, "build" to event.build,
                     "capturedAtUtc" to event.timestampUtc, "runId" to event.details.runId, "outcome" to event.details.decision,
                     "measuredProbes" to event.details.completed, "checkpointSaved" to event.details.checkpointSaved,
-                    "workerStopped" to event.details.workerStopped)
+                    "probeAccounting" to event.details.probeAccounting,
+                    "workerStopped" to event.details.workerStopped, "recordedReason" to recordedReason,
+                    "outcomeSource" to outcomeSource,
+                    "caughtException" to caught?.let {
+                        mapOf("type" to it.exceptionType, "firstAppFrame" to appFrame,
+                            "caughtRunElapsedMs" to it.boundaryElapsedMs)
+                    },
+                    "finalBatch" to finalBatch?.let { fault ->
+                        mapOf("planned" to fault.faultPlanned, "completed" to fault.faultCompleted,
+                            "invalid" to fault.faultInvalid, "stageCounts" to fault.stageCounts,
+                            "protocolReplyCount" to finalReplyCount, "recordedStage" to fault.faultStage)
+                    },
+                    "precedingRejectedProbeDetails" to precedingRejectedProbeDetails)
             }))
         json("benchmark/registry.json", mapOf("version" to BenchmarkRegistry.VERSION,
             "actions" to BenchmarkCapability.entries.map(BenchmarkCapability::exported)))
@@ -163,7 +227,38 @@ internal object FullDiagnostics {
             appendLine("Event loss reported by selected sessions: ${sessions.sumOf { it.omittedEvents }}.")
             appendLine("Exported Java/Kotlin fatal events: ${exportedCrashes.size}. See reliability/crash-capsules.json.")
             appendLine("Route attestation: ${device.routeUnknownReason ?: "SEE_DEVICE_SNAPSHOT"}.")
-            appendLine("Root cause: unknown. See session and event identifiers in timeline.jsonl and source coverage in manifest.json.")
+            val lastCheckpoint = terminal?.second?.details
+            if (lastCheckpoint == null) {
+                appendLine("Run outcome: no checkpoint recorded in selected sessions.")
+            } else {
+                appendLine("Run outcome at last checkpoint: " +
+                    (checkpointDiagnosticCode(lastCheckpoint.decision) ?: "unavailable") + ".")
+                val progress = when (lastCheckpoint.checkpointSaved) {
+                    true -> "saved"
+                    false -> "not saved"
+                    null -> "not recorded"
+                }
+                appendLine("Progress at last checkpoint: $progress.")
+                if (outcomeSource != null) appendLine("Outcome source: $outcomeSource (not a root cause).")
+                if (caught != null) {
+                    appendLine("Caught exception type: ${caught.exceptionType}.")
+                    if (appFrame != null) appendLine("First app frame: ${appFrame.symbol}${appFrame.line?.let { ":$it" }.orEmpty()}.")
+                    caught.boundaryElapsedMs?.let { appendLine("Exception caught at ${it} ms since run start.") }
+                }
+                if (finalBatch != null) {
+                    appendLine("Final failed batch: ${finalBatch.faultInvalid ?: "unknown"} invalid / " +
+                        "${finalBatch.faultCompleted ?: "unknown"} completed; ${finalBatch.faultPlanned} planned.")
+                    finalBatch.faultStage?.let { appendLine("Final fault stage: $it.") }
+                    appendLine("Protocol replies recorded for final batch: ${finalReplyCount ?: "not recorded"}.")
+                    if (precedingRejectedProbeDetails != null) {
+                        val counts = precedingRejectedProbeDetails.entries.joinToString(", ") { (code, count) -> "$code=$count" }
+                        appendLine("Earlier rejected probe rows in this export (context only): $counts.")
+                    }
+                }
+            }
+            appendLine(if (recordedReason == null) "Root cause: unknown."
+                else "Reason recorded at last checkpoint: $recordedReason. Root cause not inferred.")
+            appendLine("See timeline.jsonl for events and manifest.json for source coverage.")
         }.toByteArray(Charsets.UTF_8)
         val files = entries.map { (path, data) -> mapOf("path" to path, "sizeBytes" to data.size, "sha256" to data.benchmarkHash()) }
         json("manifest.json", mapOf("schemaVersion" to 3, "reportId" to reportId, "capturedAtUtc" to captured,
@@ -190,6 +285,7 @@ internal object FullDiagnostics {
         }
     }
 
+
     private fun isUuid(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
 
     private fun readSources(context: Context): Map<String, Source> {
@@ -215,7 +311,12 @@ internal object FullDiagnostics {
                     "observed" to run.samples.size, "transport" to run.route.transport)
             }
         }
-        return mapOf("memory" to memory, "dns" to dns, "allowlist" to allowlist)
+        val uiSamples = DashboardTiming.snapshot()
+        val ui = if (uiSamples.isEmpty()) Source("UNAVAILABLE", "NO_CURRENT_PROCESS_UI_SAMPLES", "ui/navigation.json")
+        else Source("PARTIAL", "CURRENT_PROCESS_CALLBACK_AND_PRE_DRAW_TIMING_NOT_FRAME_PRESENTATION",
+            "ui/navigation.json", mapOf("scope" to "CURRENT_PROCESS", "samples" to uiSamples,
+                "limit" to DashboardTiming.LIMIT))
+        return mapOf("memory" to memory, "dns" to dns, "allowlist" to allowlist, "uiNavigation" to ui)
     }
 
     private fun capture(path: String, read: () -> Any?): Source = try {
@@ -248,4 +349,16 @@ internal object FullDiagnostics {
                 "timestampUtc" to benchmarkUtc(exit.timestamp), "pssKiB" to exit.pss.takeIf { it > 0L },
                 "processRole" to ReliabilityRuntime.processRole(context.packageName, exit.processName),
                 "processSummary" to ReliabilityRuntime.decodeProcessSummary(exit.processStateSummary)) }
+}
+
+private val checkpointDiagnosticPattern = Regex("[A-Z][A-Z0-9_]{0,63}")
+
+internal fun checkpointDiagnosticCode(value: String?): String? =
+    value?.takeIf(checkpointDiagnosticPattern::matches)
+
+
+internal enum class CheckpointOutcomeSource {
+    REPORTED_OUTCOME,
+    NO_REPORTED_OUTCOME,
+    CAUGHT_EXCEPTION,
 }

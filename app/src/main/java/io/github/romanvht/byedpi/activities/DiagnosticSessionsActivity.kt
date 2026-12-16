@@ -195,11 +195,11 @@ class DiagnosticSessionsActivity : BaseActivity() {
             startActivity(android.content.Intent(this@DiagnosticSessionsActivity, AppBenchmarkActivity::class.java)
                 .putExtra(AppBenchmarkActivity.EXTRA_BT14, true))
         }, 4)
-        if (intent.getBooleanExtra(EXTRA_RELIABILITY_CENTER, false)) {
-            ui.add(this, button(R.string.r9_reliability_network) {
-                startActivity(android.content.Intent(this@DiagnosticSessionsActivity, ToolsDetailsActivity::class.java))
-            }, 4)
-        }
+        // Both entry paths expose the same diagnostics; the old Tools shortcut
+        // is removed, but the network summary remains available here.
+        ui.add(this, button(R.string.r9_reliability_network) {
+            startActivity(android.content.Intent(this@DiagnosticSessionsActivity, ToolsDetailsActivity::class.java))
+        }, 4)
     }
 
     private fun saveDiagnostics(destination: Uri, baseline: DiagnosticArchiveBaseline?, runId: String? = null) = work {

@@ -30,7 +30,8 @@ internal object DiagnosticRuntime {
 
     fun build() = DiagnosticBuild(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
         BuildConfig.BENCHMARK_SOURCE_COMMIT.ifBlank { null }, RESEARCH_CORE_VERSION,
-        ADAPTIVE_SCORING_VERSION, KnowledgePackageCodec.SCHEMA, StrategyArguments.LANGUAGE_VERSION)
+        ADAPTIVE_SCORING_VERSION, KnowledgePackageCodec.SCHEMA, StrategyArguments.LANGUAGE_VERSION,
+        debug = BuildConfig.DEBUG)
 
     suspend fun researchDependencyUnavailable(context: Context, operation: String, reason: String, failure: Exception) =
         withContext(Dispatchers.IO) {

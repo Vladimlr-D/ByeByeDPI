@@ -1,0 +1,21 @@
+<resources>
+    <string name="r11_results_title">Итоги исследования</string>
+    <string name="r11_results_simple">Простой</string>
+    <string name="r11_results_expert">Эксперт</string>
+    <string name="r11_results_candidate">Кандидат</string>
+    <string name="r11_results_rank">Кандидат №%1$d</string>
+    <string name="r11_results_details">Подробности</string>
+    <string name="r11_results_confirmed_lead">Лучший подтверждённый результат</string>
+    <string name="r11_results_other">Остальные результаты</string>
+    <string name="r11_results_plus">Ещё: %1$d · см. в режиме «Эксперт»</string>
+    <string name="r11_results_count">%1$s · %2$d</string>
+    <string name="r11_results_empty">Нет результатов</string>
+    <string name="r11_results_running">Проверка идёт</string>
+    <string name="r11_results_running_hint">Список может измениться. Итог ещё не определён.</string>
+    <string name="r11_results_blocked">Недостаточно данных</string>
+    <string name="r11_results_blocked_hint">Условия проверки нарушены. Это не доказывает, что кандидат не работает.</string>
+    <string name="r11_results_no_comparison">В отчёте нет результатов, пригодных для сравнения.</string>
+    <string name="r11_results_not_failed">Отсутствие подтверждения не означает, что кандидат не работает.</string>
+    <string name="r11_results_full_table">Все метрики, сравнение и экспорт</string>
+    <string name="r11_results_hide_table">Свернуть подробную таблицу</string>
+</resources>

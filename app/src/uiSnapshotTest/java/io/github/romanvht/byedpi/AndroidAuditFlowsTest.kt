@@ -59,6 +59,43 @@ import java.util.UUID
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidAuditFlowsTest {
+    @Test
+    @Config(sdk = [29, 34])
+    fun laboratorySwitchesMeasureWithoutInternalThumbTextInBothModes() {
+        val context = RuntimeEnvironment.getApplication()
+        for (improve in listOf(false, true)) {
+            val intent = Intent(context, LabResearchActivity::class.java).putExtra("improve", improve)
+            Robolectric.buildActivity(LabResearchActivity::class.java, intent).setup().use { controller ->
+                val activity = controller.get()
+                val root = activity.window.decorView
+                val switches = descendants(root)
+                    .filterIsInstance<com.google.android.material.materialswitch.MaterialSwitch>().toList()
+                val labels = listOf(R.string.r10_table_live, R.string.r4_goal_enable, R.string.r4_time_enable)
+                    .map { activity.getString(it) }.toSet()
+                val laboratory = switches.filter { it.text.toString() in labels }
+                assertEquals(labels, laboratory.map { it.text.toString() }.toSet())
+                assertEquals(3, laboratory.size)
+                for (switch in laboratory) {
+                    assertFalse(switch.showText)
+                    val old = switch.isChecked
+                    for (checked in listOf(false, true)) {
+                        switch.isChecked = checked
+                        switch.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.AT_MOST),
+                            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                        assertTrue(switch.measuredWidth > 0)
+                        assertTrue(switch.measuredHeight > 0)
+                        assertEquals(checked, switch.isChecked)
+                    }
+                    switch.isChecked = old
+                }
+                root.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY))
+                root.layout(0, 0, 720, 1280)
+                assertFalse(TestService.isRunning)
+            }
+        }
+    }
+
     @Test fun laboratoryHidesWorkerAndManualControlChoiceInBothModes() {
         val context = RuntimeEnvironment.getApplication()
         for (improve in listOf(false, true)) {
@@ -86,11 +123,89 @@ class AndroidAuditFlowsTest {
                 val clickable = generateSequence<View>(advanced) { it.parent as? View }.first { it.isClickable }
                 assertTrue(clickable.performClick())
                 assertFalse(texts().any { it.text.toString() == activity.getString(R.string.r10_control_title) && it.isShown })
-                assertTrue(texts().any { it.text.toString() == activity.getString(R.string.r10_adaptive_control_info) && it.isShown })
+                assertFalse(texts().any { it.text.toString() == activity.getString(R.string.r10_adaptive_control_info) && it.isShown })
+                assertTrue(texts().any { it.text.toString() == activity.getString(R.string.r4_guide) && it.isShown })
                 assertEquals("manual-4", context.getPreferences().getString(key, null))
                 assertEquals(8, report(1L, improve, null).plan.executionWorkerPolicy.requested)
                 assertFalse(TestService.isRunning)
             }
+        }
+    }
+
+    @Test fun researchModesSwitchInsideSameActivityAndKeepIndependentDrafts() {
+        val context = RuntimeEnvironment.getApplication()
+        val intent = Intent(context, LabResearchActivity::class.java).putExtra("improve", false)
+        Robolectric.buildActivity(LabResearchActivity::class.java, intent).setup().use { controller ->
+            val activity = controller.get()
+            val root = activity.window.decorView
+            val form = root.findViewWithTag<View>("lab-research-form")
+            val create = root.findViewWithTag<View>("lab-create-mode")
+            val improve = root.findViewWithTag<View>("lab-improve-mode")
+            fun duration() = descendants(form).filterIsInstance<android.widget.EditText>()
+                .first { it.contentDescription == activity.getText(R.string.r2_duration_minutes) }
+            duration().setText("31")
+            assertTrue(improve.performClick())
+            assertFalse(activity.isFinishing)
+            assertSame(form, root.findViewWithTag<View>("lab-research-form"))
+            assertTrue(improve.isSelected)
+            duration().setText("72")
+            assertTrue(create.performClick())
+            assertEquals("31", duration().text.toString())
+            assertTrue(improve.performClick())
+            assertEquals("72", duration().text.toString())
+            assertFalse(activity.isFinishing)
+            controller.recreate()
+            val restored = controller.get()
+            val restoredRoot = restored.window.decorView
+            val restoredForm = restoredRoot.findViewWithTag<View>("lab-research-form")
+            fun restoredDuration() = descendants(restoredForm).filterIsInstance<EditText>()
+                .first { it.contentDescription == restored.getText(R.string.r2_duration_minutes) }
+            val restoredCreate = restoredRoot.findViewWithTag<View>("lab-create-mode")
+            val restoredImprove = restoredRoot.findViewWithTag<View>("lab-improve-mode")
+            assertTrue(restoredImprove.isSelected)
+            assertEquals("72", restoredDuration().text.toString())
+            assertTrue(restoredCreate.performClick())
+            assertEquals("31", restoredDuration().text.toString())
+            assertTrue(restoredImprove.performClick())
+            assertEquals("72", restoredDuration().text.toString())
+            assertFalse(restored.isFinishing)
+            assertNull(shadowOf(restored).nextStartedActivity)
+            assertFalse(TestService.isRunning)
+        }
+    }
+
+    @Test fun researchBatchSaveUsesExplicitFolderAndDoesNotDuplicateCommands() {
+        val app = RuntimeEnvironment.getApplication()
+        val library = HistoryUtils(app)
+        val name = "Fixture-" + UUID.randomUUID().toString().take(8)
+        assertTrue(library.saveFolder(null, name, null))
+        val folder = library.readFolders().single { it.name == name }
+        assertEquals(2, library.saveResearchBatch(folder.id, listOf("-s2", "-s3", "-s2")))
+        assertEquals(0, library.saveResearchBatch(folder.id, listOf("-s2", "-s3")))
+        assertEquals(setOf("-s2", "-s3"), library.getHistory().filter { it.folderId == folder.id }.map { it.text }.toSet())
+        assertTrue(runCatching { library.saveResearchBatch("missing-fixture-folder", listOf("-s4")) }.isFailure)
+        assertFalse(library.getHistory().any { it.text == "-s4" && it.folderId == "missing-fixture-folder" })
+    }
+
+    @Test fun unifiedLaboratorySwitchKeepsModeAndUnsubmittedDraft() {
+        val app = RuntimeEnvironment.getApplication()
+        val entry = Intent(app, LabResearchActivity::class.java).putExtra("improve", true).putExtra("command", "-s2")
+        Robolectric.buildActivity(LabResearchActivity::class.java, entry).setup().use { first ->
+            val activity = first.get()
+            val root = activity.window.decorView
+            fun command() = descendants(root).filterIsInstance<EditText>()
+                .first { it.contentDescription == activity.getText(R.string.r2_baseline) }
+            val create = root.findViewWithTag<View>("lab-create-mode")
+            val improve = root.findViewWithTag<View>("lab-improve-mode")
+            assertEquals("-s2", command().text.toString())
+            command().setText("-s3")
+            assertTrue(create.performClick())
+            assertNull(shadowOf(activity).nextStartedActivity)
+            assertFalse(activity.isFinishing)
+            assertTrue(improve.performClick())
+            assertEquals("-s3", command().text.toString())
+            assertNull(shadowOf(activity).nextStartedActivity)
+            assertFalse(TestService.isRunning)
         }
     }
 
@@ -108,9 +223,16 @@ class AndroidAuditFlowsTest {
                 assertTrue(prefs.getBoolean("auto_connect", false))
                 assertEquals(AppStatus.Halted, appStatus.first)
                 activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_data
-                assertTrue(descendants(activity.window.decorView).filterIsInstance<TextView>().any {
-                    it.text.toString() == activity.getString(R.string.r7_diagnostic_sessions)
-                })
+                val labels = descendants(activity.window.decorView).filterIsInstance<TextView>().toList()
+                assertFalse(labels.any { it.text.toString() == activity.getString(R.string.r9_reliability_center) })
+                val sessions = labels.single { it.text.toString() == activity.getString(R.string.r7_diagnostic_sessions) }
+                val action = generateSequence<View>(sessions) { it.parent as? View }.first { it.isClickable }
+                assertTrue(action.performClick())
+                val destination = checkNotNull(shadowOf(activity).nextStartedActivity)
+                assertEquals(io.github.romanvht.byedpi.activities.DiagnosticSessionsActivity::class.java.name,
+                    destination.component?.className)
+                assertFalse(destination.getBooleanExtra(
+                    io.github.romanvht.byedpi.activities.DiagnosticSessionsActivity.EXTRA_RELIABILITY_CENTER, false))
             }
         } finally {
             RecoveryMode.set(context, false)
@@ -277,6 +399,28 @@ class AndroidAuditFlowsTest {
         assertFalse(File(context.filesDir, "research_v2/${first.id}.json").exists())
     }
 
+    @Test fun staleResetCannotHideANewerDurableCheckpointInEitherMode() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val store = ResearchStore(context)
+        for (improve in listOf(false, true)) {
+            val time = System.currentTimeMillis()
+            val old = report(time, improve, ResearchOutcome.STOPPED)
+            val newer = report(time + 1, improve, ResearchOutcome.STOPPED)
+            assertTrue(store.write(old))
+            assertTrue(store.write(newer))
+            val marker = File(context.filesDir, "research_v2/" + if (improve) "reset-improve" else "reset-create")
+            val before = marker.takeIf(File::exists)?.readText()
+            assertFalse(store.resetCurrent(old))
+            assertEquals(before, marker.takeIf(File::exists)?.readText())
+            assertEquals(newer.id, store.history(improve, currentOnly = true).first().id)
+            assertEquals(setOf(old.id, newer.id), store.history(improve).map { it.id }.toSet())
+            assertTrue(store.resetCurrent(newer))
+            assertTrue(store.history(improve, currentOnly = true).isEmpty())
+            assertEquals(old.id, store.history(improve).single().id)
+            assertFalse(store.resetCurrent(old))
+        }
+    }
+
     @Test fun malformedReportCannotReplaceAValidCheckpointAndIsKeptUnchanged() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val store = ResearchStore(context)
@@ -325,7 +469,7 @@ class AndroidAuditFlowsTest {
         Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { dashboard ->
             val activity = dashboard.get()
             activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_tools
-            for (resource in listOf(R.string.ne_create, R.string.r2_research_details)) {
+            for (resource in listOf(R.string.r10_unified_research, R.string.r2_research_details)) {
                 fun label() = descendants(activity.window.decorView).filterIsInstance<TextView>()
                     .firstOrNull { it.text.toString() == activity.getString(resource) }
                 awaitUi { label() != null }
@@ -373,10 +517,30 @@ class AndroidAuditFlowsTest {
                 val activity = screen.get()
                 fun label(resourceId: Int): TextView? = descendants(activity.window.decorView).filterIsInstance<TextView>()
                     .firstOrNull { it.text.toString() == activity.getString(resourceId) }
-                awaitUi { label(R.string.r10_preliminary_candidate) != null }
+                fun tagged(tag: String) = activity.window.decorView.findViewWithTag<View>(tag)
+                awaitUi { tagged("lab-results-row-1")?.isShown == true }
+                assertTrue(checkNotNull(label(R.string.r2_no_confirmed)).isShown)
+                assertFalse(label(R.string.r11_results_confirmed_lead)?.isShown == true)
+                assertTrue(checkNotNull(tagged("lab-results-expert")).performClick())
+                assertTrue(checkNotNull(tagged("lab-results-full-table")).performClick())
+                awaitUi { tagged("rank-table-header")?.isShown == true }
                 assertNull(label(R.string.r10_confirmed_candidate))
                 val leader = activity.window.decorView.findViewWithTag<View>("lab-ranked-leader")
                 assertNotNull(leader)
+                assertNotNull(activity.window.decorView.findViewWithTag<View>("rank-table-header"))
+                assertNotNull(label(R.string.r10_table_rating))
+                assertTrue(checkNotNull(activity.window.decorView.findViewWithTag<View>("lab-ranking-actions")).isShown)
+                // No always-expanded global footer below the compact row.
+                assertNull(label(R.string.r10_table_save_top))
+                assertNull(label(R.string.r10_table_export))
+                val toggle = checkNotNull(leader.findViewWithTag<View>("lab-rank-toggle"))
+                assertFalse(checkNotNull(label(R.string.r10_candidate_recheck)).isShown)
+                assertTrue(toggle.performClick())
+                assertTrue(checkNotNull(label(R.string.r10_candidate_recheck)).isShown)
+                assertTrue(toggle.performClick())
+                assertFalse(checkNotNull(label(R.string.r10_candidate_recheck)).isShown)
+                assertNull(label(R.string.r10_table_save_top))
+                assertTrue(toggle.performClick())
                 assertTrue(checkNotNull(label(R.string.r10_candidate_recheck)).performClick())
                 val intent = shadowOf(activity).nextStartedActivity
                 assertEquals(TestActivity::class.java.name, intent.component?.className)
@@ -480,7 +644,7 @@ class AndroidAuditFlowsTest {
             val activity = dashboard.get()
             activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_tools
             val tileLabel = descendants(activity.window.decorView).filterIsInstance<TextView>()
-                .first { it.text.toString() == activity.getString(R.string.ne_create) }
+                .first { it.text.toString() == activity.getString(R.string.r10_unified_research) }
             assertTrue(generateSequence<View>(tileLabel) { it.parent as? View }.first { it.isClickable }.performClick())
             val intent = shadowOf(activity).nextStartedActivity
             assertEquals(LabResearchActivity::class.java.name, intent.component?.className)
@@ -584,8 +748,12 @@ class AndroidAuditFlowsTest {
         assertEquals(setOf(29, 19, 10, 8), factory.map { it.domains.size }.toSet())
         assertEquals(6, factory.size)
         assertEquals(86, factory.sumOf { it.domains.size })
-        assertEquals(listOf("system", "light", "dark"), app.resources.getStringArray(R.array.themes_entries).toList())
-        assertEquals(3, app.resources.getStringArray(R.array.themes).size)
+        assertEquals(listOf("system", "light", "dark", "amoled"), app.resources.getStringArray(R.array.themes_entries).toList())
+        assertEquals(4, app.resources.getStringArray(R.array.themes).size)
+        app.getPreferences().edit().putString("app_theme", "amoled").apply()
+        assertEquals("amoled", settings.migrateTheme(app))
+        app.getPreferences().edit().putString("app_theme", "dark").apply()
+        assertEquals("dark", settings.migrateTheme(app))
         assertTrue(app.getString(R.string.r2_diag_jitter, 1.25).contains(Regex("1[,.]3")))
 
         val legacy = util.getLists(app).first { it.id == "youtube" }
@@ -609,9 +777,15 @@ class AndroidAuditFlowsTest {
             val root = activity.findViewById<View>(R.id.lab_content)
             val input = descendants(root).filterIsInstance<EditText>().first()
             input.setText("-d1 -s6+s")
-            val manage = descendants(root).filterIsInstance<TextView>()
-                .first { it.text == activity.getText(R.string.r2_profile_manage) }
-            manage.performClick()
+            assertFalse(descendants(root).filterIsInstance<TextView>()
+                .any { it.text == activity.getText(R.string.r2_profile_manage) })
+            val profile = root.findViewWithTag<View>("manual-profile")
+            assertTrue(profile.performClick())
+            val picker = ShadowDialog.getLatestDialog() as AlertDialog
+            val index = (0 until picker.listView.count).first {
+                picker.listView.adapter.getItem(it).toString() == activity.getString(R.string.r2_profile_manage)
+            }
+            picker.listView.performItemClick(picker.listView.adapter.getView(index, null, picker.listView), index, index.toLong())
             val dialog = ShadowDialog.getLatestDialog() as AlertDialog
             assertTrue(dialog.isShowing)
             assertNull(shadowOf(activity).nextStartedActivity)
@@ -755,6 +929,12 @@ class AndroidAuditFlowsTest {
         assertEquals(3, memory.localSummary().observations)
         assertEquals(1, memory.localSummary().revalidated)
         assertEquals(0, memory.summary().observations)
+        val diagnostics = checkNotNull(memory.readExistingEvidenceSummary())
+        assertEquals(4, diagnostics.databaseSchema)
+        assertEquals(3, diagnostics.localHypotheses?.observations)
+        assertEquals(1, diagnostics.localHypotheses?.revalidated)
+        assertEquals(0, diagnostics.totals.observations)
+        assertEquals(0, diagnostics.routeVerified)
         assertEquals(io.github.romanvht.byedpi.lab.MemoryWriteResult.ROUTE_UNVERIFIED,
             memory.record(screen, report, 0, epoch))
         val next = fixture.report(epoch = epoch)
@@ -766,6 +946,9 @@ class AndroidAuditFlowsTest {
         assertFalse(memory.ingestLocal(report, epoch))
         assertEquals(0, memory.localSummary().observations)
         assertEquals(0, memory.localSummary().revalidated)
+        val cleared = checkNotNull(memory.readExistingEvidenceSummary())
+        assertEquals(0, cleared.localHypotheses?.observations)
+        assertEquals(0, cleared.localHypotheses?.revalidated)
     }
 
     @Test fun conflictingKnowledgeIdentityCannotChangeMemoryInMergeOrReplace() = runBlocking {
@@ -819,6 +1002,10 @@ class AndroidAuditFlowsTest {
         }
         val memory = io.github.romanvht.byedpi.lab.AdaptiveMemoryStore(context)
         val before = checkNotNull(memory.readExistingEvidenceSummary())
+        assertEquals(version, before.databaseSchema)
+        assertNull(before.localHypotheses)
+        android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { db -> assertEquals(version, db.version) }
         assertEquals(if (version == 2) 0 else 1, before.localWithoutProvenance)
         assertEquals(if (version == 2) 1 else 0, before.routeVerified)
         assertEquals(before.totals.observations, memory.evidenceSummary().totals.observations)
@@ -882,7 +1069,11 @@ class AndroidAuditFlowsTest {
             val list = descendants(checkNotNull(dialog.window).decorView).filterIsInstance<android.widget.ListView>()
                 .first { it.adapter != null }
             val index = (0 until list.count).single { list.adapter.getItem(it).toString().contains("Test preset") }
-            assertTrue(list.performItemClick(View(activity), index, list.adapter.getItemId(index)))
+            val row = list.adapter.getView(index, null, list) as android.widget.CheckedTextView
+            assertEquals("Video · Test preset\n$chosen", row.text.toString())
+            assertTrue(row.maxLines >= 2)
+            assertNull(row.ellipsize)
+            assertTrue(list.performItemClick(row, index, list.adapter.getItemId(index)))
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
             shadowOf(Looper.getMainLooper()).idle()
             val commands = descendants(activity.window.decorView).filterIsInstance<EditText>().first()
@@ -901,15 +1092,19 @@ class AndroidAuditFlowsTest {
                 .first { it.text.toString() == activity.getString(resource) }
             val toolbar = activity.findViewById<com.google.android.material.appbar.MaterialToolbar>(R.id.toolbar)
             assertTrue(toolbar.menu.performIdentifierAction(R.id.dns_workspace_parameters, 0))
+            for (position in 1..8) assertNotNull(window.findViewWithTag<View>("dns-preset-$position"))
+            assertNotNull(window.findViewWithTag<View>("dns-resolver-count"))
             val volume = window.findViewWithTag<TextView>("dns-query-volume")
             val before = volume.text.toString()
-            assertTrue(text(R.string.r5_dns_preset_quick).performClick())
-            assertTrue(text(R.string.r5_dns_preset_quick).isSelected)
-            assertFalse(text(R.string.r10_dns_research_short).isSelected)
+            val quick = window.findViewWithTag<View>("dns-preset-1")
+            val research = window.findViewWithTag<View>("dns-preset-8")
+            assertTrue(quick.performClick())
+            assertTrue(quick.isSelected)
+            assertFalse(research.isSelected)
             assertNotEquals(before, volume.text.toString())
             assertEquals(View.VISIBLE, text(R.string.r5_dns_kpi_median).visibility)
             assertTrue(toolbar.menu.performIdentifierAction(R.id.dns_workspace_parameters, 0))
-            assertTrue(generateSequence<View>(text(R.string.r5_dns_preset_quick)) { it.parent as? View }
+            assertTrue(generateSequence<View>(quick) { it.parent as? View }
                 .any { it.visibility == View.GONE })
         }
     }

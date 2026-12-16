@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "r11-morphe-owner-calibration-v2",
+  "revision": 2,
+  "name": "Morphe · Owner playback observations",
+  "profile": "custom",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 330,
+    "maxProbes": 0,
+    "maxTrafficBytes": 0,
+    "maxReportBytes": 1048576
+  },
+  "steps": [
+    {
+      "id": "owner-observation",
+      "action": "manual.morphe_calibration",
+      "actionVersion": 1,
+      "params": {
+        "windowSeconds": 300
+      },
+      "timeoutSeconds": 320,
+      "dependsOn": []
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": false,
+    "logs": true,
+    "exceptions": false,
+    "screenshots": false
+  }
+}

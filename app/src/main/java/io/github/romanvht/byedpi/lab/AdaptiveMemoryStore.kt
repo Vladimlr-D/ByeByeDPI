@@ -21,9 +21,13 @@ import kotlin.coroutines.resumeWithException
 internal data class MemorySummary(val observations: Int, val strategies: Int, val contexts: Int, val imported: Int, val bytes: Long)
 internal data class MemoryContextSummary(val context: String, val observations: Int, val imported: Int)
 internal data class MemoryEvidenceGroup(val buildCode: Int, val commit: String, val contextId: String, val observations: Int)
+@Keep
 internal data class MemoryEvidenceSummary(
     val totals: MemorySummary, val routeVerified: Int, val localWithoutProvenance: Int,
     val attributed: List<MemoryEvidenceGroup>, val omittedAttributedObservations: Int,
+    val databaseSchema: Int? = null,
+    // Separate from externally verified observations; absent on pre-v4 databases.
+    val localHypotheses: LocalMemorySummary? = null,
 )
 internal enum class KnowledgeImportMode { MERGE, REPLACE }
 internal enum class MemoryWriteResult { ROUTE_UNVERIFIED, SERIES_INELIGIBLE, STALE_EPOCH, DUPLICATE, RECORDED }
@@ -48,6 +52,7 @@ internal class AdaptiveMemoryStore private constructor(
     suspend fun epoch(): String = useDatabase(::source)
 
     suspend fun record(row: ResearchMeasurement, report: ResearchReport, sequence: Int, epoch: String): MemoryWriteResult {
+        if (report.plan.contentSearchRevision != null) return MemoryWriteResult.SERIES_INELIGIBLE
         val proof = row.attestedExternalRoute(report) ?: return MemoryWriteResult.ROUTE_UNVERIFIED
         // Paired observations stay in the research journal until Memory can store and score both sides together.
         if (row.pair != null) return MemoryWriteResult.SERIES_INELIGIBLE
@@ -56,6 +61,7 @@ internal class AdaptiveMemoryStore private constructor(
     }
 
     suspend fun recordComparison(report: ResearchReport, design: ResearchPairDesign, epoch: String): MemoryWriteResult {
+        if (report.plan.contentSearchRevision != null) return MemoryWriteResult.SERIES_INELIGIBLE
         val evidence = report.pairedKnowledge(design) ?: return MemoryWriteResult.SERIES_INELIGIBLE
         val row = evidence.value
         return useDatabase { db ->
@@ -89,6 +95,7 @@ internal class AdaptiveMemoryStore private constructor(
      * transaction, so cancellation/replay cannot duplicate observations or resurrect a cleared epoch.
      */
     suspend fun ingestLocal(report: ResearchReport, epoch: String): Boolean {
+        if (report.plan.contentSearchRevision != null) return false
         val start = report.adaptiveFromSequence ?: return false
         if (report.controlMode != ResearchControlMode.ADAPTIVE || report.memoryEpoch != epoch ||
             !isResearchUuid(report.id) || start !in 0..report.measurements.size) return false
@@ -136,13 +143,14 @@ internal class AdaptiveMemoryStore private constructor(
             if (it.moveToFirst()) it.getInt(0) else start
         }
 
-    suspend fun localSummary(): LocalMemorySummary = useDatabase { db ->
+    suspend fun localSummary(): LocalMemorySummary = useDatabase(::summarizeLocal)
+
+    private fun summarizeLocal(db: SQLiteDatabase): LocalMemorySummary =
         db.rawQuery("SELECT count(CASE WHEN level=1 THEN 1 END), count(CASE WHEN level=2 THEN 1 END) FROM local_hypotheses",
             null).use {
             check(it.moveToFirst())
             LocalMemorySummary(it.getInt(0), it.getInt(1))
         }
-    }
 
     suspend fun pairedSummary(): PairedKnowledgeSummary = useDatabase { db ->
         db.rawQuery("""SELECT count(*), coalesce(sum(verdict='IMPROVED'), 0),
@@ -172,6 +180,7 @@ internal class AdaptiveMemoryStore private constructor(
      */
     suspend fun shadowForResearch(report: ResearchReport, control: ResearchMeasurement, profile: ResearchProfile,
                                   now: Long): MemoryShadow? {
+        if (report.plan.contentSearchRevision != null) return null
         val local = report.controlMode == ResearchControlMode.ADAPTIVE
         val scope = (if (local) report.localKnowledgeScope(control) else report.knowledgeScope(control, profile))
             ?: return MemoryShadow(KnowledgeLevel.L0, ShadowReason.NO_CONFIRMED_ROUTE)
@@ -291,7 +300,12 @@ internal class AdaptiveMemoryStore private constructor(
 
     fun readExistingEvidenceSummary(): MemoryEvidenceSummary? = synchronized(lock) {
         if (!file.isFile) return@synchronized null
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use(::summarizeEvidence)
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            val summary = summarizeEvidence(db)
+            // Read only: never create or migrate a database just to export diagnostics.
+            summary.copy(databaseSchema = db.version,
+                localHypotheses = if (db.version in 4..SCHEMA) summarizeLocal(db) else null)
+        }
     }
 
     suspend fun evidenceSummary(): MemoryEvidenceSummary = useDatabase(::summarizeEvidence)

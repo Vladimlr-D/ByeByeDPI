@@ -23,7 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.SearchView
-import androidx.core.content.ContextCompat
+import io.github.romanvht.byedpi.ui.R2Ui
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class StrategyLibraryActivity : BaseActivity() {
+    private val appearanceUi by lazy { R2Ui(this) }
     private enum class Sort { MANUAL, NAME, CREATED, CHANGED, USAGE }
     private enum class Filter { ALL, PINNED, SELECTED, TAGGED }
     private val catalog by lazy { HistoryUtils(this) }
@@ -291,7 +292,7 @@ class StrategyLibraryActivity : BaseActivity() {
         }
         header.addView(menuButton { anchor -> folderMenu(anchor, folder) }, actionSize())
         content.addView(header)
-        folder.description?.takeIf(String::isNotBlank)?.let {
+        if (details || appearanceUi.showOptionalDetails) folder.description?.takeIf(String::isNotBlank)?.let {
             content.addView(label(it, 13, R.color.lab_muted).apply {
                 setPadding(dp(8), dp(6), dp(8), dp(4))
             })
@@ -326,7 +327,7 @@ class StrategyLibraryActivity : BaseActivity() {
         header.addView(fields, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(menuButton { anchor -> strategyMenu(anchor, command) }, actionSize())
         content.addView(header)
-        command.description?.takeIf(String::isNotBlank)?.let {
+        if (appearanceUi.showOptionalDetails) command.description?.takeIf(String::isNotBlank)?.let {
             content.addView(label(it, 13, R.color.lab_muted).apply {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -610,7 +611,7 @@ class StrategyLibraryActivity : BaseActivity() {
     private fun formatDate(time: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(time))
     private fun toast(title: Int) = Toast.makeText(this, title, Toast.LENGTH_SHORT).show()
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
-    private fun color(id: Int) = ContextCompat.getColor(this, id)
+    private fun color(id: Int) = appearanceUi.color(id)
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
     private fun actionSize() = LinearLayout.LayoutParams(dp(48), dp(48))
@@ -654,13 +655,16 @@ class StrategyLibraryActivity : BaseActivity() {
 
     private fun card(selected: Boolean = false): Pair<MaterialCardView, LinearLayout> {
         val card = MaterialCardView(this).apply {
-            radius = dp(15).toFloat()
-            setCardBackgroundColor(color(R.color.lab_surface))
+            radius = dp(if (activeAppearance.cornerDp == 13) 15 else activeAppearance.cornerDp).toFloat()
+            setCardBackgroundColor(appearanceUi.panelColor(R.color.lab_surface))
             strokeColor = color(if (selected) R.color.lab_accent else R.color.lab_border)
             strokeWidth = dp(if (selected) 2 else 1)
             cardElevation = 0f
         }
-        val body = column().apply { setPadding(dp(9), dp(8), dp(5), dp(8)) }
+        val body = column().apply {
+            setPadding(dp(activeAppearance.spacing(9)), dp(activeAppearance.spacing(8)),
+                dp(activeAppearance.spacing(5)), dp(activeAppearance.spacing(8)))
+        }
         card.addView(body, LinearLayout.LayoutParams(-1, -2))
         return card to body
     }

@@ -46,7 +46,7 @@ internal data class BenchmarkUiState(
     val clearingHistory: Boolean = false,
 )
 
-internal data class BenchmarkManualPrompt(val attemptId: String, val windowSeconds: Int)
+internal data class BenchmarkManualPrompt(val attemptId: String, val windowSeconds: Int, val calibration: Boolean = false)
 
 internal data class BenchmarkCoverage(val inherited: Int, val linked: Int, val witnessed: Int)
 
@@ -61,7 +61,8 @@ internal class BenchmarkApp(private val app: Application) {
     private var historyRevision = 0L
     private var control: BenchmarkControl? = null
     private var buildCache: BenchmarkBuild? = null
-    private var manualResult: CompletableDeferred<Pair<Boolean, Boolean>?>? = null
+    private var manualResult: CompletableDeferred<MorpheOwnerObservation?>? = null
+    private var manualCalibrationResult: CompletableDeferred<OwnerPlaybackAnswers?>? = null
 
     private val recovery = scope.async {
         val recovered = disk.history(reconcile = true)
@@ -161,7 +162,7 @@ internal class BenchmarkApp(private val app: Application) {
         }.onFailure { android.util.Log.w("NetEvolve", "Benchmark diagnostic checkpoint unavailable", it) }
     }
 
-    fun start(foreground: Boolean = true) {
+    fun start(foreground: Boolean = true, catalogAuditConsent: Boolean = false) {
         val displayed = state.value
         val scenario = displayed.imported ?: return
         if (displayed.running || displayed.clearingHistory || running?.isActive == true ||
@@ -183,7 +184,13 @@ internal class BenchmarkApp(private val app: Application) {
                 val runner = BenchmarkRunner(BenchmarkTestLibrary(::asset, { verifyBenchmarkListener(app) }, ::observeMorphe,
                     verifyCheckpoint = ::checkpointRecovery, verifyWorkers = { verifyWorkerPool(app, it) },
                     verifyManualWorkers = { verifyWorkerPool(app, it, manual = true) }, verifyMemory = ::memory,
-                    verifyPairedMemory = ::pairedMemory, verifyResearchModes = { verifyResearchLoopback(app, it) }),
+                    verifyPairedMemory = ::pairedMemory, verifyResearchModes = { verifyResearchLoopback(app, it) },
+                    verifyLocalNonce = { level, profile -> verifyNativeLocalNonce(app, level, profile) },
+                    observeMorpheCalibration = ::observeMorpheCalibration,
+                    auditCatalog = { profile ->
+                        if (!catalogAuditConsent) throw BenchmarkBlocked("CATALOG_AUDIT_CONSENT_REQUIRED")
+                        verifyCatalogAudit(app, profile)
+                    }),
                     SystemClock::elapsedRealtime, System::currentTimeMillis,
                     checkRuntime = { if (scenario.scenario.profile == "load") unsafeForLoad() else null },
                     measureResources = { resources(startCpu) },
@@ -216,14 +223,38 @@ internal class BenchmarkApp(private val app: Application) {
         }
     }
 
-    fun submitManual(attemptId: String, playback: Boolean?, previews: Boolean?) {
+    fun submitManual(attemptId: String, playback: Boolean?, previews: Boolean?,
+                     stallFree: Boolean? = null, startupFeed: Boolean? = null, seekSwitch: Boolean? = null) {
         if (state.value.manual?.attemptId != attemptId) return
-        manualResult?.complete(if (playback != null && previews != null) playback to previews else null)
+        manualResult?.complete(if (playback != null && previews != null)
+            MorpheOwnerObservation(playback, previews, stallFree, startupFeed, seekSwitch) else null)
+    }
+
+    fun submitMorpheCalibration(attemptId: String, answers: OwnerPlaybackAnswers?) {
+        val prompt = state.value.manual ?: return
+        if (!prompt.calibration || prompt.attemptId != attemptId) return
+        manualCalibrationResult?.complete(answers?.copy(outcomes = answers.outcomes.toMap()))
+    }
+
+    private suspend fun observeMorpheCalibration(step: BenchmarkStep): Observation {
+        val window = step.params.int("windowSeconds", 240..600)
+        val attempt = checkNotNull(state.value.current?.activeAttempt)
+        val pending = CompletableDeferred<OwnerPlaybackAnswers?>()
+        manualCalibrationResult = pending
+        model.update { it.copy(manual = BenchmarkManualPrompt(attempt, window, calibration = true)) }
+        try {
+            val observations = withTimeoutOrNull(window * 1000L) { pending.await() }
+                ?: throw BenchmarkBlocked("USER_OBSERVATION_UNAVAILABLE")
+            return ownerPlaybackObservation(attempt, observations)
+        } finally {
+            manualCalibrationResult = null
+            model.update { it.copy(manual = null) }
+        }
     }
 
     private suspend fun observeMorphe(step: BenchmarkStep): Observation {
         val duration = step.params.int("durationSeconds", 1..900)
-        val pending = CompletableDeferred<Pair<Boolean, Boolean>?>()
+        val pending = CompletableDeferred<MorpheOwnerObservation?>()
         manualResult = pending
         val began = SystemClock.elapsedRealtime()
         val attempt = checkNotNull(state.value.current?.activeAttempt)
@@ -232,12 +263,24 @@ internal class BenchmarkApp(private val app: Application) {
             val result = withTimeoutOrNull(duration * 1000L) { pending.await() }
                 ?: throw BenchmarkBlocked("USER_OBSERVATION_UNAVAILABLE")
             val expected = mapOf("observed4KPlayback" to true, "observedPreviews" to true)
-            val actual = mapOf("observed4KPlayback" to result.first, "observedPreviews" to result.second)
+            // Preserve the historical manual v1 assertion. The extended
+            // profile is separately versioned calibration, not automated proof.
+            val actual = mapOf("observed4KPlayback" to result.playback4k, "observedPreviews" to result.previews)
+            val assessed = result.assessment()
             return Observation("manual.morphe.user-observation.v1", benchmarkJson.toJsonTree(expected),
                 benchmarkJson.toJsonTree(actual), benchmarkJson.toJsonTree(mapOf("source" to "user_observation",
                     "observationWindowSeconds" to duration, "elapsedMs" to (SystemClock.elapsedRealtime() - began),
-                    "networkTelemetryRecorded" to false, "observed4KPlayback" to result.first,
-                    "observedPreviews" to result.second)))
+                    "networkTelemetryRecorded" to false, "observed4KPlayback" to result.playback4k,
+                    "observedPreviews" to result.previews,
+                    "functionalProfileId" to MORPHE_FUNCTIONAL_PROFILE_ID,
+                    "functionalProfileRevision" to MORPHE_FUNCTIONAL_PROFILE_REVISION,
+                    "functionalObservations" to result.observations(),
+                    "functionalObservedCount" to assessed.observedFunctions,
+                    "functionalRequiredCount" to assessed.requiredFunctions,
+                    "ownerReportedQualityPercent" to assessed.reportedQualityPercent,
+                    "ownerAllRequiredPassed" to assessed.allRequiredPassed,
+                    "strategyBound" to false, "qualifiedAutomatedEvidence" to false,
+                    "eligibleForMemory" to false)))
         } finally {
             manualResult = null
             model.update { it.copy(manual = null) }

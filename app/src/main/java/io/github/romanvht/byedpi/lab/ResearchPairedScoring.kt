@@ -125,10 +125,7 @@ internal fun ResearchReport.evaluatePairs(design: ResearchPairDesign, rows: List
         return ResearchPairedDecision(PairedVerdict.INSUFFICIENT_EVIDENCE, design.plannedBlocks,
             eligible.size, excluded, emptyList())
     }
-    val index = design.comparisonOrdinal.toDouble()
-    // Spend alpha across comparisons, mandatory resources and both predeclared looks.
-    val looks = if (design.rejectionLook == null) 1 else 2
-    val alpha = 0.05 / (index * (index + 1) * mandatory.size * looks)
+    val alpha = pairedAlpha(design, mandatory.size)
     val effects = mandatory.mapIndexed { scenarioIndex, (resourceIndex, resource) ->
         val interval = boundedMeanInterval(eligible.map { it[scenarioIndex] }, alpha)
         ScenarioEffect(resource.category, resourceIndex + 1, interval.mean, interval.lower, interval.upper)
@@ -149,6 +146,64 @@ internal fun ResearchReport.confirmedPairedCandidate(design: ResearchPairDesign,
         ?.filter { it.pair?.design == design && it.pair?.baseline == false }
         ?.minByOrNull(::ranking)
 
+
+private fun pairedAlpha(design: ResearchPairDesign, mandatoryCount: Int): Double {
+    val index = design.comparisonOrdinal.toDouble()
+    val looks = if (design.rejectionLook == null) 1 else 2
+    return 0.05 / (index * (index + 1) * mandatoryCount * looks)
+}
+
+/** A deterministic optimistic bound, NOT a new statistical look or a verdict.
+ * Even if every remaining block has effect +1, the final lower endpoint cannot
+ * exceed this bound: both candidate radii are bounded below (variance >= 0).
+ * A small conservative slack avoids false exclusion at floating-point ties.
+ */
+internal fun optimisticFinalLowerBound(
+    observedMean: Double, observedBlocks: Int, plannedBlocks: Int, alpha: Double,
+): Double {
+    require(observedMean in -1.0..1.0 && observedBlocks in 2 until plannedBlocks &&
+        alpha > 0.0 && alpha <= 1.0)
+    val log = ln(4.0 / alpha)
+    val radiusFloor = minOf(sqrt(2.0 * log / plannedBlocks),
+        14.0 * log / (3.0 * (plannedBlocks - 1)))
+    val maximumMean = (observedMean * observedBlocks + plannedBlocks - observedBlocks) / plannedBlocks
+    return (maximumMean - radiusFloor + 1e-10).coerceIn(-1.0, 1.0)
+}
+
+@Keep
+internal data class PairedFutilityAdvice(
+    val comparisonOrdinal: Int,
+    val observedBlocks: Int,
+    val plannedBlocks: Int,
+    val mandatoryResources: Int,
+    val optimisticWorstLower: Double,
+    val optimisticBestLower: Double,
+    val improvementImpossible: Boolean,
+    val remainingBatches: Int,
+    val methodVersion: Int = 1,
+)
+
+/** Only called at an existing valid interim look. Shadow advice cannot
+ * shorten a comparison, promote a candidate, or enter learning evidence.
+ */
+internal fun pairedFutilityAdvice(design: ResearchPairDesign, interim: ResearchPairedDecision,
+                                 mandatoryCount: Int): PairedFutilityAdvice? {
+    if (!design.isValid() || interim.assessedLook != ConfirmationLook.INTERIM ||
+        interim.earlyRejection || interim.excludedBlocks != 0 ||
+        interim.plannedBlocks != design.plannedBlocks || interim.validBlocks != design.rejectionLook ||
+        mandatoryCount <= 0 || interim.effects.size != mandatoryCount ||
+        interim.effects.any { it.mean !in -1.0..1.0 } ||
+        interim.effects.map { it.resourceOrdinal }.distinct().size != mandatoryCount) return null
+    val alpha = pairedAlpha(design, mandatoryCount)
+    val bestCase = interim.effects.map {
+        optimisticFinalLowerBound(it.mean, interim.validBlocks, design.plannedBlocks, alpha)
+    }
+    val worst = bestCase.min()
+    val best = bestCase.max()
+    return PairedFutilityAdvice(design.comparisonOrdinal, interim.validBlocks, design.plannedBlocks,
+        mandatoryCount, worst, best, worst < -design.margin || best <= design.margin,
+        (design.plannedBlocks - interim.validBlocks) * 2)
+}
 
 internal data class BoundedMeanInterval(val mean: Double, val lower: Double, val upper: Double)
 

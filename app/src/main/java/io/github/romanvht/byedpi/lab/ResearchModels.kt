@@ -1,5 +1,8 @@
 package io.github.romanvht.byedpi.lab
 
+import io.github.romanvht.byedpi.BuildConfig
+import io.github.romanvht.byedpi.benchmark.assessContentCalibration
+
 internal const val RESEARCH_CORE_VERSION = "ba53229"
 
 internal enum class ResearchPhase { CONTROL, SCREENING, VALIDATION, COMPARISON, MANUAL }
@@ -18,11 +21,16 @@ internal data class ResearchTransportIssue(
     val isolatedConnectTimeout: Boolean = false,
     val isolatedStandardControl: Boolean = false,
     val isolatedLocalPreflight: Boolean = false,
+    val isolatedAdaptiveSocksTimeout: Boolean = false,
+    val isolatedRequestShapeRejected: Boolean = false,
 ) {
     val technicalMessage get() =
         if (reason == "SOCKS_BATCH") "Isolated worker SOCKS protocol failures: $invalid/$completed probes" else reason
     val workerExited get() = stage == ResearchPathStage.WORKER_START && reason == "WORKER_EXITED_DURING_MEASUREMENT"
-    val localBatchFailure get() = retryable && (isolatedConnectTimeout || isolatedStandardControl || isolatedLocalPreflight || workerExited)
+    val screeningShapeRejected get() = isolatedRequestShapeRejected && !retryable &&
+        stage == ResearchPathStage.DESTINATION_HTTP && reason == "LOCAL_CONTROL_SHAPE_REJECTED"
+    val localBatchFailure get() = retryable && (isolatedConnectTimeout || isolatedStandardControl || isolatedLocalPreflight ||
+        isolatedAdaptiveSocksTimeout || workerExited)
 }
 internal class ResearchBatchFault(val issue: ResearchTransportIssue) : IllegalStateException(issue.technicalMessage)
 
@@ -70,7 +78,13 @@ internal fun localizedResearchPercent(percent: Double): String = java.text.Numbe
 }.format(percent / 100.0)
 
 /** An absent object identifies pre-R4 plans and preserves their saved limits. */
-internal data class ResearchStopRules(val stabilityTenths: Int?, val timeSeconds: Int?)
+internal data class ResearchStopRules(
+    val stabilityTenths: Int?, val timeSeconds: Int?,
+    val probeLimit: Int? = null, val generationLimit: Int? = null,
+) {
+    fun validExtraLimits(): Boolean = (probeLimit == null || probeLimit in 1..100_000_000) &&
+        (generationLimit == null || generationLimit in 1..100_000)
+}
 
 internal data class ResearchWorkerPolicy(val fixed: Boolean, val requested: Int) {
     val validRequest: Boolean get() = requested in levels
@@ -112,6 +126,10 @@ internal data class ResearchPlan(
     val priorCommands: List<String>? = null,
     val stopRules: ResearchStopRules? = null,
     val workerPolicy: ResearchWorkerPolicy? = null,
+    // Frozen search policy only; HTTP evidence and historical V5 scores are unchanged.
+    val searchSignalVersion: Int? = null,
+    val contentCalibrationRevision: Int? = null,
+    val contentSearchRevision: Int? = null,
 ) {
     val targetStability: Double? get() =
         if (stopRules == null) targetPercent.toDouble() else stopRules.stabilityTenths?.div(10.0)
@@ -155,6 +173,8 @@ internal data class ResearchProbe(
     val repeatOrdinal: Int? = null,
     val deadlineMs: Int? = null,
     val transportDetail: String? = null,
+    val executionTiming: ResearchSocketTiming? = null,
+    val contentObservation: ResearchContentObservation? = null,
 )
 
 internal data class ResearchWorkerTask(val runId: String, val taskId: String, val attemptId: String, val workerInstanceId: String)
@@ -202,6 +222,7 @@ internal data class ResearchMeasurement(
     val completeResourceStability: Double? get() = assessment().stability
 
     fun meetsTarget(plan: ResearchPlan): Boolean {
+        if (plan.contentSearchRevision != null) return false
         val expected = expectedResources ?: plan.resources
         val weakest = assessment(expected = expected).weakestCategoryStability ?: return false
         if (plan.stopRules == null) return meets(plan.targetPercent)
@@ -234,22 +255,29 @@ internal data class ResearchReport(
     val controlMode: ResearchControlMode? = null,
     // Historical rows preceding the first adaptive segment must not be enrolled retroactively.
     val adaptiveFromSequence: Int? = null,
+    val pairedFutilityShadow: PairedFutilityAdvice? = null,
 ) {
     fun assessment(measurement: ResearchMeasurement): ResearchAssessment {
         val expected = measurement.expectedResources ?: if (
-            measurement.phase == ResearchPhase.SCREENING && algorithmVersion >= STRATIFIED_ALGORITHM && plan.stopRules != null
+            measurement.phase == ResearchPhase.SCREENING && algorithmVersion in STRATIFIED_ALGORITHM until FULL_COVERAGE_ALGORITHM && plan.stopRules != null
         ) {
             screeningResources(plan.resources, plan.seed, measurement.generation)
         } else plan.resources
-        val scoped = if (measurement.origin != null && measurement.routeEvidence(this) == null)
+        val coreOnly = measurement.screeningCoreEvidence(this) != null
+        val scoped = if (measurement.origin != null && measurement.routeEvidence(this) == null && !coreOnly)
             measurement.copy(routeReceipt = null) else measurement
-        return scoped.assessment(plan.expert ?: ResearchExpert(), expected)
+        val result = scoped.assessment(plan.expert ?: ResearchExpert(), expected, allowUnresolvedOptionalScreening = coreOnly)
+        if (plan.contentCalibrationRevision == null && plan.contentSearchRevision == null) return result
+        return result.copy(contentCalibration = assessContentCalibration(plan, scoped, result.validity))
     }
 
     fun ranking(measurement: ResearchMeasurement): Double {
         val result = assessment(measurement)
         if (result.validity != MeasurementValidity.VALID) return Double.NEGATIVE_INFINITY
+        if (plan.contentSearchRevision != null) return result.contentCalibration?.rating ?: Double.NEGATIVE_INFINITY
         return if (algorithmVersion < MULTIFACTOR_ALGORITHM) measurement.score
+        else if (measurement.phase == ResearchPhase.SCREENING) screeningSearchPriority(plan, result)
+            ?: Double.NEGATIVE_INFINITY
         else result.networkRating ?: Double.NEGATIVE_INFINITY
     }
 
@@ -298,12 +326,12 @@ internal data class ResearchReport(
         if (limit == 0) return emptyList()
         val latest = measurements.lastOrNull { it.phase == ResearchPhase.SCREENING && ranking(it).isFinite() }
             ?: return emptyList()
-        val scope = latest.routeEvidence(this)?.controlScope()
+        val scope = latest.rankingReceipt(this)?.controlScope()
         val resources = latest.expectedResources ?: plan.resources
         return measurements.asSequence().filter {
             it.phase == ResearchPhase.SCREENING && it.origin == latest.origin && it.profile == latest.profile &&
                 it.scoringVersion == latest.scoringVersion && (it.expectedResources ?: plan.resources) == resources &&
-                it.routeEvidence(this)?.controlScope() == scope
+                it.rankingReceipt(this)?.controlScope() == scope
         }.map { it to ranking(it) }.filter { (_, score) -> score.isFinite() }
             .sortedWith(compareByDescending<Pair<ResearchMeasurement, Double>> { it.second }
                 .thenBy { it.first.medianMs ?: Long.MAX_VALUE }.thenBy { it.first.command })
@@ -312,6 +340,8 @@ internal data class ResearchReport(
     }
 
     val confirmed: List<ResearchMeasurement> get() {
+        // Pilot data are diagnostics, never confirmed service strategies.
+        if (plan.contentSearchRevision != null) return emptyList()
         val paired = if (plan.improve) measurements.filter { it.pair?.isValid() == true }
             .groupBy { checkNotNull(it.pair).design }.mapNotNull { (design, rows) ->
                 if (rows.size < design.plannedBlocks * 2) null else confirmedPairedCandidate(design, rows)
@@ -345,12 +375,28 @@ internal data class ResearchReport(
         const val STRATIFIED_ALGORITHM = 5
         const val CONFIRMED_IMPROVEMENT_ALGORITHM = 7
         const val CREATION_POOL_ALGORITHM = 8
-        const val CURRENT_ALGORITHM = CREATION_POOL_ALGORITHM
+        const val FULL_COVERAGE_ALGORITHM = 9
+        const val PROGRESSIVE_DEPTH_ALGORITHM = 10
+        const val SCOPED_SCREENING_ALGORITHM = 11
+        const val CURRENT_ALGORITHM = BuildConfig.NAE_ALGORITHM
     }
 }
 
 internal fun ResearchMeasurement.presentationStrategyKey(): String =
     runCatching { StrategyArguments.parse(command).key() }.getOrDefault(command)
+
+/** Process-local monotonic clock. Only the accumulated elapsed time is persisted in the report. */
+internal data class ResearchElapsedClock(
+    val runId: String,
+    val baseMs: Long,
+    val startedAtMs: Long?,
+) {
+    fun elapsedAt(nowMs: Long): Long =
+        baseMs.coerceAtLeast(0L) + (startedAtMs?.let { (nowMs - it).coerceAtLeast(0L) } ?: 0L)
+
+    fun freeze(nowMs: Long): ResearchElapsedClock =
+        copy(baseMs = elapsedAt(nowMs), startedAtMs = null)
+}
 
 internal data class ResearchStatus(
     val report: ResearchReport? = null,
@@ -373,7 +419,15 @@ internal data class ResearchStatus(
     val busyWorkers: Int = 0,
     val admittedWorkers: Int? = null,
     val workerAdmissionReason: String? = null,
+    val liveProgress: ResearchLiveProgress? = null,
+    val elapsedClock: ResearchElapsedClock? = null,
 )
+
+internal fun ResearchStatus.displayElapsedMs(nowMs: Long): Long {
+    val current = report ?: return 0L
+    return elapsedClock?.takeIf { it.runId == current.id }?.elapsedAt(nowMs)
+        ?: current.elapsedMs.coerceAtLeast(0L)
+}
 
 /** Only fields consumed by creation/improvement screens. Raw worker events remain in the controller. */
 internal fun ResearchStatus.laboratoryPresentation(): ResearchStatus = copy(
@@ -389,11 +443,33 @@ internal val ResearchReport.canResume: Boolean get() = when (outcome) {
     else -> false
 }
 
+/** Display an inactive mode without inventing global readiness or copying another mode's phase. */
+internal fun ResearchStatus.forInactiveLaboratory(saved: ResearchReport?): ResearchStatus =
+    ResearchStatus(report = saved?.takeUnless { it.id == lastResetId }, running = running,
+        stopping = stopping, pausing = pausing, resetting = resetting, lastResetId = lastResetId,
+        stopConfirmed = stopConfirmed, recovering = recovering, preflighting = preflighting)
+
+/** Reject stale same-mode reset requests before the store advances its reset marker. */
+internal fun ResearchStatus.canResetLaboratory(requested: ResearchReport): Boolean {
+    if (requested.isManual || requested.id == lastResetId || resetting || running && report?.id != requested.id) return false
+    val current = report
+    return current == null || current.isManual || current.plan.improve != requested.plan.improve ||
+        current.id == requested.id
+}
+
 /** A stopped laboratory may resume only its own recoverable, safely stopped report. */
 internal fun ResearchStatus.canResumeLaboratory(improve: Boolean): Boolean =
-    !running && !stopping && !resetting && !pausing && stopConfirmed &&
-        report?.let { !it.isManual && it.plan.improve == improve && it.canResume &&
+    !running && !stopping && !resetting && !pausing && !recovering && !preflighting && stopConfirmed &&
+        report?.let { it.id != lastResetId && !it.isManual && it.plan.improve == improve && it.canResume &&
             it.lastWorkerStopConfirmed != false } == true
+
+/** Revalidate a durable checkpoint against the authoritative controller immediately before admission. */
+internal fun ResearchStatus.canResumeSavedLaboratory(saved: ResearchReport): Boolean {
+    if (!canResetLaboratory(saved)) return false
+    val current = report?.takeIf { !it.isManual && it.plan.improve == saved.plan.improve }
+    if (current != null && !canResumeLaboratory(saved.plan.improve)) return false
+    return forInactiveLaboratory(saved).canResumeLaboratory(saved.plan.improve)
+}
 
 internal fun ResearchReport.isExpired(now: Long, retentionDays: Int): Boolean =
     retentionDays > 0 && !canResume && now - (updatedAt ?: createdAt) >= retentionDays * 86_400_000L

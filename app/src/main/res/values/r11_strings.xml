@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r11_results">Результаты:</string>
+    <string name="r11_baseline_actions">Действия со стратегией</string>
+    <string name="r11_time_presets">Время</string>
+    <string name="r11_content_search_notice">Эксперимент · требуется лимит времени</string>
+    <string name="r11_dns_all_providers">Все DNS</string>
+    <string name="r11_dns_encrypted">DoT + DoH</string>
+    <string name="r11_dns_without_system">Без Android</string>
+    <string name="r11_dns_filtering">Фильтрация</string>
+    <string name="r11_dns_privacy">Приватность</string>
+    <string name="r11_dns_resolvers">Резолверы</string>
+    <string name="r11_dns_domain_catalog">Домены и справочники</string>
+    <string name="r11_dns_resolver_count">%1$d из %2$d</string>
+    <string name="r11_backup_library">Стратегии, история и папки</string>
+    <string name="r11_reset_sections_confirm">Сбросить выбранные разделы?\n%1$s\n\nСтратегии и папки будут удалены, если выбраны. Сброс доменных списков восстанавливает заводские списки, сохраняя пользовательские и изменённые.</string>
+    <string name="r11_dns_show_filters">Фильтры ▸</string>
+    <string name="r11_dns_hide_filters">Фильтры ▾</string>
+    <string name="r11_http_scope">HTTP-пробы не подтверждают работу приложения.</string>
+    <string name="r11_content_scope">Эксперимент: не подтверждает функции и улучшение, не обучает Memory.</string>
+    <string name="r11_p95_sample_scope">* P95 на малой выборке.</string>
+    <string name="r11_import_sections_confirm">Заменить данные выбранных разделов содержимым копии?\n%1$s\n\nНевыбранные разделы не восстанавливаются.</string>
+    <string name="r11_legacy_library_restore">Старая копия может не содержать папок. Если метаданных нет, существующие папки сохраняются, а стратегии без найденной папки становятся сохранёнными стратегиями вне папок. История и стратегии заменяются содержимым копии.</string>
+    <string name="r11_dns_search_short">Поиск</string>
+    <string name="r11_dns_quick_short">Быстрая проверка</string>
+    <string name="r11_dns_address">Адрес</string>
+    <string name="r11_dns_transport">Транспорт</string>
+    <string name="r11_dns_kind">Вид</string>
+    <string name="r11_picker_unnamed">Без названия</string>
+</resources>

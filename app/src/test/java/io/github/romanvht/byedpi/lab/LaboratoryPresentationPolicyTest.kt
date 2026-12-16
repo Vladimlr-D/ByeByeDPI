@@ -9,6 +9,41 @@ class LaboratoryPresentationPolicyTest {
             90, 60, 0, "fixture", 1L, emptyList(), emptyMap(), "google.com",
             manualCommands = manual, workerPolicy = policy)
 
+    @Test fun elapsedClockAdvancesWithoutReportUpdatesAndIgnoresUnrelatedState() {
+        for (improve in listOf(false, true)) {
+            val report = ResearchReport("run", 0L, plan(improve, ResearchWorkerPolicy.laboratory),
+                elapsedMs = 2_000L)
+            val clock = ResearchElapsedClock(report.id, report.elapsedMs, 10_000L)
+            val active = ResearchStatus(report, running = true, elapsedClock = clock)
+            assertEquals(2_000L, active.displayElapsedMs(10_000L))
+            assertEquals(2_000L, active.displayElapsedMs(9_000L))
+            assertEquals(8_500L, active.displayElapsedMs(16_500L))
+            val noisy = active.copy(report = report.copy(elapsedMs = 3_000L), recovering = true,
+                preflighting = true, busyWorkers = 8, phase = ResearchPhase.VALIDATION)
+            assertEquals(8_500L, noisy.laboratoryPresentation().displayElapsedMs(16_500L))
+            assertEquals(72_000L, noisy.displayElapsedMs(80_000L))
+            val unrelated = report.copy(id = "other", elapsedMs = 123L)
+            assertEquals(123L, noisy.copy(report = unrelated).displayElapsedMs(80_000L))
+            assertEquals(123L, noisy.forInactiveLaboratory(unrelated).displayElapsedMs(80_000L))
+            assertEquals(0L, noisy.copy(report = null).displayElapsedMs(80_000L))
+        }
+    }
+
+    @Test fun elapsedClockFreezesAtStopAndResumesFromAccumulatedTimeWithoutIdleGap() {
+        val report = ResearchReport("run", 0L, plan(false, ResearchWorkerPolicy.laboratory))
+        val clock = ResearchElapsedClock(report.id, 0L, 1_000L)
+        val active = ResearchStatus(report, running = true, elapsedClock = clock)
+        val frozen = clock.freeze(6_750L)
+        assertEquals(5_750L, active.copy(elapsedClock = frozen).displayElapsedMs(50_000L))
+        val saved = report.copy(elapsedMs = frozen.baseMs, outcome = ResearchOutcome.STOPPED)
+        val stopped = ResearchStatus(saved)
+        assertEquals(5_750L, stopped.displayElapsedMs(90_000L))
+        val resumed = ResearchStatus(saved, running = true,
+            elapsedClock = ResearchElapsedClock(saved.id, saved.elapsedMs, 90_000L))
+        assertEquals(8_750L, resumed.displayElapsedMs(93_000L))
+        assertEquals(0L, ResearchStatus().displayElapsedMs(93_000L))
+    }
+
     @Test fun createAndImproveRequestEightRegardlessOfHistoricalPreference() {
         for (improve in listOf(false, true)) {
             for (policy in listOf(null, ResearchWorkerPolicy(false, 1), ResearchWorkerPolicy(true, 3), ResearchWorkerPolicy(false, 8))) {
@@ -70,10 +105,63 @@ class LaboratoryPresentationPolicyTest {
             assertFalse(state.copy(stopping = true).canResumeLaboratory(improve))
             assertFalse(state.copy(resetting = true).canResumeLaboratory(improve))
             assertFalse(state.copy(stopConfirmed = false).canResumeLaboratory(improve))
+            assertFalse(state.copy(recovering = true).canResumeLaboratory(improve))
+            assertFalse(state.copy(preflighting = true).canResumeLaboratory(improve))
             assertFalse(state.copy(report = report.copy(lastWorkerStopConfirmed = false)).canResumeLaboratory(improve))
             assertFalse(state.copy(report = report.copy(outcome = ResearchOutcome.TARGET)).canResumeLaboratory(improve))
             assertFalse(state.copy(report = report.copy(plan = plan(improve, null, listOf("fixture")))).canResumeLaboratory(improve))
             assertTrue(state.copy(report = report.copy(outcome = ResearchOutcome.INTERRUPTED)).canResumeLaboratory(improve))
+        }
+    }
+
+    @Test fun inactiveModeRetainsSafetyAndDoesNotResurrectResetReport() {
+        for (improve in listOf(false, true)) {
+            val saved = ResearchReport("saved", 0L, plan(improve, ResearchWorkerPolicy.laboratory),
+                outcome = ResearchOutcome.STOPPED)
+            val state = ResearchStatus(report = saved.copy(id = "other", plan = plan(!improve, null)),
+                stopConfirmed = false, recovering = true, phase = ResearchPhase.SCREENING)
+            val shown = state.forInactiveLaboratory(saved)
+            assertEquals(saved, shown.report)
+            assertNull(shown.phase)
+            assertFalse(shown.stopConfirmed)
+            assertTrue(shown.recovering)
+            assertFalse(shown.canResumeLaboratory(improve))
+            assertNull(state.copy(lastResetId = saved.id).forInactiveLaboratory(saved).report)
+        }
+    }
+
+    @Test fun resetRejectsStaleSameModeReportBeforeWritingMarker() {
+        for (improve in listOf(false, true)) {
+            val current = ResearchReport("current", 0L, plan(improve, ResearchWorkerPolicy.laboratory),
+                outcome = ResearchOutcome.STOPPED)
+            val old = current.copy(id = "old")
+            val state = ResearchStatus(current)
+            assertFalse(state.canResetLaboratory(old))
+            assertTrue(state.canResetLaboratory(current))
+            val other = old.copy(plan = plan(!improve, null))
+            assertTrue(state.canResetLaboratory(other))
+            assertFalse(state.copy(running = true).canResetLaboratory(other))
+            assertFalse(state.copy(resetting = true).canResetLaboratory(current))
+            assertFalse(state.canResetLaboratory(old.copy(plan = plan(improve, null, listOf("fixture")))))
+        }
+    }
+
+    @Test fun savedResumeRequiresCurrentOwnerAndDurableCheckpointToAgree() {
+        for (improve in listOf(false, true)) {
+            val saved = ResearchReport("saved", 0L, plan(improve, ResearchWorkerPolicy.laboratory),
+                outcome = ResearchOutcome.STOPPED)
+            val state = ResearchStatus(saved)
+            assertTrue(state.canResumeSavedLaboratory(saved))
+            assertTrue(ResearchStatus().canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(stopConfirmed = false).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(recovering = true).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(report = saved.copy(outcome = ResearchOutcome.TARGET)).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(report = saved.copy(id = "new")).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(lastResetId = saved.id).canResumeSavedLaboratory(saved))
+            assertFalse(state.copy(lastResetId = saved.id).canResetLaboratory(saved))
+            assertFalse(state.canResumeSavedLaboratory(saved.copy(lastWorkerStopConfirmed = false)))
+            assertTrue(ResearchStatus(saved.copy(id = "other", plan = plan(!improve, null)))
+                .canResumeSavedLaboratory(saved))
         }
     }
 

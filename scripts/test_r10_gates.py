@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -9,6 +10,18 @@ import unittest
 spec = importlib.util.spec_from_file_location("completion", Path(__file__).with_name("check-r9-completion.py"))
 completion = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(completion)
+
+
+class ApkSourceContractTest(unittest.TestCase):
+    def test_apk_source_version_matches_delivery_contract(self):
+        root = Path(__file__).resolve().parents[1]
+        gradle = (root / "app/build.gradle.kts").read_text(encoding="utf-8")
+        contract = json.loads((root / "docs/R9_APK_VERSION.json").read_text(encoding="utf-8"))
+        codes = re.findall(r"^\s*versionCode\s*=\s*(\d+)\s*$", gradle, re.MULTILINE)
+        self.assertEqual(len(codes), 1, "Expected exactly one literal Android versionCode")
+        self.assertEqual(int(codes[0]), contract["expectedVersionCode"],
+                         "Update Gradle and the delivery contract together before building")
+        self.assertGreater(contract["expectedVersionCode"], contract["previousDistributedVersionCode"])
 
 
 class UiLayoutGateTest(unittest.TestCase):

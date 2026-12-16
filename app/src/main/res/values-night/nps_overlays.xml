@@ -1,0 +1,37 @@
+<resources>
+    <style name="NpsAccentBlue" parent="">
+        <item name="colorPrimary">#9AC0FF</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorAccent">#9AC0FF</item>
+        <item name="android:colorAccent">#9AC0FF</item>
+        <item name="colorControlActivated">#9AC0FF</item>
+    </style>
+    <style name="NpsAccentViolet" parent="">
+        <item name="colorPrimary">#C9ADFF</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorAccent">#C9ADFF</item>
+        <item name="android:colorAccent">#C9ADFF</item>
+        <item name="colorControlActivated">#C9ADFF</item>
+    </style>
+    <style name="NpsAccentAmber" parent="">
+        <item name="colorPrimary">#FFCF80</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorAccent">#FFCF80</item>
+        <item name="android:colorAccent">#FFCF80</item>
+        <item name="colorControlActivated">#FFCF80</item>
+    </style>
+    <style name="NpsAccentRose" parent="">
+        <item name="colorPrimary">#FFA9C3</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorAccent">#FFA9C3</item>
+        <item name="android:colorAccent">#FFA9C3</item>
+        <item name="colorControlActivated">#FFA9C3</item>
+    </style>
+    <style name="NpsAccentGreen" parent="">
+        <item name="colorPrimary">#99E5A0</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorAccent">#99E5A0</item>
+        <item name="android:colorAccent">#99E5A0</item>
+        <item name="colorControlActivated">#99E5A0</item>
+    </style>
+</resources>

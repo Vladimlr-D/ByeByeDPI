@@ -20,20 +20,36 @@ internal class BenchmarkTestLibrary(
     private val verifyManualWorkers: suspend (Int) -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
     private val verifyPairedMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
     private val verifyResearchModes: suspend (ResearchLoopbackMode) -> Observation = { throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
+    private val auditCatalog: suspend (CatalogServiceProfile) -> Observation = { throw BenchmarkBlocked("CATALOG_AUDIT_CONSENT_REQUIRED") },
+    private val verifyLocalNonce: suspend (Int, LocalNonceBenchmarkProfile) -> Observation = { _, _ -> throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED") },
     private val verifyMemory: suspend (BenchmarkSandbox) -> Observation = { throw BenchmarkBlocked("MEMORY_ADAPTER_REQUIRED") },
+    private val observeMorpheCalibration: suspend (BenchmarkStep) -> Observation = { throw BenchmarkBlocked("USER_OBSERVATION_REQUIRED") },
 ) {
-    suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox): Observation =
+    suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox,
+                        identity: BenchmarkAttemptIdentity): Observation =
         when (capability) {
+            BenchmarkCapability.IMAGE_READBACK -> withContext(Dispatchers.IO) {
+                verifyImageReadback(identity, ImageControl.valueOf(step.params.string("control")))
+            }
+            BenchmarkCapability.TEXT_READBACK -> withContext(Dispatchers.IO) {
+                verifyTextReadback(identity, TextControl.valueOf(step.params.string("control")))
+            }
             BenchmarkCapability.SCORING -> score(fixture(step), step.params.string("fixtureId"))
             BenchmarkCapability.EVIDENCE_GATE -> verifyEvidenceGate()
             BenchmarkCapability.PAIRED_SCORING -> verifyPairedScoringContract()
             BenchmarkCapability.EVOLUTION_CONTRACT -> verifyEvolutionContract(EvolutionComparisonMode.valueOf(step.params.string("mode")))
             BenchmarkCapability.EVOLUTION_EXECUTION -> executeEvolutionHoldout(EvolutionComparisonMode.valueOf(step.params.string("mode")))
+            BenchmarkCapability.EVOLUTION_EXPANDED -> executeExpandedEvolutionHoldout(
+                EvolutionComparisonMode.valueOf(step.params.string("mode")), EvolutionMemoryStress.valueOf(step.params.string("stress")))
             BenchmarkCapability.WHITELIST -> whitelist(fixture(step))
             BenchmarkCapability.ISOLATION -> sandbox.verifyIsolation()
             BenchmarkCapability.LISTENER -> verifyListener()
             BenchmarkCapability.WORKER_ISOLATION -> verifyWorkers(step.params.string("levelId").toInt())
             BenchmarkCapability.MANUAL_WORKER_ISOLATION -> verifyManualWorkers(step.params.string("levelId").toInt())
+            BenchmarkCapability.CATALOG_AUDIT, BenchmarkCapability.CATALOG_TELEGRAM,
+            BenchmarkCapability.CATALOG_DISCORD -> auditCatalog(checkNotNull(capability.catalogProfile))
+            BenchmarkCapability.LOCAL_NONCE -> verifyLocalNonce(step.params.string("levelId").toInt(),
+                LocalNonceBenchmarkProfile.valueOf(step.params.string("profileId")))
             BenchmarkCapability.RESEARCH_LOOPBACK -> verifyResearchModes(ResearchLoopbackMode.valueOf(step.params.string("mode")))
             BenchmarkCapability.REPORT -> BenchmarkReport.verifyTestArchive()
             BenchmarkCapability.CRASH_CAPSULE -> verifyCrashCapsule(sandbox)
@@ -45,6 +61,7 @@ internal class BenchmarkTestLibrary(
             BenchmarkCapability.PARSER -> parser()
             BenchmarkCapability.RECOVERY -> researchRecoveryFixture(step.params.string("fixtureId"))
             BenchmarkCapability.MORPHE -> observeMorphe(step)
+            BenchmarkCapability.MORPHE_CALIBRATION -> observeMorpheCalibration(step)
             else -> throw BenchmarkBlocked(capability.reason ?: "HANDLER_UNAVAILABLE")
         }
 

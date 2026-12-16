@@ -20,7 +20,7 @@
     <string name="r10_preliminary_candidates">Предварительный топ · один сопоставимый скрининг</string>
     <string name="r10_confirmed_candidate">Подтверждённая стратегия</string>
     <string name="r10_preliminary_candidate">Предварительная оценка без независимого подтверждения</string>
-    <string name="r10_candidate_coverage">Ресурсы: %1$d из %2$d · повторов: %3$d</string>
+    <string name="r10_candidate_coverage">Проверено ресурсов: %1$d из %2$d · повторов: %3$d</string>
     <string name="r10_candidate_recheck">Открыть для повторной проверки</string>
     <string name="r2_paused">На паузе</string>
     <string name="r2_probe_budget">Бюджет проб</string>

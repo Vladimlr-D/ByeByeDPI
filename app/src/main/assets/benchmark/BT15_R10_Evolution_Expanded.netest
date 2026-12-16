@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT15-R10-evolution-contract",
+  "revision": 3,
+  "name": "BT15 · Расширенный офлайн-бенчмарк N.A.E. (64 задачи на режим)",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 420,
+    "maxProbes": 0,
+    "maxTrafficBytes": 0,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "version",
+      "action": "evolution.verify_contract",
+      "actionVersion": 1,
+      "params": {
+        "mode": "VERSION"
+      },
+      "timeoutSeconds": 15,
+      "dependsOn": []
+    },
+    {
+      "id": "learned",
+      "action": "evolution.verify_contract",
+      "actionVersion": 1,
+      "params": {
+        "mode": "LEARNED"
+      },
+      "timeoutSeconds": 15,
+      "dependsOn": []
+    },
+    {
+      "id": "cross_network",
+      "action": "evolution.verify_contract",
+      "actionVersion": 1,
+      "params": {
+        "mode": "CROSS_NETWORK"
+      },
+      "timeoutSeconds": 15,
+      "dependsOn": []
+    },
+    {
+      "id": "ablation",
+      "action": "evolution.verify_contract",
+      "actionVersion": 1,
+      "params": {
+        "mode": "ABLATION"
+      },
+      "timeoutSeconds": 15,
+      "dependsOn": []
+    },
+    {
+      "id": "expanded_version",
+      "action": "evolution.execute_expanded_holdout",
+      "actionVersion": 1,
+      "params": {
+        "mode": "VERSION",
+        "stress": "CLEAN"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "version"
+      ]
+    },
+    {
+      "id": "expanded_learned",
+      "action": "evolution.execute_expanded_holdout",
+      "actionVersion": 1,
+      "params": {
+        "mode": "LEARNED",
+        "stress": "CLEAN"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "learned"
+      ]
+    },
+    {
+      "id": "expanded_cross_network",
+      "action": "evolution.execute_expanded_holdout",
+      "actionVersion": 1,
+      "params": {
+        "mode": "CROSS_NETWORK",
+        "stress": "CLEAN"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "cross_network"
+      ]
+    },
+    {
+      "id": "expanded_ablation",
+      "action": "evolution.execute_expanded_holdout",
+      "actionVersion": 1,
+      "params": {
+        "mode": "ABLATION",
+        "stress": "CLEAN"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "ablation"
+      ]
+    },
+    {
+      "id": "expanded_stale",
+      "action": "evolution.execute_expanded_holdout",
+      "actionVersion": 1,
+      "params": {
+        "mode": "LEARNED",
+        "stress": "STALE"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "learned"
+      ]
+    },
+    {
+      "id": "expanded_misleading",
+      "action": "evolution.execute_expanded_holdout",
+      "actionVersion": 1,
+      "params": {
+        "mode": "CROSS_NETWORK",
+        "stress": "MISLEADING"
+      },
+      "timeoutSeconds": 60,
+      "dependsOn": [
+        "cross_network"
+      ]
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

@@ -96,15 +96,14 @@ internal object NativeWorkerPool {
                 var attempted = false
                 var primary: Throwable? = null
                 try {
-                    val available = withContext(Dispatchers.IO) {
-                        ServerSocket().use { socket ->
-                            socket.bind(InetSocketAddress(HOST, 0))
-                            socket.localPort
+                    val available = claimWorkerPort(portsInUse, discover = {
+                        withContext(Dispatchers.IO) {
+                            ServerSocket().use { socket ->
+                                socket.bind(InetSocketAddress(HOST, 0))
+                                socket.localPort
+                            }
                         }
-                    }
-                    // Another slot can lose cleanup while this slot is waiting for its port.
-                    verifyCleanup()
-                    if (!portsInUse.add(available)) throw NativeWorkerUnavailable("WORKER_PORT_REUSED")
+                    }, verify = ::verifyCleanup) ?: throw NativeWorkerUnavailable("WORKER_PORT_ALLOCATION_EXHAUSTED")
                     port = available
                     val config = configuration(available)
                     require(config.host == HOST && config.port == available)

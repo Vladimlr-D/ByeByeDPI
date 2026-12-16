@@ -323,5 +323,42 @@
       "summary": "A worker applies one strategy in an isolated process.",
       "details": "Requested is the chosen preference. Allowed is the limit backed by isolation checks. Active is the number currently serving a task. Concurrent probes within a worker and CPU cores are separate measurements. The device remains on level one until one-worker isolation is verified in the target network. Recovery stops the old process before retrying."
     }
+  },
+  {
+    "id": "research_controls",
+    "category": "engine",
+    "terms": [
+      "Профиль проверки",
+      "Автоматический профиль",
+      "Лимит проб",
+      "Лимит поколений",
+      "Приоритет сетевой диагностики",
+      "Глубина и стоимость серии",
+      "Защита доказательств",
+      "HTTP-рейтинг",
+      "HTTP-порог",
+      "PROBE_EXECUTION_DEADLINE_OVERRUN",
+      "research profile",
+      "probe budget",
+      "generation budget",
+      "search signal",
+      "evidence gate"
+    ],
+    "related": [
+      "targets",
+      "stability",
+      "research_workers",
+      "diagnostics"
+    ],
+    "ru": {
+      "title": "Настройки исследования и контроль результатов",
+      "summary": "Профиль, бюджет, приоритеты, глубина проверки и достоверность результатов.",
+      "details": "Автоматический профиль увеличивает глубину проверки от скрининга к сравнению и подтверждению. Лимит проб учитывает зарезервированные контрольные запросы; пустое поле означает отсутствие дополнительного лимита. Лимит поколений ограничивает число поколений. Приоритеты меняют вес доступности, повторяемости и задержки. HTTP-порог не подтверждает качество видео, превью или других функций приложения. Поисковый сигнал HTTP-ответов не равен стабильности или QoE; предварительные результаты не являются подтверждёнными. Восемь исполнителей, контрольные проверки, Checkpoint и Adaptive Memory сохраняют действующие ограничения достоверности. PROBE_EXECUTION_DEADLINE_OVERRUN означает нарушение дедлайна измерения; такой результат нельзя считать доказательством плохой стратегии. Подробности конкретного запуска доступны в диагностических сессиях."
+    },
+    "en": {
+      "title": "Research settings and evidence",
+      "summary": "Profiles, budgets, priorities, depth and result validity.",
+      "details": "Automatic profiles increase verification depth from screening through comparison and confirmation. Probe budgets include reserved controls; empty means no additional budget. Generation limits cap generations. Priorities change availability, repeatability and latency weights. HTTP thresholds do not establish video, thumbnails or other app functionality. HTTP search signal is not stability or QoE; preliminary results are not confirmed evidence. Eight workers, controls, checkpoints and Adaptive Memory retain existing evidence safeguards. PROBE_EXECUTION_DEADLINE_OVERRUN is a measurement deadline fault, not evidence of a bad strategy. Session diagnostics retain run-specific details."
+    }
   }
 ]

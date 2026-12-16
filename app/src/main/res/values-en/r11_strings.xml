@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r11_results">Results:</string>
+    <string name="r11_baseline_actions">Strategy actions</string>
+    <string name="r11_time_presets">Time</string>
+    <string name="r11_content_search_notice">Experimental · time limit required</string>
+    <string name="r11_dns_all_providers">All DNS</string>
+    <string name="r11_dns_encrypted">DoT + DoH</string>
+    <string name="r11_dns_without_system">No Android</string>
+    <string name="r11_dns_filtering">Filtering</string>
+    <string name="r11_dns_privacy">Privacy</string>
+    <string name="r11_dns_resolvers">Resolvers</string>
+    <string name="r11_dns_domain_catalog">Domains and lists</string>
+    <string name="r11_dns_resolver_count">%1$d of %2$d</string>
+    <string name="r11_backup_library">Strategies, history and folders</string>
+    <string name="r11_reset_sections_confirm">Reset selected sections?\n%1$s\n\nStrategies and folders will be deleted if selected. Domain list reset restores factory lists while preserving custom and modified lists.</string>
+    <string name="r11_dns_show_filters">Filters ▸</string>
+    <string name="r11_dns_hide_filters">Filters ▾</string>
+    <string name="r11_http_scope">HTTP probes do not establish app functionality.</string>
+    <string name="r11_content_scope">Experiment: no proof of functionality or gain; does not train Memory.</string>
+    <string name="r11_p95_sample_scope">* P95 from a small sample.</string>
+    <string name="r11_import_sections_confirm">Replace the selected sections with the backup contents?\n%1$s\n\nUnselected sections are not restored.</string>
+    <string name="r11_legacy_library_restore">An older backup may lack folders. If metadata is absent, existing folders remain and strategies with missing folders become saved, unfiled strategies. History and strategies are replaced with the backup contents.</string>
+    <string name="r11_dns_search_short">Search</string>
+    <string name="r11_dns_quick_short">Quick check</string>
+    <string name="r11_dns_address">Address</string>
+    <string name="r11_dns_transport">Transport</string>
+    <string name="r11_dns_kind">Type</string>
+    <string name="r11_picker_unnamed">Unnamed strategy</string>
+</resources>

@@ -60,6 +60,24 @@
     </androidx.preference.PreferenceCategory>
 
     <androidx.preference.PreferenceCategory
+        android:title="@string/nps_category">
+        <Preference android:key="nps_appearance"
+            android:title="@string/nps_appearance_title"
+            android:persistent="false"
+            app:iconSpaceReserved="false" />
+        <Preference android:key="nps_profile_library"
+            android:title="@string/nps_profile_library"
+            android:summary="@string/nps_library_summary"
+            android:persistent="false"
+            app:iconSpaceReserved="false" />
+        <ListPreference
+            android:key="nps_refresh_hz"
+            android:title="@string/nps_refresh_title"
+            android:defaultValue="0"
+            app:iconSpaceReserved="false" />
+    </androidx.preference.PreferenceCategory>
+
+    <androidx.preference.PreferenceCategory
         android:title="@string/automation">
 
         <SwitchPreference

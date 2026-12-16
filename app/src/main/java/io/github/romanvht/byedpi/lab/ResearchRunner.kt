@@ -21,7 +21,10 @@ internal class ResearchRunner(
     private val trialAdaptiveMutation: Boolean = false,
     private val recommendInShadow: (suspend (ResearchReport, ResearchMeasurement, ResearchProfile) -> MemoryShadow?)? = null,
     private val shadowContextCurrent: (ResearchReport) -> Boolean = { true },
+    private val onRetryStarted: (Candidate, ResearchPhase, Int) -> Unit = { _, _, _ -> },
     private val prepareCheckpoint: suspend (ResearchReport) -> ResearchReport = { it },
+    private val onExitBoundary: suspend () -> Unit = {},
+    private val shadowLane: ResearchShadowLane = researchShadowLane,
 ) {
     var current: ResearchReport? = null
         private set
@@ -36,21 +39,27 @@ internal class ResearchRunner(
         val modern = checkpoint.algorithmVersion >= ResearchReport.MULTIFACTOR_ALGORITHM
         val verifyImprovement = checkpoint.algorithmVersion >= ResearchReport.CONFIRMED_IMPROVEMENT_ALGORITHM
         val expert = plan.expert ?: ResearchExpert()
-        require(expert.isValid())
+        require(expert.isValid() && plan.stopRules?.validExtraLimits() != false)
+        require(plan.contentSearchRevision == null || checkpoint.algorithmVersion >= ResearchReport.FULL_COVERAGE_ALGORITHM &&
+            io.github.romanvht.byedpi.benchmark.validContentCalibration(plan))
         val initialElapsed = checkpoint.elapsedMs
         val deadline = plan.timeLimitSeconds?.times(1000L)
         val started = now()
-        var report = checkpoint.copy(outcome = null, issue = null, memoryShadow = null, informationGainShadow = null)
+        var report = checkpoint.copy(outcome = null, issue = null, memoryShadow = null, informationGainShadow = null,
+            pairedFutilityShadow = null)
         current = report
-        val shadow = ResearchShadowRead<MemoryShadow>(this)
+        val measurementIndex = ResearchMeasurementIndex()
+        val shadow = ResearchShadowRead<MemoryShadow>(this, lane = shadowLane)
         val adaptive = checkpoint.controlMode == ResearchControlMode.ADAPTIVE && !checkpoint.isManual
         var adaptiveShadowStarted = false
         val staged = checkpoint.algorithmVersion >= ResearchReport.STRATIFIED_ALGORITHM && plan.stopRules != null
-        val screen = plan.profile ?: if (staged) ResearchProfile.quick.copy(repeats = 2) else ResearchProfile.quick
-        val advanced = plan.profile ?: ResearchProfile.precise
+        val fullCoverage = checkpoint.algorithmVersion >= ResearchReport.FULL_COVERAGE_ALGORITHM
+        val depth = ResearchDepthPolicy.resolve(plan.profile, checkpoint.algorithmVersion, staged, checkpoint.isManual)
+        val screen = depth.screening
+        val advanced = depth.validation
         fun belongsToCurrentEvidence(measurement: ResearchMeasurement): Boolean =
             currentMeasurementOrigin == null || measurement.origin == currentMeasurementOrigin &&
-                measurement.routeEvidence(report) != null && measurement.scoringVersion == ADAPTIVE_SCORING_VERSION
+                measurement.rankingReceipt(report) != null && measurement.scoringVersion == ADAPTIVE_SCORING_VERSION
 
         suspend fun persist() {
             report = prepareCheckpoint(report)
@@ -66,7 +75,8 @@ internal class ResearchRunner(
             require(batches > 0)
             val perBatch = resources.size.toLong() * profile.repeats + controlProbesPerBatch(phase)
             require(perBatch >= 0)
-            val probeLimit = if (plan.stopRules == null) plan.maxProbes.toLong() else Int.MAX_VALUE.toLong()
+            val probeLimit = if (plan.stopRules == null) plan.maxProbes.toLong()
+                else (plan.stopRules.probeLimit ?: Int.MAX_VALUE).toLong()
             val probeCapacity = if (perBatch == 0L) batches.toLong() else
                 ((probeLimit - report.reservedProbes).coerceAtLeast(0L) / perBatch)
             if (probeCapacity == 0L || !allowPartial && probeCapacity < batches)
@@ -111,24 +121,27 @@ internal class ResearchRunner(
             check(measured.command == candidate.args.original && measured.profile == profile &&
                 measured.phase == phase && measured.generation == generation) { "Measurement does not belong to its task" }
             measured.workerTask?.let { task ->
-                check(task.runId == report.id && report.measurements.none { it.workerTask?.attemptId == task.attemptId }) {
+                check(task.runId == report.id && !measurementIndex.containsAttempt(report.measurements, task.attemptId)) {
                     "Worker attempt is stale or already committed"
                 }
             }
             val result = measured.copy(expectedResources = resources, scoringVersion = ADAPTIVE_SCORING_VERSION)
             if (currentMeasurementOrigin != null && (!belongsToCurrentEvidence(result) ||
-                    result.evidenceOutcomes(report).any { it == EvidenceOutcome.INVALID } || result.probes.isEmpty())) {
+                    !result.acceptsEvidence(report))) {
                 val issue = ResearchTransportIssue(ResearchPathStage.CONTEXT, "MEASUREMENT_EVIDENCE_REJECTED",
                     result.total, result.total, resources.size * profile.repeats, retryable = false)
                 val fault = ResearchBatchFault(issue)
                 checkpointFault(fault)
                 throw fault
             }
-            report = report.copy(measurements = report.measurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
+            val previousMeasurements = report.measurements
+            report = report.copy(measurements = previousMeasurements + result, manualPending = null, elapsedMs = initialElapsed + now() - started)
+            measurementIndex.appended(previousMeasurements, report.measurements, result)
             mergeReadyShadow()
             persist()
             if (phase == ResearchPhase.SCREENING) {
-                if (adaptive && !adaptiveShadowStarted && report.memoryEpoch != null) {
+                if (adaptive && !adaptiveShadowStarted && report.memoryEpoch != null &&
+                    result.routeEvidence(report) != null) {
                     adaptiveShadowStarted = true
                     recommendInShadow?.let { recommend ->
                         val snapshot = report
@@ -152,6 +165,7 @@ internal class ResearchRunner(
                 recovery(fault.issue)
                 reserveBatch(profile, resources, phase)
                 try {
+                    onRetryStarted(candidate, phase, generation)
                     measure(candidate, profile, phase, generation, resources)
                 } catch (repeated: ResearchBatchFault) {
                     checkpointFault(repeated)
@@ -166,10 +180,10 @@ internal class ResearchRunner(
         fun cachedResult(
             candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
             resources: List<ResearchResource> = plan.resources,
-        ): ResearchMeasurement? = report.measurements.lastOrNull {
-            it.command == candidate.args.original && it.profile == profile && it.phase == phase && it.generation == generation &&
+        ): ResearchMeasurement? = measurementIndex.matching(report.measurements, candidate.args.original, profile, phase, generation)
+            .lastOrNull {
                 belongsToCurrentEvidence(it) && (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID)
-        }?.takeIf { it.expectedResources == null || it.expectedResources == resources }
+            }?.takeIf { it.expectedResources == null || it.expectedResources == resources }
 
         suspend fun cached(candidate: Candidate, profile: ResearchProfile, phase: ResearchPhase, generation: Int,
                            resources: List<ResearchResource> = plan.resources): ResearchMeasurement =
@@ -187,7 +201,12 @@ internal class ResearchRunner(
             List<Pair<Candidate, ResearchMeasurement>> {
             val phase = ResearchPhase.SCREENING
             if (screeningWorkers <= 1) return candidates.mapNotNull { candidate ->
-                withoutRejectedLocalBatch { cached(candidate, screen, phase, generation, resources) }?.let { candidate to it }
+                try {
+                    withoutRejectedLocalBatch { cached(candidate, screen, phase, generation, resources) }?.let { candidate to it }
+                } catch (fault: ResearchBatchFault) {
+                    if (!adaptive || !fault.issue.screeningShapeRejected) throw fault
+                    null
+                }
             }
             val results = linkedMapOf<Candidate, ResearchMeasurement>()
             val pending = ArrayDeque<ScreeningAttempt>()
@@ -215,6 +234,7 @@ internal class ResearchRunner(
                                 val attempt = pending.removeFirst()
                                 running[attempt] = async {
                                     try {
+                                        if (attempt.isRetry) onRetryStarted(attempt.candidate, phase, generation)
                                         Result.success(measure(attempt.candidate, screen, phase, generation, resources))
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
@@ -242,8 +262,12 @@ internal class ResearchRunner(
                         continue
                     }
                     checkpointFault(error)
+                    // Shared execution integrity failure is not a candidate-local
+                    // retry. Cancel and join siblings instead of draining more batches.
+                    if (isProbeExecutionFault(error.issue.reason)) throw error
                     val recover = recoverTransport
                     when {
+                        adaptive && error.issue.screeningShapeRejected -> Unit
                         !attempt.isRetry && error.issue.retryable && recover != null -> {
                             if (failure == null && stop == null) {
                                 try {
@@ -268,9 +292,10 @@ internal class ResearchRunner(
         }
 
         suspend fun validate(candidate: Candidate, profile: ResearchProfile, generation: Int): List<ResearchMeasurement> {
-            val validations = report.measurements.filter { it.phase == ResearchPhase.VALIDATION &&
-                it.command == candidate.args.original && it.generation == generation && it.profile == profile &&
-                    belongsToCurrentEvidence(it) && (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID) }.toMutableList()
+            val validations = measurementIndex.matching(report.measurements, candidate.args.original, profile,
+                ResearchPhase.VALIDATION, generation).filter {
+                belongsToCurrentEvidence(it) && (!verifyImprovement || report.assessment(it).validity == MeasurementValidity.VALID)
+            }.toMutableList()
             repeat((2 - validations.size).coerceAtLeast(0)) {
                 val result = record(candidate, profile, ResearchPhase.VALIDATION, generation, plan.resources)
                 if (!verifyImprovement || report.assessment(result).validity == MeasurementValidity.VALID) {
@@ -282,7 +307,7 @@ internal class ResearchRunner(
 
         suspend fun confirmPaired(candidate: Candidate, baseline: Candidate, profile: ResearchProfile, generation: Int):
             List<ResearchMeasurement>? {
-            val comparisonOrdinal = (report.measurements.maxOfOrNull { it.pair?.design?.comparisonOrdinal ?: 0 } ?: 0) + 1
+            val comparisonOrdinal = measurementIndex.maxComparisonOrdinal(report.measurements) + 1
             val design = ResearchPairDesign(candidate.args.original, comparisonOrdinal,
                 plannedBlocks = expert.confirmationBlocks ?: 32, margin = (expert.pairedMarginBasisPoints ?: 500) / 10_000.0)
             val rows = mutableListOf<ResearchMeasurement>()
@@ -296,7 +321,20 @@ internal class ResearchRunner(
                     rows += record(if (original) baseline else candidate, profile, ResearchPhase.VALIDATION,
                         generation, plan.resources, allowRetry = false, pair = ResearchPairMember(design, block, original))
                 }
-                if (block == design.rejectionLook && report.evaluatePairs(design, rows).earlyRejection) return null
+                if (block == design.rejectionLook) {
+                    val interim = report.evaluatePairs(design, rows)
+                    if (interim.earlyRejection) return null
+                    if (adaptive) {
+                        val advice = pairedFutilityAdvice(design, interim,
+                            plan.resources.count { !it.category.isOptionalResearchCategory() })
+                        if (advice != null) {
+                            report = report.copy(pairedFutilityShadow = advice)
+                            // The next durable reservation (or final save) carries the advice.
+                            // No extra write, no new look, no early stop.
+                            current = report
+                        }
+                    }
+                }
             }
             if (report.evaluatePairs(design, rows).verdict != PairedVerdict.IMPROVED) return null
             return rows.filter { it.pair?.baseline == false }
@@ -356,6 +394,7 @@ internal class ResearchRunner(
             while (true) {
                 currentCoroutineContext().ensureActive()
                 if (pauseRequested()) return ResearchOutcome.PAUSED
+                if (plan.stopRules?.generationLimit?.let { generation > it } == true) return ResearchOutcome.BUDGET
                 val older = report.measurements.filter { it.generation < generation && belongsToCurrentEvidence(it) }
                 val candidates = search.generation(generation, older, report::assessment)
                 if (candidates.isEmpty()) {
@@ -365,12 +404,13 @@ internal class ResearchRunner(
                     continue
                 }
                 dryGenerations = 0
-                val screenResources = if (staged) screeningResources(plan.resources, plan.seed, generation) else plan.resources
-                val ranked = screenGeneration(candidates, generation, screenResources)
+                val screenResources = if (staged && !fullCoverage) screeningResources(plan.resources, plan.seed, generation) else plan.resources
+                val rankedAssessments = screenGeneration(candidates, generation, screenResources)
                     .map { it to report.assessment(it.second) }
                     .sortedWith(compareByDescending<Pair<Pair<Candidate, ResearchMeasurement>, ResearchAssessment>> {
-                        if (modern) it.second.networkRating ?: Double.NEGATIVE_INFINITY else it.first.second.score
-                    }.thenBy { it.second.latencyP50Ms ?: Long.MAX_VALUE }).map { it.first }
+                        if (modern) screeningSearchPriority(plan, it.second) ?: Double.NEGATIVE_INFINITY else it.first.second.score
+                    }.thenBy { it.second.latencyP50Ms ?: Long.MAX_VALUE })
+                val ranked = rankedAssessments.map { it.first }
                 if (ranked.isEmpty()) {
                     if (++rejectedGenerations == 2) throw ResearchBatchFault(checkNotNull(report.lastTransportIssue))
                     generation++
@@ -385,12 +425,26 @@ internal class ResearchRunner(
                     }
                 }
                 // A zero score is a legitimate resource result; keep exploring once infrastructure is established.
-                for ((rank, entry) in ranked.take(expert.finalistCount).withIndex()) {
+                val finalists = selectScreeningCohort(plan, rankedAssessments, expert.finalistCount) { it.second }
+                for ((rank, entry) in finalists.map { it.first }.withIndex()) {
                     val (candidate, measured) = entry
-                    if (report.assessment(measured).successfulTrialRate?.let { it > 0 } != true) continue
-                    val selection = plan.profile ?: ResearchProfile.balanced
-                    val precheck = if (selection == screen && screenResources == plan.resources) measured
+                    if (!screeningCandidateHasEvidence(plan, report.assessment(measured))) continue
+                    val selection = depth.comparison
+                    // Full-catalog screening is still a preliminary control scope.
+                    // Identical profile and catalog do not make it a STANDARD comparison.
+                    val precheck = if (selection == screen && screenResources == plan.resources &&
+                        !(fullCoverage && adaptive)) measured
                         else withoutRejectedLocalBatch { cached(candidate, selection, ResearchPhase.COMPARISON, generation) } ?: continue
+                    if (plan.contentSearchRevision != null) {
+                        // Pilot: full content comparison and two independent attempts,
+                        // not the old HTTP target or paired superiority decision.
+                        if (report.assessment(precheck).contentCalibration?.allPassed != true) continue
+                        if (plan.improve) withoutRejectedLocalBatch {
+                            cached(baseline, selection, ResearchPhase.COMPARISON, generation)
+                        }
+                        withoutRejectedLocalBatch { validate(candidate, advanced, generation) }
+                        continue
+                    }
                     if (report.assessment(precheck).successfulTrialRate?.let { it > 0 } != true ||
                         target != null && !precheck.meetsTarget(plan) && (rank != 0 || report.confirmed.isNotEmpty())
                     ) continue
@@ -432,6 +486,7 @@ internal class ResearchRunner(
             done.reason
         } finally {
             shadow.cancel()
+            onExitBoundary()
         }
         report = report.copy(outcome = outcome, elapsedMs = initialElapsed + now() - started)
         persist()

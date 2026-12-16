@@ -100,6 +100,44 @@ class ResearchAdaptiveControlTest {
     }
 
 
+    @Test fun scopedCoreCanCommitThroughRunnerInCreationAndImprovementWithoutLearningOrConfirmation() = runBlocking {
+        val optional = ResearchResource("https://optional.fixture.test/", "morphe-support")
+        for (improve in listOf(false, true)) {
+            val initial = report.copy(plan = plan.copy(improve = improve, baseline = if (improve) "-s2" else "",
+                resources = listOf(resource, optional)), algorithmVersion = ResearchReport.SCOPED_SCREENING_ALGORITHM,
+                adaptiveFromSequence = 0)
+            var pause = false
+            val runner = ResearchRunner(now = { 0L }, currentMeasurementOrigin = origin,
+                measure = { candidate, profile, phase, generation, resources ->
+                    assertEquals(ResearchPhase.SCREENING, phase)
+                    assertEquals(initial.plan.resources, resources)
+                    val task = ResearchWorkerTask(initial.id, id(), id(), id())
+                    val mandatory = ResearchProbe(resource.url, resource.category, 100, true, statusCode = 200,
+                        socksReplyCode = 0, plannedOrdinal = 1, repeatOrdinal = 1, deadlineMs = 3000)
+                    val missing = ResearchProbe(optional.url, optional.category, 3000, false, failure = ProbeFailure.SOCKS,
+                        pathStage = ResearchPathStage.SOCKS_CONNECT, plannedOrdinal = 2, repeatOrdinal = 1,
+                        deadlineMs = 3000, transportDetail = "PROBE_DEADLINE")
+                    val measured = ResearchMeasurement(candidate.args.original, candidate.parent, generation, phase, profile,
+                        listOf(mandatory, missing), "fixture argv", 321, resources, ADAPTIVE_SCORING_VERSION, task, origin,
+                        observedAtMs = 100L)
+                    val trail = ResearchScreeningControlTrail(id(), task.workerInstanceId, 321, 100, 101, 3200,
+                        22L, true, 200, 0, "CONTROL_BODY_VERIFIED")
+                    measured.copy(routeReceipt = ResearchRouteReceipt(task, origin, 22L, id(), measured.appliedStrategyHash(),
+                        screening = trail))
+                }, save = { pause = it.measurements.isNotEmpty() }, pauseRequested = { pause },
+                recoverTransport = { error("Scoped evidence must not enter transport recovery") })
+            val result = runner.run(initial, screeningWorkers = 8)
+            assertEquals(ResearchOutcome.PAUSED, result.outcome)
+            assertTrue(result.measurements.isNotEmpty())
+            assertTrue(result.preliminaryCandidates(10).isNotEmpty())
+            assertTrue(result.confirmed.isEmpty())
+            assertTrue(result.measurements.indices.all { result.localHypothesesAt(it).isEmpty() })
+            assertTrue(result.measurements.all { result.assessment(it).unresolvedOptionalProbes == 1 &&
+                it.evidenceOutcomes(result) == listOf(EvidenceOutcome.PRELIMINARY, EvidenceOutcome.INVALID) })
+            assertEquals(initial.plan.baseline, result.plan.baseline)
+        }
+    }
+
     @Test fun onlyAbsentTransientLocalExchangeCanBeRetried() {
         val probe = ResearchProbe("http://127.0.0.1/", "core", 100, false, failure = ProbeFailure.SOCKS,
             pathStage = ResearchPathStage.SOCKS_GREETING, transportDetail = "SOCKET_TIMEOUT")
@@ -110,6 +148,166 @@ class ResearchAdaptiveControlTest {
         assertFalse(checkNotNull(missing.copy(probe = probe.copy(transportDetail = "INVALID_GREETING")).preflightIssue(true)).retryable)
         assertFalse(checkNotNull(missing.copy(probe = probe.copy(socksReplyCode = 1)).preflightIssue(true)).retryable)
         assertNull(missing.copy(matched = true, probe = probe.copy(success = true, failure = null)).preflightIssue(true))
+    }
+
+    @Test fun shapeClassificationNeverAuthorizesWrongNonceOrResponseEvidence() {
+        val path = "/control-fixture"
+        assertEquals(LocalControlRequestShape.EXACT, classifyLocalControlRequest("GET $path HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.METHOD_CASE, classifyLocalControlRequest("get $path HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.HTTP_VERSION, classifyLocalControlRequest("GET $path HTTP/1.0", path))
+        assertEquals(LocalControlRequestShape.METHOD_CASE_AND_VERSION, classifyLocalControlRequest("GeT $path HTTP/1.0", path))
+        assertEquals(LocalControlRequestShape.TARGET_MISMATCH, classifyLocalControlRequest("get /other HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION, classifyLocalControlRequest("POST $path HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_SEPARATOR, classifyLocalControlRequest("GET  $path HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_SEPARATOR, classifyLocalControlRequest("GET\t$path\tHTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION, classifyLocalControlRequest("GET $path HTTP/2.0", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_TOKEN_COUNT, classifyLocalControlRequest("GET $path HTTP/1.1 extra", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_POSITION, classifyLocalControlRequest("$path GET HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_REPEATED, classifyLocalControlRequest("GET $path $path", path))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_POSITION, classifyLocalControlRequest("GET /other $path", path))
+        assertEquals(LocalControlRequestShape.OTHER, classifyLocalControlRequest("GET  ${path}x HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER, classifyLocalControlRequest("GET  /other HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.TARGET_MISMATCH, classifyLocalControlRequest("GET ${path}x HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.TARGET_MISMATCH, classifyLocalControlRequest("GET http://localhost$path HTTP/1.1", path))
+        assertEquals(LocalControlRequestShape.OTHER, classifyLocalControlRequest("", path))
+        val probe = ResearchProbe("http://127.0.0.1/", "core", 8, false, failure = ProbeFailure.RESPONSE,
+            pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0, transportDetail = "IO_ERROR")
+        val shape = LocalSocksResult(probe, false, 166, null, LocalControlEndpointState.REQUEST_MISMATCH,
+            requestShape = LocalControlRequestShape.METHOD_CASE)
+        assertTrue(shape.mayVerifyShapeRejection())
+        // A shape candidate still fails the original gate; only the service's
+        // independent reference can produce a scheduler skip disposition.
+        assertFalse(checkNotNull(shape.preflightIssue(true)).retryable)
+        assertFalse(checkNotNull(shape.preflightIssue(true)).screeningShapeRejected)
+        val exactTargetMalformedMethod = shape.copy(requestShape = LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION,
+            endpointRxBytes = 167)
+        assertTrue(exactTargetMalformedMethod.mayVerifyShapeRejection())
+        assertFalse(checkNotNull(exactTargetMalformedMethod.preflightIssue(true)).retryable)
+        assertFalse(checkNotNull(exactTargetMalformedMethod.preflightIssue(true)).screeningShapeRejected)
+        assertFalse(checkNotNull(exactTargetMalformedMethod.preflightIssue(false)).screeningShapeRejected)
+        for (diagnosticOnly in LocalControlRequestShape.values().filter { it.name.startsWith("OTHER") &&
+            it != LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION }) {
+            val rejected = shape.copy(requestShape = diagnosticOnly)
+            assertFalse(rejected.mayVerifyShapeRejection())
+            assertFalse(checkNotNull(rejected.preflightIssue(true)).retryable)
+            assertFalse(checkNotNull(rejected.preflightIssue(true)).screeningShapeRejected)
+        }
+        for (invalid in listOf(exactTargetMalformedMethod.copy(endpointRxBytes = 0),
+            exactTargetMalformedMethod.copy(endpointRxBytes = 2049),
+            exactTargetMalformedMethod.copy(endpointState = LocalControlEndpointState.INCOMPLETE_REQUEST),
+            exactTargetMalformedMethod.copy(endpointError = LocalControlEndpointError.IO_ERROR),
+            exactTargetMalformedMethod.copy(endpointTxBytes = 1),
+            exactTargetMalformedMethod.copy(probe = probe.copy(bytes = 1)),
+            exactTargetMalformedMethod.copy(probe = probe.copy(socksReplyCode = null)),
+            exactTargetMalformedMethod.copy(probe = probe.copy(statusCode = 200)),
+            exactTargetMalformedMethod.copy(probe = probe.copy(transportDetail = PROBE_IO_CLEANUP_UNVERIFIED)),
+            shape.copy(requestShape = LocalControlRequestShape.TARGET_MISMATCH),
+            shape.copy(requestShape = null), shape.copy(endpointError = LocalControlEndpointError.IO_ERROR),
+            shape.copy(endpointTxBytes = 1), shape.copy(probe = probe.copy(bytes = 1)),
+            shape.copy(probe = probe.copy(socksReplyCode = null)),
+            shape.copy(probe = probe.copy(transportDetail = PROBE_IO_CLEANUP_UNVERIFIED)))) {
+            assertFalse(invalid.mayVerifyShapeRejection())
+        }
+    }
+
+    @Test fun independentLocalWitnessCorrelatesButNeverAcceptsDamagedRequest() {
+        val path = "/control-fixture"
+        val witness = "01234567-89ab-cdef-0123-456789abcdef"
+        val header = "$LOCAL_CONTROL_WITNESS_HEADER: $witness"
+        val original = "GET $path HTTP/1.1"
+        val damaged = "GET  " + path + "x HTTP/1.1"
+        fun envelope(line: String, headers: String = header) =
+            classifyLocalControlEnvelope("$line\r\nHost: 127.0.0.1\r\n$headers\r\n\r\n", path, witness)
+        assertEquals(LocalControlRequestShape.EXACT, envelope(original))
+        assertEquals(LocalControlRequestShape.CORRELATED_OTHER, envelope(damaged))
+        assertEquals(LocalControlRequestShape.TARGET_MISMATCH, envelope("GET /wrong HTTP/1.1"))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_SEPARATOR, envelope("GET  $path HTTP/1.1"))
+        assertEquals(LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION, envelope("POST $path HTTP/1.1"))
+        for (invalid in listOf("X-Unrelated: $witness", "$LOCAL_CONTROL_WITNESS_HEADER: wrong",
+            "$header\r\n$header", "$header\r\nx-netevolve-local-control: wrong",
+            "$header\r\n folded", "$header\r\nBad Header: x", "$header\r\nOther: \u0000",
+            "x-netevolve-local-control: $witness", "$LOCAL_CONTROL_WITNESS_HEADER : $witness")) {
+            assertEquals(LocalControlRequestShape.CONTROL_WITNESS_MISMATCH, envelope(original, invalid))
+            assertEquals(LocalControlRequestShape.CONTROL_WITNESS_MISMATCH, envelope(damaged, invalid))
+        }
+        assertNull(classifyLocalControlEnvelope("$original\r\n$header\r\n", path, witness))
+        assertNull(classifyLocalControlEnvelope("$original\r\n$header\r\nX: " + "x".repeat(2048) + "\r\n\r\n", path, witness))
+        val probe = ResearchProbe("http://127.0.0.1/", "core", 10, false, failure = ProbeFailure.RESPONSE,
+            pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0, transportDetail = "IO_ERROR")
+        val correlated = LocalSocksResult(probe, false, 220, null, LocalControlEndpointState.REQUEST_MISMATCH,
+            requestShape = LocalControlRequestShape.CORRELATED_OTHER)
+        assertTrue(correlated.mayVerifyShapeRejection())
+        assertFalse(checkNotNull(correlated.preflightIssue(true)).retryable)
+        assertFalse(checkNotNull(correlated.preflightIssue(true)).screeningShapeRejected)
+        for (invalid in listOf(correlated.copy(requestShape = LocalControlRequestShape.OTHER),
+            correlated.copy(requestShape = LocalControlRequestShape.CONTROL_WITNESS_MISMATCH),
+            correlated.copy(requestShape = LocalControlRequestShape.TARGET_MISMATCH),
+            correlated.copy(endpointError = LocalControlEndpointError.IO_ERROR),
+            correlated.copy(endpointTxBytes = 1), correlated.copy(probe = probe.copy(bytes = 1)),
+            correlated.copy(probe = probe.copy(socksReplyCode = null)))) {
+            assertFalse(invalid.mayVerifyShapeRejection())
+        }
+    }
+
+    @Test fun onlySingleMalformedTargetWithExactIndependentWitnessCanRequestNeutralReference() {
+        val path = "/control-01234567-89ab-cdef-0123-456789abcdef"
+        val witness = "11111111-2222-3333-4444-555555555555"
+        val header = "$LOCAL_CONTROL_WITNESS_HEADER: $witness"
+        fun envelope(target: String, headers: String = header, method: String = "GET", version: String = "HTTP/1.1") =
+            classifyLocalControlEnvelope("$method $target $version\r\nHost: 127.0.0.1\r\n$headers\r\n\r\n", path, witness)
+        val damaged = listOf(path.replaceFirst("/control-", "/controlx"),
+            path.replaceFirst("-89ab", "x89ab"), path.dropLast(1), path + "x")
+        for (target in damaged) {
+            assertEquals(LocalControlRequestShape.CORRELATED_TARGET_DAMAGE, envelope(target))
+            assertEquals(LocalControlRequestShape.TARGET_MISMATCH, envelope(target, "X-Unrelated: $witness"))
+            assertEquals(LocalControlRequestShape.TARGET_MISMATCH, envelope(target, "$header\r\n$header"))
+            assertEquals(LocalControlRequestShape.TARGET_MISMATCH, envelope(target, method = "POST"))
+            assertEquals(LocalControlRequestShape.TARGET_MISMATCH, envelope(target, version = "HTTP/1.0"))
+        }
+        val foreign = path.replaceFirst("01234567", "11234567")
+        for (target in listOf(foreign, "/wrong", path.dropLast(2), path + "xx", path.uppercase(java.util.Locale.ROOT))) {
+            assertEquals(LocalControlRequestShape.TARGET_MISMATCH, envelope(target))
+        }
+        assertEquals(LocalControlRequestShape.TARGET_MISMATCH, envelope(" $foreign"))
+        assertEquals(LocalControlRequestShape.EXACT, envelope(path))
+        val probe = ResearchProbe("http://127.0.0.1/", "core", 10, false, failure = ProbeFailure.RESPONSE,
+            pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0, transportDetail = "IO_ERROR")
+        val correlated = LocalSocksResult(probe, false, 231, null, LocalControlEndpointState.REQUEST_MISMATCH,
+            requestShape = LocalControlRequestShape.CORRELATED_TARGET_DAMAGE)
+        assertTrue(correlated.mayVerifyShapeRejection())
+        assertFalse(checkNotNull(correlated.preflightIssue(true)).retryable)
+        assertFalse(checkNotNull(correlated.preflightIssue(true)).screeningShapeRejected)
+        assertFalse(correlated.copy(requestShape = LocalControlRequestShape.TARGET_MISMATCH).mayVerifyShapeRejection())
+        assertFalse(correlated.copy(endpointTxBytes = 1).mayVerifyShapeRejection())
+        assertFalse(correlated.copy(probe = probe.copy(bytes = 1)).mayVerifyShapeRejection())
+    }
+
+    @Test fun onlyEmptyInterruptedHttpControlIsEligibleForFreshIsolatedRetry() {
+        val probe = ResearchProbe("http://127.0.0.1/", "core", 100, false, failure = ProbeFailure.RESPONSE,
+            pathStage = ResearchPathStage.DESTINATION_HTTP, socksReplyCode = 0, transportDetail = "IO_ERROR")
+        val missing = LocalSocksResult(probe, false, null, null, LocalControlEndpointState.NOT_ACCEPTED)
+        val empty = missing.copy(endpointRxBytes = 0, endpointState = LocalControlEndpointState.INCOMPLETE_REQUEST)
+        val matched = missing.copy(matched = true, endpointRxBytes = 120, endpointState = LocalControlEndpointState.NONCE_MATCHED)
+        for (result in listOf(missing, empty, matched)) {
+            val issue = checkNotNull(result.preflightIssue(true))
+            assertEquals("LOCAL_CONTROL_HTTP_INTERRUPTED", issue.reason)
+            assertTrue(issue.localBatchFailure)
+            assertFalse(checkNotNull(result.preflightIssue(false)).retryable)
+        }
+        val invalid = listOf(
+            missing.copy(endpointState = LocalControlEndpointState.UNKNOWN),
+            missing.copy(endpointState = LocalControlEndpointState.UNSETTLED),
+            empty.copy(endpointRxBytes = 17),
+            matched.copy(matched = false, endpointState = LocalControlEndpointState.REQUEST_MISMATCH),
+            matched.copy(probe = probe.copy(bytes = 1)),
+            matched.copy(probe = probe.copy(statusCode = 200)),
+            matched.copy(probe = probe.copy(socksReplyCode = null)),
+            matched.copy(probe = probe.copy(transportDetail = "CONTROL_BODY_HASH")),
+            matched.copy(probe = probe.copy(failure = ProbeFailure.HTTP_STATUS)),
+            matched.copy(probe = probe.copy(transportDetail = PROBE_IO_CLEANUP_UNVERIFIED)),
+            matched.copy(probe = probe.copy(transportDetail = PROBE_EXECUTION_DEADLINE_OVERRUN))
+        )
+        invalid.forEach { assertFalse(checkNotNull(it.preflightIssue(true)).retryable) }
     }
 
     @Test fun closingDirectRetryIsBoundedAndNeverReplacesProof() = runBlocking {

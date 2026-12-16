@@ -1,4 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="r10_scoring_v5_evidence">Adaptive Scoring v5 · coverage %1$d/%2$d · repeats %3$d</string>
+    <string name="r10_functional_not_measured">Application functionality not measured: HTTP probes do not establish video, thumbnails or other functional quality.</string>
+    <string name="r10_functional_goal_explanation">The goal is a working service. Until functional tests are qualified, search uses network indicators and a time stop does not establish functional success. An HTTP threshold can be enabled separately.</string>
+    <string name="r10_search_signal_result">HTTP responses received: %1$d of %2$d · verified samples %3$d · search signal %4$s (not QoE)</string>
+    <string name="r10_search_signal_explanation">Screening uses HTTP response and verified sample signals. Confirmed rows retain the V5 HTTP rating. An error response does not establish service functionality.</string>
+    <string name="r10_content_calibration_title">YouTube — content calibration (2 resources)</string>
+    <string name="r10_content_calibration_hint">Separate manual check of a public page and JPEG thumbnail. Measures a content sample through the worker, not video playback. Ordinary lists and scoring are unchanged.</string>
+    <string name="r10_content_calibration_result">Contract %1$s · %2$s (content diagnostic)</string>
+    <string name="r10_content_search_enable">Experimental YouTube content search</string>
+    <string name="r10_content_search_disable">Return to ordinary lists</string>
+    <string name="r10_content_search_title">YouTube — content search (2 resources)</string>
+    <string name="r10_content_search_time_required">Set a time limit for the experimental search. The HTTP threshold is not used.</string>
+    <string name="r10_content_search_explanation">Experimental: preliminary candidates ordered by page sample and JPEG prefix, not HTTP rating. Stops by time/budget. Does not confirm playback or improvement, does not train Memory. HTTP metrics remain diagnostic.</string>
+    <string name="r10_content_search_result">Page sample %1$d/%2$d · JPEG prefix %3$d/%4$d · content signal %5$s (not QoE)</string>
+    <string name="r10_content_search_rating">Content signal</string>
+    <string name="r10_bt18_nonce">BT18 · Native two-way nonce control</string>
+    <string name="r11_bt19_text">BT19 · Local text rendering check</string>
+    <string name="r11_bt19_match">Render the reference text</string>
+    <string name="r11_bt19_different">Render the changed text</string>
+    <string name="r11_bt20_image">BT20 · Local PNG decoding</string>
+    <string name="r11_bt20_match">Decode reference image</string>
+    <string name="r11_bt20_different">Recognize different pixels</string>
+    <string name="r11_bt20_truncated">Reject truncated PNG</string>
+    <string name="r11_owner_playback_title">Morphe · Owner observations</string>
+    <string name="r11_owner_playback_instruction">Entry window: %1$d s. This does not time playback. Record only what you personally observed.</string>
+    <string name="r11_owner_playback_start">Video starts in 4K</string>
+    <string name="r11_owner_playback_continuity">Uninterrupted playback for 180 seconds</string>
+    <string name="r11_owner_playback_optional">SponsorBlock (optional)</string>
+    <string name="r11_owner_playback_unobserved">Not checked</string>
+    <string name="r11_owner_playback_partial">Partial</string>
+    <string name="r11_owner_playback_result_hint">PASS means the answers were recorded. This is a manual observation, not a strategy score.</string>
+    <string name="r11_owner_playback_row">%1$s: %2$s</string>
+    <string name="r11_owner_continuity_detail_title">What did you observe? (optional)</string>
+    <string name="r11_owner_continuity_unspecified">Not specified</string>
+    <string name="r11_owner_continuity_stalled">Playback stalled</string>
+    <string name="r11_owner_continuity_quality_dropped">Quality dropped below 4K</string>
+    <string name="r11_owner_continuity_window_not_completed">Did not finish watching 180 seconds</string>
+    <string name="r11_owner_continuity_other">Other</string>
 </resources>

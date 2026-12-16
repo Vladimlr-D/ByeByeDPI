@@ -81,7 +81,7 @@
     <string name="r6_coverage_summary">Поддерживаемые проверки связаны с %1$d из %2$d критериев R4 и R5. В открытом результате есть доказательства по %3$d связанным критериям. Полнота каждого критерия подтверждается отдельно.</string>
     <string name="r6_device">Устройство и сборка</string>
     <string name="r6_manual_title">Ручная проверка Morphe</string>
-    <string name="r6_manual_instruction">Откройте Morphe вручную и проверьте воспроизведение 4K и загрузку превью. Вернитесь за %1$d с и запишите наблюдение. Сетевой монитор для этого шага не запускается.</string>
+    <string name="r6_manual_instruction">Откройте Morphe вручную. Проверьте запуск и ленту, 4K, отсутствие зависаний, превью и перемотку/смену видео. Вернитесь за %1$d с и запишите наблюдение. Сетевой монитор не запускается.</string>
     <string name="r6_manual_record">Записать наблюдение</string>
     <string name="r6_manual_skip">Не удалось проверить</string>
     <string name="r6_manual_playback">Видео воспроизводилось с выбранным качеством 4K?</string>
@@ -128,4 +128,11 @@
     <string name="r10_benchmark_developer_label">Инженерная проверка</string>
     <string name="r10_benchmark_unknown">Неизвестная проверка</string>
     <string name="r10_benchmark_worker_count">%1$s · %2$s</string>
+    <string name="r10_owner_functional_hint">Оцените только фактически проверенные функции. Неизвестный результат не считается отказом. Наблюдение не подтверждает маршрут или стратегию.</string>
+    <string name="r10_manual_unknown">Не проверено</string>
+    <string name="r10_manual_stall_free">При воспроизведении не было зависаний и повторной буферизации?</string>
+    <string name="r10_manual_startup_feed">Приложение открылось и лента загрузилась без ошибок?</string>
+    <string name="r10_manual_seek_switch">Перемотка и переключение ролика работали?</string>
+    <string name="r10_manual_core_required">Укажите результат 4K и превью или отмените наблюдение.</string>
+    <string name="r10_owner_functional_score">Оценка по наблюдению владельца: %1$s · проверено %2$d/%3$d функций. Не автоматическая оценка, маршрут не подтверждён.</string>
 </resources>

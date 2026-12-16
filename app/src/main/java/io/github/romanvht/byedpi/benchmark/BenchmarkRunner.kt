@@ -256,7 +256,7 @@ internal class BenchmarkRunner(
                 var evidence: BenchmarkEvidence? = null
                 val result = try {
                     val observation = withTimeoutOrNull(minOf(limit - elapsed(), step.timeoutSeconds * 1000L)) {
-                        library.execute(capability, step, sandbox)
+                        library.execute(capability, step, sandbox, BenchmarkAttemptIdentity(uuid, attemptId, snapshot.scenarioHash, step.id))
                     }
                     val duration = elapsed() - attemptStarted
                     if (observation == null) step.result(Verdict.ABORTED, "STEP_DEADLINE", duration,
@@ -327,13 +327,31 @@ internal class BenchmarkRunner(
 
     private fun networkMetrics(raw: List<BenchmarkEvidence>): List<BenchmarkMetric> {
         val loopback = raw.filter { it.testId == "engine.listener.loopback.v1" }
+        val catalog = raw.filter { it.testId == "resources.catalog-audit.v1" }
+        val samples = catalog.flatMap { record ->
+            record.fixture.asJsonObject.getAsJsonArray("targets").flatMap { target ->
+                target.asJsonObject.getAsJsonArray("observations").map { it.asJsonObject }
+            }
+        }
+        val catalogMetrics = if (catalog.isEmpty()) emptyList() else listOf(
+            BenchmarkMetric("catalog_probe_observations", samples.size.toLong(), "count",
+                "catalog_evidence", "benchmark_direct_catalog", null),
+            BenchmarkMetric("catalog_http_samples", samples.count { it.get("sampleObserved").asBoolean }.toLong(),
+                "count", "catalog_evidence", "benchmark_direct_catalog", null),
+            BenchmarkMetric("catalog_http_read_bytes", samples.sumOf { it.get("httpReadBytes").asLong },
+                "bytes", "production_http_parser", "benchmark_direct_catalog_application_http", null),
+        )
         return listOf("endpointRxBytes" to "loopback_endpoint_rx", "endpointTxBytes" to "loopback_endpoint_tx").map { (field, id) ->
             val values = loopback.map { it.fixture.asJsonObject.get(field)?.takeUnless(JsonElement::isJsonNull)?.asLong }
             val value = values.takeIf { it.isNotEmpty() && it.all { sample -> sample != null } }?.sumOf { it ?: 0L }
             BenchmarkMetric(id, value, "bytes", "local_http_endpoint", "benchmark_loopback_application_payload",
                 if (value != null) null else if (loopback.isEmpty()) "NO_LOOPBACK_OBSERVATION" else "COUNTER_UNAVAILABLE")
-        } + BenchmarkMetric("wire_traffic", null, "bytes", "no_worker_wire_counter", "benchmark_network_only",
-            if (loopback.isEmpty()) "NO_NETWORK_OBSERVATION" else "LOOPBACK_WIRE_COUNTER_UNAVAILABLE")
+        } + catalogMetrics + BenchmarkMetric("wire_traffic", null, "bytes", "no_worker_wire_counter", "benchmark_network_only",
+            when {
+                catalog.isNotEmpty() -> "DIRECT_NETWORK_WIRE_COUNTER_UNAVAILABLE"
+                loopback.isEmpty() -> "NO_NETWORK_OBSERVATION"
+                else -> "LOOPBACK_WIRE_COUNTER_UNAVAILABLE"
+            })
     }
 
     companion object {

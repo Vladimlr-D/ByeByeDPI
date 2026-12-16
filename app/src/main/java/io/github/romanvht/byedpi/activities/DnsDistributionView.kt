@@ -5,7 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
-import androidx.core.content.ContextCompat
+import io.github.romanvht.byedpi.ui.R2Ui
 import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.lab.DnsSummary
 import kotlin.math.log10
@@ -17,10 +17,11 @@ internal class DnsDistributionView(
 ) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val density = resources.displayMetrics.density
-    private val textColor = ContextCompat.getColor(context, R.color.lab_muted)
-    private val guideColor = ContextCompat.getColor(context, R.color.lab_border)
-    private val dotColor = ContextCompat.getColor(context, R.color.lab_accent)
-    private val percentileColor = ContextCompat.getColor(context, R.color.lab_success)
+    private val appearanceUi = R2Ui(context)
+    private val textColor = appearanceUi.color(R.color.lab_muted)
+    private val guideColor = appearanceUi.color(R.color.lab_border)
+    private val dotColor = appearanceUi.color(R.color.lab_accent)
+    private val percentileColor = appearanceUi.color(R.color.lab_success)
     private val ticks = longArrayOf(1, 3, 10, 30, 100, 300, 1_000, 3_000, 10_000, 15_000)
     private val axisEnd = ticks.firstOrNull { it >= maxOf(1_000, scaleEndMs) } ?: maxOf(ticks.last(), scaleEndMs)
     private val shownTicks = ticks.takeWhile { it <= axisEnd }

@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "r10-bt17-catalog-audit",
+  "revision": 3,
+  "name": "BT17 · YouTube / Morphe",
+  "profile": "custom",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 120,
+    "maxProbes": 64,
+    "maxTrafficBytes": 524288,
+    "maxReportBytes": 1048576
+  },
+  "steps": [
+    {
+      "id": "catalog-audit",
+      "action": "resources.audit_public_catalog",
+      "actionVersion": 1,
+      "params": {},
+      "timeoutSeconds": 110,
+      "dependsOn": []
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

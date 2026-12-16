@@ -1,16 +1,11 @@
 package io.github.romanvht.byedpi.lab
 
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.IOException
@@ -19,13 +14,12 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /** Definition from a trusted control catalog, separate from ordinary user-entered probe targets. */
 internal data class ResearchControlResponse(val bytes: Int, val sha256: String, val status: Int = 200) {
@@ -41,16 +35,59 @@ internal data class ResearchControlResponse(val bytes: Int, val sha256: String, 
     }
 }
 
+/** Ephemeral bounded sample used by direct and candidate content diagnostics;
+ * never placed in a ResearchProbe or serialized. Full body means framing ended
+ * within the sample budget. */
+internal data class ResearchDirectHttpSample(val status: Int, val contentType: String?,
+                                             val body: ByteArray, val complete: Boolean)
+
 internal fun interface ResearchDirectConnection {
     fun connect(socket: Socket, host: String, port: Int, remainingMs: () -> Int)
 }
+
+// A small allowance for dispatch and socket cleanup is not an extension of
+// the network deadline. Gross execution overruns are invalid infrastructure,
+// never negative observations about the candidate or the destination.
+internal const val PROBE_EXECUTION_DEADLINE_OVERRUN = "PROBE_EXECUTION_DEADLINE_OVERRUN"
+internal const val PROBE_IO_CLEANUP_UNVERIFIED = "PROBE_IO_CLEANUP_UNVERIFIED"
+internal const val PROBE_IO_CLEANUP_PENDING = "PROBE_IO_CLEANUP_PENDING"
+internal const val PROBE_EXECUTION_CAPACITY_UNAVAILABLE = "PROBE_EXECUTION_CAPACITY_UNAVAILABLE"
+private const val PROBE_EXECUTION_GRACE_MS = 1_000L
+private const val PROBE_MAX_VERIFIED_CALLER_LAG_MS = 2_000L
+
+internal fun isProbeExecutionFault(reason: String?): Boolean = when (reason) {
+    PROBE_EXECUTION_DEADLINE_OVERRUN, PROBE_IO_CLEANUP_UNVERIFIED, PROBE_IO_CLEANUP_PENDING,
+    PROBE_EXECUTION_CAPACITY_UNAVAILABLE -> true
+    else -> false
+}
+
+internal val ResearchProbe.executionFault: String? get() = transportDetail?.takeIf(::isProbeExecutionFault)
+
+internal fun ResearchProbe.enforceExecutionDeadline(deadlineMs: Int, completionElapsedMs: Long): ResearchProbe {
+    val totalElapsed = maxOf(elapsedMs, completionElapsedMs)
+    if (executionFault != null) return copy(elapsedMs = totalElapsed, success = false, failure = ProbeFailure.IO)
+    if (totalElapsed > deadlineMs.toLong() + PROBE_EXECUTION_GRACE_MS) {
+        return copy(elapsedMs = totalElapsed, success = false, failure = ProbeFailure.IO,
+            transportDetail = PROBE_EXECUTION_DEADLINE_OVERRUN)
+    }
+    if (success && elapsedMs > deadlineMs) {
+        return copy(success = false, failure = ProbeFailure.TIMEOUT, transportDetail = "PROBE_DEADLINE")
+    }
+    return this
+}
+
+// Only this clock is known to be in the Android elapsed-realtime domain.
+private val androidProbeClock: () -> Long = android.os.SystemClock::elapsedRealtime
+private val androidProbeTid: () -> Int = android.os.Process::myTid
 
 internal class ResearchProbeClient(
     private val port: Int,
     private val listenerHost: String = "127.0.0.1",
     private val tlsFactory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
-    private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val now: () -> Long = androidProbeClock,
 ) {
+    private val schedulerProcessId = if (now === androidProbeClock)
+        android.os.Process.myPid().takeIf { it > 0 } else null
     private val byteRange = Regex("bytes 0-([0-9]{1,4})/([0-9]{1,19}|\\*)")
 
     suspend fun measure(
@@ -58,8 +95,22 @@ internal class ResearchProbeClient(
         profile: ResearchProfile,
         sharedPermits: Semaphore? = null,
         onProbe: suspend (ResearchProbe) -> Unit = {},
+    ): List<ResearchProbe> = measureWithContent(resources, profile, sharedPermits, emptyMap(), onProbe)
+
+    suspend fun measureWithContent(
+        resources: List<ResearchResource>, profile: ResearchProfile, sharedPermits: Semaphore?,
+        contentContracts: Map<ResearchResource, ResourceContentContract>,
+        onProbe: suspend (ResearchProbe) -> Unit = {},
     ): List<ResearchProbe> =
         coroutineScope {
+            require(contentContracts.keys.all { it in resources })
+            suspend fun measureResource(resource: ResearchResource, deadlineMs: Int): ResearchProbe {
+                val contract = contentContracts[resource] ?: return probe(resource, deadlineMs)
+                val sample = AtomicReference<ResearchDirectHttpSample?>(null)
+                val result = probe(resource, deadlineMs, observeSample = { sample.set(it) })
+                return result.copy(contentObservation = assessCandidateHttpContent(
+                    resource, result, deadlineMs, sample.getAndSet(null), contract))
+            }
             val permits = Semaphore(profile.parallelism)
             resources.mapIndexed { index, resource ->
                 async {
@@ -67,8 +118,8 @@ internal class ResearchProbeClient(
                         if (repeat > 0) delay(profile.delaySeconds * 1000L)
                         val deadlineMs = profile.timeoutSeconds * 1000
                         permits.withPermit {
-                            if (sharedPermits == null) probe(resource, deadlineMs)
-                            else sharedPermits.withPermit { probe(resource, deadlineMs) }
+                            if (sharedPermits == null) measureResource(resource, deadlineMs)
+                            else sharedPermits.withPermit { measureResource(resource, deadlineMs) }
                         }.copy(
                             plannedOrdinal = index * profile.repeats + repeat + 1,
                             repeatOrdinal = repeat + 1,
@@ -79,12 +130,23 @@ internal class ResearchProbeClient(
             }.awaitAll().flatten()
         }
 
-    suspend fun measureControl(url: String, expected: ResearchControlResponse, deadlineMs: Int, numericLoopback: Boolean = false): ResearchProbe {
+    suspend fun measureControl(url: String, expected: ResearchControlResponse, deadlineMs: Int,
+                               numericLoopback: Boolean = false, localControlWitness: String? = null): ResearchProbe {
         val target = URI(url)
         require(target.userInfo == null && target.fragment == null && target.host != null && deadlineMs in 1..60_000)
         require(target.scheme == "https" || (target.scheme == "http" && target.host == "127.0.0.1"))
         require(!numericLoopback || target.scheme == "http" && target.host == "127.0.0.1")
-        return probe(ResearchResource(url, "core"), deadlineMs, expected, numericLoopback).copy(deadlineMs = deadlineMs)
+        require(localControlWitness == null || target.scheme == "http" && target.host == "127.0.0.1" &&
+            target.port in 1..65535 && localControlWitness.matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")))
+        return probe(ResearchResource(url, "core"), deadlineMs, expected, numericLoopback,
+            localControlWitness = localControlWitness).copy(deadlineMs = deadlineMs)
+    }
+
+    /** Loopback-only nonce exchange. No HTTP status or external route claim. */
+    suspend fun measureLocalNonce(endpointPort: Int, challenge: LocalNonceChallenge, deadlineMs: Int): ResearchProbe {
+        require(listenerHost == "127.0.0.1" && endpointPort in 1..65535 && deadlineMs in 1..60_000)
+        return probe(ResearchResource("http://127.0.0.1:$endpointPort/", "core"), deadlineMs,
+            numericLoopback = true, localNonce = challenge).copy(deadlineMs = deadlineMs)
     }
 
     suspend fun measureExternalControl(url: String, expected: ResearchControlResponse, deadlineMs: Int,
@@ -92,6 +154,16 @@ internal class ResearchProbeClient(
         require(URI(url).scheme == "https" && deadlineMs in 1..60_000)
         return probe(ResearchResource(url, "core"), deadlineMs, expected, checkAttestation = checkAttestation)
             .copy(deadlineMs = deadlineMs)
+    }
+
+    /** Diagnostic-only: same production HTTP contract over an explicit direct connector. */
+    suspend fun measureDirectResource(resource: ResearchResource, deadlineMs: Int,
+                                      direct: ResearchDirectConnection,
+                                      observeSample: ((ResearchDirectHttpSample) -> Unit)? = null): ResearchProbe {
+        val target = URI(resource.url)
+        require(target.scheme == "https" && target.userInfo == null && target.fragment == null &&
+            target.host != null && target.port in setOf(-1, 443) && deadlineMs in 1..60_000)
+        return probe(resource, deadlineMs, direct = direct, observeSample = observeSample).copy(deadlineMs = deadlineMs)
     }
 
     suspend fun measureConnectivityControl(url: String, deadlineMs: Int,
@@ -106,19 +178,52 @@ internal class ResearchProbeClient(
     private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse? = null,
                               numericLoopback: Boolean = false,
                               checkAttestation: ((String) -> Boolean)? = null,
-                              direct: ResearchDirectConnection? = null): ResearchProbe {
+                              direct: ResearchDirectConnection? = null,
+                              localControlWitness: String? = null,
+                              observeSample: ((ResearchDirectHttpSample) -> Unit)? = null,
+                              localNonce: LocalNonceChallenge? = null): ResearchProbe {
+        require(observeSample == null || expected == null)
+        require(localNonce == null || numericLoopback && expected == null && direct == null &&
+            localControlWitness == null && observeSample == null && checkAttestation == null)
         val started = now()
         val progress = ProbeProgress()
-        val sampled = withTimeoutOrNull(timeoutMs.toLong()) {
-            probe(resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct)
+        val trace = ResearchSocketTrace(now, started,
+            schedulerProcessId = schedulerProcessId,
+            schedulerThreadId = if (schedulerProcessId != null) androidProbeTid else null)
+        val execution = researchSocketExecutor.execute(timeoutMs.toLong(), trace) { socket ->
+            probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct, localControlWitness, observeSample, localNonce)
         }
-        if (sampled?.success == true && sampled.elapsedMs > timeoutMs)
-            return sampled.copy(success = false, failure = ProbeFailure.TIMEOUT, transportDetail = "PROBE_DEADLINE")
-        return sampled ?: ResearchProbe(resource.url, resource.category, now() - started, false,
-            failure = when (progress.stage) {
+        val timing = trace.resumed()
+        val completionElapsed = timing?.callerResumedMs ?: (now() - started)
+        // A settled Deadline with complete bounded timing may have waited
+        // for its caller. Do not equate that wait with late network IO.
+        // Never reinterpret Completed/success, missing trace or cleanup faults.
+        val executionElapsed = if (execution == ResearchSocketResult.Deadline &&
+            completionElapsed > timeoutMs.toLong() + PROBE_EXECUTION_GRACE_MS) {
+            timing?.verifiedDeadlinePublication(timeoutMs.toLong(), PROBE_EXECUTION_GRACE_MS,
+                PROBE_MAX_VERIFIED_CALLER_LAG_MS) ?: completionElapsed
+        } else completionElapsed
+        fun rejected(detail: String, failure: ProbeFailure) = ResearchProbe(resource.url, resource.category,
+            executionElapsed, false, failure = failure, bytes = progress.bytes,
+            pathStage = progress.stage, socksReplyCode = progress.reply, transportDetail = detail)
+        val result = when (execution) {
+            is ResearchSocketResult.Completed -> execution.result.getOrThrow()
+            ResearchSocketResult.Deadline -> rejected("PROBE_DEADLINE", when (progress.stage) {
                 ResearchPathStage.DESTINATION_TLS, ResearchPathStage.DESTINATION_HTTP, ResearchPathStage.CONTEXT -> ProbeFailure.TIMEOUT
                 else -> ProbeFailure.SOCKS
-            }, bytes = progress.bytes, pathStage = progress.stage, socksReplyCode = progress.reply, transportDetail = "PROBE_DEADLINE")
+            })
+            ResearchSocketResult.CleanupUnverified -> rejected(PROBE_IO_CLEANUP_UNVERIFIED, ProbeFailure.IO)
+            ResearchSocketResult.CleanupPending -> rejected(PROBE_IO_CLEANUP_PENDING, ProbeFailure.IO)
+            ResearchSocketResult.Unavailable -> rejected(PROBE_EXECUTION_CAPACITY_UNAVAILABLE, ProbeFailure.IO)
+        }
+        val checked = result.enforceExecutionDeadline(timeoutMs, executionElapsed)
+        // Store only anomalous/deadline observations; normal durable reports
+        // stay compact. Existing evidence classification is deliberately unchanged.
+        return if (checked.executionFault != null || execution == ResearchSocketResult.Deadline ||
+            checked.failure == ProbeFailure.TIMEOUT || checked.transportDetail == "SOCKET_TIMEOUT" ||
+            (expected != null || localNonce != null) && !checked.success) {
+            checked.copy(executionTiming = timing)
+        } else checked
     }
 
     private class ProbeProgress {
@@ -127,28 +232,12 @@ internal class ResearchProbeClient(
         @Volatile var bytes = 0
     }
 
-    private suspend fun probe(resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse?, started: Long,
-                              progress: ProbeProgress, numericLoopback: Boolean,
-                              checkAttestation: ((String) -> Boolean)?,
-                              direct: ResearchDirectConnection?): ResearchProbe = suspendCancellableCoroutine { continuation ->
-            val owner = ProbeSocket()
-            continuation.invokeOnCancellation { owner.cancel() }
-            CoroutineScope(continuation.context).launch(Dispatchers.IO) {
-                val socket = Socket()
-                if (!owner.acquire(socket)) return@launch
-                try {
-                    continuation.resume(probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct))
-                } catch (exception: Exception) {
-                    if (continuation.isActive) continuation.resumeWithException(exception)
-                } finally {
-                    owner.release(socket)
-                }
-            }
-        }
-
     private fun probe(socket: Socket, resource: ResearchResource, timeoutMs: Int, expected: ResearchControlResponse?,
                       started: Long, progress: ProbeProgress, numericLoopback: Boolean,
-                      checkAttestation: ((String) -> Boolean)?, direct: ResearchDirectConnection?): ResearchProbe {
+                      checkAttestation: ((String) -> Boolean)?, direct: ResearchDirectConnection?,
+                      localControlWitness: String?,
+                      observeSample: ((ResearchDirectHttpSample) -> Unit)?,
+                      localNonce: LocalNonceChallenge?): ResearchProbe {
         var stage = ProbeFailure.SOCKS
         var tls: SSLSocket? = null
         fun elapsed() = now() - started
@@ -213,6 +302,26 @@ internal class ResearchProbeClient(
                     else -> "PROXY_ADDRESS_TYPE_UNSUPPORTED"
                 })
             }
+            if (localNonce != null) {
+                stage = ProbeFailure.RESPONSE
+                progress.stage = ResearchPathStage.CONTEXT
+                timeout(socket)
+                socket.getOutputStream().write(localNonce.request.toByteArray(Charsets.US_ASCII))
+                val input = socket.getInputStream()
+                val expectedReply = localNonce.reply.toByteArray(Charsets.US_ASCII)
+                for (byte in expectedReply) {
+                    timeout(socket)
+                    val received = input.read()
+                    if (received == -1) return fail(ProbeFailure.RESPONSE, detail = "LOCAL_NONCE_REPLY_TRUNCATED")
+                    progress.bytes++
+                    if (received != (byte.toInt() and 255)) return fail(ProbeFailure.RESPONSE, detail = "LOCAL_NONCE_REPLY_MISMATCH")
+                }
+                // Independent response nonce is known only to the client and
+                // the one-shot endpoint, not derivable from the request.
+                return ResearchProbe(resource.url, resource.category, elapsed(), true,
+                    bytes = progress.bytes, pathStage = progress.stage, socksReplyCode = progress.reply,
+                    transportDetail = "LOCAL_NONCE_EXCHANGE_VERIFIED")
+            }
             val tunnel = if (https) {
                 stage = ProbeFailure.TLS
                 progress.stage = ResearchPathStage.DESTINATION_TLS
@@ -237,7 +346,8 @@ internal class ResearchProbeClient(
             val hostHeader = if (url.port < 0) host else "$host:${url.port}"
             val cacheControl = "Cache-Control: no-cache, no-store"
             val policy = if (expected == null) "$cacheControl\r\nRange: bytes=0-2047" else cacheControl
-            val request = "GET $path$query HTTP/1.1\r\nHost: $hostHeader\r\nConnection: close\r\nAccept-Encoding: identity\r\n$policy\r\n\r\n"
+            val witnessHeader = localControlWitness?.let { "$LOCAL_CONTROL_WITNESS_HEADER: $it\r\n" }.orEmpty()
+            val request = "GET $path$query HTTP/1.1\r\nHost: $hostHeader\r\nConnection: close\r\nAccept-Encoding: identity\r\n$policy\r\n$witnessHeader\r\n"
             tunnel.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
             val replyStream = tunnel.getInputStream()
             fun line(): String {
@@ -257,6 +367,7 @@ internal class ResearchProbeClient(
                 return fail(ProbeFailure.HTTP_STATUS, status, "HTTP_STATUS_OUTSIDE_CONTRACT")
             }
             var contentType: String? = null
+            var contentTypeCount = 0
             var contentLength: Long? = null
             var contentRange: String? = null
             var transferEncoding: String? = null
@@ -271,7 +382,7 @@ internal class ResearchProbeClient(
                             return fail(ProbeFailure.RESPONSE, status, "CONTROL_WITNESS_DUPLICATE")
                         attestation = value
                     }
-                    "content-type" -> contentType = value.lowercase()
+                    "content-type" -> { contentTypeCount++; contentType = value.lowercase() }
                     "content-length" -> {
                         val length = value.toLongOrNull()?.takeIf { it >= 0 && value.all(Char::isDigit) }
                         if (contentLength != null || length == null || expected != null && length != expected.bytes.toLong())
@@ -355,29 +466,38 @@ internal class ResearchProbeClient(
                 return fail(ProbeFailure.RESPONSE, status, "HTTP_NO_SAMPLE")
             }
             val buffer = ByteArray(sampleSize)
-            fun readSample(count: Int): Int {
+            var bodyEof = false
+            fun readSample(count: Int, offset: Int = 0): Int {
                 var received = 0
                 while (received < count) {
                     val remainingBudget = ResearchExpert.MAX_HTTP_BYTES_PER_PROBE - progress.bytes
                     if (remainingBudget <= 0) break
                     timeout(tunnel)
-                    val read = replyStream.read(buffer, 0, minOf(count - received, remainingBudget))
-                    if (read < 0) break
+                    val read = replyStream.read(buffer, offset + received, minOf(count - received, remainingBudget))
+                    if (read < 0) { bodyEof = true; break }
                     received += read
                     progress.bytes += read
                 }
                 return received
             }
             var sampled = 0
+            var chunkBodyComplete = false
             if (transferEncoding != null) {
                 while (sampled < sampleSize) {
                     val chunk = line().substringBefore(';').takeIf { it.matches(Regex("[0-9a-fA-F]{1,15}")) }
                         ?.toLongOrNull(16) ?: return fail(ProbeFailure.RESPONSE, status, "HTTP_CHUNK_INVALID")
-                    if (chunk == 0L) break
+                    if (chunk == 0L) {
+                        // Only the diagnostic observer needs proof of a whole
+                        // body. Do not extend the ordinary probe's read path.
+                        if (observeSample != null && status == 200) {
+                            chunkBodyComplete = runCatching { line().isEmpty() }.getOrDefault(false)
+                        }
+                        break
+                    }
                     if (rangeLength != null && chunk > rangeLength - sampled)
                         return fail(ProbeFailure.RESPONSE, status, "HTTP_RANGE_LENGTH")
                     val count = minOf(chunk, (sampleSize - sampled).toLong()).toInt()
-                    if (readSample(count) != count) return fail(ProbeFailure.RESPONSE, status, "HTTP_BODY_TRUNCATED")
+                    if (readSample(count, sampled) != count) return fail(ProbeFailure.RESPONSE, status, "HTTP_BODY_TRUNCATED")
                     sampled += count
                     if (count.toLong() == chunk && line().isNotEmpty())
                         return fail(ProbeFailure.RESPONSE, status, "HTTP_CHUNK_INVALID")
@@ -385,6 +505,16 @@ internal class ResearchProbeClient(
             } else sampled = readSample(sampleSize)
             if (sampled == 0 || declared != null && sampled != sampleSize) {
                 return fail(ProbeFailure.RESPONSE, status, "HTTP_BODY_TRUNCATED")
+            }
+            if (observeSample != null) {
+                val complete = status == 200 && when {
+                    contentLength != null -> contentLength == sampled.toLong()
+                    transferEncoding != null -> chunkBodyComplete
+                    else -> bodyEof
+                }
+                // No raw header, body or content value becomes durable evidence.
+                observeSample(ResearchDirectHttpSample(status, contentType.takeIf { contentTypeCount == 1 },
+                    buffer.copyOf(sampled), complete))
             }
             return ResearchProbe(resource.url, resource.category, elapsed(), true, status, bytes = progress.bytes,
                 pathStage = progress.stage, socksReplyCode = progress.reply, transportDetail = "HTTP_SAMPLE_VERIFIED")

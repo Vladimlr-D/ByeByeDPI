@@ -1,6 +1,8 @@
 package io.github.romanvht.byedpi.diagnostics
 
 import androidx.annotation.Keep
+import io.github.romanvht.byedpi.lab.ResearchSocketTiming
+import io.github.romanvht.byedpi.lab.ResearchProbeAccounting
 import io.github.romanvht.byedpi.benchmark.benchmarkJson
 import io.github.romanvht.byedpi.benchmark.benchmarkHash
 import io.github.romanvht.byedpi.benchmark.benchmarkUtc
@@ -19,7 +21,8 @@ internal enum class DiagnosticKind {
 
 @Keep
 internal data class DiagnosticBuild(val versionName: String, val versionCode: Int, val commit: String?,
-    val core: String, val scoring: Int, val memory: Int, val language: Int? = null)
+    val core: String, val scoring: Int, val memory: Int, val language: Int? = null,
+    val debug: Boolean? = null)
 
 @Keep
 internal data class DiagnosticSnapshot(val network: String, val mode: String?, val connected: Boolean?,
@@ -30,7 +33,19 @@ internal data class DiagnosticSnapshot(val network: String, val mode: String?, v
 internal data class DiagnosticProbe(val probeId: String, val stage: String?, val socksCode: Int?,
     val elapsedMs: Long?, val responseCode: Int?, val outcome: String, val resourceId: String? = null,
     val plannedOrdinal: Int? = null, val completionOrdinal: Int? = null, val repeatOrdinal: Int? = null,
-    val deadlineMs: Int? = null, val transportDetail: String? = null)
+    val deadlineMs: Int? = null, val transportDetail: String? = null,
+    val resourceOrdinal: Int? = null, val executionTiming: ResearchSocketTiming? = null,
+    val contentContractId: String? = null, val contentOutcome: String? = null, val contentCheck: String? = null)
+
+/** Local loopback control metadata only; never export the request, nonce,
+ * endpoint address, response body or candidate command. */
+@Keep
+internal data class DiagnosticLocalControl(
+    val endpointState: String, val matched: Boolean, val endpointRxBytes: Int?,
+    val endpointTxBytes: Int?, val endpointError: String?, val clientRxBytes: Int,
+    val retryEligible: Boolean,
+    val requestShape: String? = null,
+)
 
 @Keep
 internal data class DiagnosticFrame(val symbol: String, val line: Int?)
@@ -59,6 +74,19 @@ internal data class DiagnosticDetails(
     val exceptionType: String? = null, val exceptionData: String? = null,
     val probes: List<DiagnosticProbe>? = null, val omittedProbeRecords: Int? = null,
     val causes: List<DiagnosticCause>? = null,
+    // Input to cumulative research totals, not stored in every timeline event.
+    val resourceCounts: List<DiagnosticResourceCounts>? = null,
+    // elapsedRealtime minus uptime delta, system-wide deep-sleep duration
+    // during the current research only; absent in historical journals.
+    val cpuSuspendSinceRunStartMs: Long? = null,
+    val localControl: DiagnosticLocalControl? = null,
+    // Terminal counts describe target observations. Preserve the original
+    // fault scope separately, e.g. one failed local control with zero targets.
+    val faultPlanned: Int? = null, val faultCompleted: Int? = null, val faultInvalid: Int? = null,
+    // Actual run-relative boundary before journal IO; event elapsedMs is append time.
+    val boundaryElapsedMs: Long? = null,
+    val probeAccounting: ResearchProbeAccounting? = null,
+    val faultStage: String? = null,
 )
 
 @Keep
@@ -78,6 +106,8 @@ internal data class DiagnosticSession(
     val protected: Boolean = origin != DiagnosticOrigin.APP,
     val byteLimitOmissions: Int = 0,
     val stagedAppSession: Boolean = false,
+    // Null for historical journals: never reconstruct full-run totals from a retained window.
+    val researchTotals: DiagnosticResearchTotals? = null,
 )
 
 internal data class DiagnosticSelection(val categories: Set<DiagnosticCategory>, val events: Int, val bytes: Int,
@@ -185,7 +215,8 @@ internal class DiagnosticSessions(
 
     private fun initial(origin: DiagnosticOrigin, relatedRunId: String?, level: DiagnosticLevel, sessionId: String) =
         DiagnosticSession(1, sessionId, origin, owner, build, safe(relatedRunId),
-            benchmarkUtc(wall()), monotonic(), operationState(), level)
+            benchmarkUtc(wall()), monotonic(), operationState(), level,
+            researchTotals = DiagnosticResearchTotals().takeIf { origin == DiagnosticOrigin.RESEARCH })
             .add(DiagnosticCategory.GENERAL, DiagnosticKind.OPENED, DiagnosticDetails(runId = safe(relatedRunId)))
 
     @Synchronized fun close(id: String, reason: String = "FINISHED", endResearchRunning: Boolean? = null): DiagnosticSession? {
@@ -208,6 +239,17 @@ internal class DiagnosticSessions(
             replyCodes = details.replyCodes?.filterKeys { it in 0..255 }?.entries?.take(32)?.associate { it.toPair() },
             httpCodes = details.httpCodes?.filterKeys { it in 100..599 }?.entries?.take(32)?.associate { it.toPair() },
             exceptionType = safe(details.exceptionType), exceptionData = safe(details.exceptionData),
+            faultStage = safe(details.faultStage),
+            cpuSuspendSinceRunStartMs = details.cpuSuspendSinceRunStartMs?.takeIf { it >= 0 },
+            boundaryElapsedMs = details.boundaryElapsedMs?.takeIf { it >= 0 },
+            localControl = details.localControl?.let { control ->
+                control.copy(endpointState = safe(control.endpointState) ?: "UNKNOWN",
+                    endpointRxBytes = control.endpointRxBytes?.takeIf { it in 0..2048 },
+                    endpointTxBytes = control.endpointTxBytes?.takeIf { it in 0..65536 },
+                    endpointError = safe(control.endpointError),
+                    clientRxBytes = control.clientRxBytes.coerceIn(0, 65536),
+                    requestShape = safe(control.requestShape))
+            },
             causes = details.causes?.take(4)?.mapNotNull { cause ->
                 val type = cause.type.takeIf(::safeSymbol) ?: return@mapNotNull null
                 val frames = cause.frames.take(24).filter { safeSymbol(it.symbol) }
@@ -217,7 +259,10 @@ internal class DiagnosticSessions(
                 val probeId = safe(probe.probeId) ?: return@mapNotNull null
                 probe.copy(probeId = probeId, stage = safe(probe.stage),
                     outcome = safe(probe.outcome) ?: "UNKNOWN", resourceId = safe(probe.resourceId),
-                    transportDetail = safe(probe.transportDetail))
+                    transportDetail = safe(probe.transportDetail),
+                    contentContractId = safe(probe.contentContractId), contentOutcome = safe(probe.contentOutcome),
+                    contentCheck = safe(probe.contentCheck),
+                    resourceOrdinal = probe.resourceOrdinal?.takeIf { it in 1..DIAGNOSTIC_RESOURCE_LIMIT })
             },
         )
         save(session.add(category, kind, sanitized))
@@ -251,10 +296,17 @@ internal class DiagnosticSessions(
                     val session = scoped ?: read(id)
                     if (session != null) {
                         remaining -= bytes
-                        if (runId == null || session.relatedRunId == runId) rows.add(session) else {
-                            val events = session.events.filter { it.details.runId == runId }
-                            excluded[session.sessionId] = session.events.size - events.size
-                            rows.add(session.copy(events = events))
+                        if (runId == null) rows.add(session) else {
+                            val ownSession = session.relatedRunId == runId
+                            val events = session.events.filter {
+                                it.details.runId == runId || ownSession && it.details.runId == null
+                            }
+                            if (ownSession && events.size == session.events.size) rows.add(session)
+                            else {
+                                excluded[session.sessionId] = session.events.size - events.size
+                                // No attribution of cumulative whole-session counters to a filtered run.
+                                rows.add(session.copy(events = events, researchTotals = null))
+                            }
                         }
                         continue
                     }
@@ -361,23 +413,14 @@ internal class DiagnosticSessions(
             events.lastOrNull()?.elapsedMs ?: 0L
         val next = DiagnosticEvent("$sessionId-$nextSeq", nextSeq, benchmarkUtc(wall()), elapsed, category, kind, details,
             build = this@DiagnosticSessions.build, segmentId = owner)
-        val updated = copy(events = events + next, nextSeq = nextSeq + 1)
+        val updated = copy(events = events + next.copy(details = details.copy(resourceCounts = null)), nextSeq = nextSeq + 1,
+            researchTotals = researchTotals?.record(next))
         val overflow = updated.events.size - EVENT_LIMIT
         return if (overflow > 0) updated.withoutEvents(updated.evictionOrder().take(overflow).toSet()) else updated
     }
 
-    private fun DiagnosticSession.evictionOrder(): List<Int> {
-        val newestBoundaries = boundaryEvents.mapNotNull { kind ->
-            events.indexOfLast { it.kind == kind }.takeIf { it >= 0 }
-        }.toSet()
-        return (1 until events.lastIndex).sortedBy { index ->
-            when {
-                events[index].kind !in boundaryEvents -> 0
-                index !in newestBoundaries -> 1
-                else -> 2
-            }
-        }
-    }
+    private fun DiagnosticSession.evictionOrder(): List<Int> =
+        diagnosticEvictionOrder(events, boundaryEvents)
 
     private fun DiagnosticSession.withoutEvents(indices: Set<Int>, byteLimit: Boolean = false): DiagnosticSession {
         if (indices.isEmpty()) return this

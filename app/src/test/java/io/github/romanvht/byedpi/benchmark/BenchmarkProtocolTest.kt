@@ -32,6 +32,31 @@ class BenchmarkProtocolTest {
     private fun runner(library: BenchmarkTestLibrary = BenchmarkTestLibrary(::asset)) =
         BenchmarkRunner(library, { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
 
+    @Test fun textReadbackRejectsMissingSubstitutedAndReplayedEvidence() {
+        val identity = BenchmarkAttemptIdentity("run", "attempt", "plan", "step")
+        fun session() = TextReadbackSession(identity, TextControl.MATCH)
+        fun proof(s: TextReadbackSession) = TextFixtureEvidence(s.binding, TextFixtureRoute(41000, 42000), "body")
+        val original = session()
+        val receipt = proof(original)
+        val frame = TextFixtureFrame(receipt, "reference")
+        fun finish(s: TextReadbackSession, w: TextFixtureEvidence?, f: TextFixtureFrame?) =
+            s.finish(w, f, "reference", "negative", "blank")
+        assertEquals(TextReadbackStatus.MATCHED_PIXELS, finish(original, receipt, frame))
+        assertEquals(TextReadbackStatus.REPLAY, finish(original, receipt, frame))
+        assertEquals(TextReadbackStatus.INVALID, finish(session(), receipt, frame))
+        for (change in listOf<(TextFixtureEvidence) -> TextFixtureEvidence>(
+            { it.copy(route = it.route.copy(serverPort = 42001)) }, { it.copy(payloadHash = "other") },
+            { it.copy(binding = receipt.binding) })) {
+            val s = session()
+            val w = proof(s)
+            assertEquals(TextReadbackStatus.INVALID, finish(s, w, TextFixtureFrame(change(w), "reference")))
+        }
+        assertEquals(TextReadbackStatus.MISSING, finish(session(), receipt, null))
+        assertEquals(TextReadbackStatus.MISSING, finish(session(), null, frame))
+        val s = session()
+        assertEquals(TextReadbackStatus.INVALID, finish(s, proof(s), TextFixtureFrame(proof(s), "blank")))
+    }
+
     @Test fun bulkHistoryCleanupRemovesRunNamespacesButPreservesScenarioLibrary() = runBlocking {
         val root = folder.newFolder()
         val disk = BenchmarkDisk(root)
@@ -87,6 +112,32 @@ class BenchmarkProtocolTest {
         }
     }
 
+
+    @Test fun nativeNonceBenchmarkIsBoundedExplicitAndBlockedWithoutDeviceAdapter() = runBlocking<Unit> {
+        val scenario = fixture("BT18_R10_Local_Nonce.netest")
+        assertEquals("BT18_R10_Local_Nonce.netest", factoryBenchmarks.single { it.id == "BT18" }.asset)
+        val requested = mutableListOf<Pair<Int, LocalNonceBenchmarkProfile>>()
+        val library = BenchmarkTestLibrary(::asset, verifyLocalNonce = { level, profile ->
+            requested.add(level to profile)
+            throw BenchmarkBlocked("ANDROID_WORKER_REQUIRED")
+        })
+        val result = runner(library).run(scenario, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+        assertEquals(listOf(1 to LocalNonceBenchmarkProfile.NEUTRAL, 1 to LocalNonceBenchmarkProfile.SPLIT,
+            8 to LocalNonceBenchmarkProfile.NEUTRAL, 8 to LocalNonceBenchmarkProfile.SPLIT), requested)
+        assertEquals(List(4) { Verdict.BLOCKED }, result.results.map { it.status })
+        assertTrue(result.raw.none { it.testId == "engine.local-nonce.v1" })
+        val original = scenario.original.decodeToString()
+        assertThrows(ScenarioRejected::class.java) {
+            BenchmarkScenarioCodec.decode(original.replace("\"levelId\":\"1\"", "\"levelId\":\"9\"").byteInputStream())
+        }
+        assertThrows(ScenarioRejected::class.java) {
+            BenchmarkScenarioCodec.decode(original.replace("\"profileId\":\"NEUTRAL\"", "\"profileId\":\"CUSTOM\"").byteInputStream())
+        }
+        assertThrows(ScenarioRejected::class.java) {
+            BenchmarkScenarioCodec.decode(original.replace("\"profileId\":\"NEUTRAL\"", "\"profileId\":\"NEUTRAL\",\"host\":\"example.org\"").byteInputStream())
+        }
+    }
+
     @Test fun loopbackBenchmarkProvidesBothTrialOrdinalsWithoutChangingTheWireEvidence() {
         val resource = ResearchResource("http://127.0.0.1/", "web")
         val actual = ResearchProbe("http://127.0.0.1:1234/control", "core", 17, true, 200,
@@ -126,6 +177,33 @@ class BenchmarkProtocolTest {
         } finally {
             temp.deleteRecursively()
         }
+    }
+
+    @Test(timeout = 480000) fun defaultExpandedBT15ExecutesSixComparisonsAndExportsBoundedEvidence() = runBlocking {
+        val plan = fixture("BT15_R10_Evolution_Expanded.netest")
+        assertEquals(3, plan.scenario.revision)
+        assertEquals("BT15_R10_Evolution_Expanded.netest", factoryBenchmarks.single { it.id == "BT15" }.asset)
+        val snapshot = runner().run(plan, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+        assertEquals(List(10) { Verdict.PASS }, snapshot.results.map { it.status })
+        val raw = snapshot.raw.filter { it.testId == "evolution.research-holdout.v2" }
+        assertEquals(6, raw.size)
+        val allRunIds = mutableSetOf<String>()
+        for (record in raw) {
+            val evidence = record.fixture.asJsonObject
+            assertFalse(evidence.getAsJsonObject("evaluation").get("eligibleForLiveClaim").asBoolean)
+            assertEquals(64, evidence.getAsJsonArray("tasks").size())
+            val rows = evidence.getAsJsonArray("records").map { it.asJsonObject }
+            assertEquals(64, rows.size)
+            assertEquals(64, rows.map { it.get("seed").asLong }.toSet().size)
+            for (row in rows) for (key in listOf("reference", "candidate")) {
+                val arm = row.getAsJsonObject(key)
+                assertTrue(allRunIds.add(arm.getAsJsonObject("arm").get("runId").asString))
+                assertTrue(arm.get("reservedProbes").asInt <= 120)
+            }
+        }
+        assertEquals(768, allRunIds.size)
+        assertTrue(snapshot.hasEvolutionEvidence())
+        assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(snapshot)))
     }
 
     @Test fun malformedOversizeUnsupportedAndUnsafeInputsNeverReachExecution() {
@@ -254,11 +332,11 @@ class BenchmarkProtocolTest {
         val control = BenchmarkControl().apply { pause() }
         val started = CompletableDeferred<Unit>()
         val paused = CompletableDeferred<Unit>()
-        val library = BenchmarkTestLibrary(::asset) {
+        val library = BenchmarkTestLibrary(::asset, verifyMemory = {
             started.complete(Unit)
             delay(100_000)
             error("Cancelled action must never publish an observation")
-        }
+        })
         val task = async {
             runner(library).run(BenchmarkScenarioCodec.decode(benchmarkJson.toJson(input).byteInputStream()),
                 build, disk, control) {
@@ -310,13 +388,98 @@ class BenchmarkProtocolTest {
         assertTrue(bytes.contentEquals(disk.original(after.runId).original))
     }
 
+    @Test fun catalogAuditRequiresSeparateAdapterAndExportsDiagnosticEvidenceOnly() = runBlocking {
+        val plan = fixture("BT17_R10_Catalog_Audit.netest")
+        val disk = BenchmarkDisk(folder.newFolder())
+        var memoryCalls = 0
+        var auditCalls = 0
+        val defaultLibrary = BenchmarkTestLibrary(::asset) {
+            memoryCalls++
+            error("Catalog must not invoke the Memory adapter")
+        }
+        val blocked = runner(defaultLibrary).run(plan, build, disk, BenchmarkControl())
+        assertEquals(Verdict.BLOCKED, blocked.results.single().status)
+        assertEquals("CATALOG_AUDIT_CONSENT_REQUIRED", blocked.results.single().reasonCode)
+        assertTrue(blocked.raw.isEmpty())
+        assertEquals(0, memoryCalls)
+        val library = BenchmarkTestLibrary(::asset, auditCatalog = {
+            auditCalls++
+            val targets = catalogAuditTargets(File("src/main/assets/proxytest_youtube_universal.sites").readText())
+            val observations = collectCatalogAudit(targets, { true }) { target, round ->
+                catalogAuditSample(target, round, ResearchProbe(target.url, target.category, 25L, false,
+                    statusCode = 404, failure = ProbeFailure.HTTP_STATUS, bytes = 128,
+                    transportDetail = "HTTP_STATUS_OUTSIDE_CONTRACT"))
+            }
+            catalogAuditObservation(targets, observations, "FIXTURE")
+        }, verifyMemory = {
+            memoryCalls++
+            error("Catalog must not invoke the Memory adapter")
+        })
+        val result = runner(library).run(plan, build, disk, BenchmarkControl())
+        assertEquals(1, auditCalls)
+        assertEquals(0, memoryCalls)
+        assertEquals(Verdict.PASS, result.results.single().status)
+        val evidence = result.raw.single().fixture.asJsonObject
+        assertFalse(evidence.get("referenceRouteVerified").asBoolean)
+        assertFalse(evidence.get("eligibleForStrategyEvidence").asBoolean)
+        assertEquals(32, evidence.getAsJsonArray("targets").size())
+        for (row in evidence.getAsJsonArray("targets")) {
+            assertEquals("UNQUALIFIED", row.asJsonObject.get("functionalQualification").asString)
+            assertEquals("REPEATABLE_HTTP_STATUS_REJECTION", row.asJsonObject.get("classification").asString)
+        }
+        assertEquals(64L, result.metrics.single { it.metricId == "catalog_probe_observations" }.value)
+        assertEquals(0L, result.metrics.single { it.metricId == "catalog_http_samples" }.value)
+        assertEquals(8192L, result.metrics.single { it.metricId == "catalog_http_read_bytes" }.value)
+        val wire = result.metrics.single { it.metricId == "wire_traffic" }
+        assertNull(wire.value)
+        assertEquals("DIRECT_NETWORK_WIRE_COUNTER_UNAVAILABLE", wire.missingReason)
+        val archive = BenchmarkReport.archive(result)
+        assertTrue(BenchmarkReport.verify(archive))
+        val manifest = benchmarkJson.fromJson(readArchive(archive).getValue("manifest.json"), JsonObject::class.java)
+        assertEquals("DIRECT_CATALOG_OBSERVATIONS_IN_EVIDENCE",
+            manifest.getAsJsonObject("unavailable").get("measurements.csv").asString)
+    }
+
+    @Test fun otherServiceCatalogActionsSelectOnlyTheirOwnDiagnosticProfile() = runBlocking {
+        for ((assetName, profile, count) in listOf(
+            Triple("BT17_T_R10_Catalog_Audit.netest", CatalogServiceProfile.TELEGRAM, 38),
+            Triple("BT17_D_R10_Catalog_Audit.netest", CatalogServiceProfile.DISCORD, 20))) {
+            val plan = fixture(assetName)
+            val blocked = runner().run(plan, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+            assertEquals(Verdict.BLOCKED, blocked.results.single().status)
+            assertEquals("CATALOG_AUDIT_CONSENT_REQUIRED", blocked.results.single().reasonCode)
+            assertTrue(blocked.raw.isEmpty())
+            var calls = 0
+            val library = BenchmarkTestLibrary(::asset, auditCatalog = { requested ->
+                assertEquals(profile, requested)
+                calls++
+                val targets = catalogAuditTargets(File("src/main/assets/" + requested.asset).readText(), requested)
+                val result = collectCatalogAudit(targets, { true }) { target, round ->
+                    catalogAuditSample(target, round, ResearchProbe(target.url, target.category, 25L, false,
+                        statusCode = 404, failure = ProbeFailure.HTTP_STATUS, bytes = 128,
+                        transportDetail = "HTTP_STATUS_OUTSIDE_CONTRACT"))
+                }
+                catalogAuditObservation(targets, result, "FIXTURE")
+            }, verifyMemory = { error("Diagnostic audit must not call Memory") })
+            val run = runner(library).run(plan, build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
+            assertEquals(1, calls)
+            assertEquals(Verdict.PASS, run.results.single().status)
+            val raw = run.raw.single().fixture.asJsonObject
+            assertEquals(profile.name, raw.get("serviceProfile").asString)
+            assertFalse(raw.get("eligibleForStrategyEvidence").asBoolean)
+            assertEquals(count / 2, raw.getAsJsonArray("targets").size())
+            assertEquals(count.toLong(), run.metrics.single { it.metricId == "catalog_probe_observations" }.value)
+            assertTrue(BenchmarkReport.verify(BenchmarkReport.archive(run)))
+        }
+    }
+
     @Test fun expiredWatchdogAttemptNeverProducesAReportAssertion() = runBlocking {
         val step = BenchmarkStep("hung", BenchmarkCapability.MEMORY.id, 1, JsonObject(), 1, emptyList())
         val scenario = fixture().scenario.copy(steps = listOf(step, fixture().scenario.steps.last()))
-        val library = BenchmarkTestLibrary(::asset) {
+        val library = BenchmarkTestLibrary(::asset, verifyMemory = {
             delay(10_000)
             error("A timed-out check cannot complete")
-        }
+        })
         val result = runner(library).run(BenchmarkScenarioCodec.decode(benchmarkJson.toJson(scenario).byteInputStream()),
             build, BenchmarkDisk(folder.newFolder()), BenchmarkControl())
         assertEquals(listOf(Verdict.ABORTED, Verdict.PASS), result.results.map { it.status })

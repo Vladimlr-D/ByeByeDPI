@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT19-local-text-readback",
+  "revision": 1,
+  "name": "BT19 · Local text rendering check",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 30,
+    "maxProbes": 2,
+    "maxTrafficBytes": 16384,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "text-match",
+      "action": "functional.verify_text_readback",
+      "actionVersion": 1,
+      "params": {
+        "control": "MATCH"
+      },
+      "timeoutSeconds": 10,
+      "dependsOn": []
+    },
+    {
+      "id": "text-different",
+      "action": "functional.verify_text_readback",
+      "actionVersion": 1,
+      "params": {
+        "control": "DIFFERENT"
+      },
+      "timeoutSeconds": 10,
+      "dependsOn": []
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

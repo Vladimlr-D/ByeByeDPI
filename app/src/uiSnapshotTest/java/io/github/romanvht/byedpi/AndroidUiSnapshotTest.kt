@@ -24,6 +24,8 @@ import io.github.romanvht.byedpi.activities.SettingsActivity
 import io.github.romanvht.byedpi.activities.StrategyLibraryActivity
 import io.github.romanvht.byedpi.utility.getPreferences
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -84,7 +86,24 @@ class AndroidUiSnapshotTest {
             val providerList = root.findViewWithTag<androidx.core.widget.NestedScrollView>("dns-provider-list")
             assertTrue("Query settings bottom ${absoluteBottom(queries)}, pane bottom ${absoluteBottom(parameters)}",
                 absoluteBottom(queries) <= absoluteBottom(parameters))
+            val filters = root.findViewWithTag<android.view.View>("dns-filter-panel")
+            assertEquals(android.view.View.VISIBLE, filters.visibility)
+            assertNull(root.findViewWithTag<android.view.View>("dns-filters-toggle"))
+            assertTrue(absoluteBottom(filters) <= absoluteTop(providerList))
+            val preset = root.findViewWithTag<android.view.View>("dns-preset-1")
+            assertTrue("Desktop-like preset height: ${preset.height}", preset.height in 20..36)
+            val repeat = root.findViewWithTag<android.view.View>("dns-field-${R.string.r2_dns_repeats}")
+            assertTrue("Compact query input: ${repeat.height}", repeat.height in 24..32)
+            assertTrue("Resolver viewport: ${providerList.height}", providerList.height >= 90)
+            assertTrue(absoluteBottom(queries) <= absoluteBottom(parameters))
+            val volume = root.findViewWithTag<android.view.View>("dns-query-volume")
+            assertTrue("Query volume bottom ${absoluteBottom(volume)}, pane bottom ${absoluteBottom(parameters)}",
+                absoluteBottom(volume) <= absoluteBottom(parameters))
+            val all = root.findViewWithTag<android.view.View>("dns-preset-2")
+            assertTrue(all.performClick())
+            captureView(activity, "huawei-proxy-light-dns-all-providers", 1024, 674)
             assertTrue(providerList.canScrollVertically(1))
+            assertTrue(absoluteBottom(queries) <= absoluteBottom(parameters))
             assertTrue(toolbar.menu.performIdentifierAction(R.id.dns_workspace_parameters, 0))
             captureView(activity, "huawei-proxy-light-dns-results", 1024, 674)
             assertEquals(android.view.View.GONE, parameters.visibility)
@@ -160,6 +179,155 @@ class AndroidUiSnapshotTest {
             captureView(activity, "tablet-system-app-benchmark-fixture-report", 800, 920)
             assertTrue(hasText(activity.window.decorView,
                 activity.getString(R.string.r10_benchmark_level, "${activity.getString(R.string.r10_benchmark_fixture_label)} (FIXTURE)")))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w1024dp-h674dp-land-night-mdpi")
+    fun laboratoryHuaweiLandscape() = captureLaboratoryWorkspace("huawei", 1024, 674, "dark", true)
+
+    @Test
+    @Config(sdk = [31], qualifiers = "ru-w1024dp-h674dp-land-notnight-mdpi")
+    fun laboratoryHuaweiApi31Light() = captureLaboratoryWorkspace("huawei-api31-light", 1024, 674, "light", true)
+
+    @Test
+    @Config(sdk = [31], qualifiers = "ru-w674dp-h1024dp-port-night-mdpi")
+    fun laboratoryHuaweiApi31Portrait() = captureLaboratoryWorkspace("huawei-api31-portrait", 674, 1024, "dark", false)
+
+    @Test
+    @Config(qualifiers = "ru-w1280dp-h840dp-land-night-mdpi")
+    fun laboratoryWideLandscape() = captureLaboratoryWorkspace("wide", 1280, 840, "dark", true)
+
+    @Test
+    @Config(qualifiers = "ru-w360dp-h800dp-port-notnight-mdpi")
+    fun laboratoryPhonePortrait() = captureLaboratoryWorkspace("phone", 360, 800, "light", false)
+
+    @Test
+    @Config(qualifiers = "en-w1024dp-h500dp-land-notnight-mdpi")
+    fun laboratoryLargeText() {
+        RuntimeEnvironment.setFontScale(1.65f)
+        captureLaboratoryWorkspace("large-font", 1024, 500, "light", false)
+    }
+
+    private fun captureLaboratoryWorkspace(name: String, width: Int, height: Int, theme: String, columns: Boolean) {
+        val app = RuntimeEnvironment.getApplication()
+        app.getPreferences().edit().putString("app_theme", theme)
+            .putString("language", if (name == "large-font") "en" else "ru").commit()
+        val flow = org.robolectric.util.ReflectionHelpers.getStaticField<kotlinx.coroutines.flow.MutableStateFlow<io.github.romanvht.byedpi.lab.ResearchStatus>>(
+            io.github.romanvht.byedpi.services.TestService::class.java, "mutableResearch")
+        val previous = flow.value
+        val resources = (1..29).map { io.github.romanvht.byedpi.lab.ResearchResource("https://fixture.invalid/$it", "core") }
+        val profile = io.github.romanvht.byedpi.lab.ResearchProfile.balanced
+        val plan = io.github.romanvht.byedpi.lab.ResearchPlan(false, "", 77, resources, listOf("Fixture · 29"),
+            profile, 90, 600, 0, "Fixture Wi-Fi", 17L, emptyList(), emptyMap(), "example.org",
+            stopRules = io.github.romanvht.byedpi.lab.ResearchStopRules(null, null))
+        val measurements = (1..10).map { rank ->
+            io.github.romanvht.byedpi.lab.ResearchMeasurement("-s${rank}+s", null, 1,
+                io.github.romanvht.byedpi.lab.ResearchPhase.SCREENING, profile,
+                resources.flatMapIndexed { index, resource ->
+                    List(profile.repeats) { repeat ->
+                        io.github.romanvht.byedpi.lab.ResearchProbe(resource.url, resource.category,
+                            (180 + rank * 7 + repeat * 13 + index).toLong(), index < 30 - rank)
+                    }
+                }, "fixture", 0, expectedResources = resources, scoringVersion = 5)
+        }
+        val report = io.github.romanvht.byedpi.lab.ResearchReport(java.util.UUID.randomUUID().toString(),
+            System.currentTimeMillis(), plan, measurements = measurements,
+            outcome = io.github.romanvht.byedpi.lab.ResearchOutcome.STOPPED)
+        try {
+            kotlinx.coroutines.runBlocking { io.github.romanvht.byedpi.lab.ResearchStore(app).write(report) }
+            flow.value = io.github.romanvht.byedpi.lab.ResearchStatus(report = report)
+            val intent = Intent(app, LabResearchActivity::class.java).putExtra(LabResearchActivity.EXTRA_TOP, false)
+            Robolectric.buildActivity(LabResearchActivity::class.java, intent).setup().use { controller ->
+                val activity = controller.get()
+                fun view(tag: String) = checkNotNull(activity.window.decorView.findViewWithTag<android.view.View>(tag))
+                captureView(activity, "1852-$name-simple", width, height)
+                assertTrue(view("lab-research-form").isShown)
+                assertTrue(view("lab-expert-toggle").performClick())
+                captureView(activity, "1852-$name-expert", width, height)
+                assertTrue(view("lab-expert-settings").isShown)
+                assertEquals(columns, activity.window.decorView.findViewWithTag<android.view.View>("lab-settings-columns") != null)
+                assertTrue(view("lab-start").height >= 48)
+                if (name == "huawei" || name == "huawei-api31-light" || name == "wide") {
+                    assertTrue("Start visible in the landscape expert workspace", absoluteBottom(view("lab-start")) <= height)
+                }
+                assertEquals(name == "wide", activity.window.decorView.findViewWithTag<android.view.View>("lab-workspace-rail") != null)
+                if (name == "wide") {
+                    val rail = view("lab-workspace-rail") as android.view.ViewGroup
+                    val text = (0 until rail.childCount).map(rail::getChildAt).filterIsInstance<android.widget.TextView>()
+                    assertTrue(text.none { it.text == activity.getText(R.string.r10_workspace_overview) ||
+                        it.text == activity.getText(R.string.title_settings) })
+                }
+                assertTrue(view("lab-workspace-top").performClick())
+                awaitBenchmark { activity.window.decorView.findViewWithTag<android.view.View>("lab-results-row-1")?.isShown == true }
+                captureView(activity, "r11-$name-results-simple", width, height)
+                assertTrue(view("lab-results-expert").performClick())
+                captureView(activity, "r11-$name-results-expert", width, height)
+                assertTrue(view("lab-results-pane").isShown)
+                assertTrue(view("lab-results-simple").height >= 48)
+                val section = view("lab-ranking-section") as android.widget.LinearLayout
+                assertTrue(section.indexOfChild(view("lab-results-pane")) <
+                    section.indexOfChild(view("lab-results-run-summary")))
+                assertEquals(view("lab-results-simple").top, view("lab-results-expert").top)
+                if (name == "wide" || name == "huawei" || name == "huawei-api31-light") {
+                    val copy = view("lab-results-copy")
+                    val recheck = view("lab-results-recheck")
+                    assertTrue(copy.isShown && recheck.isShown)
+                    assertTrue(copy.height >= 48 && recheck.height >= 48)
+                    assertEquals("Wrapped recheck label must not lower the button", copy.top, recheck.top)
+                    assertEquals("Action buttons share the same lower edge", copy.bottom, recheck.bottom)
+                }
+                if (name == "large-font") {
+                    assertTrue("Both results mode selectors are reachable in the first viewport",
+                        absoluteBottom(view("lab-results-expert")) <= height)
+                }
+                assertTrue(view("lab-results-full-table").performClick())
+                captureView(activity, "r11-$name-results-full-table", width, height)
+                assertTrue(view("lab-ranking-section").isShown)
+                val viewport = view("lab-table-viewport") as android.widget.HorizontalScrollView
+                val header = view("rank-table-header") as android.widget.LinearLayout
+                val table = view("lab-analytical-table") as android.widget.LinearLayout
+                val rows = (0 until table.childCount).map(table::getChildAt)
+                    .filter { it.findViewWithTag<android.view.View>("lab-rank-toggle") != null }
+                assertEquals(10, rows.size)
+                for (row in rows) {
+                    val cells = row.findViewWithTag<android.widget.LinearLayout>("lab-rank-toggle")
+                    assertEquals(header.childCount, cells.childCount)
+                    for (i in 0 until header.childCount) assertEquals(header.getChildAt(i).width, cells.getChildAt(i).width)
+                }
+                if (name == "phone" || name == "large-font" || name == "huawei-api31-portrait") {
+                    assertTrue(viewport.canScrollHorizontally(1))
+                }
+                if (name == "huawei" || name == "huawei-api31-light") {
+                    assertTrue("Full landscape table fits the medium tablet viewport",
+                        header.width <= viewport.width)
+                    assertTrue(!viewport.canScrollHorizontally(1))
+                    assertTrue("The full-metrics table is still available",
+                        view("lab-table-viewport").isShown)
+                }
+                assertTrue(view("lab-sort-P50").performClick())
+                assertTrue(view("lab-select-1").performClick())
+                assertTrue(view("lab-select-2").performClick())
+                assertTrue(view("lab-ranking-filter-1").performClick())
+                assertTrue(view("lab-ranking-filter-0").performClick())
+                assertTrue(view("lab-workspace-research").performClick())
+                assertTrue(view("lab-expert-settings").isShown)
+                assertTrue(view("lab-simple-toggle").performClick())
+                assertTrue(!view("lab-expert-settings").isShown)
+            }
+            if (name == "huawei") Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+                val activity = controller.get()
+                activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_tools
+                awaitBenchmark { activity.window.decorView.findViewWithTag<android.view.View>("lab-dashboard-rank-10") != null }
+                captureView(activity, "1853-huawei-inline-top", width, height)
+                assertTrue(activity.window.decorView.findViewWithTag<android.view.View>("lab-dashboard-top10").isShown)
+                assertTrue(activity.window.decorView.findViewWithTag<android.view.View>("lab-dashboard-rank-1").isShown)
+                assertTrue(activity.window.decorView.findViewWithTag<android.view.View>("lab-dashboard-rank-10").isShown)
+            }
+        } finally {
+            flow.value = previous
+            kotlinx.coroutines.runBlocking { io.github.romanvht.byedpi.lab.ResearchStore(app).delete(report) }
+            RuntimeEnvironment.setFontScale(1f)
         }
     }
 
@@ -259,10 +427,9 @@ class AndroidUiSnapshotTest {
     private fun verifyToolRows(activity: Activity) {
         val content = activity.findViewById<android.widget.LinearLayout>(R.id.lab_content)
         val rows = listOf(
-            R.string.lab_backup_title to R.string.lab_vpn,
-            R.string.r3_data_title to R.string.ne_source,
-            R.string.r6_benchmark to R.string.r4_guide,
-            R.string.r5_memory to R.string.ne_latency,
+            R.string.lab_backup_title to R.string.r3_data_title,
+            R.string.r6_benchmark to R.string.ne_latency,
+            R.string.r5_memory to R.string.r4_guide,
         )
         for ((index, titles) in rows.withIndex()) {
             val row = content.getChildAt(index) as android.widget.LinearLayout
@@ -275,7 +442,12 @@ class AndroidUiSnapshotTest {
             assertEquals(left.height, right.height)
             assertTrue(kotlin.math.abs(left.width - right.width) <= 1)
         }
-        val wideCards = listOf(R.string.r9_reliability_center, R.string.r4_diagnostic_reports, R.string.close_app)
+        assertFalse(hasText(content, activity.getString(R.string.lab_vpn)))
+        assertFalse(hasText(content, activity.getString(R.string.r4_diagnostic_summary)))
+        assertFalse(hasText(content, activity.getString(R.string.r4_diagnostic_journal)))
+        assertFalse(hasText(content, activity.getString(R.string.r9_reliability_center)))
+        assertTrue(hasText(content, activity.getString(R.string.r7_diagnostic_sessions)))
+        val wideCards = listOf(R.string.r4_diagnostic_reports, R.string.ne_source, R.string.close_app)
         for ((index, title) in wideCards.withIndex()) {
             val card = content.getChildAt(rows.size + index)
             assertTrue(hasText(card, activity.getString(title)))

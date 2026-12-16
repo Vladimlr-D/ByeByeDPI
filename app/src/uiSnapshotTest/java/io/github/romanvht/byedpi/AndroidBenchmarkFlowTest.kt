@@ -10,6 +10,16 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.github.romanvht.byedpi.activities.AppBenchmarkActivity
 import io.github.romanvht.byedpi.activities.LabDashboardActivity
 import io.github.romanvht.byedpi.benchmark.*
+import io.github.romanvht.byedpi.lab.FunctionalEvidenceSource
+import io.github.romanvht.byedpi.lab.FunctionalFixtureExecution
+import io.github.romanvht.byedpi.lab.FunctionalGoalStatus
+import io.github.romanvht.byedpi.lab.FunctionalScenario
+import io.github.romanvht.byedpi.lab.FunctionalScope
+import io.github.romanvht.byedpi.lab.FunctionalTrial
+import io.github.romanvht.byedpi.lab.FunctionalTrialOutcome
+import io.github.romanvht.byedpi.lab.FunctionalTrialPlan
+import io.github.romanvht.byedpi.lab.assessFunctionalGoal
+import io.github.romanvht.byedpi.lab.OwnerObservationOutcome
 import io.github.romanvht.byedpi.lab.WorkerIsolationCertificate
 import io.github.romanvht.byedpi.lab.WorkerIsolationStore
 import io.github.romanvht.byedpi.ui.benchmarkEvidence
@@ -57,6 +67,185 @@ class AndroidBenchmarkFlowTest {
         assertEquals(View.VISIBLE, feedback.visibility)
         pending.cancelAndJoin()
         assertEquals(View.GONE, feedback.visibility)
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun bt19ReadsLoopbackBytesAndChecksIndependentRasterForBothControls() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val asset = checkNotNull(factoryBenchmarks.single { it.id == "BT19" }.asset)
+        val plan = BenchmarkScenarioCodec.decode(context.assets.open("benchmark/$asset"))
+        val library = BenchmarkTestLibrary({ context.assets.open("benchmark/$it") })
+        val result = BenchmarkRunner(library, { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
+            .run(plan, BenchmarkApp(context).build(), BenchmarkDisk(File(context.noBackupFilesDir, "bt19-test")),
+                BenchmarkControl())
+        assertEquals(result.results.map { it.reasonCode }.toString(), listOf(Verdict.PASS, Verdict.PASS),
+            result.results.map { it.status })
+        assertEquals(listOf("MATCHED_PIXELS", "DIFFERENT_PIXELS"),
+            result.results.map { it.assertions.single().actual.asString })
+        assertEquals(2, result.raw.map { it.fixture.asJsonObject.string("sessionId") }.distinct().size)
+        for ((step, record) in result.results.zip(result.raw)) {
+            val proof = record.fixture.asJsonObject
+            assertEquals(result.runId, proof.string("runId"))
+            assertEquals(plan.hash, proof.string("scenarioHash"))
+            assertEquals(step.stepId, proof.string("stepId"))
+            assertEquals(step.attempts.single().attemptId, proof.string("attemptId"))
+            assertTrue(proof.flag("challengeVisible"))
+            val expectedPixels = if (proof.string("control") == "MATCH") "referencePixels" else "negativePixels"
+            assertEquals(proof.string(expectedPixels), proof.string("observedPixels"))
+            assertNotEquals(proof.string("referencePixels"), proof.string("negativePixels"))
+            assertEquals(proof["serverWitness"], proof["readerEvidence"])
+            assertEquals(false, record.metadata["qualifiedApplicationSession"])
+        }
+        assertSyntheticReadbackScore(result, "local-readonly-text", 50.0)
+        val evidence = File(System.getProperty("netevolve.snapshot.dir", "build/round2-snapshots"))
+        evidence.mkdirs()
+        File(evidence, "BT19-host-text-readback.zip").writeBytes(BenchmarkReport.archive(result))
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun bt20RejectsWrongPixelsAndInvalidPngThroughFactoryRunner() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val entry = factoryBenchmarks.singleOrNull { it.id == "BT20" }
+        assertNotNull("Factory is missing the local image operation control", entry)
+        val asset = checkNotNull(checkNotNull(entry).asset)
+        val plan = BenchmarkScenarioCodec.decode(context.assets.open("benchmark/$asset"))
+        val result = BenchmarkRunner(BenchmarkTestLibrary({ context.assets.open("benchmark/$it") }),
+            { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
+            .run(plan, BenchmarkApp(context).build(), BenchmarkDisk(File(context.noBackupFilesDir, "bt20-test")),
+                BenchmarkControl())
+        assertEquals(result.results.map { it.reasonCode }.toString(), List(3) { Verdict.PASS },
+            result.results.map { it.status })
+        assertEquals(listOf("MATCHED_PIXELS", "DIFFERENT_PIXELS", "DECODE_FAILED"),
+            result.results.map { it.assertions.single().actual.asString })
+        assertEquals(3, result.raw.map { it.fixture.asJsonObject.string("sessionId") }.distinct().size)
+        for ((step, record) in result.results.zip(result.raw)) {
+            val proof = record.fixture.asJsonObject
+            assertEquals(result.runId, proof.string("runId"))
+            assertEquals(plan.hash, proof.string("scenarioHash"))
+            assertEquals(step.stepId, proof.string("stepId"))
+            assertEquals(step.attempts.single().attemptId, proof.string("attemptId"))
+            assertEquals(proof["serverWitness"], proof["readerEvidence"])
+            assertEquals("LOCAL_IMAGE_DECODE_FIXTURE", record.metadata["scope"])
+            assertEquals(false, record.metadata["qualifiedApplicationSession"])
+            if (proof.string("control") == "TRUNCATED") {
+                assertEquals(8, proof["payloadBytes"].asInt)
+                assertTrue(proof["observedPixels"] == null || proof["observedPixels"].isJsonNull)
+            } else {
+                val expectedPixels = if (proof.string("control") == "MATCH") "referencePixels" else "negativePixels"
+                assertEquals(proof.string(expectedPixels), proof.string("observedPixels"))
+                assertNotEquals(proof.string("referencePixels"), proof.string("negativePixels"))
+            }
+        }
+        assertSyntheticReadbackScore(result, "local-readonly-image", 100.0 / 3)
+        val evidence = File(System.getProperty("netevolve.snapshot.dir", "build/round2-snapshots"))
+        evidence.mkdirs()
+        File(evidence, "BT20-host-image-readback.zip").writeBytes(BenchmarkReport.archive(result))
+    }
+
+    /** Test-only projection. A controlled fixture is not a production strategy result. */
+    private fun assertSyntheticReadbackScore(result: BenchmarkSnapshot, profile: String, expected: Double) {
+        val scope = FunctionalScope(profile, 1, "owned-loopback", "fixture-arm")
+        val operations = listOf(FunctionalScenario("read", true, result.results.size, result.results.size))
+        val frozen = FunctionalTrialPlan(operations)
+        val fixtures = result.results.zip(result.raw).mapIndexed { index, (step, record) ->
+            val proof = record.fixture.asJsonObject
+            assertEquals(profile, proof.string("profile"))
+            assertEquals(false, record.metadata["qualifiedApplicationSession"])
+            val outcome = when (step.assertions.single().actual.asString) {
+                "MATCHED_PIXELS" -> FunctionalTrialOutcome.PASS
+                "DIFFERENT_PIXELS", "DECODE_FAILED" -> FunctionalTrialOutcome.FAIL
+                else -> FunctionalTrialOutcome.INVALID
+            }
+            FunctionalTrial(scope, "read", index + 1, proof.string("sessionId"), record.recordId,
+                FunctionalEvidenceSource.SYNTHETIC_FIXTURE, outcome, frozen,
+                FunctionalFixtureExecution(result.runId, step.stepId,
+                    step.attempts.single().attemptId, "owned-loopback"))
+        }
+        val score = assessFunctionalGoal(scope, operations, fixtures)
+        assertEquals(FunctionalGoalStatus.SHADOW_FAIL, score.status)
+        assertEquals(expected, checkNotNull(score.simulatedQualityPercent), 0.0001)
+        val unqualified = assessFunctionalGoal(scope, operations, fixtures.map {
+            it.copy(source = FunctionalEvidenceSource.DIAGNOSTIC_ONLY)
+        })
+        assertEquals(FunctionalGoalStatus.UNQUALIFIED, unqualified.status)
+        assertNull(unqualified.simulatedQualityPercent)
+    }
+
+    @Test fun playbackObservationV2IsAvailableInTheFactoryWithoutChangingLegacy() {
+        val context = RuntimeEnvironment.getApplication()
+        val entry = factoryBenchmarks.singleOrNull { it.id == "MORPHE-CAL" }
+        assertNotNull("Factory is missing manual playback calibration revision 2", entry)
+        val current = BenchmarkScenarioCodec.decode(context.assets.open("benchmark/${checkNotNull(checkNotNull(entry).asset)}")).scenario
+        val legacy = BenchmarkScenarioCodec.decode(context.assets.open("benchmark/04_Morphe_Manual.netest")).scenario
+        assertEquals("manual.morphe_observe", legacy.steps.single().action)
+        assertEquals("manual.morphe_calibration", current.steps.single().action)
+        assertEquals(0, current.budgets.maxProbes)
+        assertEquals(0L, current.budgets.maxTrafficBytes.toLong())
+        assertFalse(current.writeToAdaptiveMemory)
+    }
+
+    @Test fun playbackObservationV2KeepsPartialAndMissedOperationsInTheArchive() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val entry = factoryBenchmarks.single { it.id == "MORPHE-CAL" }
+        val assets = { id: String -> app.assets.open("benchmark/$id") }
+        val plan = BenchmarkScenarioCodec.decode(assets(checkNotNull(entry.asset))).copy(locallyBuilt = true)
+        val answers = mapOf("playback_4k_start" to OwnerObservationOutcome.PASS,
+            "continuity_180s" to OwnerObservationOutcome.PARTIAL, "thumbnails" to OwnerObservationOutcome.FAIL)
+        data class Case(val outcome: OwnerObservationOutcome, val submitted: OwnerContinuityDetail?,
+            val exported: OwnerContinuityDetail)
+        val cases = listOf(
+            Case(OwnerObservationOutcome.PARTIAL, null, OwnerContinuityDetail.UNSPECIFIED),
+            Case(OwnerObservationOutcome.PARTIAL, OwnerContinuityDetail.STALLED, OwnerContinuityDetail.STALLED),
+            Case(OwnerObservationOutcome.UNOBSERVED, OwnerContinuityDetail.WINDOW_NOT_COMPLETED,
+                OwnerContinuityDetail.WINDOW_NOT_COMPLETED),
+            Case(OwnerObservationOutcome.PARTIAL, OwnerContinuityDetail.WINDOW_NOT_COMPLETED,
+                OwnerContinuityDetail.UNSPECIFIED),
+            Case(OwnerObservationOutcome.PASS, OwnerContinuityDetail.STALLED, OwnerContinuityDetail.UNSPECIFIED),
+            Case(OwnerObservationOutcome.FAIL, OwnerContinuityDetail.QUALITY_DROPPED, OwnerContinuityDetail.QUALITY_DROPPED),
+        )
+        cases.forEachIndexed { index, case ->
+            val values = answers + (OWNER_CONTINUITY_ID to case.outcome)
+            val submission = case.submitted?.let { OwnerPlaybackAnswers(values, it) } ?: OwnerPlaybackAnswers(values)
+            val runtime = BenchmarkTestLibrary(assets, observeMorpheCalibration = {
+                ownerPlaybackObservation("recorded-form", submission)
+            })
+            val result = BenchmarkRunner(runtime, { System.nanoTime() / 1_000_000 }, System::currentTimeMillis)
+                .run(plan, BenchmarkApp(app).build(), BenchmarkDisk(File(app.noBackupFilesDir, "owner-v2-test-$index")),
+                    BenchmarkControl())
+            val step = result.results.single()
+            assertEquals(Verdict.PASS, step.status)
+            assertNull(step.contextId)
+            val assertion = step.assertions.single()
+            assertEquals(OWNER_PLAYBACK_TEST_ID, assertion.testId)
+            assertTrue(assertion.actual.asJsonObject.flag("ownerObservationRecorded"))
+            val archive = BenchmarkReport.archive(result)
+            assertTrue(BenchmarkReport.verify(archive))
+            val row = java.util.zip.ZipInputStream(archive.inputStream()).use { zip ->
+                while (checkNotNull(zip.nextEntry) { "evidence.json missing" }.name != "evidence.json") Unit
+                com.google.gson.JsonParser.parseString(zip.readBytes().decodeToString()).asJsonArray
+                    .single().asJsonObject["fixture"].asJsonObject
+            }
+            assertEquals("OBSERVED_FAILURE", row.string("observationStatus"))
+            val recorded = row["ownerObservations"].asJsonObject
+            assertEquals("PASS", recorded.string("playback_4k_start"))
+            assertEquals(case.outcome.name, recorded.string(OWNER_CONTINUITY_ID))
+            assertEquals(case.exported.name, row["continuityObservation"].asJsonObject.string("detail"))
+            assertEquals("FAIL", recorded.string("thumbnails"))
+            assertEquals("UNOBSERVED", recorded.string("startup_feed"))
+            assertEquals("UNOBSERVED", recorded.string("sponsorblock"))
+            assertEquals("user_observation", row.string("source"))
+            assertFalse(row.has("ownerReportedQualityPercent"))
+            assertFalse(row.flag("strategyBound"))
+            assertFalse(row.flag("networkTelemetryRecorded"))
+            assertFalse(row.flag("qualifiedAutomatedEvidence"))
+            assertFalse(row.flag("eligibleForMemory"))
+            if (index == 0) {
+                val out = File(System.getProperty("netevolve.snapshot.dir", "build/round2-snapshots")).apply { mkdirs() }
+                File(out, "owner-playback-v2-host.zip").writeBytes(archive)
+            }
+        }
     }
 
     @Test fun bt07ExercisesEvidenceGateAndSandboxMemoryWithoutWritingWorkingMemory() = runBlocking {
@@ -158,7 +347,11 @@ class AndroidBenchmarkFlowTest {
     @Test fun factoryCatalogKeepsOriginalContractsAndPersistsOnlyValidatedScenarios() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val connected = factoryBenchmarks.filter { it.asset != null }
-        assertEquals(18, factoryBenchmarks.map { it.id }.toSet().size)
+        val expectedIds = (1..20).map { "BT" + it.toString().padStart(2, '0') }.toSet() + setOf("BT01B", "BT14-M", "BT17-T", "BT17-D", "MORPHE-CAL")
+        assertEquals(expectedIds, factoryBenchmarks.map { it.id }.toSet())
+        assertEquals(expectedIds.size, factoryBenchmarks.size)
+        assertEquals("BT17_R10_Catalog_Audit.netest", connected.single { it.id == "BT17" }.asset)
+        assertEquals("BT18_R10_Local_Nonce.netest", connected.single { it.id == "BT18" }.asset)
         assertTrue(factoryBenchmarks.filter { it.asset == null }.all { it.gap != null })
         val originals = connected.associate { entry -> entry.id to BenchmarkScenarioCodec.decode(
             context.assets.open("benchmark/${entry.asset}")) }

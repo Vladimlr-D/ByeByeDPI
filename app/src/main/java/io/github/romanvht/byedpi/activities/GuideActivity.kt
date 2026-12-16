@@ -151,7 +151,7 @@ class GuideActivity : BaseActivity() {
 
     private fun addArticleLink(panel: LinearLayout, article: GuideArticle) {
         val text = article.text(GuideCatalog.russian(this))
-        ui.add(panel, ui.actionRow(R.drawable.ic_documentation, text.title, text.summary) {
+        ui.add(panel, ui.actionRow(R.drawable.ic_documentation, text.title, ui.optionalText(text.summary)) {
             startActivity(intent(this, article.id))
         }, 5)
     }

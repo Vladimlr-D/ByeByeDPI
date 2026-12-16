@@ -23,8 +23,8 @@ internal class AdaptiveSearch(
         assess: (ResearchMeasurement) -> ResearchAssessment = { it.assessment(expert) },
     ): List<Candidate> {
         val random = Random(plan.seed xor (index.toLong() * 0x517cc1b727220a95))
-        val seen = measured.mapNotNull { runCatching { StrategyArguments.parse(it.command).key() }.getOrNull() }
-            .toMutableSet()
+        val seen = measured.asSequence().map(ResearchMeasurement::command).distinct()
+            .mapNotNull { runCatching { StrategyArguments.parse(it).key() }.getOrNull() }.toMutableSet()
         seen.add(baseline.key())
         val candidates = mutableListOf<Candidate>()
         fun add(args: StrategyArguments, ancestor: String?) {
@@ -36,10 +36,8 @@ internal class AdaptiveSearch(
                 if (parsed != null && parsed.blockedFlags.isEmpty()) add(parsed, null)
             }
         }
-        val assessed = measured.asSequence().filter { it.phase == ResearchPhase.SCREENING }
-            .map { it to assess(it) }.filter { it.second.validity == MeasurementValidity.VALID }.toList()
-        val screens = assessed.map { it.first }
-        val widenMutation = trialAdaptiveMutation && researchSearchPlateau(screens, assess)
+        val assessed = assessedSearchScreening(measured, latestOnly = creationSlots != null && !trialAdaptiveMutation, assess = assess)
+        val widenMutation = trialAdaptiveMutation && researchSearchPlateau(assessed.map { it.first }, assess)
         // Different resource subsets are not directly comparable. Select parents
         // from the latest comparable usable cohort for both production workflows.
         val latest = assessed.maxByOrNull { it.first.generation }?.first
@@ -48,9 +46,10 @@ internal class AdaptiveSearch(
                 it.first.profile == latest.profile && it.first.expectedResources == latest.expectedResources &&
                 it.first.scoringVersion == latest.scoringVersion && it.first.origin == latest.origin }
         else assessed
-        val parents = comparable.sortedWith(compareByDescending<Pair<ResearchMeasurement, ResearchAssessment>> {
-            if (modern) it.second.networkRating ?: 0.0 else it.first.score
-        }.thenBy { it.second.latencyP50Ms ?: Long.MAX_VALUE }).take(expert.parentCount).map { it.first }
+        val orderedParents = comparable.filter { plan.contentSearchRevision == null || it.second.contentCalibration != null }.sortedWith(compareByDescending<Pair<ResearchMeasurement, ResearchAssessment>> {
+            if (modern) screeningSearchPriority(plan, it.second) ?: Double.NEGATIVE_INFINITY else it.first.score
+        }.thenBy { it.second.latencyP50Ms ?: Long.MAX_VALUE })
+        val parents = selectScreeningCohort(plan, orderedParents, expert.parentCount) { it.second }.map { it.first }
         for ((rank, parent) in parents.shuffled(random).withIndex()) {
             val parsed = StrategyArguments.parse(parent.command)
             val ordinaryOperation = (index + rank) % 5
@@ -96,6 +95,28 @@ internal class AdaptiveSearch(
             exploratory.take(if (index == 1) 3 else 1)
         return (primary + candidates).distinct().take(slots)
     }
+}
+
+/**
+ * Production fixed-slot search chooses parents from the latest usable cohort.
+ * Avoid reassessing every older screening on every generation in that path.
+ * Preserve original row order within a generation (including equal-score ties),
+ * fall back through invalid cohorts, and keep the full-history trial/legacy path.
+ */
+internal fun assessedSearchScreening(
+    measured: List<ResearchMeasurement>, latestOnly: Boolean,
+    assess: (ResearchMeasurement) -> ResearchAssessment,
+): List<Pair<ResearchMeasurement, ResearchAssessment>> {
+    fun valid(rows: Iterable<ResearchMeasurement>) = rows.asSequence()
+        .map { it to assess(it) }.filter { it.second.validity == MeasurementValidity.VALID }.toList()
+    val screening = measured.filter { it.phase == ResearchPhase.SCREENING }
+    if (!latestOnly) return valid(screening)
+    val cohorts = screening.groupBy(ResearchMeasurement::generation)
+    for (generation in cohorts.keys.sortedDescending()) {
+        val cohort = valid(cohorts.getValue(generation))
+        if (cohort.isNotEmpty()) return cohort
+    }
+    return emptyList()
 }
 
 /** Only compare consecutive screened generations measured against the same profile and resources. */

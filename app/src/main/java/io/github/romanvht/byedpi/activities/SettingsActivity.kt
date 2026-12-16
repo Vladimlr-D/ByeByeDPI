@@ -4,6 +4,10 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
+import android.widget.LinearLayout
+import com.google.android.material.appbar.MaterialToolbar
+import io.github.romanvht.byedpi.ui.R2Ui
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -24,10 +28,10 @@ import java.io.File
 
 class SettingsActivity : BaseActivity() {
     private var exportSections = Section.entries.toSet()
-    private val backupAction by lazy { intent.getStringExtra("backup_action")?.takeIf { it in setOf("import", "export", "reset") } }
+    private val backupAction by lazy { intent.getStringExtra("backup_action")?.takeIf { it in setOf("import", "export", "reset", "center") } }
 
     private fun closeBackup() {
-        if (backupAction != null) finish()
+        if (backupAction != null && backupAction != "center") finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +43,10 @@ class SettingsActivity : BaseActivity() {
             ?.toSet()
             ?: Section.entries.toSet()
 
+        if (backupAction == "center") {
+            showBackupCenter()
+            return
+        }
         setContentView(R.layout.activity_settings)
         setupToolbar()
 
@@ -94,6 +102,35 @@ class SettingsActivity : BaseActivity() {
                 }
             }
         }
+    }
+
+    private fun showBackupCenter() {
+        setContentView(R.layout.activity_lab)
+        findViewById<View>(R.id.lab_navigation).visibility = View.GONE
+        findViewById<MaterialToolbar>(R.id.toolbar).apply {
+            setTitle(R.string.lab_backup_title)
+            setNavigationIcon(R.drawable.ic_close)
+            setNavigationContentDescription(android.R.string.cancel)
+            setNavigationOnClickListener { finish() }
+        }
+        val panel = findViewById<LinearLayout>(R.id.lab_content)
+        val ui = R2Ui(this)
+        ui.add(panel, ui.actionRow(R.drawable.r2_export, getText(R.string.export_settings)) { showExportDialog() })
+        ui.add(panel, ui.actionRow(R.drawable.r2_import, getText(R.string.import_settings)) {
+            openFile(FileActivity.MODE_OPEN)
+        }, 8)
+        ui.add(panel, ui.actionRow(R.drawable.r2_database, getText(R.string.ne_folders)) {
+            startActivity(Intent(this, StrategyLibraryActivity::class.java))
+        }, 8)
+        ui.add(panel, ui.actionRow(R.drawable.r2_database, getText(R.string.r5_memory)) {
+            startActivity(Intent(this, AdaptiveMemoryActivity::class.java))
+        }, 8)
+        ui.add(panel, ui.actionRow(R.drawable.ic_documentation, getText(R.string.r7_diagnostic_sessions)) {
+            startActivity(Intent(this, DiagnosticSessionsActivity::class.java))
+        }, 8)
+        ui.add(panel, ui.actionRow(R.drawable.ic_close, getText(R.string.r2_reset), danger = true) {
+            showResetDialog()
+        }, 16)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -176,20 +213,30 @@ class SettingsActivity : BaseActivity() {
         }
     }
 
+    private fun canChangeBackupData(): Boolean {
+        if (!io.github.romanvht.byedpi.services.TestService.isRunning &&
+            io.github.romanvht.byedpi.services.NativeEngine.running(this) == null) return true
+        android.widget.Toast.makeText(this, R.string.settings_unavailable, android.widget.Toast.LENGTH_SHORT).show()
+        return false
+    }
+
     private fun showResetDialog() {
-        AlertDialog.Builder(this).setMessage(R.string.ne_reset_confirm)
-            .setNeutralButton(R.string.export_settings) { _, _ -> showExportDialog() }
-            .setNegativeButton(android.R.string.cancel) { _, _ -> closeBackup() }
-            .setOnCancelListener { closeBackup() }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                if (io.github.romanvht.byedpi.services.TestService.isRunning ||
-                    io.github.romanvht.byedpi.services.NativeEngine.running(this) != null) {
-                    android.widget.Toast.makeText(this, R.string.settings_unavailable, android.widget.Toast.LENGTH_SHORT).show()
-                    closeBackup()
-                } else {
-                    SettingsUtils.resetSettings(this) { if (backupAction == null) recreate() else finish() }
-                }
-            }.show()
+        if (!canChangeBackupData()) { closeBackup(); return }
+        showSectionSelectionDialog(R.string.r2_reset, Section.entries.toSet(), initiallyChecked = false) { sections ->
+            val selected = Section.entries.filter { it in sections }.joinToString("\n") { getString(it.label) }
+            AlertDialog.Builder(this).setTitle(R.string.r2_reset)
+                .setMessage(getString(R.string.r11_reset_sections_confirm, selected))
+                .setNeutralButton(R.string.export_settings) { _, _ -> showExportDialog() }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> closeBackup() }
+                .setOnCancelListener { closeBackup() }
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    if (canChangeBackupData()) {
+                        SettingsUtils.resetSettings(this, sections) {
+                            if (backupAction == null || backupAction == "center") recreate() else finish()
+                        }
+                    } else closeBackup()
+                }.show()
+        }
     }
 
     private fun showExportDialog() {
@@ -212,19 +259,31 @@ class SettingsActivity : BaseActivity() {
             title = R.string.import_settings,
             availableSections = availableSections
         ) { sections ->
-            SettingsUtils.importSettings(this, settings, sections) {
-                if (backupAction == null) recreate() else finish()
-            }
+            val selected = Section.entries.filter { it in sections }.joinToString("\n") { getString(it.label) }
+            val legacyNotice = if (Section.HISTORY in sections && settings.folders == null)
+                "\n\n" + getString(R.string.r11_legacy_library_restore) else ""
+            AlertDialog.Builder(this).setTitle(R.string.import_settings)
+                .setMessage(getString(R.string.r11_import_sections_confirm, selected) + legacyNotice)
+                .setNegativeButton(android.R.string.cancel) { _, _ -> closeBackup() }
+                .setOnCancelListener { closeBackup() }
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    if (canChangeBackupData()) {
+                        SettingsUtils.importSettings(this, settings, sections) {
+                            if (backupAction == null || backupAction == "center") recreate() else finish()
+                        }
+                    } else closeBackup()
+                }.show()
         }
     }
 
     private fun showSectionSelectionDialog(
         @StringRes title: Int,
         availableSections: Set<Section>,
+        initiallyChecked: Boolean = true,
         onConfirmed: (Set<Section>) -> Unit
     ) {
         val sections = Section.entries.filter { it in availableSections }
-        val checkedItems = BooleanArray(sections.size) { true }
+        val checkedItems = BooleanArray(sections.size) { initiallyChecked }
         val labels = sections.map { getString(it.label) }.toTypedArray()
 
         lateinit var dialog: AlertDialog
@@ -263,7 +322,7 @@ class SettingsActivity : BaseActivity() {
     private val Section.label: Int
         get() = when (this) {
             Section.SETTINGS -> R.string.backup_settings
-            Section.HISTORY -> R.string.backup_command_history
+            Section.HISTORY -> R.string.r11_backup_library
             Section.APPS -> R.string.backup_selected_apps
             Section.DOMAIN_LISTS -> R.string.backup_domain_lists
         }

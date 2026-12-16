@@ -1,6 +1,14 @@
 package io.github.romanvht.byedpi.ui
 
 import android.content.Context
+import android.graphics.Typeface
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.view.View
+import android.view.ViewGroup
+import android.widget.CheckedTextView
 import android.widget.ArrayAdapter
 import android.widget.ListView
 import androidx.appcompat.app.AlertDialog
@@ -18,8 +26,15 @@ internal fun showStrategyPicker(context: Context, multiple: Boolean, apply: (Lis
         .sortedWith(compareByDescending<Command> { it.pinned || folders[it.folderId]?.pinned == true }
             .thenByDescending { it.lastSelectedAtMillis ?: it.modifiedAtMillis ?: 0L })
     val labels = entries.map { command ->
-        listOfNotNull(folders[command.folderId]?.name, command.name?.takeIf(String::isNotBlank),
-            context.getString(R.string.r2_library_pinned).takeIf { command.pinned }, command.text).joinToString(" · ")
+        val title = listOfNotNull(folders[command.folderId]?.name,
+            command.name?.takeIf(String::isNotBlank) ?: context.getString(R.string.r11_picker_unnamed),
+            context.getString(R.string.r2_library_pinned).takeIf { command.pinned }).joinToString(" · ")
+        SpannableString("$title\n${command.text}").apply {
+            setSpan(StyleSpan(Typeface.BOLD), 0, title.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (command.text.isNotEmpty()) {
+                setSpan(TypefaceSpan("monospace"), title.length + 1, length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
     }
     val selected = linkedSetOf<Int>()
     var visible = labels.indices.toList()
@@ -53,7 +68,20 @@ internal fun showStrategyPicker(context: Context, multiple: Boolean, apply: (Lis
     fun render(query: String) {
         visible = labels.indices.filter { labels[it].contains(query.trim(), ignoreCase = true) }
         val layout = if (multiple) android.R.layout.simple_list_item_multiple_choice else android.R.layout.simple_list_item_single_choice
-        list.adapter = ArrayAdapter(context, layout, visible.map(labels::get))
+        list.adapter = object : ArrayAdapter<CharSequence>(context, layout, visible.map(labels::get)) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                return (super.getView(position, convertView, parent) as CheckedTextView).apply {
+                    // Preserve native checked/radio semantics; long commands may wrap rather than be truncated.
+                    setSingleLine(false)
+                    maxLines = Int.MAX_VALUE
+                    ellipsize = null
+                    setHorizontallyScrolling(false)
+                    text = getItem(position)
+                    minimumHeight = ui.dp(48)
+                    setPaddingRelative(paddingStart, ui.dp(8), paddingEnd, ui.dp(8))
+                }
+            }
+        }
         list.clearChoices()
         visible.forEachIndexed { index, entry -> if (entry in selected) list.setItemChecked(index, true) }
         empty.visibility = if (visible.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
