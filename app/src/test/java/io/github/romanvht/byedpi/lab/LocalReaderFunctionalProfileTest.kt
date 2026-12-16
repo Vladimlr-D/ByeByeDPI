@@ -1,11 +1,5 @@
 package io.github.romanvht.byedpi.lab
 
-import java.awt.Color
-import java.awt.Font
-import java.awt.image.BufferedImage
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import javax.imageio.ImageIO
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -18,54 +12,25 @@ class LocalReaderFunctionalProfileTest {
     )
     private val plan = FunctionalTrialPlan(operations)
 
-    private fun textPixels(text: String): BufferedImage =
-        BufferedImage(160, 32, BufferedImage.TYPE_INT_RGB).apply {
-            createGraphics().also { graphics ->
-                try {
-                    graphics.color = Color.WHITE
-                    graphics.fillRect(0, 0, width, height)
-                    graphics.color = Color.BLACK
-                    graphics.font = Font(Font.MONOSPACED, Font.PLAIN, 16)
-                    graphics.drawString(text, 4, 22)
-                } finally {
-                    graphics.dispose()
-                }
-            }
-        }
+    // SHA-256 of big-endian ARGB pixels: generated once with Java2D for text,
+    // and after PNG encode/decode for the owned illustration. These are frozen
+    // fixture values, not Android rendering checks or collected application evidence.
+    private val referenceText = "25aa9d31bfad534b446b8bddc45be664715c7ce24a58e42165a4de16c6344246"
+    private val substitutedText = "74a81a9376bc4a76801396cd4aec38584e69e0acd9e6fb23c60a3c9ed1f64d7e"
+    private val referenceImage = "2c05e8ea9dfc039042bd8cdc744c64abb0a12f62080fd1d53448559e13ebb091"
+    private val alteredImage = "6c1337c683799a826e0b6e68d90a203056bbbb3af5340e57a4cef728a891f62d"
 
-    private fun illustration(tint: Color): BufferedImage =
-        BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB).apply {
-            for (y in 0 until height) for (x in 0 until width) {
-                setRGB(x, y, if (y >= x) tint.rgb else Color.WHITE.rgb)
-            }
-        }
-
-    private fun png(image: BufferedImage): ByteArray = ByteArrayOutputStream().use { buffer ->
-        check(ImageIO.write(image, "png", buffer))
-        buffer.toByteArray()
+    private fun observation(actual: String?, expected: String) = when (actual) {
+        null -> FunctionalTrialOutcome.UNKNOWN
+        expected -> FunctionalTrialOutcome.PASS
+        else -> FunctionalTrialOutcome.FAIL
     }
 
-    private fun pixels(actual: BufferedImage?, expected: BufferedImage): FunctionalTrialOutcome {
-        if (actual == null) return FunctionalTrialOutcome.UNKNOWN
-        if (actual.width != expected.width || actual.height != expected.height) return FunctionalTrialOutcome.FAIL
-        for (y in 0 until expected.height) for (x in 0 until expected.width) {
-            if (actual.getRGB(x, y) != expected.getRGB(x, y)) return FunctionalTrialOutcome.FAIL
-        }
-        return FunctionalTrialOutcome.PASS
-    }
-
-    private val referenceText = "Chapter 1: north"
-    private val expectedText = textPixels(referenceText)
-    private val expectedImage = illustration(Color.BLUE)
-    private val correctPng = png(expectedImage)
-
-    private fun trials(secondText: String? = referenceText, secondPng: ByteArray? = correctPng) =
+    private fun trials(secondText: String? = referenceText, secondImage: String? = referenceImage) =
         (1..2).flatMap { round ->
-            val rendered = (if (round == 1) referenceText else secondText)?.let(::textPixels)
-            val decoded = (if (round == 1) correctPng else secondPng)?.let {
-                ByteArrayInputStream(it).use { input -> checkNotNull(ImageIO.read(input)) }
-            }
-            listOf("chapter_text" to pixels(rendered, expectedText), "chapter_image" to pixels(decoded, expectedImage))
+            val rendered = if (round == 1) referenceText else secondText
+            val decoded = if (round == 1) referenceImage else secondImage
+            listOf("chapter_text" to observation(rendered, referenceText), "chapter_image" to observation(decoded, referenceImage))
                 .map { (operation, result) ->
                     FunctionalTrial(scope, operation, round, "reader-session-$round", "$operation-$round",
                         FunctionalEvidenceSource.SYNTHETIC_FIXTURE, result, plan,
@@ -83,8 +48,8 @@ class LocalReaderFunctionalProfileTest {
 
     @Test fun alteredTextOrValidPngWithWrongPixelsVetoReaderShadowSuccess() {
         for ((operation, input) in listOf(
-            "chapter_text" to trials(secondText = "Chapter 1: south"),
-            "chapter_image" to trials(secondPng = png(illustration(Color.RED)))
+            "chapter_text" to trials(secondText = substitutedText),
+            "chapter_image" to trials(secondImage = alteredImage)
         )) {
             val result = assessFunctionalGoal(scope, operations, input)
             assertEquals(FunctionalGoalStatus.SHADOW_FAIL, result.status)
@@ -96,7 +61,7 @@ class LocalReaderFunctionalProfileTest {
     }
 
     @Test fun absentImageAndReplayedSessionNeverBecomeQualifiedReaderEvidence() {
-        val missing = assessFunctionalGoal(scope, operations, trials(secondPng = null))
+        val missing = assessFunctionalGoal(scope, operations, trials(secondImage = null))
         assertEquals(FunctionalGoalStatus.INCOMPLETE, missing.status)
         assertNull(missing.simulatedQualityPercent)
         assertEquals(setOf(FunctionalReason.UNKNOWN_OUTCOME), missing.reasons)
