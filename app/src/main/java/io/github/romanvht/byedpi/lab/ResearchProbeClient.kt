@@ -76,12 +76,18 @@ internal fun ResearchProbe.enforceExecutionDeadline(deadlineMs: Int, completionE
     return this
 }
 
+// Only this clock is known to be in the Android elapsed-realtime domain.
+private val androidProbeClock: () -> Long = android.os.SystemClock::elapsedRealtime
+private val androidProbeTid: () -> Int = android.os.Process::myTid
+
 internal class ResearchProbeClient(
     private val port: Int,
     private val listenerHost: String = "127.0.0.1",
     private val tlsFactory: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
-    private val now: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val now: () -> Long = androidProbeClock,
 ) {
+    private val schedulerProcessId = if (now === androidProbeClock)
+        android.os.Process.myPid().takeIf { it > 0 } else null
     private val byteRange = Regex("bytes 0-([0-9]{1,4})/([0-9]{1,19}|\\*)")
 
     suspend fun measure(
@@ -181,7 +187,9 @@ internal class ResearchProbeClient(
             localControlWitness == null && observeSample == null && checkAttestation == null)
         val started = now()
         val progress = ProbeProgress()
-        val trace = ResearchSocketTrace(now, started)
+        val trace = ResearchSocketTrace(now, started,
+            schedulerProcessId = schedulerProcessId,
+            schedulerThreadId = if (schedulerProcessId != null) androidProbeTid else null)
         val execution = researchSocketExecutor.execute(timeoutMs.toLong(), trace) { socket ->
             probe(socket, resource, timeoutMs, expected, started, progress, numericLoopback, checkAttestation, direct, localControlWitness, observeSample, localNonce)
         }

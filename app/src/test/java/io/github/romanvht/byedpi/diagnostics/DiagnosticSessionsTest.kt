@@ -3,6 +3,7 @@ package io.github.romanvht.byedpi.diagnostics
 import com.google.gson.JsonParser
 import io.github.romanvht.byedpi.benchmark.benchmarkHash
 import io.github.romanvht.byedpi.benchmark.benchmarkJson
+import io.github.romanvht.byedpi.lab.ResearchSocketTrace
 import io.github.romanvht.byedpi.lab.ResearchStatus
 import org.junit.Assert.*
 import org.junit.Rule
@@ -723,6 +724,53 @@ class DiagnosticSessionsTest {
         val diffFiles = unzip(archive(sessions, emptyList(), baseline))
         assertTrue(checkpointOf(diffFiles).get("precedingRejectedProbeDetails").isJsonNull)
         assertTrue(!diffFiles.getValue("ANALYSIS.md").decodeToString().contains("context only"))
+    }
+
+    @Test fun archiveKeepsOnlyObservedSchedulerMarksWithAndroidClockAnchor() {
+        var clock = 420000L
+        var tid = 671
+        val trace = ResearchSocketTrace({ clock }, schedulerProcessId = 612, schedulerThreadId = { tid })
+        trace.deadlineScheduled(false, 10)
+        trace.deadlineScheduled(true, 110)
+        clock += 50
+        trace.deadlineCallbackEntered(false, false)
+        trace.deadlineCancelled(true, true)
+        trace.publish()
+        tid = 672
+        clock += 70
+        trace.deadlineCallbackEntered(true, true)
+        val unanchored = ResearchSocketTrace({ clock })
+        unanchored.deadlineScheduled(false, 10)
+        unanchored.deadlineCallbackEntered(false, false)
+        unanchored.publish()
+
+        val journal = store()
+        val session = journal.begin(DiagnosticOrigin.RESEARCH)
+        val probes = listOf(trace, unanchored).map {
+            DiagnosticProbe(UUID.randomUUID().toString(), "CONTEXT", null, 50L,
+                null, "INVALID", transportDetail = "PROBE_EXECUTION_DEADLINE_OVERRUN", executionTiming = it.resumed())
+        }
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.TERMINAL,
+            DiagnosticDetails(probes = probes)))
+        val saved = checkNotNull(journal.read(session.sessionId))
+        val row = unzip(archive(listOf(saved), emptyList())).getValue("timeline.jsonl")
+            .decodeToString().lineSequence().filter { it.isNotBlank() }
+            .map { JsonParser.parseString(it).asJsonObject.getAsJsonObject("event") }
+            .single { it.get("kind").asString == "TERMINAL" }
+        val timing = row.getAsJsonObject("details").getAsJsonArray("probes")
+            .map { it.asJsonObject.getAsJsonObject("executionTiming") }
+        val anchor = timing[0].getAsJsonObject("schedulerAnchor")
+        assertEquals(420000L, anchor.get("probeStartElapsedRealtimeMs").asLong)
+        assertEquals(612, anchor.get("processId").asInt)
+        val primary = timing[0].getAsJsonObject("primaryDeadline")
+        assertEquals(50L, primary.get("callbackAtMs").asLong)
+        assertEquals(671, primary.get("callbackThreadId").asInt)
+        val backup = timing[0].getAsJsonObject("backupDeadline")
+        assertTrue(backup.get("cancelAccepted").asBoolean)
+        assertTrue(backup.get("callbackThreadId")?.isJsonNull != false)
+        assertTrue(backup.get("callbackAtMs")?.isJsonNull != false)
+        assertTrue(timing[1].get("schedulerAnchor")?.isJsonNull != false)
+        assertTrue(timing[1].getAsJsonObject("primaryDeadline").get("callbackThreadId")?.isJsonNull != false)
     }
 
     @Test fun archiveUsesJournalSequenceWhenWallClockMovesBackWithinSession() {
