@@ -1,0 +1,14 @@
+duration_ms: 12000
+buffers { size_kb: 32768 fill_policy: RING_BUFFER }
+data_sources {
+  config {
+    name: "linux.ftrace"
+    ftrace_config {
+      ftrace_events: "sched/sched_switch"
+      ftrace_events: "sched/sched_waking"
+      ftrace_events: "task/task_rename"
+      atrace_categories: "dalvik"
+    }
+  }
+}
+data_sources { config { name: "linux.process_stats" } }

@@ -1,0 +1,45 @@
+name: Local Android timer trace
+on:
+  push:
+    branches:
+      - netevolve/local-timer-emulator-smoke
+    paths:
+      - .github/workflows/local-timer-device-smoke.yml
+      - scripts/android-timer-lab/**
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    if: github.ref == 'refs/heads/netevolve/local-timer-emulator-smoke'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9
+        with:
+          distribution: temurin
+          java-version: '21.0.9'
+      - name: Confirm hardware acceleration and install SDK
+        shell: bash
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --licenses > "$RUNNER_TEMP/timer-emulator-licenses.log"
+          set -o pipefail
+          "$sdkmanager" 'platforms;android-34' 'build-tools;35.0.0' 'emulator' 'platform-tools' 'system-images;android-34;default;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Capture the disposable fixture and its scheduler trace
+        shell: bash
+        run: bash scripts/android-timer-lab/on-emulator.sh "$RUNNER_TEMP/local-timer-evidence"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: local-timer-emulator-diagnostic
+          path: ${{ runner.temp }}/local-timer-evidence/
+          if-no-files-found: warn
+          retention-days: 7
