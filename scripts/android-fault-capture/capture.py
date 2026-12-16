@@ -7,6 +7,7 @@ import re
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
 
 APP = "io.github.romanvht.byedpi.lab"
@@ -29,9 +30,11 @@ def arm(device, seconds):
     issued = adb(device, "shell", "date", "+%s")
     if not re.fullmatch(r"[0-9]{10}", issued):
         raise RuntimeError("Unexpected device clock")
-    token = "netevolve_timer_" + secrets.token_hex(16)
-    remote = TRACE_DIR + "netevolve-fault-" + secrets.token_hex(12) + ".pftrace"
-    script = ("umask 077; mkdir -p files && cat > files/timer-fault-trace.arm.tmp"
+    nonce = secrets.token_hex(16)
+    token = "netevolve_timer_" + nonce
+    remote = TRACE_DIR + "netevolve-fault-" + nonce + ".pftrace"
+    script = ("umask 077; mkdir -p files && rm -f files/timer-fault-trace.signal"
+              " && cat > files/timer-fault-trace.arm.tmp"
               " && mv files/timer-fault-trace.arm.tmp files/timer-fault-trace.arm")
     config = (CONFIG.read_text().replace("__SESSION_TRIGGER__", token)
               .replace("trigger_timeout_ms: 60000", f"trigger_timeout_ms: {seconds * 1000}"))
@@ -42,34 +45,53 @@ def arm(device, seconds):
     return remote
 
 
-def collect(device, remote, destination, wait):
-    if not re.fullmatch(re.escape(TRACE_DIR) + r"netevolve-fault-[0-9a-f]{24}\.pftrace", remote):
+def _nonce(remote):
+    match = re.fullmatch(re.escape(TRACE_DIR) + r"netevolve-fault-([0-9a-f]{32})\.pftrace", remote)
+    if not match:
         raise ValueError("Unexpected trace path")
+    return match.group(1)
+
+
+def collect(device, remote, destination, wait):
+    token = "netevolve_timer_" + _nonce(remote)
     until = time.monotonic() + wait
-    previous = None
     while True:
         try:
-            raw = adb(device, "shell", "stat", "-c", "%s", remote, timeout=5)
-            size = int(raw)
-            if size > 0 and size == previous:
-                break
-            previous = size
+            signal = adb(device, "shell", "run-as", APP, "cat",
+                         "files/timer-fault-trace.signal", timeout=5)
         except subprocess.CalledProcessError:
-            previous = None
+            signal = None
+        if signal == token:
+            break
         if time.monotonic() >= until:
-            raise RuntimeError("No complete trace yet: trigger not seen, unsupported, or expired")
+            raise RuntimeError("No matching app fault marker")
         time.sleep(0.35)
-    # Reserve the local destination, do not overwrite or expose an existing file.
-    fd = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    os.close(fd)
-    try:
-        adb(device, "pull", remote, str(destination), timeout=45)
-        destination.chmod(0o600)
-        if destination.stat().st_size == 0:
-            raise RuntimeError("Trace file was empty")
-    except Exception:
-        destination.unlink(missing_ok=True)
-        raise
+
+    adb(device, "shell", "/system/bin/trigger_perfetto", token, timeout=5)
+    print("Matching app marker received; asked system Perfetto to stop", flush=True)
+    time.sleep(2)  # 1.5 s tail plus dispatch/flush headroom.
+    # ADB pull is supported on Android even when shell stat is unreliable.
+    # Keep temporary/incomplete pulls private and publish no partial file.
+    until = time.monotonic() + 10
+    with tempfile.TemporaryDirectory(prefix="netevolve-trace-", dir=destination.parent) as tmp:
+        pending = Path(tmp) / "trace"
+        previous = None
+        while True:
+            pending.unlink(missing_ok=True)
+            try:
+                adb(device, "pull", remote, str(pending), timeout=5)
+                size = pending.stat().st_size
+                if size > 0 and size == previous:
+                    break
+                previous = size
+            except subprocess.CalledProcessError:
+                previous = None
+            if time.monotonic() >= until:
+                raise RuntimeError("System Perfetto did not return a trace for the matching trigger")
+            time.sleep(0.35)
+        pending.chmod(0o600)
+        # Hard linking fails on an existing destination, never overwrites it.
+        os.link(pending, destination)
 
 
 def main():
@@ -81,7 +103,7 @@ def main():
     c = cmd.add_parser("collect")
     c.add_argument("remote")
     c.add_argument("destination", type=Path)
-    c.add_argument("--wait", type=int, default=5, choices=range(1, 61), metavar="1..60")
+    c.add_argument("--wait", type=int, default=600, choices=range(1, 901), metavar="1..900")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", args.serial):
         parser.error("invalid serial")
@@ -91,7 +113,10 @@ def main():
         else:
             collect(args.serial, args.remote, args.destination, args.wait)
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
-        print("Capture unavailable: " + type(error).__name__, file=sys.stderr)
+        if isinstance(error, (RuntimeError, ValueError)):
+            print("Capture unavailable: " + str(error), file=sys.stderr)
+        else:
+            print("Capture unavailable: " + type(error).__name__, file=sys.stderr)
         raise SystemExit(1)
 
 

@@ -7,30 +7,27 @@ import io.github.romanvht.byedpi.BuildConfig
 import java.io.File
 import java.io.IOException
 
-/** An explicitly armed debug build may signal a locally configured Perfetto
- * stop trigger. It cannot start tracing, record raw data or send a trace. */
+/** One-shot debug marker read by the owner's local ADB collector. The
+ * app never starts/stops a system trace or executes a shell command. */
 internal object TimerFaultTraceCapture {
     internal const val ARM_FILE = "timer-fault-trace.arm"
+    internal const val SIGNAL_FILE = "timer-fault-trace.signal"
     private const val FAULT = "PROBE_EXECUTION_DEADLINE_OVERRUN"
     private const val MAX_AGE_MS = 900_000L
     private val tokenPattern = Regex("netevolve_timer_[0-9a-f]{32}")
 
     // Called after the app journal append on the existing IO dispatcher.
-    // The trigger utility output is discarded and never enters the ZIP.
     fun onRecorded(context: Context, kind: DiagnosticKind, reason: String?) {
         if (!BuildConfig.DEBUG || Build.VERSION.SDK_INT < 29 ||
             kind != DiagnosticKind.TERMINAL || reason != FAULT) return
         try {
             val token = consume(File(context.filesDir, ARM_FILE), System.currentTimeMillis()) ?: return
-            val bin = File("/system/bin/trigger_perfetto")
-            if (!bin.canExecute()) {
-                Log.w("TimerFaultCapture", "Perfetto trigger unavailable")
-                return
+            val pending = File(context.filesDir, SIGNAL_FILE + ".tmp")
+            pending.writeText(token + "\n")
+            if (!pending.renameTo(File(context.filesDir, SIGNAL_FILE))) {
+                pending.delete()
+                Log.w("TimerFaultCapture", "Could not save local trace marker")
             }
-            ProcessBuilder(bin.absolutePath, token)
-                .redirectErrorStream(true)
-                .redirectOutput(File("/dev/null"))
-                .start()
         } catch (_: IOException) {
             Log.w("TimerFaultCapture", "Could not signal Perfetto")
         } catch (_: RuntimeException) {

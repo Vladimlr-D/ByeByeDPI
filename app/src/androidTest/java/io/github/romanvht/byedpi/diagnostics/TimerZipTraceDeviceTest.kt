@@ -111,11 +111,13 @@ class TimerZipTraceDeviceTest {
         marker("NEJoin_end")
         val arm = File(ctx.filesDir, TimerFaultTraceCapture.ARM_FILE)
         check(arm.isFile)
+        val signal = File(ctx.filesDir, TimerFaultTraceCapture.SIGNAL_FILE)
+        check(!signal.exists())
         TimerFaultTraceCapture.onRecorded(ctx, DiagnosticKind.BATCH, "PROBE_EXECUTION_DEADLINE_OVERRUN")
         TimerFaultTraceCapture.onRecorded(ctx, DiagnosticKind.TERMINAL, "PROBE_DEADLINE")
-        check(arm.isFile)
+        check(arm.isFile && !signal.exists())
         TimerFaultTraceCapture.onRecorded(ctx, DiagnosticKind.TERMINAL, "PROBE_EXECUTION_DEADLINE_OVERRUN")
-        check(!arm.exists())
+        check(!arm.exists() && signal.isFile)
         TimerFaultTraceCapture.onRecorded(ctx, DiagnosticKind.TERMINAL, "PROBE_EXECUTION_DEADLINE_OVERRUN")
     }
 }

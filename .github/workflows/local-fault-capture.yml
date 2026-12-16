@@ -93,13 +93,17 @@ jobs:
           # The CLI resolves only this fresh CI emulator.
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           trace="$(python3 scripts/android-fault-capture/capture.py --serial emulator-5554 arm --seconds 60)"
+          python3 scripts/android-fault-capture/capture.py --serial emulator-5554 collect "$trace" "$output/scheduler.pftrace" --wait 18 > "$output/collector.txt" 2>&1 &
+          collector=$!
+          trap 'kill "$collector" 2>/dev/null || true; "$adb" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
           timeout 30 "$adb" shell am instrument -w -r -e class io.github.romanvht.byedpi.diagnostics.TimerZipTraceDeviceTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$output/instrumentation.txt"
           grep -Eq '^OK \(1 test\)' "$output/instrumentation.txt"
           "$adb" exec-out run-as "$app" cat files/local-timer-join.zip > "$output/app-export.zip"
           test -s "$output/app-export.zip"
           python3 scripts/android-fault-capture/query.py "$output/app-export.zip" "$(git rev-parse HEAD)" > "$output/callback-query.sql"
           # The 60-second timeout produces no data without a matching app signal.
-          python3 scripts/android-fault-capture/capture.py --serial emulator-5554 collect "$trace" "$output/scheduler.pftrace" --wait 12
+          wait "$collector"
+          grep -q '^Matching app marker received; asked system Perfetto to stop$' "$output/collector.txt"
           "$adb" shell cat /proc/sys/kernel/random/boot_id > "$output/boot-after.txt"
           cmp "$output/boot-before.txt" "$output/boot-after.txt"
           test -s "$output/boot-after.txt"
