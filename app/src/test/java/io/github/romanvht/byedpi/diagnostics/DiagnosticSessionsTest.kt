@@ -413,7 +413,9 @@ class DiagnosticSessionsTest {
             }
         }
         val manifest = JsonParser.parseString(exported.getValue("manifest.json").decodeToString()).asJsonObject
-        assertEquals(12, manifest.getAsJsonObject("sources").size())
+        val sources = manifest.getAsJsonObject("sources")
+        assertEquals(13, sources.size())
+        assertEquals("nae/stop-evidence.json", sources.getAsJsonObject("researchStops").get("path").asString)
         assertEquals("UNAVAILABLE", manifest.getAsJsonObject("sources").getAsJsonObject("memory").get("status").asString)
         for (fingerprint in manifest.getAsJsonArray("files").map { it.asJsonObject }) {
             val data = exported.getValue(fingerprint.get("path").asString)
