@@ -43,6 +43,7 @@ timeout 35 "$adb" shell perfetto --background-wait --txt -c - -o "$remote_trace"
 timeout 20 "$adb" shell CLASSPATH=/data/local/tmp/netevolve-local-timer.dex \
   app_process /system/bin org.netevolve.localtimer.TimerProbe | tee "$output/marks.txt"
 python3 "$fixture/verify_marks.py" "$output/marks.txt" | tee "$output/verdict.txt"
+python3 "$fixture/trace_query.py" "$output/marks.txt" > "$output/thread-windows.sql"
 # The configured capture flushes after 12 seconds.
 sleep 12
 timeout 20 "$adb" pull "$remote_trace" "$output/scheduler.pftrace"
