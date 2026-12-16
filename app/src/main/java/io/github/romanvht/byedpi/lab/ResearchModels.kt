@@ -2,6 +2,7 @@ package io.github.romanvht.byedpi.lab
 
 import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.benchmark.assessContentCalibration
+import io.github.romanvht.byedpi.diagnostics.DiagnosticLocalControl
 
 internal const val RESEARCH_CORE_VERSION = "ba53229"
 
@@ -32,7 +33,16 @@ internal data class ResearchTransportIssue(
     val localBatchFailure get() = retryable && (isolatedConnectTimeout || isolatedStandardControl || isolatedLocalPreflight ||
         isolatedAdaptiveSocksTimeout || workerExited)
 }
-internal class ResearchBatchFault(val issue: ResearchTransportIssue) : IllegalStateException(issue.technicalMessage)
+internal class ResearchBatchFault(
+    val issue: ResearchTransportIssue,
+    /** Sanitized diagnostic metadata for this exact failure; never affects retry or admission. */
+    val diagnosticLocalControl: DiagnosticLocalControl? = null,
+) : IllegalStateException(issue.technicalMessage) {
+    fun withIssue(replacement: ResearchTransportIssue): ResearchBatchFault =
+        ResearchBatchFault(replacement, diagnosticLocalControl.takeIf {
+            replacement.reason == issue.reason && replacement.stage == issue.stage
+        }).also { it.addSuppressed(this) }
+}
 
 internal fun transportIssue(probes: List<ResearchProbe>, planned: Int): ResearchTransportIssue? {
     val failed = probes.filter { it.failure == ProbeFailure.SOCKS }

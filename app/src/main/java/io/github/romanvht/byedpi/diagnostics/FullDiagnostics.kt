@@ -141,6 +141,11 @@ internal object FullDiagnostics {
         val appFrame = caught?.causes?.firstOrNull()?.frames?.firstOrNull {
             it.symbol.startsWith("io.github.romanvht.byedpi.")
         }
+        // Use the checkpoint's own observation. A previous sibling may have
+        // failed for the same reason but must never supply the final evidence.
+        val finalLocalControl = terminal?.second?.details?.takeIf {
+            it.decision == "INFRASTRUCTURE" && it.reason == "LOCAL_CONTROL_FAILED"
+        }?.localControl?.takeUnless { it.matched }
         // A preceding attempt is context, not evidence that it caused the stop.
         // Count only rows visible in this ZIP, including differential exports.
         val precedingRejectedProbeDetails = terminal?.takeIf {
@@ -186,6 +191,7 @@ internal object FullDiagnostics {
                             "invalid" to fault.faultInvalid, "stageCounts" to fault.stageCounts,
                             "protocolReplyCount" to finalReplyCount, "recordedStage" to fault.faultStage)
                     },
+                    "finalLocalControl" to finalLocalControl,
                     "precedingRejectedProbeDetails" to precedingRejectedProbeDetails)
             }))
         json("benchmark/registry.json", mapOf("version" to BenchmarkRegistry.VERSION,
@@ -244,6 +250,12 @@ internal object FullDiagnostics {
                     appendLine("Caught exception type: ${caught.exceptionType}.")
                     if (appFrame != null) appendLine("First app frame: ${appFrame.symbol}${appFrame.line?.let { ":$it" }.orEmpty()}.")
                     caught.boundaryElapsedMs?.let { appendLine("Exception caught at ${it} ms since run start.") }
+                }
+                if (finalLocalControl != null) {
+                    appendLine("Final local control: ${checkpointDiagnosticCode(finalLocalControl.endpointState) ?: "unknown"}; " +
+                        "request shape ${checkpointDiagnosticCode(finalLocalControl.requestShape) ?: "not recorded"}; " +
+                        "endpoint received ${finalLocalControl.endpointRxBytes?.toString() ?: "unknown"} bytes; " +
+                        "client received ${finalLocalControl.clientRxBytes} bytes.")
                 }
                 if (finalBatch != null) {
                     appendLine("Final failed batch: ${finalBatch.faultInvalid ?: "unknown"} invalid / " +
