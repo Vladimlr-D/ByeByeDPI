@@ -129,6 +129,31 @@ internal object FullDiagnostics {
             outcomeSource == CheckpointOutcomeSource.CAUGHT_EXCEPTION.name && it.faultPlanned != null
         }
         val finalReplyCount = finalBatch?.replyCodes?.values?.sumOf(Int::toLong)
+        // A preceding attempt is context, not evidence that it caused the stop.
+        // Count only rows visible in this ZIP, including differential exports.
+        val precedingRejectedProbeDetails = terminal?.takeIf {
+            finalBatch != null && recordedReason != null
+        }?.let { (sessionId, checkpoint) ->
+            exportedEvents.asSequence()
+                .filter { (id, event) ->
+                    id == sessionId && event.seq < checkpoint.seq &&
+                        event.details.runId == checkpoint.details.runId &&
+                        event.kind == DiagnosticKind.TERMINAL &&
+                        event.details.decision == "ATTEMPT_REJECTED" &&
+                        event.details.reason == recordedReason
+                }
+                .flatMap { (_, event) -> event.details.probes.orEmpty().asSequence() }
+                .groupingBy { probe ->
+                    when (probe.transportDetail) {
+                        "PROBE_DEADLINE" -> "PROBE_DEADLINE"
+                        "SOCKET_TIMEOUT" -> "SOCKET_TIMEOUT"
+                        "UNEXPECTED_EOF" -> "UNEXPECTED_EOF"
+                        "IO_ERROR" -> "IO_ERROR"
+                        null -> "NOT_RECORDED"
+                        else -> "OTHER"
+                    }
+                }.eachCount().toSortedMap().takeIf { it.isNotEmpty() }
+        }
         json("nae/snapshot.json", mapOf("capturedAtUtc" to captured,
             "active" to inProcess.takeIf { state.running },
             "restored" to inProcess.takeIf { !state.running && state.restoredFromDisk },
@@ -144,7 +169,8 @@ internal object FullDiagnostics {
                         mapOf("planned" to fault.faultPlanned, "completed" to fault.faultCompleted,
                             "invalid" to fault.faultInvalid, "stageCounts" to fault.stageCounts,
                             "protocolReplyCount" to finalReplyCount)
-                    })
+                    },
+                    "precedingRejectedProbeDetails" to precedingRejectedProbeDetails)
             }))
         json("benchmark/registry.json", mapOf("version" to BenchmarkRegistry.VERSION,
             "actions" to BenchmarkCapability.entries.map(BenchmarkCapability::exported)))
@@ -202,6 +228,10 @@ internal object FullDiagnostics {
                     appendLine("Final failed batch: ${finalBatch.faultInvalid ?: "unknown"} invalid / " +
                         "${finalBatch.faultCompleted ?: "unknown"} completed; ${finalBatch.faultPlanned} planned.")
                     appendLine("Protocol replies recorded for final batch: ${finalReplyCount ?: "not recorded"}.")
+                    if (precedingRejectedProbeDetails != null) {
+                        val counts = precedingRejectedProbeDetails.entries.joinToString(", ") { (code, count) -> "$code=$count" }
+                        appendLine("Earlier rejected probe rows in this export (context only): $counts.")
+                    }
                 }
             }
             appendLine(if (recordedReason == null) "Root cause: unknown."

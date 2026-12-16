@@ -685,6 +685,46 @@ class DiagnosticSessionsTest {
         }
     }
 
+    @Test fun archiveSummarizesOnlyVisibleEarlierRejectedRowsFromCheckpointSession() {
+        val runId = UUID.randomUUID().toString()
+        val journal = store()
+        val older = journal.begin(DiagnosticOrigin.RESEARCH, runId)
+        val session = journal.begin(DiagnosticOrigin.RESEARCH, runId)
+        fun record(id: String, reason: String, vararg labels: String?) {
+            assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.TERMINAL,
+                DiagnosticDetails(runId = runId, decision = "ATTEMPT_REJECTED", reason = reason,
+                    probes = labels.map { label -> DiagnosticProbe(UUID.randomUUID().toString(),
+                        null, null, null, null, "INVALID", transportDetail = label) })))
+        }
+        record(older.sessionId, "TEST_FAILURE", "PROBE_DEADLINE")
+        record(session.sessionId, "OTHER_FAILURE", "PROBE_DEADLINE")
+        record(session.sessionId, "TEST_FAILURE", "PROBE_DEADLINE", "PROBE_DEADLINE",
+            "UNEXPECTED_EOF", "IO_ERROR", null, "FUTURE_LABEL")
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+            DiagnosticDetails(runId = runId, decision = "INFRASTRUCTURE",
+                stage = CheckpointOutcomeSource.CAUGHT_EXCEPTION.name, reason = "TEST_FAILURE",
+                faultPlanned = 1, faultCompleted = 1, faultInvalid = 1)))
+        record(session.sessionId, "TEST_FAILURE", "SOCKET_TIMEOUT")
+        val sessions = listOf(checkNotNull(journal.read(older.sessionId)),
+            checkNotNull(journal.read(session.sessionId)))
+        val full = archive(sessions, emptyList())
+        val files = unzip(full)
+        fun checkpointOf(entries: Map<String, ByteArray>) =
+            JsonParser.parseString(entries.getValue("nae/snapshot.json").decodeToString())
+                .asJsonObject.getAsJsonObject("lastTerminalInSelectedSessions")
+        val checkpoint = checkpointOf(files)
+        assertEquals(1, checkpoint.getAsJsonObject("finalBatch").get("invalid").asInt)
+        val details = checkpoint.getAsJsonObject("precedingRejectedProbeDetails")
+        assertEquals(mapOf("PROBE_DEADLINE" to 2, "UNEXPECTED_EOF" to 1,
+            "IO_ERROR" to 1, "NOT_RECORDED" to 1, "OTHER" to 1), details.entrySet()
+            .associate { it.key to it.value.asInt })
+        assertTrue(files.getValue("ANALYSIS.md").decodeToString().contains("context only"))
+        val baseline = DiagnosticArchiveBaseline.read(full.inputStream())
+        val diffFiles = unzip(archive(sessions, emptyList(), baseline))
+        assertTrue(checkpointOf(diffFiles).get("precedingRejectedProbeDetails").isJsonNull)
+        assertTrue(!diffFiles.getValue("ANALYSIS.md").decodeToString().contains("context only"))
+    }
+
     private fun archive(sessions: List<DiagnosticSession>, crashes: List<CrashCapsule>, baseline: DiagnosticArchiveBaseline? = null) =
         ByteArrayOutputStream().also { bytes ->
             FullDiagnostics.write(bytes, currentBuild, sessions.first().startSnapshot, ResearchStatus(), sessions, 0,
