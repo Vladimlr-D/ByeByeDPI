@@ -725,6 +725,37 @@ class DiagnosticSessionsTest {
         assertTrue(!diffFiles.getValue("ANALYSIS.md").decodeToString().contains("context only"))
     }
 
+    @Test fun archiveUsesJournalSequenceWhenWallClockMovesBackWithinSession() {
+        val runId = UUID.randomUUID().toString()
+        val journal = store()
+        val opened = journal.begin(DiagnosticOrigin.RESEARCH, runId)
+        fun finish(reason: String, saved: Boolean) {
+            assertTrue(journal.append(opened.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+                DiagnosticDetails(runId = runId, decision = "INFRASTRUCTURE", reason = reason,
+                    checkpointSaved = saved, stage = CheckpointOutcomeSource.CAUGHT_EXCEPTION.name)))
+        }
+        finish("OLD_DIAGNOSTIC", false)
+        finish("NEW_DIAGNOSTIC", true)
+        val session = checkNotNull(journal.read(opened.sessionId))
+        val earlier = session.events.first { it.kind == DiagnosticKind.CHECKPOINT }
+        val later = session.events.last { it.kind == DiagnosticKind.CHECKPOINT }
+        assertTrue(later.seq > earlier.seq)
+        val shifted = session.copy(events = session.events.map {
+            when (it.seq) {
+                earlier.seq -> it.copy(timestampUtc = "2026-01-01T10:01:00.000Z")
+                later.seq -> it.copy(timestampUtc = "2026-01-01T10:00:00.000Z")
+                else -> it
+            }
+        })
+        val files = unzip(archive(listOf(shifted), emptyList()))
+        val checkpoint = JsonParser.parseString(files.getValue("nae/snapshot.json").decodeToString())
+            .asJsonObject.getAsJsonObject("lastTerminalInSelectedSessions")
+        assertEquals(later.eventId, checkpoint.get("eventId").asString)
+        assertEquals("NEW_DIAGNOSTIC", checkpoint.get("recordedReason").asString)
+        assertTrue(checkpoint.get("checkpointSaved").asBoolean)
+        assertTrue(files.getValue("ANALYSIS.md").decodeToString().contains("Progress at last checkpoint: saved."))
+    }
+
     private fun archive(sessions: List<DiagnosticSession>, crashes: List<CrashCapsule>, baseline: DiagnosticArchiveBaseline? = null) =
         ByteArrayOutputStream().also { bytes ->
             FullDiagnostics.write(bytes, currentBuild, sessions.first().startSnapshot, ResearchStatus(), sessions, 0,

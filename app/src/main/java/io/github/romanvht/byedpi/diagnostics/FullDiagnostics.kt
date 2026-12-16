@@ -119,8 +119,13 @@ internal object FullDiagnostics {
                 "activeCompleted" to live.activeCompleted, "activePlanned" to live.activePlanned,
                 "observedSinceStart" to live.observedSinceStart) },
             "pairedFutilityShadow" to report?.pairedFutilityShadow)
-        val terminal = timeline.lastOrNull { (_, event) -> event.kind == DiagnosticKind.CHECKPOINT &&
-            event.details.runId != null && event.details.decision != null }
+        // The sequence is authoritative within a journal. Wall time can
+        // move backwards; only compare UTC across the latest rows of separate journals.
+        val terminal = sessions.mapNotNull { session ->
+            session.events.asSequence()
+                .filter { it.kind == DiagnosticKind.CHECKPOINT && it.details.runId != null && it.details.decision != null }
+                .maxByOrNull { it.seq }?.let { session.sessionId to it }
+        }.maxWithOrNull(compareBy({ it.second.timestampUtc }, { it.first }, { it.second.seq }))
         val recordedReason = checkpointDiagnosticCode(terminal?.second?.details?.reason)
         val outcomeSource = terminal?.second?.details?.takeIf { it.decision == "INFRASTRUCTURE" }?.let { details ->
             CheckpointOutcomeSource.entries.firstOrNull { it.name == details.stage }?.name
