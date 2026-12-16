@@ -548,6 +548,9 @@ class TestService : Service() {
                         runCatching { diagnostics.append(id, category, kind, details.copy(runId = initial.id,
                             contextId = diagnosticContext, cpuSuspendSinceRunStartMs = suspendMs)) }
                             .onFailure { Log.w(TAG, "Research diagnostic checkpoint unavailable", it) }
+                            .onSuccess { saved ->
+                                if (saved) TimerFaultTraceCapture.onRecorded(this@TestService, kind, details.reason)
+                            }
                     }
                 }
             }

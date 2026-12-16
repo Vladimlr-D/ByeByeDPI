@@ -1,0 +1,113 @@
+name: NetEvolve automatic fault trace capture
+on:
+  push:
+    branches:
+      - netevolve/local-fault-capture
+    paths:
+      - .github/workflows/local-fault-capture.yml
+      - scripts/android-fault-capture/**
+      - app/src/main/java/io/github/romanvht/byedpi/diagnostics/TimerFaultTraceCapture.kt
+      - app/src/androidTest/java/io/github/romanvht/byedpi/diagnostics/TimerZipTraceDeviceTest.kt
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 36
+    env:
+      NETEVOLVE_CI_MAVEN_MIRROR: google
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9
+        with:
+          distribution: temurin
+          java-version: '21.0.9'
+          cache: gradle
+      - name: Confirm hardware acceleration and install official SDK packages
+        shell: bash
+        run: |
+          test -c /dev/kvm || { echo "::error::KVM is unavailable on this runner"; exit 1; }
+          sudo chmod a+rw /dev/kvm
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --licenses > "$RUNNER_TEMP/emulator-licenses.log"
+          set -o pipefail
+          "$sdkmanager" 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1' 'emulator' 'platform-tools' 'system-images;android-34;default;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Build disposable debug test APKs
+        run: |
+          ./gradlew --no-daemon -PnetevolveSourceCommit="$(git rev-parse HEAD)" :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Capture scoped app ZIP and scheduler trace
+        shell: bash
+        run: |
+          output="$RUNNER_TEMP/local-app-timer-evidence"
+          mkdir -p "$output"
+          git rev-parse HEAD > "$output/source.txt"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/local-app-timer-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf '%s\n' no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name LocalAppTimer34 --package 'system-images;android-34;default;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee "$output/avds.txt"
+          grep -Fxq LocalAppTimer34 "$output/avds.txt"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/emulator/emulator" @LocalAppTimer34 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader > "$output/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap '"$adb" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
+          check_emulator() {
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              tail -100 "$output/emulator.log"
+              exit 1
+            fi
+          }
+          "$adb" start-server
+          deadline=$((SECONDS + 180))
+          until timeout 3 "$adb" get-state 2>/dev/null | grep -qx device; do
+            check_emulator
+            if (( SECONDS >= deadline )); then
+              tail -100 "$output/emulator.log"
+              exit 1
+            fi
+            sleep 2
+          done
+          for i in {1..120}; do
+            check_emulator
+            if [[ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1
+          "$adb" shell getprop ro.build.fingerprint > "$output/device.txt"
+          "$adb" shell cmd connectivity airplane-mode enable
+          "$adb" shell svc wifi disable
+          "$adb" shell svc data disable
+          main="$(find app/build/outputs/apk/debug -name 'app-x86_64-debug.apk' -print -quit)"
+          test_apk="$(find app/build/outputs/apk/androidTest/debug -name '*.apk' -print -quit)"
+          test -n "$main"; test -n "$test_apk"
+          "$adb" install "$main"
+          "$adb" install "$test_apk"
+          app=io.github.romanvht.byedpi.lab
+          "$adb" shell cat /proc/sys/kernel/random/boot_id > "$output/boot-before.txt"
+          # The CLI resolves only this fresh CI emulator.
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          trace="$(python3 scripts/android-fault-capture/capture.py --serial emulator-5554 arm --seconds 60)"
+          timeout 30 "$adb" shell am instrument -w -r -e class io.github.romanvht.byedpi.diagnostics.TimerZipTraceDeviceTest "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$output/instrumentation.txt"
+          grep -Eq '^OK \(1 test\)' "$output/instrumentation.txt"
+          "$adb" exec-out run-as "$app" cat files/local-timer-join.zip > "$output/app-export.zip"
+          test -s "$output/app-export.zip"
+          python3 scripts/android-fault-capture/query.py "$output/app-export.zip" "$(git rev-parse HEAD)" > "$output/callback-query.sql"
+          # The 60-second timeout produces no data without a matching app signal.
+          python3 scripts/android-fault-capture/capture.py --serial emulator-5554 collect "$trace" "$output/scheduler.pftrace" --wait 12
+          "$adb" shell cat /proc/sys/kernel/random/boot_id > "$output/boot-after.txt"
+          cmp "$output/boot-before.txt" "$output/boot-after.txt"
+          test -s "$output/boot-after.txt"
+          test -s "$output/scheduler.pftrace"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: local-fault-capture-evidence
+          path: ${{ runner.temp }}/local-app-timer-evidence/
+          if-no-files-found: warn
+          retention-days: 7
