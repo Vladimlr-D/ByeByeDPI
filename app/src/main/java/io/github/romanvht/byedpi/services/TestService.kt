@@ -1049,6 +1049,9 @@ class TestService : Service() {
             // Only set for a fault caught by this run's finalization path, never from earlier attempts.
             var finalCheckpointReason: String? = null
             var finalBatchDiagnostic: ResearchTransportIssue? = null
+            var finalExceptionType: String? = null
+            var finalExceptionCauses: List<DiagnosticCause>? = null
+            var finalExceptionAtMs: Long? = null
             var finalOutcomeSource: CheckpointOutcomeSource? = null
             try {
                 ensureActive()
@@ -1185,6 +1188,10 @@ class TestService : Service() {
             } catch (exception: Exception) {
                 outcome = ResearchOutcome.INFRASTRUCTURE
                 finalOutcomeSource = CheckpointOutcomeSource.CAUGHT_EXCEPTION
+                finalExceptionAtMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0L)
+                finalExceptionType = exception.javaClass.simpleName
+                // Keep bounded symbols only, never messages, targets or arguments.
+                finalExceptionCauses = exception.diagnosticCauses()
                 issue = exception.message?.take(240) ?: exception.javaClass.simpleName
                 // Preserve the fatal selected fault; later sibling terminal
                 // events must not replace the cause of the run's stop.
@@ -1236,6 +1243,10 @@ class TestService : Service() {
                             stage = finalOutcomeSource?.name.takeIf { outcome == ResearchOutcome.INFRASTRUCTURE },
                             faultPlanned = finalBatchDiagnostic?.planned, faultCompleted = finalBatchDiagnostic?.completed,
                             faultInvalid = finalBatchDiagnostic?.invalid,
+                            faultStage = finalBatchDiagnostic?.stage?.name,
+                            exceptionType = finalExceptionType,
+                            causes = finalExceptionCauses,
+                            boundaryElapsedMs = finalExceptionAtMs,
                             stageCounts = finalBatchDiagnostic?.stageCounts,
                             replyCodes = finalBatchDiagnostic?.replyCodes,
                             completed = report.probesUsed,

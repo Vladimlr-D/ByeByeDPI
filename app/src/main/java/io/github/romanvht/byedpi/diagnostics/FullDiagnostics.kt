@@ -134,6 +134,13 @@ internal object FullDiagnostics {
             outcomeSource == CheckpointOutcomeSource.CAUGHT_EXCEPTION.name && it.faultPlanned != null
         }
         val finalReplyCount = finalBatch?.replyCodes?.values?.sumOf(Int::toLong)
+        val caught = terminal?.second?.details?.takeIf {
+            outcomeSource == CheckpointOutcomeSource.CAUGHT_EXCEPTION.name && it.exceptionType != null
+        }
+        // This is where the recorded exception originated, not why a response was missing.
+        val appFrame = caught?.causes?.firstOrNull()?.frames?.firstOrNull {
+            it.symbol.startsWith("io.github.romanvht.byedpi.")
+        }
         // A preceding attempt is context, not evidence that it caused the stop.
         // Count only rows visible in this ZIP, including differential exports.
         val precedingRejectedProbeDetails = terminal?.takeIf {
@@ -170,10 +177,14 @@ internal object FullDiagnostics {
                     "probeAccounting" to event.details.probeAccounting,
                     "workerStopped" to event.details.workerStopped, "recordedReason" to recordedReason,
                     "outcomeSource" to outcomeSource,
+                    "caughtException" to caught?.let {
+                        mapOf("type" to it.exceptionType, "firstAppFrame" to appFrame,
+                            "caughtRunElapsedMs" to it.boundaryElapsedMs)
+                    },
                     "finalBatch" to finalBatch?.let { fault ->
                         mapOf("planned" to fault.faultPlanned, "completed" to fault.faultCompleted,
                             "invalid" to fault.faultInvalid, "stageCounts" to fault.stageCounts,
-                            "protocolReplyCount" to finalReplyCount)
+                            "protocolReplyCount" to finalReplyCount, "recordedStage" to fault.faultStage)
                     },
                     "precedingRejectedProbeDetails" to precedingRejectedProbeDetails)
             }))
@@ -229,9 +240,15 @@ internal object FullDiagnostics {
                 }
                 appendLine("Progress at last checkpoint: $progress.")
                 if (outcomeSource != null) appendLine("Outcome source: $outcomeSource (not a root cause).")
+                if (caught != null) {
+                    appendLine("Caught exception type: ${caught.exceptionType}.")
+                    if (appFrame != null) appendLine("First app frame: ${appFrame.symbol}${appFrame.line?.let { ":$it" }.orEmpty()}.")
+                    caught.boundaryElapsedMs?.let { appendLine("Exception caught at ${it} ms since run start.") }
+                }
                 if (finalBatch != null) {
                     appendLine("Final failed batch: ${finalBatch.faultInvalid ?: "unknown"} invalid / " +
                         "${finalBatch.faultCompleted ?: "unknown"} completed; ${finalBatch.faultPlanned} planned.")
+                    finalBatch.faultStage?.let { appendLine("Final fault stage: $it.") }
                     appendLine("Protocol replies recorded for final batch: ${finalReplyCount ?: "not recorded"}.")
                     if (precedingRejectedProbeDetails != null) {
                         val counts = precedingRejectedProbeDetails.entries.joinToString(", ") { (code, count) -> "$code=$count" }

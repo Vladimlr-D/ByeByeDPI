@@ -756,6 +756,44 @@ class DiagnosticSessionsTest {
         assertTrue(files.getValue("ANALYSIS.md").decodeToString().contains("Progress at last checkpoint: saved."))
     }
 
+    @Test fun archiveUsesCaughtCheckpointExceptionAndNeverItsPrivateMessage() {
+        val runId = UUID.randomUUID().toString()
+        val journal = store()
+        val opened = journal.begin(DiagnosticOrigin.RESEARCH, runId)
+        val type = IllegalStateException::class.java.simpleName
+        val error = IllegalStateException("private payload").apply {
+            stackTrace = arrayOf(StackTraceElement("external.Class", "outside", "Unknown.kt", 11),
+                StackTraceElement("io.github.romanvht.byedpi.lab.ReportFixture", "recordFailure", "Fixture.kt", 21))
+        }
+        assertTrue(journal.append(opened.sessionId, DiagnosticCategory.EXCEPTION, DiagnosticKind.TERMINAL,
+            DiagnosticDetails(runId = runId, exceptionType = "UnrelatedException")))
+        assertTrue(journal.append(opened.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+            DiagnosticDetails(runId = runId, decision = "INFRASTRUCTURE",
+                stage = CheckpointOutcomeSource.CAUGHT_EXCEPTION.name, reason = "TEST_FAILURE",
+                faultPlanned = 1, faultStage = "CONTEXT", boundaryElapsedMs = 81,
+                exceptionType = type, causes = error.diagnosticCauses())))
+        fun files() = unzip(archive(listOf(checkNotNull(journal.read(opened.sessionId))), emptyList()))
+        fun snapshot(entries: Map<String, ByteArray>) =
+            JsonParser.parseString(entries.getValue("nae/snapshot.json").decodeToString())
+                .asJsonObject.getAsJsonObject("lastTerminalInSelectedSessions")
+        val archived = files()
+        val caught = snapshot(archived).getAsJsonObject("caughtException")
+        assertEquals(type, caught.get("type").asString)
+        assertEquals(81, caught.get("caughtRunElapsedMs").asInt)
+        assertEquals("io.github.romanvht.byedpi.lab.ReportFixture.recordFailure",
+            caught.getAsJsonObject("firstAppFrame").get("symbol").asString)
+        assertEquals("CONTEXT", snapshot(archived).getAsJsonObject("finalBatch").get("recordedStage").asString)
+        val summary = archived.getValue("ANALYSIS.md").decodeToString()
+        assertTrue(summary.contains("Exception caught at 81 ms"))
+        assertTrue(summary.contains("Final fault stage: CONTEXT."))
+        assertFalse(summary.contains("UnrelatedException"))
+        assertFalse(archived.getValue("timeline.jsonl").decodeToString().contains("private payload"))
+        assertTrue(journal.append(opened.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+            DiagnosticDetails(runId = runId, decision = "INFRASTRUCTURE",
+                stage = CheckpointOutcomeSource.REPORTED_OUTCOME.name)))
+        assertTrue(snapshot(files()).get("caughtException").isJsonNull)
+    }
+
     private fun archive(sessions: List<DiagnosticSession>, crashes: List<CrashCapsule>, baseline: DiagnosticArchiveBaseline? = null) =
         ByteArrayOutputStream().also { bytes ->
             FullDiagnostics.write(bytes, currentBuild, sessions.first().startSnapshot, ResearchStatus(), sessions, 0,

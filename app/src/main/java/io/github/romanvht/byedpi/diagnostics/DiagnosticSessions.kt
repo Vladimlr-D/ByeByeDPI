@@ -86,6 +86,7 @@ internal data class DiagnosticDetails(
     // Actual run-relative boundary before journal IO; event elapsedMs is append time.
     val boundaryElapsedMs: Long? = null,
     val probeAccounting: ResearchProbeAccounting? = null,
+    val faultStage: String? = null,
 )
 
 @Keep
@@ -238,6 +239,7 @@ internal class DiagnosticSessions(
             replyCodes = details.replyCodes?.filterKeys { it in 0..255 }?.entries?.take(32)?.associate { it.toPair() },
             httpCodes = details.httpCodes?.filterKeys { it in 100..599 }?.entries?.take(32)?.associate { it.toPair() },
             exceptionType = safe(details.exceptionType), exceptionData = safe(details.exceptionData),
+            faultStage = safe(details.faultStage),
             cpuSuspendSinceRunStartMs = details.cpuSuspendSinceRunStartMs?.takeIf { it >= 0 },
             boundaryElapsedMs = details.boundaryElapsedMs?.takeIf { it >= 0 },
             localControl = details.localControl?.let { control ->
