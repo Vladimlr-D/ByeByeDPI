@@ -14,6 +14,40 @@ SCOPES = ("screeningCoreResources", "screeningFullResources", "fullBatchResource
 PUBLIC_REF = re.compile(r"(?:youtube|telegram|discord|instagram|speedtest|cloudflare)_universal-[1-9][0-9]{0,4}")
 
 
+def deadline_timer_evidence(events):
+    """Report retained timer rows only; missing and invalid observations are separate."""
+    delays = collections.defaultdict(collections.Counter)
+    rows = 0
+    missing = 0
+    invalid = 0
+    for event in events:
+        if event.get("kind") not in {"BATCH", "TERMINAL"}:
+            continue
+        for probe in event["details"].get("probes") or []:
+            if probe.get("transportDetail") != "PROBE_DEADLINE":
+                continue
+            rows += 1
+            timing = probe.get("executionTiming") or {}
+            primary = timing.get("primaryDeadline") or {}
+            budget = primary.get("requestedDelayMs")
+            elapsed = primary.get("nanoElapsedMs")
+            if budget is None or elapsed is None:
+                missing += 1
+            elif type(budget) is not int or type(elapsed) is not int or budget <= 0 or elapsed < 0:
+                invalid += 1
+            else:
+                delays[budget][elapsed] += 1
+    budgets = []
+    for requested, matched in sorted(delays.items()):
+        budgets.append({"requestedDelayMs": requested, "callbackRows": sum(matched.values()),
+                        "minMonotonicElapsedMs": min(matched), "maxMonotonicElapsedMs": max(matched),
+                        "maxElapsedMinusRequestedMs": max(matched) - requested})
+    return {"scope": "RETAINED_PROBE_DEADLINE_ROWS_IN_SELECTED_SESSION",
+            "deadlineRows": rows, "primaryCallbackMissingRows": missing,
+            "primaryCallbackInvalidRows": invalid, "primaryCallbackByBudget": budgets,
+            "interpretation": "Timer callback evidence only. Not a cause of the missing response or a count of independent tests."}
+
+
 def audit(path, build=None, session_id=None):
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
@@ -95,6 +129,7 @@ def audit(path, build=None, session_id=None):
             "trackedTargetObservations": tracked if rows else None,
             "unclassifiedReportedAfterControlExclusion": reported - control_only - tracked if reported is not None and rows else None,
             "trackedRoleTotals": role_totals if rows else None, "sampledTargetOutcomes": dict(sampled),
+            "deadlineTimerEvidence": deadline_timer_evidence(events),
             "resources": resources, "interpretation": "Tracked raw observations, not accepted strategies; sampled rows are not exhaustive. Unknown or untracked data are not inferred."}
 
 
