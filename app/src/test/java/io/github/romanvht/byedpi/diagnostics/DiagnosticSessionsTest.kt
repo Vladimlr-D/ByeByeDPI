@@ -637,6 +637,74 @@ class DiagnosticSessionsTest {
         assertTrue(summary().contains("Root cause: unknown."))
     }
 
+    @Test fun faultMetadataSurvivesOnlyAnUnchangedFailureIdentity() {
+        val issue = io.github.romanvht.byedpi.lab.ResearchTransportIssue(
+            io.github.romanvht.byedpi.lab.ResearchPathStage.DESTINATION_HTTP, "LOCAL_CONTROL_FAILED",
+            1, 1, 1, retryable = false)
+        val local = DiagnosticLocalControl("REQUEST_MISMATCH", false, 231, null, null, 0, false)
+        val fault = io.github.romanvht.byedpi.lab.ResearchBatchFault(issue, local)
+        assertEquals(local, fault.withIssue(issue.copy(completed = 2)).diagnosticLocalControl)
+        assertEquals(null, fault.withIssue(issue.copy(reason = "UNRELATED")).diagnosticLocalControl)
+        assertEquals(null, fault.withIssue(issue.copy(
+            stage = io.github.romanvht.byedpi.lab.ResearchPathStage.CLEANUP)).diagnosticLocalControl)
+    }
+
+    @Test fun archiveProjectsOnlyTheLocalControlFromTheFinalCheckpoint() {
+        val runId = UUID.randomUUID().toString()
+        val journal = store()
+        val session = journal.begin(DiagnosticOrigin.RESEARCH, runId)
+        val earlier = DiagnosticLocalControl("INCOMPLETE_REQUEST", false, 42, null, null, 0, true)
+        val final = DiagnosticLocalControl("REQUEST_MISMATCH", false, 231, null, null, 0, false,
+            requestShape = "TARGET_MISMATCH")
+        fun export(reason: String, local: DiagnosticLocalControl?): Map<String, ByteArray> {
+            assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+                DiagnosticDetails(runId = runId, decision = "INFRASTRUCTURE", reason = reason, localControl = local)))
+            return unzip(archive(listOf(checkNotNull(journal.read(session.sessionId))), emptyList()))
+        }
+        fun finalControl(files: Map<String, ByteArray>) =
+            JsonParser.parseString(files.getValue("nae/snapshot.json").decodeToString()).asJsonObject
+                .getAsJsonObject("lastTerminalInSelectedSessions").get("finalLocalControl")
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.NETWORK, DiagnosticKind.PREFLIGHT,
+            DiagnosticDetails(runId = runId, reason = "IO_ERROR", localControl = earlier)))
+        val missing = export("LOCAL_CONTROL_FAILED", null)
+        assertTrue(finalControl(missing).isJsonNull)
+        assertFalse(missing.getValue("ANALYSIS.md").decodeToString().contains("Final local control:"))
+        val files = export("LOCAL_CONTROL_FAILED", final)
+        assertEquals(231, finalControl(files).asJsonObject.get("endpointRxBytes").asInt)
+        assertEquals("TARGET_MISMATCH", finalControl(files).asJsonObject.get("requestShape").asString)
+        val summary = files.getValue("ANALYSIS.md").decodeToString()
+        assertTrue(summary.contains("Final local control: REQUEST_MISMATCH; request shape TARGET_MISMATCH"))
+        assertFalse(summary.contains("INCOMPLETE_REQUEST"))
+        assertTrue(finalControl(export("SOCKS_BATCH", final)).isJsonNull)
+        assertTrue(finalControl(export("LOCAL_CONTROL_FAILED", final.copy(matched = true))).isJsonNull)
+    }
+
+    @Test fun stopEvidenceSeparatesMissingEndFromKnownOutcome() {
+        val journal = store()
+        val runId = UUID.randomUUID().toString()
+        val first = journal.begin(DiagnosticOrigin.RESEARCH, runId, ownerPid = 712)
+        val second = journal.begin(DiagnosticOrigin.RESEARCH, runId)
+        journal.append(first.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+            DiagnosticDetails(runId = runId, decision = "INFRASTRUCTURE", reason = "OLD_FAULT"))
+        journal.close(first.sessionId)
+        journal.append(second.sessionId, DiagnosticCategory.PERFORMANCE, DiagnosticKind.RUN_STATE,
+            DiagnosticDetails(runId = runId, stage = "FINALIZATION", decision = "RUNNER_SCOPE_EXIT_REQUESTED"))
+        journal.append(second.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+            DiagnosticDetails(runId = UUID.randomUUID().toString(), decision = "INFRASTRUCTURE", reason = "FOREIGN"))
+        val files = unzip(archive(listOf(first, second).map { checkNotNull(journal.read(it.sessionId)) }, emptyList()))
+        val report = files.getValue("nae/stop-evidence.json").decodeToString()
+        val rows = JsonParser.parseString(report).asJsonObject.getAsJsonArray("journals")
+            .associate { it.asJsonObject.get("sessionId").asString to it.asJsonObject }
+        val closed = rows.getValue(first.sessionId)
+        val absent = rows.getValue(second.sessionId)
+        assertEquals(712, closed.get("ownerPid").asInt)
+        assertEquals("CLOSED_WITH_RECORDED_CHECKPOINT", closed.get("boundaryStatus").asString)
+        assertEquals("NO_RECORDED_END", absent.get("boundaryStatus").asString)
+        assertTrue(absent.get("checkpoint").isJsonNull)
+        assertEquals("RUNNER_SCOPE_EXIT_REQUESTED", absent.getAsJsonObject("lastObservedFinalizationStep").get("step").asString)
+        assertFalse(report.contains("FOREIGN"))
+    }
+
     @Test fun archiveDistinguishesOutcomeSourceFromRootCause() {
         val runId = UUID.randomUUID().toString()
         val journal = store()

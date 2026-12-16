@@ -724,7 +724,7 @@ class TestService : Service() {
                                         stage = localIssue.stage.name, planned = 1, completed = 1, invalid = 1, valid = 0,
                                         decision = "LOCAL_SOCKS_REJECTED", reason = localProbe.transportDetail ?: localIssue.reason,
                                         localControl = localEvidence, probes = listOf(controlRecord)))
-                                    throw ResearchBatchFault(localIssue)
+                                    throw ResearchBatchFault(localIssue, diagnosticLocalControl = localEvidence)
                                 }
                                 localControlAt = SystemClock.elapsedRealtime()
                                 if (lightweight) screeningLocal = local to checkNotNull(localControlAt)
@@ -1008,9 +1008,9 @@ class TestService : Service() {
                                 stats.localBatchFailure || stats.screeningShapeRejected -> "LOCAL_ATTEMPT_REJECTED"
                                 else -> "ATTEMPT_REJECTED"
                             }))
-                        if (cleanupFailed) throw ResearchBatchFault(stats).also { it.addSuppressed(fault) }
+                        if (cleanupFailed) throw fault.withIssue(stats)
                         if (contextLost) throw NetworkChanged()
-                        if (stats != fault.issue) throw ResearchBatchFault(stats).also { it.addSuppressed(fault) }
+                        if (stats != fault.issue) throw fault.withIssue(stats)
                         throw fault
                     } catch (error: Exception) {
                         cleanupFailed = (error is NativeWorkerUnavailable && error.code == "WORKER_CLEANUP_UNVERIFIED") ||
@@ -1052,6 +1052,7 @@ class TestService : Service() {
             // Only set for a fault caught by this run's finalization path, never from earlier attempts.
             var finalCheckpointReason: String? = null
             var finalBatchDiagnostic: ResearchTransportIssue? = null
+            var finalLocalControlDiagnostic: DiagnosticLocalControl? = null
             var finalExceptionType: String? = null
             var finalExceptionCauses: List<DiagnosticCause>? = null
             var finalExceptionAtMs: Long? = null
@@ -1061,7 +1062,8 @@ class TestService : Service() {
                 // Acquire and publish the journal ID even if cancellation arrives while its file is being written.
                 diagnosticId = withContext(NonCancellable) {
                     withContext(Dispatchers.IO) {
-                        runCatching { diagnostics.begin(DiagnosticOrigin.RESEARCH, initial.id, DiagnosticLevel.RESEARCH).sessionId }
+                        runCatching { diagnostics.begin(DiagnosticOrigin.RESEARCH, initial.id, DiagnosticLevel.RESEARCH,
+                                ownerPid = android.os.Process.myPid()).sessionId }
                             .onFailure { Log.w(TAG, "Research session journal unavailable", it) }.getOrNull()
                     }
                 }
@@ -1201,6 +1203,7 @@ class TestService : Service() {
                 if (exception is ResearchBatchFault) {
                     latestIssue = exception.issue
                     finalBatchDiagnostic = exception.issue
+                    finalLocalControlDiagnostic = exception.diagnosticLocalControl
                 }
                 val code = (exception as? NativeWorkerUnavailable)?.code
                 finalCheckpointReason = checkpointDiagnosticCode(code ?: (exception as? ResearchBatchFault)?.issue?.reason)
@@ -1247,6 +1250,7 @@ class TestService : Service() {
                             faultPlanned = finalBatchDiagnostic?.planned, faultCompleted = finalBatchDiagnostic?.completed,
                             faultInvalid = finalBatchDiagnostic?.invalid,
                             faultStage = finalBatchDiagnostic?.stage?.name,
+                            localControl = finalLocalControlDiagnostic,
                             exceptionType = finalExceptionType,
                             causes = finalExceptionCauses,
                             boundaryElapsedMs = finalExceptionAtMs,

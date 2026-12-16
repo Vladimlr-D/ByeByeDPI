@@ -108,6 +108,7 @@ internal data class DiagnosticSession(
     val stagedAppSession: Boolean = false,
     // Null for historical journals: never reconstruct full-run totals from a retained window.
     val researchTotals: DiagnosticResearchTotals? = null,
+    val ownerPid: Int? = null,
 )
 
 internal data class DiagnosticSelection(val categories: Set<DiagnosticCategory>, val events: Int, val bytes: Int,
@@ -204,13 +205,14 @@ internal class DiagnosticSessions(
 
     @Synchronized fun begin(origin: DiagnosticOrigin, relatedRunId: String? = null,
                             level: DiagnosticLevel = DiagnosticLevel.NORMAL,
-                            sessionId: String = UUID.randomUUID().toString()): DiagnosticSession {
+                            sessionId: String = UUID.randomUUID().toString(),
+                            ownerPid: Int? = null): DiagnosticSession {
         if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) {
             recordWriteFailure("DIRECTORY_UNAVAILABLE")
             throw IOException("Diagnostic journal directory unavailable")
         }
         require(isId(sessionId) && !File(directory, "$sessionId.json").exists())
-        return save(initial(origin, relatedRunId, level, sessionId))
+        return save(initial(origin, relatedRunId, level, sessionId).copy(ownerPid = ownerPid?.takeIf { it > 0 }))
     }
 
     private fun initial(origin: DiagnosticOrigin, relatedRunId: String?, level: DiagnosticLevel, sessionId: String) =

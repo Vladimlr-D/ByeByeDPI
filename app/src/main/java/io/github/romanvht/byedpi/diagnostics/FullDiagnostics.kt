@@ -141,6 +141,11 @@ internal object FullDiagnostics {
         val appFrame = caught?.causes?.firstOrNull()?.frames?.firstOrNull {
             it.symbol.startsWith("io.github.romanvht.byedpi.")
         }
+        // Use the checkpoint's own observation. A previous sibling may have
+        // failed for the same reason but must never supply the final evidence.
+        val finalLocalControl = terminal?.second?.details?.takeIf {
+            it.decision == "INFRASTRUCTURE" && it.reason == "LOCAL_CONTROL_FAILED"
+        }?.localControl?.takeUnless { it.matched }
         // A preceding attempt is context, not evidence that it caused the stop.
         // Count only rows visible in this ZIP, including differential exports.
         val precedingRejectedProbeDetails = terminal?.takeIf {
@@ -186,8 +191,11 @@ internal object FullDiagnostics {
                             "invalid" to fault.faultInvalid, "stageCounts" to fault.stageCounts,
                             "protocolReplyCount" to finalReplyCount, "recordedStage" to fault.faultStage)
                     },
+                    "finalLocalControl" to finalLocalControl,
                     "precedingRejectedProbeDetails" to precedingRejectedProbeDetails)
             }))
+        val stopEvidence = ResearchStopEvidence.project(sessions, writer)
+        json("nae/stop-evidence.json", stopEvidence)
         json("benchmark/registry.json", mapOf("version" to BenchmarkRegistry.VERSION,
             "actions" to BenchmarkCapability.entries.map(BenchmarkCapability::exported)))
         json("device/resources.json", mapOf("capturePid" to pid, "javaHeapUsedBytes" to javaHeapBytes,
@@ -199,6 +207,7 @@ internal object FullDiagnostics {
         } else source("UNAVAILABLE", "NO_EVENTS_IN_CAPTURE_WINDOW")
         val sources = linkedMapOf(
             "nae" to source("PARTIAL", "LIVE_STATE_AND_SESSION_WINDOW", "nae/snapshot.json"),
+            "researchStops" to source("PARTIAL", "JOURNAL_BOUNDARIES_NOT_ROOT_CAUSE", "nae/stop-evidence.json"),
             "memory" to source("UNAVAILABLE", "READ_ONLY_MEMORY_COLLECTOR_UNAVAILABLE"),
             "scoring" to events(DiagnosticCategory.SCORING),
             "workers" to events(DiagnosticCategory.ENGINE),
@@ -245,6 +254,12 @@ internal object FullDiagnostics {
                     if (appFrame != null) appendLine("First app frame: ${appFrame.symbol}${appFrame.line?.let { ":$it" }.orEmpty()}.")
                     caught.boundaryElapsedMs?.let { appendLine("Exception caught at ${it} ms since run start.") }
                 }
+                if (finalLocalControl != null) {
+                    appendLine("Final local control: ${checkpointDiagnosticCode(finalLocalControl.endpointState) ?: "unknown"}; " +
+                        "request shape ${checkpointDiagnosticCode(finalLocalControl.requestShape) ?: "not recorded"}; " +
+                        "endpoint received ${finalLocalControl.endpointRxBytes?.toString() ?: "unknown"} bytes; " +
+                        "client received ${finalLocalControl.clientRxBytes} bytes.")
+                }
                 if (finalBatch != null) {
                     appendLine("Final failed batch: ${finalBatch.faultInvalid ?: "unknown"} invalid / " +
                         "${finalBatch.faultCompleted ?: "unknown"} completed; ${finalBatch.faultPlanned} planned.")
@@ -258,6 +273,8 @@ internal object FullDiagnostics {
             }
             appendLine(if (recordedReason == null) "Root cause: unknown."
                 else "Reason recorded at last checkpoint: $recordedReason. Root cause not inferred.")
+            appendLine("Run interruptions and evidence gaps: nae/stop-evidence.json. " +
+                "A missing close or a changed writer does not prove a crash.")
             appendLine("See timeline.jsonl for events and manifest.json for source coverage.")
         }.toByteArray(Charsets.UTF_8)
         val files = entries.map { (path, data) -> mapOf("path" to path, "sizeBytes" to data.size, "sha256" to data.benchmarkHash()) }
