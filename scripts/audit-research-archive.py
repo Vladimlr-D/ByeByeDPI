@@ -60,6 +60,20 @@ def _callback_past_request_ms(schedule):
     return elapsed - budget
 
 
+def _observed_ms(value):
+    return value if type(value) is int and value >= 0 else None
+
+
+def _observed_difference_ms(first, second):
+    a, b = _observed_ms(first), _observed_ms(second)
+    return b - a if a is not None and b is not None else None
+
+
+def _elapsed_minus_nano_ms(observation):
+    elapsed = _interval_ms(observation.get("scheduledAtMs"), observation.get("callbackAtMs"))
+    return _observed_difference_ms(observation.get("nanoElapsedMs"), elapsed)
+
+
 def execution_overrun_evidence(events):
     """Separate timer ingress, execution, publication and caller dispatch for fault rows."""
     rows = []
@@ -73,10 +87,16 @@ def execution_overrun_evidence(events):
             t = probe.get("executionTiming") or {}
             fired, handled = t.get("deadlineFiredMs"), t.get("deadlineHandledMs")
             published, delivered = t.get("resultPublishedMs"), t.get("deliveryStartedMs")
+            primary, backup = t.get("primaryDeadline") or {}, t.get("backupDeadline") or {}
             rows.append({
                 "eventKind": kind,
-                "primaryCallbackPastRequestMs": _callback_past_request_ms(t.get("primaryDeadline")),
-                "backupCallbackPastRequestMs": _callback_past_request_ms(t.get("backupDeadline")),
+                "cpuSuspendSinceRunStartMs": _observed_ms(event["details"].get("cpuSuspendSinceRunStartMs")),
+                "primaryToBackupScheduleMs": _interval_ms(primary.get("scheduledAtMs"), backup.get("scheduledAtMs")),
+                "primaryToBackupCallbackMs": _observed_difference_ms(primary.get("callbackAtMs"), backup.get("callbackAtMs")),
+                "primaryElapsedMinusNanoMs": _elapsed_minus_nano_ms(primary),
+                "backupElapsedMinusNanoMs": _elapsed_minus_nano_ms(backup),
+                "primaryCallbackPastRequestMs": _callback_past_request_ms(primary),
+                "backupCallbackPastRequestMs": _callback_past_request_ms(backup),
                 "callbackToHandlingMs": _interval_ms(fired, handled),
                 "handlingToPublicationMs": _interval_ms(handled, published),
                 "publicationToDeliveryMs": _interval_ms(published, delivered),
@@ -84,7 +104,7 @@ def execution_overrun_evidence(events):
             })
     return {"scope": "RETAINED_EXECUTION_OVERRUN_ROWS_IN_SELECTED_SESSION",
             "overrunRows": len(rows), "timingRows": rows,
-            "interpretation": "Observed timing segments only. Null is not zero; these observations do not identify why a thread ran late."}
+            "interpretation": "Observed timing segments only. Null is not zero. Millisecond clock differences can reflect rounding, and a small gap does not exclude a process or thread scheduling pause."}
 
 
 def audit(path, build=None, session_id=None):

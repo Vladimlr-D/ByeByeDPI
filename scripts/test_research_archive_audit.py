@@ -55,9 +55,9 @@ def overrun(primary=11175, backup=11175, *, handled=11175,
             published=11184, delivered=11184, resumed=11185):
     return {"transportDetail": "PROBE_EXECUTION_DEADLINE_OVERRUN", "executionTiming": {
         "primaryDeadline": {"requestedDelayMs": 10000, "nanoElapsedMs": primary,
-                            "callbackAtMs": primary, "skippedAtEntry": False},
+                            "callbackAtMs": primary, "scheduledAtMs": 0, "skippedAtEntry": False},
         "backupDeadline": {"requestedDelayMs": 10100, "nanoElapsedMs": backup,
-                           "callbackAtMs": backup, "skippedAtEntry": True},
+                           "callbackAtMs": backup, "scheduledAtMs": 0, "skippedAtEntry": True},
         "deadlineFiredMs": primary, "deadlineHandledMs": handled,
         "resultPublishedMs": published, "deliveryStartedMs": delivered,
         "callerResumedMs": resumed,
@@ -72,6 +72,11 @@ class ExecutionOverrunEvidenceTest(unittest.TestCase):
         self.assertEqual(1, report["overrunRows"])
         self.assertEqual([{
             "eventKind": "TERMINAL",
+            "cpuSuspendSinceRunStartMs": None,
+            "primaryToBackupScheduleMs": 0,
+            "primaryToBackupCallbackMs": 0,
+            "primaryElapsedMinusNanoMs": 0,
+            "backupElapsedMinusNanoMs": 0,
             "primaryCallbackPastRequestMs": 1175,
             "backupCallbackPastRequestMs": 1075,
             "callbackToHandlingMs": 0,
@@ -98,7 +103,36 @@ class ExecutionOverrunEvidenceTest(unittest.TestCase):
         ])
         self.assertEqual(1, report["overrunRows"])
         row = report["timingRows"][0]
-        self.assertTrue(all(v is None for k, v in row.items() if k != "eventKind"))
+        self.assertEqual(0, row["primaryToBackupScheduleMs"])
+        self.assertTrue(all(v is None for k, v in row.items()
+                            if k not in ("eventKind", "primaryToBackupScheduleMs")))
+
+    def test_clock_gaps_and_cpu_suspend_are_observations_not_inferences(self):
+        item = overrun()
+        d = item["executionTiming"]
+        d["backupDeadline"]["callbackAtMs"] = 11203
+        d["primaryDeadline"]["callbackAtMs"] = 11200
+        d["primaryDeadline"]["scheduledAtMs"] = 2
+        d["backupDeadline"]["scheduledAtMs"] = 4
+        e = event(item)
+        e["details"]["cpuSuspendSinceRunStartMs"] = 23
+        row = AUDIT.execution_overrun_evidence([e])["timingRows"][0]
+        self.assertEqual(23, row["primaryElapsedMinusNanoMs"])
+        self.assertEqual(24, row["backupElapsedMinusNanoMs"])
+        self.assertEqual(2, row["primaryToBackupScheduleMs"])
+        self.assertEqual(3, row["primaryToBackupCallbackMs"])
+        self.assertEqual(23, row["cpuSuspendSinceRunStartMs"])
+
+    def test_backup_can_enter_first_and_rounding_can_make_a_negative_gap(self):
+        item = overrun()
+        d = item["executionTiming"]
+        d["backupDeadline"]["callbackAtMs"] = 11174
+        e = event(item)
+        e["details"]["cpuSuspendSinceRunStartMs"] = False
+        row = AUDIT.execution_overrun_evidence([e])["timingRows"][0]
+        self.assertEqual(-1, row["primaryToBackupCallbackMs"])
+        self.assertEqual(-1, row["backupElapsedMinusNanoMs"])
+        self.assertIsNone(row["cpuSuspendSinceRunStartMs"])
 
 
 if __name__ == "__main__":
