@@ -657,7 +657,9 @@ class DiagnosticSessionsTest {
         val session = journal.begin(DiagnosticOrigin.RESEARCH, runId)
         val earlier = DiagnosticLocalControl("INCOMPLETE_REQUEST", false, 42, null, null, 0, true)
         val final = DiagnosticLocalControl("REQUEST_MISMATCH", false, 231, null, null, 0, false,
-            requestShape = "TARGET_MISMATCH")
+            requestShape = "TARGET_MISMATCH",
+            mismatchWitness = io.github.romanvht.byedpi.lab.LocalControlWitnessEvidence.EXACT,
+            mismatchTarget = io.github.romanvht.byedpi.lab.LocalControlTargetEvidence.DIFFERENT_CANONICAL_TOKEN)
         fun export(reason: String, local: DiagnosticLocalControl?): Map<String, ByteArray> {
             assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
                 DiagnosticDetails(runId = runId, decision = "INFRASTRUCTURE", reason = reason, localControl = local)))
@@ -674,6 +676,8 @@ class DiagnosticSessionsTest {
         val files = export("LOCAL_CONTROL_FAILED", final)
         assertEquals(231, finalControl(files).asJsonObject.get("endpointRxBytes").asInt)
         assertEquals("TARGET_MISMATCH", finalControl(files).asJsonObject.get("requestShape").asString)
+        assertEquals("EXACT", finalControl(files).asJsonObject.get("mismatchWitness").asString)
+        assertEquals("DIFFERENT_CANONICAL_TOKEN", finalControl(files).asJsonObject.get("mismatchTarget").asString)
         val summary = files.getValue("ANALYSIS.md").decodeToString()
         assertTrue(summary.contains("Final local control: REQUEST_MISMATCH; request shape TARGET_MISMATCH"))
         assertFalse(summary.contains("INCOMPLETE_REQUEST"))

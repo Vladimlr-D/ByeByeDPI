@@ -45,6 +45,8 @@ internal data class DiagnosticLocalControl(
     val endpointTxBytes: Int?, val endpointError: String?, val clientRxBytes: Int,
     val retryEligible: Boolean,
     val requestShape: String? = null,
+    val mismatchWitness: io.github.romanvht.byedpi.lab.LocalControlWitnessEvidence? = null,
+    val mismatchTarget: io.github.romanvht.byedpi.lab.LocalControlTargetEvidence? = null,
 )
 
 @Keep

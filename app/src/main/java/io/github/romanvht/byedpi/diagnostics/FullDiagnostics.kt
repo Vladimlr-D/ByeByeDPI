@@ -259,6 +259,10 @@ internal object FullDiagnostics {
                         "request shape ${checkpointDiagnosticCode(finalLocalControl.requestShape) ?: "not recorded"}; " +
                         "endpoint received ${finalLocalControl.endpointRxBytes?.toString() ?: "unknown"} bytes; " +
                         "client received ${finalLocalControl.clientRxBytes} bytes.")
+                    if (finalLocalControl.mismatchWitness != null && finalLocalControl.mismatchTarget != null) {
+                        appendLine("Rejected loopback envelope: witness ${finalLocalControl.mismatchWitness.name}; " +
+                            "target marker ${finalLocalControl.mismatchTarget.name}. This does not identify a cause.")
+                    }
                 }
                 if (finalBatch != null) {
                     appendLine("Final failed batch: ${finalBatch.faultInvalid ?: "unknown"} invalid / " +

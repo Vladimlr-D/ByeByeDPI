@@ -110,6 +110,39 @@ internal fun classifyLocalControlEnvelope(request: String, expectedPath: String,
     return if (shape == LocalControlRequestShape.OTHER) LocalControlRequestShape.CORRELATED_OTHER else shape
 }
 
+internal enum class LocalControlWitnessEvidence { EXACT, ABSENT, DIFFERENT_OR_MALFORMED, DUPLICATE }
+internal enum class LocalControlTargetEvidence { DIFFERENT_CANONICAL_TOKEN, NO_DIFFERENT_CANONICAL_TOKEN }
+
+internal data class LocalControlMismatchEvidence(val witness: LocalControlWitnessEvidence,
+                                                 val target: LocalControlTargetEvidence)
+
+/** Called only for a complete loopback envelope already rejected as TARGET_MISMATCH.
+ * The two observations are independent, and cannot change the gate decision. */
+internal fun observeLocalControlMismatch(request: String, expectedPath: String,
+                                         witness: String): LocalControlMismatchEvidence? {
+    if (request.length !in 1..2048 || !request.endsWith("\r\n\r\n")) return null
+    val lines = request.removeSuffix("\r\n\r\n").split("\r\n")
+    val headers = lines.drop(1)
+    val syntaxValid = headers.all { header ->
+        val colon = header.indexOf(':')
+        colon > 0 && header.substring(0, colon).matches(Regex("[0-9A-Za-z-]+")) &&
+            header.all { it == '\t' || it in ' '..'~' }
+    }
+    val witnesses = headers.filter {
+        it.substringBefore(':').trim().equals(LOCAL_CONTROL_WITNESS_HEADER, ignoreCase = true)
+    }
+    val witnessEvidence = when {
+        witnesses.size > 1 -> LocalControlWitnessEvidence.DUPLICATE
+        !syntaxValid -> LocalControlWitnessEvidence.DIFFERENT_OR_MALFORMED
+        witnesses.isEmpty() -> LocalControlWitnessEvidence.ABSENT
+        witnesses.single() == "$LOCAL_CONTROL_WITNESS_HEADER: $witness" -> LocalControlWitnessEvidence.EXACT
+        else -> LocalControlWitnessEvidence.DIFFERENT_OR_MALFORMED
+    }
+    val target = if (canonicalControlPath.findAll(lines.first()).any { it.value != expectedPath })
+        LocalControlTargetEvidence.DIFFERENT_CANONICAL_TOKEN else LocalControlTargetEvidence.NO_DIFFERENT_CANONICAL_TOKEN
+    return LocalControlMismatchEvidence(witnessEvidence, target)
+}
+
 internal data class LocalSocksResult(
     val probe: ResearchProbe,
     val matched: Boolean,
@@ -118,6 +151,7 @@ internal data class LocalSocksResult(
     val endpointState: LocalControlEndpointState = LocalControlEndpointState.UNKNOWN,
     val endpointError: LocalControlEndpointError? = null,
     val requestShape: LocalControlRequestShape? = null,
+    val mismatchEvidence: LocalControlMismatchEvidence? = null,
 )
 
 private data class LocalEndpointObservation(
@@ -127,6 +161,7 @@ private data class LocalEndpointObservation(
     val state: LocalControlEndpointState,
     val error: LocalControlEndpointError? = null,
     val requestShape: LocalControlRequestShape? = null,
+    val mismatchEvidence: LocalControlMismatchEvidence? = null,
 )
 
 /**
@@ -243,10 +278,11 @@ private suspend fun localSocksExchange(port: Int, numericLoopback: Boolean, now:
                 var matched = false
                 var sent: Int? = null
                 var shape: LocalControlRequestShape? = null
+                var mismatchEvidence: LocalControlMismatchEvidence? = null
                 val request = StringBuilder()
                 fun observation(error: LocalControlEndpointError? = null) = LocalEndpointObservation(
                     matched, if (state == LocalControlEndpointState.NOT_ACCEPTED) null else request.length,
-                    sent, state, error, shape)
+                    sent, state, error, shape, mismatchEvidence)
                 try {
                     endpoint.accept().use { socket ->
                         state = LocalControlEndpointState.ACCEPTED
@@ -262,7 +298,13 @@ private suspend fun localSocksExchange(port: Int, numericLoopback: Boolean, now:
                         }
                         val complete = complete()
                         if (nonce == null) {
-                            if (complete) shape = classifyLocalControlEnvelope(request.toString(), path, witness)
+                            if (complete) {
+                                val envelope = request.toString()
+                                shape = classifyLocalControlEnvelope(envelope, path, witness)
+                                if (shape == LocalControlRequestShape.TARGET_MISMATCH) {
+                                    mismatchEvidence = observeLocalControlMismatch(envelope, path, witness)
+                                }
+                            }
                             matched = complete && shape == LocalControlRequestShape.EXACT
                         } else {
                             matched = complete && request.toString() == nonce.request
@@ -309,7 +351,8 @@ private suspend fun localSocksExchange(port: Int, numericLoopback: Boolean, now:
                 LocalEndpointObservation(false, null, null, LocalControlEndpointState.UNSETTLED,
                     LocalControlEndpointError.AWAIT_TIMEOUT)
             }
-            LocalSocksResult(sampled, observed.matched, observed.received, observed.sent, observed.state, observed.error, observed.requestShape)
+            LocalSocksResult(sampled, observed.matched, observed.received, observed.sent, observed.state, observed.error, observed.requestShape,
+                observed.mismatchEvidence)
         }
     } finally {
         accepted.cancel()

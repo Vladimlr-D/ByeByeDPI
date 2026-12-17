@@ -712,7 +712,9 @@ class TestService : Service() {
                                 val localEvidence = io.github.romanvht.byedpi.diagnostics.DiagnosticLocalControl(
                                     local.endpointState.name, local.matched, local.endpointRxBytes, local.endpointTxBytes,
                                     local.endpointError?.name, localProbe.bytes, localIssue?.retryable == true,
-                                    requestShape = local.requestShape?.name)
+                                    requestShape = local.requestShape?.name,
+                                    mismatchWitness = local.mismatchEvidence?.witness,
+                                    mismatchTarget = local.mismatchEvidence?.target)
                                 val controlRecord = DiagnosticProbe("$attemptId-local-control", localProbe.pathStage?.name,
                                     localProbe.socksReplyCode, localProbe.elapsedMs, localProbe.statusCode,
                                     localProbe.failure?.name ?: if (localProbe.success) "SUCCESS" else "UNKNOWN",

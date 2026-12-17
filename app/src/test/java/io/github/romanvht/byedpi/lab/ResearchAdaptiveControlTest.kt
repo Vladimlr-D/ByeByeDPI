@@ -249,6 +249,37 @@ class ResearchAdaptiveControlTest {
         }
     }
 
+    @Test fun rejectedLoopbackEnvelopesExposeDifferentEvidenceWithoutChangingGate() {
+        val path = "/control-01234567-89ab-cdef-0123-456789abcdef"
+        val other = path.replaceFirst("01234567", "11234567")
+        val witness = "11111111-2222-3333-4444-555555555555"
+        val different = "91111111-2222-3333-4444-555555555555"
+        val header = "$LOCAL_CONTROL_WITNESS_HEADER: $witness"
+        fun request(target: String, lastHeader: String) =
+            "GET $target HTTP/1.1\r\nHost: 127.0.0.1:12345\r\nConnection: close\r\n" +
+            "Accept-Encoding: identity\r\nCache-Control: no-cache, no-store\r\n$lastHeader\r\n\r\n"
+        val expected = request(path, header)
+        val sameWitness = request(other, header)
+        val otherWitness = request(other, "$LOCAL_CONTROL_WITNESS_HEADER: $different")
+        val noCanonical = request("/" + "x".repeat(path.length - 1), header)
+        assertTrue(listOf(expected, sameWitness, otherWitness, noCanonical).all { it.length == 231 })
+        assertEquals(LocalControlRequestShape.EXACT, classifyLocalControlEnvelope(expected, path, witness))
+        for (envelope in listOf(sameWitness, otherWitness, noCanonical)) {
+            assertEquals(LocalControlRequestShape.TARGET_MISMATCH, classifyLocalControlEnvelope(envelope, path, witness))
+        }
+        assertEquals(LocalControlMismatchEvidence(LocalControlWitnessEvidence.EXACT,
+            LocalControlTargetEvidence.DIFFERENT_CANONICAL_TOKEN), observeLocalControlMismatch(sameWitness, path, witness))
+        assertEquals(LocalControlWitnessEvidence.DIFFERENT_OR_MALFORMED,
+            observeLocalControlMismatch(otherWitness, path, witness)?.witness)
+        assertEquals(LocalControlWitnessEvidence.ABSENT,
+            observeLocalControlMismatch(request(other, "X-Unrelated: $witness"), path, witness)?.witness)
+        assertEquals(LocalControlWitnessEvidence.DUPLICATE,
+            observeLocalControlMismatch(request(other, "$header\r\n$header"), path, witness)?.witness)
+        assertEquals(LocalControlTargetEvidence.NO_DIFFERENT_CANONICAL_TOKEN,
+            observeLocalControlMismatch(noCanonical, path, witness)?.target)
+        assertNull(observeLocalControlMismatch(sameWitness.dropLast(1), path, witness))
+    }
+
     @Test fun onlySingleMalformedTargetWithExactIndependentWitnessCanRequestNeutralReference() {
         val path = "/control-01234567-89ab-cdef-0123-456789abcdef"
         val witness = "11111111-2222-3333-4444-555555555555"
