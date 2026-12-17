@@ -49,6 +49,7 @@ internal data class DiagnosticLocalControl(
     val mismatchTarget: io.github.romanvht.byedpi.lab.LocalControlTargetEvidence? = null,
     val writtenStartLine: io.github.romanvht.byedpi.lab.LocalControlStartLine? = null,
     val receivedStartLine: io.github.romanvht.byedpi.lab.LocalControlStartLine? = null,
+    val builtinTemplate: io.github.romanvht.byedpi.lab.LocalControlTemplateEvidence? = null,
 )
 
 @Keep

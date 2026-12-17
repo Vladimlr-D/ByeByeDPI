@@ -283,6 +283,21 @@ class ResearchAdaptiveControlTest {
         }
     }
 
+    @Test fun sameLengthShortLoopbackEnvelopeIsNotEvidenceOfBuiltinTemplate() {
+        val path = "/control-01234567-89ab-cdef-0123-456789abcdef"
+        val witness = "11111111-2222-3333-4444-555555555555"
+        val prefix = "GET /test HTTP/1.1\r\nX-Sample: "
+        val envelope = prefix + "x".repeat(43 - prefix.length - 4) + "\r\n\r\n"
+        assertEquals(43, envelope.length)
+        assertEquals(LocalControlRequestShape.TARGET_MISMATCH,
+            classifyLocalControlEnvelope(envelope, path, witness))
+        assertEquals(LocalControlMismatchEvidence(LocalControlWitnessEvidence.ABSENT,
+            LocalControlTargetEvidence.NO_DIFFERENT_CANONICAL_TOKEN, LocalControlTemplateEvidence.OTHER_SAME_LENGTH),
+            observeLocalControlMismatch(envelope, path, witness))
+        assertNull(observeLocalControlMismatch(envelope.dropLast(1), path, witness))
+        assertNull(observeLocalControlMismatch(envelope.replace("/test", "/other"), path, witness)?.builtinTemplate)
+    }
+
     @Test fun rejectedLoopbackEnvelopesExposeDifferentEvidenceWithoutChangingGate() {
         val path = "/control-01234567-89ab-cdef-0123-456789abcdef"
         val other = path.replaceFirst("01234567", "11234567")

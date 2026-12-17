@@ -715,6 +715,7 @@ class TestService : Service() {
                                     requestShape = local.requestShape?.name,
                                     mismatchWitness = local.mismatchEvidence?.witness,
                                     mismatchTarget = local.mismatchEvidence?.target,
+                                    builtinTemplate = local.mismatchEvidence?.builtinTemplate,
                                     writtenStartLine = local.writtenStartLine, receivedStartLine = local.receivedStartLine)
                                 val controlRecord = DiagnosticProbe("$attemptId-local-control", localProbe.pathStage?.name,
                                     localProbe.socksReplyCode, localProbe.elapsedMs, localProbe.statusCode,

@@ -264,6 +264,10 @@ internal object FullDiagnostics {
                             "${finalLocalControl.writtenStartLine?.name ?: "not recorded"}; receiver $received. " +
                             "Categories only; origin of the difference not inferred.")
                     }
+                    finalLocalControl.builtinTemplate?.let { template ->
+                        appendLine("Rejected loopback native sample: $template; write returned " +
+                            "${finalLocalControl.writtenStartLine?.name ?: "not recorded"}. Origin not inferred.")
+                    }
                     if (finalLocalControl.mismatchWitness != null && finalLocalControl.mismatchTarget != null) {
                         appendLine("Rejected loopback envelope: witness ${finalLocalControl.mismatchWitness.name}; " +
                             "target marker ${finalLocalControl.mismatchTarget.name}. This does not identify a cause.")

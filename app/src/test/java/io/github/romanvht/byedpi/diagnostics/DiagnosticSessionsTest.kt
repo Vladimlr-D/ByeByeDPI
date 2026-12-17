@@ -695,6 +695,19 @@ class DiagnosticSessionsTest {
             startLine.copy(writtenStartLine = null))).asJsonObject
         assertTrue(withoutWriter.get("writtenStartLine").isJsonNull)
         assertEquals("HTTP_VERSION_ONLY", withoutWriter.get("receivedStartLine").asString)
+        val template = final.copy(
+            endpointRxBytes = 43,
+            mismatchWitness = io.github.romanvht.byedpi.lab.LocalControlWitnessEvidence.ABSENT,
+            mismatchTarget = io.github.romanvht.byedpi.lab.LocalControlTargetEvidence.NO_DIFFERENT_CANONICAL_TOKEN,
+            writtenStartLine = io.github.romanvht.byedpi.lab.LocalControlStartLine.EXACT,
+            builtinTemplate = io.github.romanvht.byedpi.lab.LocalControlTemplateEvidence.BUILTIN_HTTP_MATCH)
+        val templateFiles = export("LOCAL_CONTROL_FAILED", template)
+        val templateJson = finalControl(templateFiles).asJsonObject
+        assertEquals("BUILTIN_HTTP_MATCH", templateJson.get("builtinTemplate").asString)
+        assertEquals("EXACT", templateJson.get("writtenStartLine").asString)
+        assertTrue(templateJson.get("receivedStartLine").isJsonNull)
+        assertTrue(templateFiles.getValue("ANALYSIS.md").decodeToString().contains(
+            "Rejected loopback native sample: BUILTIN_HTTP_MATCH; write returned EXACT. Origin not inferred."))
         assertTrue(finalControl(export("SOCKS_BATCH", final)).isJsonNull)
         assertTrue(finalControl(export("LOCAL_CONTROL_FAILED", final.copy(matched = true))).isJsonNull)
     }

@@ -9,6 +9,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.util.UUID
+import java.security.MessageDigest
 
 private const val LOOPBACK = "127.0.0.1"
 internal const val LOCAL_CONTROL_WITNESS_HEADER = "X-NetEvolve-Local-Control"
@@ -113,8 +114,27 @@ internal fun classifyLocalControlEnvelope(request: String, expectedPath: String,
 internal enum class LocalControlWitnessEvidence { EXACT, ABSENT, DIFFERENT_OR_MALFORMED, DUPLICATE }
 internal enum class LocalControlTargetEvidence { DIFFERENT_CANONICAL_TOKEN, NO_DIFFERENT_CANONICAL_TOKEN }
 
+internal enum class LocalControlTemplateEvidence { BUILTIN_HTTP_MATCH, OTHER_SAME_LENGTH }
+
 internal data class LocalControlMismatchEvidence(val witness: LocalControlWitnessEvidence,
-                                                 val target: LocalControlTargetEvidence)
+                                                 val target: LocalControlTargetEvidence,
+                                                 val builtinTemplate: LocalControlTemplateEvidence? = null)
+
+/** Fingerprint of the 43-byte built-in HTTP sample of native revision ba53229.
+ * An exact byte match labels local diagnostic evidence only; it is not attribution.
+ * Never save, export, or compare anything outside an already-rejected local check. */
+private val builtinLocalSampleFingerprint =
+    "6fba0c20ac50779cdb6127f397839aab48a2402b4e30043c9625a6a7a84dc16f"
+        .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+private fun observeBuiltinLocalSample(envelope: String, witness: LocalControlWitnessEvidence,
+                                      target: LocalControlTargetEvidence): LocalControlTemplateEvidence? {
+    if (envelope.length != 43 || witness != LocalControlWitnessEvidence.ABSENT ||
+        target != LocalControlTargetEvidence.NO_DIFFERENT_CANONICAL_TOKEN) return null
+    val digest = MessageDigest.getInstance("SHA-256").digest(envelope.toByteArray(Charsets.ISO_8859_1))
+    return if (MessageDigest.isEqual(digest, builtinLocalSampleFingerprint))
+        LocalControlTemplateEvidence.BUILTIN_HTTP_MATCH else LocalControlTemplateEvidence.OTHER_SAME_LENGTH
+}
 
 /** Called only for a complete loopback envelope already rejected as TARGET_MISMATCH.
  * The two observations are independent, and cannot change the gate decision. */
@@ -140,7 +160,8 @@ internal fun observeLocalControlMismatch(request: String, expectedPath: String,
     }
     val target = if (canonicalControlPath.findAll(lines.first()).any { it.value != expectedPath })
         LocalControlTargetEvidence.DIFFERENT_CANONICAL_TOKEN else LocalControlTargetEvidence.NO_DIFFERENT_CANONICAL_TOKEN
-    return LocalControlMismatchEvidence(witnessEvidence, target)
+    return LocalControlMismatchEvidence(witnessEvidence, target,
+        observeBuiltinLocalSample(request, witnessEvidence, target))
 }
 
 /** Fixed categories only; neither literal field nor the request is retained. */
@@ -389,7 +410,9 @@ private suspend fun localSocksExchange(port: Int, numericLoopback: Boolean, now:
             }
             LocalSocksResult(sampled, observed.matched, observed.received, observed.sent, observed.state, observed.error, observed.requestShape,
                 observed.mismatchEvidence,
-                writerEvidence?.writtenStartLine?.takeIf { observed.receivedStartLine != null }, observed.receivedStartLine)
+                writerEvidence?.writtenStartLine?.takeIf {
+                    observed.receivedStartLine != null || observed.mismatchEvidence?.builtinTemplate != null
+                }, observed.receivedStartLine)
         }
     } finally {
         accepted.cancel()
