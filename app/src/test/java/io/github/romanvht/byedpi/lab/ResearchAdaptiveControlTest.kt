@@ -249,6 +249,40 @@ class ResearchAdaptiveControlTest {
         }
     }
 
+    @Test fun correlatedRejectedStartLineSplitsMethodVersionAndBothWithoutOpeningGate() {
+        val path = "/control-01234567-89ab-cdef-0123-456789abcdef"
+        val witness = "11111111-2222-3333-4444-555555555555"
+        fun request(method: String, version: String, target: String = path, mark: String = witness) =
+            "$method $target $version\r\nHost: 127.0.0.1:12345\r\nConnection: close\r\n" +
+            "Accept-Encoding: identity\r\nCache-Control: no-cache, no-store\r\n" +
+            "$LOCAL_CONTROL_WITNESS_HEADER: $mark\r\n\r\n"
+        val written = LocalControlWriteObservation()
+        assertNull(written.writtenStartLine)
+        written.writtenStartLine = localControlStartLine(request("GET", "HTTP/1.1").substringBefore("\r\n"), path)
+        assertEquals(LocalControlStartLine.EXACT, written.writtenStartLine)
+        for ((method, version, category) in listOf(
+            Triple("PUT", "HTTP/1.1", LocalControlStartLine.METHOD_ONLY),
+            Triple("GET", "HTTP/1.2", LocalControlStartLine.HTTP_VERSION_ONLY),
+            Triple("PUT", "HTTP/1.2", LocalControlStartLine.BOTH),
+        )) {
+            val envelope = request(method, version)
+            assertEquals(231, envelope.length)
+            val gate = classifyLocalControlEnvelope(envelope, path, witness)
+            assertEquals(LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION, gate)
+            assertEquals(category, observeRejectedLocalControlStartLine(gate, envelope, path))
+            assertNull(observeRejectedLocalControlStartLine(gate, envelope.dropLast(1), path))
+        }
+        for (envelope in listOf(
+            request("GET", "HTTP/1.1"),
+            request("PUT", "HTTP/1.1", mark = witness.replaceFirst('1', '9')),
+            request("PUT", "HTTP/1.1", target = path.replaceFirst("01234567", "11234567")),
+            request("PUT", "HTTP/1.1", target = " $path"),
+        )) {
+            val gate = classifyLocalControlEnvelope(envelope, path, witness)
+            assertNull(observeRejectedLocalControlStartLine(gate, envelope, path))
+        }
+    }
+
     @Test fun rejectedLoopbackEnvelopesExposeDifferentEvidenceWithoutChangingGate() {
         val path = "/control-01234567-89ab-cdef-0123-456789abcdef"
         val other = path.replaceFirst("01234567", "11234567")

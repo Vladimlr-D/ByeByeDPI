@@ -143,6 +143,36 @@ internal fun observeLocalControlMismatch(request: String, expectedPath: String,
     return LocalControlMismatchEvidence(witnessEvidence, target)
 }
 
+/** Fixed categories only; neither literal field nor the request is retained. */
+internal enum class LocalControlStartLine { EXACT, METHOD_ONLY, HTTP_VERSION_ONLY, BOTH }
+
+internal fun localControlStartLine(line: String, expectedPath: String): LocalControlStartLine? {
+    if (line.length !in 1..2048 || line.any { it !in ' '..'~' }) return null
+    val fields = line.split(' ')
+    if (fields.size != 3 || fields.any(String::isEmpty) || fields[1] != expectedPath) return null
+    val methodChanged = fields[0] != "GET"
+    val versionChanged = fields[2] != "HTTP/1.1"
+    return when {
+        methodChanged && versionChanged -> LocalControlStartLine.BOTH
+        methodChanged -> LocalControlStartLine.METHOD_ONLY
+        versionChanged -> LocalControlStartLine.HTTP_VERSION_ONLY
+        else -> LocalControlStartLine.EXACT
+    }
+}
+
+internal fun observeRejectedLocalControlStartLine(shape: LocalControlRequestShape?, envelope: String,
+                                                   expectedPath: String): LocalControlStartLine? {
+    if (shape != LocalControlRequestShape.OTHER_TARGET_METHOD_VERSION ||
+        envelope.length !in 1..2048 || !envelope.endsWith("\r\n\r\n")) return null
+    return localControlStartLine(envelope.substringBefore("\r\n"), expectedPath)
+        ?.takeUnless { it == LocalControlStartLine.EXACT }
+}
+
+/** Per exchange, populated only after the same loopback request write returns. */
+internal class LocalControlWriteObservation {
+    @Volatile var writtenStartLine: LocalControlStartLine? = null
+}
+
 internal data class LocalSocksResult(
     val probe: ResearchProbe,
     val matched: Boolean,
@@ -152,6 +182,8 @@ internal data class LocalSocksResult(
     val endpointError: LocalControlEndpointError? = null,
     val requestShape: LocalControlRequestShape? = null,
     val mismatchEvidence: LocalControlMismatchEvidence? = null,
+    val writtenStartLine: LocalControlStartLine? = null,
+    val receivedStartLine: LocalControlStartLine? = null,
 )
 
 private data class LocalEndpointObservation(
@@ -162,6 +194,7 @@ private data class LocalEndpointObservation(
     val error: LocalControlEndpointError? = null,
     val requestShape: LocalControlRequestShape? = null,
     val mismatchEvidence: LocalControlMismatchEvidence? = null,
+    val receivedStartLine: LocalControlStartLine? = null,
 )
 
 /**
@@ -273,16 +306,18 @@ private suspend fun localSocksExchange(port: Int, numericLoopback: Boolean, now:
         return supervisorScope {
             val path = "/control-${UUID.randomUUID()}"
             val witness = UUID.randomUUID().toString()
+            val writerEvidence = if (nonce == null) LocalControlWriteObservation() else null
             val response = async(Dispatchers.IO) {
                 var state = LocalControlEndpointState.NOT_ACCEPTED
                 var matched = false
                 var sent: Int? = null
                 var shape: LocalControlRequestShape? = null
                 var mismatchEvidence: LocalControlMismatchEvidence? = null
+                var receivedStartLine: LocalControlStartLine? = null
                 val request = StringBuilder()
                 fun observation(error: LocalControlEndpointError? = null) = LocalEndpointObservation(
                     matched, if (state == LocalControlEndpointState.NOT_ACCEPTED) null else request.length,
-                    sent, state, error, shape, mismatchEvidence)
+                    sent, state, error, shape, mismatchEvidence, receivedStartLine)
                 try {
                     endpoint.accept().use { socket ->
                         state = LocalControlEndpointState.ACCEPTED
@@ -301,6 +336,7 @@ private suspend fun localSocksExchange(port: Int, numericLoopback: Boolean, now:
                             if (complete) {
                                 val envelope = request.toString()
                                 shape = classifyLocalControlEnvelope(envelope, path, witness)
+                                receivedStartLine = observeRejectedLocalControlStartLine(shape, envelope, path)
                                 if (shape == LocalControlRequestShape.TARGET_MISMATCH) {
                                     mismatchEvidence = observeLocalControlMismatch(envelope, path, witness)
                                 }
@@ -341,7 +377,7 @@ private suspend fun localSocksExchange(port: Int, numericLoopback: Boolean, now:
                 else client.measureControl("http://$LOOPBACK:${endpoint.localPort}$path",
                     // SHA-256 of the fixed four-byte body in the endpoint contract.
                     ResearchControlResponse(4, "230d8358dc8e8890b4c58deeb62912ee2f20357ae92a5cc861b98e68fe31acb5"), 3000,
-                    numericLoopback, localControlWitness = witness)
+                    numericLoopback, localControlWitness = witness, localControlWrite = writerEvidence)
             } finally {
                 accepted.cancel()
                 withContext(Dispatchers.IO + NonCancellable) { endpoint.close() }
@@ -352,7 +388,8 @@ private suspend fun localSocksExchange(port: Int, numericLoopback: Boolean, now:
                     LocalControlEndpointError.AWAIT_TIMEOUT)
             }
             LocalSocksResult(sampled, observed.matched, observed.received, observed.sent, observed.state, observed.error, observed.requestShape,
-                observed.mismatchEvidence)
+                observed.mismatchEvidence,
+                writerEvidence?.writtenStartLine?.takeIf { observed.receivedStartLine != null }, observed.receivedStartLine)
         }
     } finally {
         accepted.cancel()

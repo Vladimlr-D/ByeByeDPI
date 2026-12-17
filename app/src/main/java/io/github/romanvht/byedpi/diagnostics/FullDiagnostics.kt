@@ -259,6 +259,11 @@ internal object FullDiagnostics {
                         "request shape ${checkpointDiagnosticCode(finalLocalControl.requestShape) ?: "not recorded"}; " +
                         "endpoint received ${finalLocalControl.endpointRxBytes?.toString() ?: "unknown"} bytes; " +
                         "client received ${finalLocalControl.clientRxBytes} bytes.")
+                    finalLocalControl.receivedStartLine?.let { received ->
+                        appendLine("Loopback start line: write returned " +
+                            "${finalLocalControl.writtenStartLine?.name ?: "not recorded"}; receiver $received. " +
+                            "Categories only; origin of the difference not inferred.")
+                    }
                     if (finalLocalControl.mismatchWitness != null && finalLocalControl.mismatchTarget != null) {
                         appendLine("Rejected loopback envelope: witness ${finalLocalControl.mismatchWitness.name}; " +
                             "target marker ${finalLocalControl.mismatchTarget.name}. This does not identify a cause.")

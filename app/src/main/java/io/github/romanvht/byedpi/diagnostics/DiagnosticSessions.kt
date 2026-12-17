@@ -47,6 +47,8 @@ internal data class DiagnosticLocalControl(
     val requestShape: String? = null,
     val mismatchWitness: io.github.romanvht.byedpi.lab.LocalControlWitnessEvidence? = null,
     val mismatchTarget: io.github.romanvht.byedpi.lab.LocalControlTargetEvidence? = null,
+    val writtenStartLine: io.github.romanvht.byedpi.lab.LocalControlStartLine? = null,
+    val receivedStartLine: io.github.romanvht.byedpi.lab.LocalControlStartLine? = null,
 )
 
 @Keep

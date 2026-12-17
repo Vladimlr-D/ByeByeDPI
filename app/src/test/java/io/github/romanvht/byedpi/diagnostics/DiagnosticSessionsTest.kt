@@ -681,6 +681,20 @@ class DiagnosticSessionsTest {
         val summary = files.getValue("ANALYSIS.md").decodeToString()
         assertTrue(summary.contains("Final local control: REQUEST_MISMATCH; request shape TARGET_MISMATCH"))
         assertFalse(summary.contains("INCOMPLETE_REQUEST"))
+        val startLine = final.copy(requestShape = "OTHER_TARGET_METHOD_VERSION",
+            mismatchWitness = null, mismatchTarget = null,
+            writtenStartLine = io.github.romanvht.byedpi.lab.LocalControlStartLine.EXACT,
+            receivedStartLine = io.github.romanvht.byedpi.lab.LocalControlStartLine.HTTP_VERSION_ONLY)
+        val lineFiles = export("LOCAL_CONTROL_FAILED", startLine)
+        val line = finalControl(lineFiles).asJsonObject
+        assertEquals("EXACT", line.get("writtenStartLine").asString)
+        assertEquals("HTTP_VERSION_ONLY", line.get("receivedStartLine").asString)
+        assertTrue(lineFiles.getValue("ANALYSIS.md").decodeToString().contains(
+            "Loopback start line: write returned EXACT; receiver HTTP_VERSION_ONLY."))
+        val withoutWriter = finalControl(export("LOCAL_CONTROL_FAILED",
+            startLine.copy(writtenStartLine = null))).asJsonObject
+        assertTrue(withoutWriter.get("writtenStartLine").isJsonNull)
+        assertEquals("HTTP_VERSION_ONLY", withoutWriter.get("receivedStartLine").asString)
         assertTrue(finalControl(export("SOCKS_BATCH", final)).isJsonNull)
         assertTrue(finalControl(export("LOCAL_CONTROL_FAILED", final.copy(matched = true))).isJsonNull)
     }
