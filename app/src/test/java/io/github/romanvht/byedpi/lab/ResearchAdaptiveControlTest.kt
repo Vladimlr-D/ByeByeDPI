@@ -283,6 +283,29 @@ class ResearchAdaptiveControlTest {
         }
     }
 
+    @Test fun confirmedBuiltinTemplateCannotSubstituteForTheAttemptWitness() {
+        val probe = ResearchProbe("http://127.0.0.1/", "core", 3, false,
+            failure = ProbeFailure.RESPONSE, pathStage = ResearchPathStage.DESTINATION_HTTP,
+            socksReplyCode = 0, transportDetail = "IO_ERROR")
+        val result = LocalSocksResult(
+            probe, matched = false, endpointRxBytes = 43, endpointTxBytes = null,
+            endpointState = LocalControlEndpointState.REQUEST_MISMATCH,
+            requestShape = LocalControlRequestShape.TARGET_MISMATCH,
+            mismatchEvidence = LocalControlMismatchEvidence(LocalControlWitnessEvidence.ABSENT,
+                LocalControlTargetEvidence.NO_DIFFERENT_CANONICAL_TOKEN, LocalControlTemplateEvidence.BUILTIN_HTTP_MATCH),
+            writtenStartLine = LocalControlStartLine.EXACT)
+        for (adaptive in listOf(false, true)) {
+            val issue = checkNotNull(result.preflightIssue(adaptive))
+            assertEquals("LOCAL_CONTROL_FAILED", issue.reason)
+            assertFalse(issue.retryable)
+            assertFalse(issue.screeningShapeRejected)
+            assertFalse(result.mayVerifyShapeRejection())
+        }
+        // A byte fingerprint and an application-side write do not establish which
+        // connection delivered the rejected envelope to the endpoint.
+        assertFalse(result.copy(writtenStartLine = null).mayVerifyShapeRejection())
+    }
+
     @Test fun sameLengthShortLoopbackEnvelopeIsNotEvidenceOfBuiltinTemplate() {
         val path = "/control-01234567-89ab-cdef-0123-456789abcdef"
         val witness = "11111111-2222-3333-4444-555555555555"
