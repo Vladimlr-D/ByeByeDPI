@@ -23,3 +23,5 @@ Next diagnostic boundary: compare fixed-category method/version observations on 
 
 ### Follow-up: split the correlated start line
 The optional write observation is per loopback attempt and populated only after the actual HTTP request write returns. The receiver separately classifies the existing correlated `OTHER_TARGET_METHOD_VERSION` rejection; success, nonce checks, other shapes and partial envelopes are unchanged. Only two fixed categories enter the terminal evidence. A missing write observation remains unknown, even when the receiver observed a difference. Categories describe the two application boundaries, not where or why the change happened. No raw fields, transport, gate, retry, scoring or Memory behavior changed. Exact CI and device observation pending; no field fix is claimed.
+
+Standalone JVM check: the exact classifier and the source regression assertions passed using synthetic, in-memory requests. No socket or Android runtime was used in that check. The Android Lab suite must verify compilation of the integration and final ZIP retention.
