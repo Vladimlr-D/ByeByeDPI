@@ -418,6 +418,56 @@ class ResearchAdaptiveControlTest {
         }
     }
 
+    @Test fun directControlFaultKeepsInitialAndRetryEvidenceWithoutChangingTheDecision() = runBlocking {
+        var count = 0
+        var last: DirectControlStep? = null
+        val fault = runCatching {
+            readStandardBoundary(ResearchControlEndpoint.ANDROID, "AFTER", 145, 145, { 200L },
+                measure = { direct ->
+                    assertTrue(direct)
+                    count++
+                    last = if (count == 1) DirectControlStep.DNS_LOOKUP else DirectControlStep.TCP_CONNECT
+                    val deadline = if (count == 1) 4000 else 491
+                    ResearchProbe("https://control.fixture/", "core", deadline.toLong(), false,
+                        failure = ProbeFailure.TIMEOUT, pathStage = ResearchPathStage.CONTEXT,
+                        transportDetail = "PROBE_DEADLINE", deadlineMs = deadline)
+                }, diagnostic = { _, _, valid -> assertFalse(valid) }, retryClosingDirect = true,
+                directStep = { last }, diagnosticPhase = "VALIDATION")
+        }.exceptionOrNull() as ResearchBatchFault
+        assertEquals(2, count)
+        assertEquals("STANDARD_CONTROL_AFTER_DIRECT_ANDROID_PROBE_DEADLINE", fault.issue.reason)
+        assertFalse(fault.issue.retryable)
+        val evidence = checkNotNull(fault.diagnosticStandardControl)
+        assertEquals("VALIDATION", evidence.phase)
+        assertEquals(DirectControlStep.DNS_LOOKUP, evidence.initial.lastDirectStep)
+        assertEquals(4000, evidence.initial.deadlineMs)
+        assertEquals(DirectControlStep.TCP_CONNECT, evidence.retry?.lastDirectStep)
+        assertEquals(491, evidence.retry?.deadlineMs)
+        assertEquals(evidence, fault.withIssue(fault.issue.copy(completed = 144)).diagnosticStandardControl)
+        assertNull(fault.withIssue(fault.issue.copy(reason = "OTHER_FAULT")).diagnosticStandardControl)
+    }
+
+    @Test fun closingWindowExpirationKeepsEarlierProbeWithoutInventingRetry() = runBlocking {
+        var count = 0
+        val fault = runCatching {
+            readStandardBoundary(ResearchControlEndpoint.ANDROID, "AFTER", 145, 145, { 200L },
+                measure = {
+                    count++
+                    if (count == 2) throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.CONTEXT,
+                        "STANDARD_CONTROL_AFTER_WINDOW_EXPIRED", 145, 145, 145, retryable = false))
+                    ResearchProbe("https://control.fixture/", "core", 4000L, false,
+                        failure = ProbeFailure.TIMEOUT, pathStage = ResearchPathStage.CONTEXT,
+                        transportDetail = "PROBE_DEADLINE", deadlineMs = 4000)
+                }, diagnostic = { _, _, _ -> }, retryClosingDirect = true,
+                directStep = { DirectControlStep.DNS_LOOKUP }, diagnosticPhase = "VALIDATION")
+        }.exceptionOrNull() as ResearchBatchFault
+        assertEquals("STANDARD_CONTROL_AFTER_WINDOW_EXPIRED", fault.issue.reason)
+        val evidence = checkNotNull(fault.diagnosticStandardControl)
+        assertEquals(DirectControlStep.DNS_LOOKUP, evidence.initial.lastDirectStep)
+        assertNull(evidence.retry)
+        assertEquals("STANDARD_CONTROL_AFTER_WINDOW_EXPIRED", evidence.retryWithoutProbeReason)
+    }
+
     private data class RetryCase(val boundary: String, val probe: ResearchProbe, val enabled: Boolean, val attempts: Int)
 
 }

@@ -784,7 +784,9 @@ class TestService : Service() {
                                 val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
                                 val network = manager.activeNetwork?.takeIf { it.networkHandle == plan.networkHandle }
                                     ?: throw NetworkChanged()
+                                var directProgress: DirectControlProgress? = null
                                 return readStandardBoundary(endpoint, boundary, observed, planned, SystemClock::elapsedRealtime, { direct ->
+                                    directProgress = if (direct) DirectControlProgress() else null
                                     if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
                                     sharedProbeBudget.withPermit {
                                         if (researchNetwork(this@TestService)?.matches(plan) != true) throw NetworkChanged()
@@ -793,9 +795,10 @@ class TestService : Service() {
                                         } ?: 4000L
                                         if (remaining <= 0L) throw controlFault("STANDARD_CONTROL_AFTER_WINDOW_EXPIRED")
                                         endpoint.measure(client, minOf(deadlineMs.toLong(), 4000L, remaining).toInt(),
-                                            if (direct) network.researchDirectConnection() else null)
+                                            directProgress?.let { network.researchDirectConnection(it) })
                                     }
-                                }, ::controlDiagnostic, retryClosingDirect = closingStarted != null)
+                                }, ::controlDiagnostic, retryClosingDirect = closingStarted != null,
+                                    directStep = { directProgress?.lastObserved }, diagnosticPhase = phase.name)
                             }
                             val (probes, receipt) = supervisorScope {
                                 val exit = async { awaitWorkerExitSignal { applied.awaitExit() } }
@@ -1057,6 +1060,7 @@ class TestService : Service() {
             var finalCheckpointReason: String? = null
             var finalBatchDiagnostic: ResearchTransportIssue? = null
             var finalLocalControlDiagnostic: DiagnosticLocalControl? = null
+            var finalStandardControlDiagnostic: DiagnosticStandardControl? = null
             var finalExceptionType: String? = null
             var finalExceptionCauses: List<DiagnosticCause>? = null
             var finalExceptionAtMs: Long? = null
@@ -1208,6 +1212,7 @@ class TestService : Service() {
                     latestIssue = exception.issue
                     finalBatchDiagnostic = exception.issue
                     finalLocalControlDiagnostic = exception.diagnosticLocalControl
+                    finalStandardControlDiagnostic = exception.diagnosticStandardControl
                 }
                 val code = (exception as? NativeWorkerUnavailable)?.code
                 finalCheckpointReason = checkpointDiagnosticCode(code ?: (exception as? ResearchBatchFault)?.issue?.reason)
@@ -1255,6 +1260,7 @@ class TestService : Service() {
                             faultInvalid = finalBatchDiagnostic?.invalid,
                             faultStage = finalBatchDiagnostic?.stage?.name,
                             localControl = finalLocalControlDiagnostic,
+                            standardControl = finalStandardControlDiagnostic,
                             exceptionType = finalExceptionType,
                             causes = finalExceptionCauses,
                             boundaryElapsedMs = finalExceptionAtMs,

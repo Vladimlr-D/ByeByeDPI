@@ -651,6 +651,39 @@ class DiagnosticSessionsTest {
             stage = io.github.romanvht.byedpi.lab.ResearchPathStage.CLEANUP)).diagnosticLocalControl)
     }
 
+    @Test fun archiveKeepsOnlySelectedStandardControlAndBothBoundedAttempts() {
+        val journal = store()
+        val runId = UUID.randomUUID().toString()
+        val session = journal.begin(DiagnosticOrigin.RESEARCH, runId)
+        val initial = DiagnosticControlAttempt("CONTEXT",
+            io.github.romanvht.byedpi.lab.DirectControlStep.DNS_LOOKUP, 4003L, 4000,
+            "TIMEOUT", "PROBE_DEADLINE", null, 0, null)
+        val retry = initial.copy(lastDirectStep = io.github.romanvht.byedpi.lab.DirectControlStep.TCP_CONNECT,
+            elapsedMs = 492L, deadlineMs = 491)
+        val exact = DiagnosticStandardControl("AFTER", "DIRECT", "ANDROID", "VALIDATION", initial, retry)
+        assertTrue(journal.append(session.sessionId, DiagnosticCategory.NETWORK, DiagnosticKind.PREFLIGHT,
+            DiagnosticDetails(runId = runId, standardControl = exact.copy(endpoint = "OLDER_ATTEMPT"))))
+        fun export(control: DiagnosticStandardControl?): Pair<com.google.gson.JsonElement, String> {
+            assertTrue(journal.append(session.sessionId, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+                DiagnosticDetails(runId = runId, decision = "INFRASTRUCTURE",
+                    stage = "CAUGHT_EXCEPTION", exceptionType = "ResearchBatchFault",
+                    reason = "STANDARD_CONTROL_AFTER_DIRECT_ANDROID_PROBE_DEADLINE", standardControl = control)))
+            val files = unzip(archive(listOf(checkNotNull(journal.read(session.sessionId))), emptyList()))
+            val snapshot = JsonParser.parseString(files.getValue("nae/snapshot.json").decodeToString())
+                .asJsonObject.getAsJsonObject("lastTerminalInSelectedSessions")
+            return snapshot.get("finalStandardControl") to files.getValue("ANALYSIS.md").decodeToString()
+        }
+        val (missing, missingSummary) = export(null)
+        assertTrue(missing.isJsonNull)
+        assertTrue(missingSummary.contains("not recorded at the checkpoint"))
+        val (record, summary) = export(exact)
+        assertEquals("ANDROID", record.asJsonObject.get("endpoint").asString)
+        assertEquals("DNS_LOOKUP", record.asJsonObject.getAsJsonObject("initial").get("lastDirectStep").asString)
+        assertEquals(491, record.asJsonObject.getAsJsonObject("retry").get("deadlineMs").asInt)
+        assertTrue(summary.contains("last direct step TCP_CONNECT, 492 / 491 ms"))
+        assertFalse(summary.contains("OLDER_ATTEMPT"))
+    }
+
     @Test fun archiveProjectsOnlyTheLocalControlFromTheFinalCheckpoint() {
         val runId = UUID.randomUUID().toString()
         val journal = store()

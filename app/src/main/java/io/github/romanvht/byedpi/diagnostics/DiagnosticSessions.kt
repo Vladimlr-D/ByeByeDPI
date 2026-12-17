@@ -52,6 +52,21 @@ internal data class DiagnosticLocalControl(
     val builtinTemplate: io.github.romanvht.byedpi.lab.LocalControlTemplateEvidence? = null,
 )
 
+/** Only fixed transport categories and bounded numeric evidence; no endpoint content. */
+@Keep
+internal data class DiagnosticControlAttempt(
+    val pathStage: String?, val lastDirectStep: io.github.romanvht.byedpi.lab.DirectControlStep?,
+    val elapsedMs: Long?, val deadlineMs: Int?, val failure: String?, val reason: String?,
+    val statusCode: Int?, val receivedBytes: Int?, val timing: ResearchSocketTiming?,
+)
+
+@Keep
+internal data class DiagnosticStandardControl(
+    val boundary: String, val path: String, val endpoint: String, val phase: String?,
+    val initial: DiagnosticControlAttempt, val retry: DiagnosticControlAttempt? = null,
+    val retryWithoutProbeReason: String? = null,
+)
+
 @Keep
 internal data class DiagnosticFrame(val symbol: String, val line: Int?)
 
@@ -92,6 +107,7 @@ internal data class DiagnosticDetails(
     val boundaryElapsedMs: Long? = null,
     val probeAccounting: ResearchProbeAccounting? = null,
     val faultStage: String? = null,
+    val standardControl: DiagnosticStandardControl? = null,
 )
 
 @Keep
@@ -238,7 +254,20 @@ internal class DiagnosticSessions(
     @Synchronized fun append(id: String, category: DiagnosticCategory, kind: DiagnosticKind, details: DiagnosticDetails): Boolean {
         val session = read(id) ?: return false
         if (session.closedAt != null || session.ownerSegment != owner) return false
+        fun safeAttempt(attempt: DiagnosticControlAttempt) = attempt.copy(
+            pathStage = safe(attempt.pathStage), elapsedMs = attempt.elapsedMs?.takeIf { it >= 0 },
+            deadlineMs = attempt.deadlineMs?.takeIf { it in 1..60_000 },
+            failure = safe(attempt.failure), reason = safe(attempt.reason),
+            statusCode = attempt.statusCode?.takeIf { it in 100..599 },
+            receivedBytes = attempt.receivedBytes?.takeIf { it >= 0 })
         val sanitized = details.copy(
+            standardControl = details.standardControl?.let { control ->
+                control.copy(boundary = safe(control.boundary) ?: "UNKNOWN",
+                    path = safe(control.path) ?: "UNKNOWN", endpoint = safe(control.endpoint) ?: "UNKNOWN",
+                    phase = safe(control.phase), initial = safeAttempt(control.initial),
+                    retry = control.retry?.let(::safeAttempt),
+                    retryWithoutProbeReason = safe(control.retryWithoutProbeReason))
+            },
             runId = safe(details.runId), contextId = safe(details.contextId), stepId = safe(details.stepId),
             candidateId = safe(details.candidateId), attemptId = safe(details.attemptId), workerId = safe(details.workerId),
             phase = safe(details.phase), stage = safe(details.stage), decision = safe(details.decision), reason = safe(details.reason),

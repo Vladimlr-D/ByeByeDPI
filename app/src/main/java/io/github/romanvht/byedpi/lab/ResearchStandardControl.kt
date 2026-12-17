@@ -1,6 +1,8 @@
 package io.github.romanvht.byedpi.lab
 
 import android.net.Network
+import io.github.romanvht.byedpi.diagnostics.DiagnosticControlAttempt
+import io.github.romanvht.byedpi.diagnostics.DiagnosticStandardControl
 import androidx.annotation.Keep
 import java.net.InetSocketAddress
 import java.util.UUID
@@ -37,11 +39,26 @@ internal enum class ResearchControlEndpoint(val url: String) {
     }
 }
 
-internal fun Network.researchDirectConnection() = ResearchDirectConnection { socket, host, port, remainingMs ->
-    bindSocket(socket)
-    val address = getByName(host)
-    socket.connect(InetSocketAddress(address, port), remainingMs())
+/** Diagnostic phase markers only. They never participate in admissibility. */
+internal enum class DirectControlStep { NETWORK_BIND, DNS_LOOKUP, DNS_RESOLVED, TCP_CONNECT, TCP_CONNECTED }
+
+internal class DirectControlProgress {
+    @Volatile var lastObserved: DirectControlStep? = null
 }
+
+internal fun Network.researchDirectConnection(progress: DirectControlProgress? = null) =
+    ResearchDirectConnection { socket, host, port, remainingMs ->
+        progress?.lastObserved = DirectControlStep.NETWORK_BIND
+        bindSocket(socket)
+        progress?.lastObserved = DirectControlStep.DNS_LOOKUP
+        val address = getByName(host)
+        progress?.lastObserved = DirectControlStep.DNS_RESOLVED
+        val target = InetSocketAddress(address, port)
+        val timeout = remainingMs()
+        progress?.lastObserved = DirectControlStep.TCP_CONNECT
+        socket.connect(target, timeout)
+        progress?.lastObserved = DirectControlStep.TCP_CONNECTED
+    }
 
 internal data class ResearchStandardObservation(
     val id: String,
@@ -77,24 +94,38 @@ internal suspend fun readStandardBoundary(
     measure: suspend (direct: Boolean) -> ResearchProbe,
     diagnostic: suspend (label: String, probe: ResearchProbe, valid: Boolean) -> Unit,
     retryClosingDirect: Boolean = false,
+    directStep: () -> DirectControlStep? = { null },
+    diagnosticPhase: String? = null,
 ): Pair<ResearchStandardObservation, ResearchStandardObservation> {
     suspend fun observe(direct: Boolean): ResearchStandardObservation {
         var probe = measure(direct)
         var proof = ResearchStandardObservation.from(probe, now(), !direct)
         val path = if (direct) "DIRECT" else "WORKER"
         val label = "STANDARD_CONTROL_${boundary}_${path}_${endpoint.name}"
+        fun sample() = DiagnosticControlAttempt(probe.pathStage?.name, if (direct) directStep() else null,
+            probe.elapsedMs, probe.deadlineMs, probe.failure?.name, probe.transportDetail,
+            probe.statusCode, probe.bytes, probe.executionTiming)
+        val initial = if (proof == null) sample() else null
+        var retry: DiagnosticControlAttempt? = null
+        fun evidence(retryWithoutProbe: String? = null) = DiagnosticStandardControl(
+            boundary, path, endpoint.name, diagnosticPhase, checkNotNull(initial), retry, retryWithoutProbe)
         diagnostic(label, probe, proof != null)
         if (proof == null && direct && boundary == "AFTER" && retryClosingDirect && probe.canRetryClosingDirect()) {
             // The caller caps each request to the original boundary window and
             // checks the same Android network. Never switch endpoints here.
-            probe = measure(true)
+            probe = try {
+                measure(true)
+            } catch (fault: ResearchBatchFault) {
+                throw fault.withStandardControl(evidence(fault.issue.reason))
+            }
             proof = ResearchStandardObservation.from(probe, now(), false)
+            if (proof == null) retry = sample()
             diagnostic("${label}_RETRY", probe, proof != null)
         }
         if (proof != null) return proof
         probe.executionFault?.let {
             throw ResearchBatchFault(ResearchTransportIssue(ResearchPathStage.CONTEXT, it,
-                completed, completed, planned, retryable = false))
+                completed, completed, planned, retryable = false), diagnosticStandardControl = evidence())
         }
         val stage = probe.pathStage ?: ResearchPathStage.CONTEXT
         val reason = probe.transportDetail ?: probe.failure?.name ?: "CONTROL_UNKNOWN"
@@ -106,7 +137,7 @@ internal suspend fun readStandardBoundary(
             else -> false
         }
         throw ResearchBatchFault(ResearchTransportIssue(stage, "${label}_$reason", completed, completed, planned,
-            retryable = local, isolatedStandardControl = local))
+            retryable = local, isolatedStandardControl = local), diagnosticStandardControl = evidence())
     }
     return observe(true) to observe(false)
 }

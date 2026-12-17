@@ -146,6 +146,7 @@ internal object FullDiagnostics {
         val finalLocalControl = terminal?.second?.details?.takeIf {
             it.decision == "INFRASTRUCTURE" && it.reason == "LOCAL_CONTROL_FAILED"
         }?.localControl?.takeUnless { it.matched }
+        val finalStandardControl = caught?.standardControl
         // A preceding attempt is context, not evidence that it caused the stop.
         // Count only rows visible in this ZIP, including differential exports.
         val precedingRejectedProbeDetails = terminal?.takeIf {
@@ -192,6 +193,7 @@ internal object FullDiagnostics {
                             "protocolReplyCount" to finalReplyCount, "recordedStage" to fault.faultStage)
                     },
                     "finalLocalControl" to finalLocalControl,
+                    "finalStandardControl" to finalStandardControl,
                     "precedingRejectedProbeDetails" to precedingRejectedProbeDetails)
             }))
         val stopEvidence = ResearchStopEvidence.project(sessions, writer)
@@ -272,6 +274,22 @@ internal object FullDiagnostics {
                         appendLine("Rejected loopback envelope: witness ${finalLocalControl.mismatchWitness.name}; " +
                             "target marker ${finalLocalControl.mismatchTarget.name}. This does not identify a cause.")
                     }
+                }
+                finalStandardControl?.let { control ->
+                    fun render(attempt: DiagnosticControlAttempt): String =
+                        "${attempt.pathStage ?: "unknown stage"}, " +
+                            "last direct step ${attempt.lastDirectStep?.name ?: "not recorded"}, " +
+                            "${attempt.elapsedMs ?: "unknown"} / ${attempt.deadlineMs ?: "unknown"} ms, " +
+                            "${attempt.reason ?: attempt.failure ?: "unknown reason"}"
+                    appendLine("Final standard control: ${control.phase ?: "unknown phase"} / " +
+                        "${control.boundary} / ${control.path} / ${control.endpoint}.")
+                    appendLine("Initial: ${render(control.initial)}.")
+                    control.retry?.let { appendLine("Retry: ${render(it)}.") }
+                    control.retryWithoutProbeReason?.let { appendLine("Retry had no measured probe ($it).") }
+                    appendLine("Last direct step is an application observation, not a root cause.")
+                }
+                if (finalStandardControl == null && recordedReason?.startsWith("STANDARD_CONTROL_") == true) {
+                    appendLine("Final standard control detail: not recorded at the checkpoint.")
                 }
                 if (finalBatch != null) {
                     appendLine("Final failed batch: ${finalBatch.faultInvalid ?: "unknown"} invalid / " +

@@ -37,11 +37,17 @@ internal class ResearchBatchFault(
     val issue: ResearchTransportIssue,
     /** Sanitized diagnostic metadata for this exact failure; never affects retry or admission. */
     val diagnosticLocalControl: DiagnosticLocalControl? = null,
+    val diagnosticStandardControl: io.github.romanvht.byedpi.diagnostics.DiagnosticStandardControl? = null,
 ) : IllegalStateException(issue.technicalMessage) {
-    fun withIssue(replacement: ResearchTransportIssue): ResearchBatchFault =
-        ResearchBatchFault(replacement, diagnosticLocalControl.takeIf {
-            replacement.reason == issue.reason && replacement.stage == issue.stage
-        }).also { it.addSuppressed(this) }
+    fun withIssue(replacement: ResearchTransportIssue): ResearchBatchFault {
+        val same = replacement.reason == issue.reason && replacement.stage == issue.stage
+        return ResearchBatchFault(replacement, diagnosticLocalControl.takeIf { same },
+            diagnosticStandardControl.takeIf { same }).also { it.addSuppressed(this) }
+    }
+
+    fun withStandardControl(evidence: io.github.romanvht.byedpi.diagnostics.DiagnosticStandardControl) =
+        ResearchBatchFault(issue, diagnosticLocalControl, diagnosticStandardControl ?: evidence)
+            .also { it.addSuppressed(this) }
 }
 
 internal fun transportIssue(probes: List<ResearchProbe>, planned: Int): ResearchTransportIssue? {
