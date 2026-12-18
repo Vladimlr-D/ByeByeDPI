@@ -305,7 +305,7 @@ class TestService : Service() {
                             if (ResearchNotice.eligible(intent.getBooleanExtra("userLabNotice", false),
                                     report.isManual, report.plan.timeLimitSeconds)) {
                                 noticeStartMs = System.currentTimeMillis() - status.displayElapsedMs(SystemClock.elapsedRealtime())
-                                researchNotice = ResearchNotice.active(status, report.probesUsed)
+                                researchNotice = ResearchNotice.active(status, report.id)
                             }
                         }
                     }
@@ -594,6 +594,7 @@ class TestService : Service() {
                     DiagnosticDetails(stage = "FINALIZATION", decision = state,
                         boundaryElapsedMs = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(0)))
             }
+            val batchJournal = BatchStopJournal()
             val runner = ResearchRunner(
                 now = SystemClock::elapsedRealtime,
                 onExitBoundary = { finalizationBoundary("RUNNER_SCOPE_EXIT_REQUESTED") },
@@ -1024,6 +1025,7 @@ class TestService : Service() {
                         latestIssue = stats
                         applyCatalogIfReady()
                         val (records, omitted) = probeEvidence()
+                        if (stats === fault.issue) batchJournal.record(fault, attemptId, phase, observedProbes)
                         recordDiagnostic(DiagnosticKind.TERMINAL, DiagnosticCategory.ENGINE, details.copy(pid = pid,
                             stage = stats.stage.name, reason = stats.reason, planned = planned, completed = observedProbes.size,
                             invalid = observedProbes.size, faultPlanned = stats.planned, faultCompleted = stats.completed,
@@ -1080,6 +1082,7 @@ class TestService : Service() {
             // Only set for a fault caught by this run's finalization path, never from earlier attempts.
             var finalCheckpointReason: String? = null
             var finalBatchDiagnostic: ResearchTransportIssue? = null
+            var selectedBatch: SelectedBatch? = null
             var finalLocalControlDiagnostic: DiagnosticLocalControl? = null
             var finalStandardControlDiagnostic: DiagnosticStandardControl? = null
             var finalExceptionType: String? = null
@@ -1232,6 +1235,7 @@ class TestService : Service() {
                 if (exception is ResearchBatchFault) {
                     latestIssue = exception.issue
                     finalBatchDiagnostic = exception.issue
+                    selectedBatch = batchJournal.selected(exception)
                     finalLocalControlDiagnostic = exception.diagnosticLocalControl
                     finalStandardControlDiagnostic = exception.diagnosticStandardControl
                 }
@@ -1276,6 +1280,8 @@ class TestService : Service() {
                     recordDiagnostic(DiagnosticKind.CHECKPOINT, DiagnosticCategory.ENGINE,
                         DiagnosticDetails(decision = outcome.name, checkpointSaved = persisted, workerStopped = stoppedCleanly,
                             reason = finalCheckpointReason,
+                            phase = selectedBatch?.phase?.name, attemptId = selectedBatch?.attemptId,
+                            batchTiming = selectedBatch?.timing,
                             stage = finalOutcomeSource?.name.takeIf { outcome == ResearchOutcome.INFRASTRUCTURE },
                             faultPlanned = finalBatchDiagnostic?.planned, faultCompleted = finalBatchDiagnostic?.completed,
                             faultInvalid = finalBatchDiagnostic?.invalid,
@@ -1477,22 +1483,20 @@ class TestService : Service() {
     private fun observeResearchNotice() {
         noticeUpdates = scope.launch {
             var lastPosted = SystemClock.elapsedRealtime()
-            var previous = research.value.report
-            var saved = previous?.probesUsed ?: 0
+            val runId = research.value.report?.id ?: return@launch
+            var last = research.value
             research.collect { state ->
-                val report = state.report ?: return@collect
-                if (!state.running || destroyed) return@collect
-                if (previous !== report) {
-                    previous = report
-                    saved = report.probesUsed
-                }
-                if (ResearchNotice.active(state, saved) == researchNotice) return@collect
+                if (!state.running || destroyed || state.report?.id != runId) return@collect
+                // Worker status churn does not require rescanning the saved report.
+                if (last.report === state.report && last.phase == state.phase && last.stopping == state.stopping &&
+                    last.pausing == state.pausing && last.recovering == state.recovering) return@collect
+                last = state
                 // StateFlow conflates intermediate changes. Read the latest checkpoint after the wait.
                 delay(ResearchNotice.INTERVAL_MS - (SystemClock.elapsedRealtime() - lastPosted))
                 val latest = research.value
-                val current = latest.report ?: return@collect
-                if (destroyed || !latest.running || current.id != report.id) return@collect
-                val card = ResearchNotice.active(latest, current.probesUsed)
+                if (destroyed) return@collect
+                last = latest
+                val card = ResearchNotice.active(latest, runId) ?: return@collect
                 if (card != researchNotice) {
                     researchNotice = card
                     postResearchNotice(card)

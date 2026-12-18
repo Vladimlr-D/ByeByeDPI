@@ -6,4 +6,5 @@
     <string name="live_unconfirmed_stop">Остановка не подтверждена</string>
     <string name="live_target">Цель достигнута</string>
     <string name="live_interrupted">Прогон остановлен до завершения</string>
+    <string name="live_run_counts">%1$s\nСохранено замеров: %2$d · Проверено кандидатов: %3$d</string>
 </resources>

@@ -21,6 +21,7 @@ internal data class ResearchNotice(
     val saved: Int?,
     val ongoing: Boolean,
     val canOpen: Boolean = true,
+    val checkedCandidates: Int? = null,
 ) {
     companion object {
         const val INTERVAL_MS = 5_000L
@@ -28,21 +29,26 @@ internal data class ResearchNotice(
         fun eligible(fromLab: Boolean, manual: Boolean, seconds: Int?) =
             fromLab && !manual && (seconds == null || seconds >= 60)
 
-        fun active(status: ResearchStatus, saved: Int) = ResearchNotice(
-            improve = checkNotNull(status.report).plan.improve,
-            label = when {
-                status.stopping -> R.string.r2_stopping
-                status.pausing -> R.string.r4_pausing
-                status.recovering -> R.string.r7_research_recovery
-                else -> when (status.phase) {
-                    ResearchPhase.CONTROL -> R.string.r2_control
-                    ResearchPhase.SCREENING -> R.string.r2_screening
-                    ResearchPhase.VALIDATION -> R.string.r2_validation
-                    ResearchPhase.COMPARISON -> R.string.r2_comparison
-                    else -> R.string.r2_running
-                }
-            },
-            saved = saved, ongoing = true)
+        fun active(status: ResearchStatus, runId: String): ResearchNotice? {
+            val current = status.report ?: return null
+            if (!status.running || current.isManual || current.id != runId ||
+                status.elapsedClock?.let { it.runId != runId } == true) return null
+            return ResearchNotice(
+                improve = current.plan.improve,
+                label = when {
+                    status.stopping -> R.string.r2_stopping
+                    status.pausing -> R.string.r4_pausing
+                    status.recovering -> R.string.r7_research_recovery
+                    else -> when (status.phase) {
+                        ResearchPhase.CONTROL -> R.string.r2_control
+                        ResearchPhase.SCREENING -> R.string.r2_screening
+                        ResearchPhase.VALIDATION -> R.string.r2_validation
+                        ResearchPhase.COMPARISON -> R.string.r2_comparison
+                        else -> R.string.r2_running
+                    }
+                },
+                saved = current.probesUsed, ongoing = true, checkedCandidates = current.candidatesChecked)
+        }
 
         fun finished(improve: Boolean, outcome: ResearchOutcome?, saved: Int?, clean: Boolean) =
             ResearchNotice(improve, when {
@@ -75,6 +81,10 @@ internal data class ResearchNotice(
             .setOnlyAlertOnce(true)
             .setOngoing(ongoing)
             .setAutoCancel(!ongoing)
+        if (ongoing && saved != null && checkedCandidates != null) {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(
+                context.getString(R.string.live_run_counts, context.getString(label), saved, checkedCandidates)))
+        }
         if (canOpen) {
             val route = when {
                 !ongoing -> ResearchEntry.REPORT

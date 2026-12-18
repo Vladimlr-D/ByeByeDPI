@@ -145,3 +145,22 @@ class Stops(unittest.TestCase):
         self.assertEqual("METHOD_ONLY", report["sequence"][0]["local"]["received"])
         self.assertEqual("TIME", report["outcome"])
         self.assertNotIn("received", report["observation"])
+
+    def test_batch_summary_never_uses_unlinked_terminal(self):
+        other = event("TERMINAL", 1, attemptId="other", phase="COMPARISON",
+                      reason="SOCKS_BATCH", replyCodes={"1": 7})
+        cp = event("CHECKPOINT", 2, decision="INFRASTRUCTURE", stage="CAUGHT_EXCEPTION",
+                   reason="SOCKS_BATCH", faultStage="SOCKS_CONNECT", faultCompleted=19,
+                   faultPlanned=19, faultInvalid=19, stageCounts={"SOCKS_CONNECT": 19}, replyCodes={})
+        def read():
+            return audit(archive([other, cp], nextSeq=3), stop_only=True)["observation"]
+        self.assertEqual("UNKNOWN", read()["phase"])
+        self.assertEqual(0, read()["protocolReplies"])
+        self.assertEqual(19, read()["stageFailures"])
+        cp["details"].update(phase="SCREENING", attemptId="exact",
+                             batchTiming={"count": 19, "minOffsetMs": 0, "maxOffsetMs": 2})
+        self.assertEqual("SCREENING", read()["phase"])
+        self.assertEqual(2, read()["maxOffsetMs"])
+        cp["details"].update(replyCodes=None, batchTiming={"count": 20})
+        self.assertIsNone(read()["protocolReplies"])
+        self.assertIsNone(read()["maxOffsetMs"])

@@ -5,6 +5,13 @@ import io.github.romanvht.byedpi.benchmark.benchmarkHash
 import io.github.romanvht.byedpi.benchmark.benchmarkJson
 import io.github.romanvht.byedpi.lab.ResearchSocketTrace
 import io.github.romanvht.byedpi.lab.ResearchStatus
+import io.github.romanvht.byedpi.lab.ResearchTransportIssue
+import io.github.romanvht.byedpi.lab.ResearchPathStage
+import io.github.romanvht.byedpi.lab.ResearchBatchFault
+import io.github.romanvht.byedpi.lab.ResearchPhase
+import io.github.romanvht.byedpi.lab.ResearchProbe
+import io.github.romanvht.byedpi.lab.ResearchSocketTiming
+import io.github.romanvht.byedpi.lab.ResearchDeadlineScheduleTiming
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -1117,6 +1124,68 @@ class DiagnosticSessionsTest {
             assertTrue(text.contains("Ошибочно признаны надёжными: 1"))
         }
         assertTrue(LocalQualityExperiment.summary(null).contains("Самотест недоступен"))
+    }
+
+    @Test fun selectedSocksBatchUsesOnlyItsOwnTimingAndNeverBorrowsSiblingPhase() {
+        val issue = ResearchTransportIssue(ResearchPathStage.SOCKS_CONNECT, "SOCKS_BATCH", 19, 19, 19,
+            false, stageCounts = mapOf("SOCKS_CONNECT" to 19))
+        val fault = ResearchBatchFault(issue)
+        val other = ResearchBatchFault(issue.copy())
+        val ledger = BatchStopJournal()
+        val probes = List(19) { index ->
+            ResearchProbe("fixture", "fixture", 5003L, false,
+                executionTiming = ResearchSocketTiming(primaryDeadline =
+                    ResearchDeadlineScheduleTiming(0L, 5000L, 5001L, 5000L + index % 3)))
+        }
+        ledger.record(fault, "selected", ResearchPhase.SCREENING, probes)
+        ledger.record(other, "other", ResearchPhase.COMPARISON, emptyList())
+        assertNull(ledger.selected(ResearchBatchFault(issue)))
+        assertNull(BatchStopJournal().selected(fault))
+        val selected = checkNotNull(ledger.selected(fault))
+        fun export(exact: SelectedBatch?, partial: Boolean = false): com.google.gson.JsonObject {
+            val journal = store()
+            val run = UUID.randomUUID().toString()
+            val id = journal.begin(DiagnosticOrigin.RESEARCH, run).sessionId
+            for (attempt in listOf("selected", "other")) {
+                assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.TERMINAL,
+                    DiagnosticDetails(runId = run, attemptId = attempt, reason = issue.reason,
+                        decision = "ATTEMPT_REJECTED", phase = if (attempt == "selected") "SCREENING" else "COMPARISON",
+                        replyCodes = if (attempt == "selected") emptyMap() else mapOf(1 to 7))))
+            }
+            assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+                DiagnosticDetails(runId = run, attemptId = exact?.attemptId, phase = exact?.phase?.name,
+                    batchTiming = exact?.timing, decision = "INFRASTRUCTURE", stage = "CAUGHT_EXCEPTION",
+                    reason = issue.reason, completed = 133, faultStage = issue.stage.name,
+                    faultCompleted = issue.completed, faultPlanned = issue.planned, faultInvalid = issue.invalid,
+                    stageCounts = issue.stageCounts, replyCodes = issue.replyCodes)))
+            val full = checkNotNull(journal.close(id))
+            val session = if (partial) full.copy(events = full.events.filterNot { it.details.attemptId == "other" },
+                omittedEvents = 1) else full
+            val files = unzip(archive(listOf(session), emptyList()))
+            val result = JsonParser.parseString(files.getValue("nae/stop-evidence.json").decodeToString())
+                .asJsonObject.getAsJsonObject("stopAnalysis")
+            val text = files.getValue("ANALYSIS.md").decodeToString()
+            assertTrue(text.contains("protocolReplies=0"))
+            assertTrue(text.contains("phase=" + result["phase"].asString))
+            assertEquals("UNKNOWN", result["rootCause"].asString)
+            assertEquals("NO_PROTOCOL_REPLY", result["response"].asString)
+            assertEquals(19, result["stageFailures"].asInt)
+            assertEquals(133, result["completed"].asInt)
+            assertEquals(if (partial) "PARTIAL" else "COMPLETE", result["journalCoverage"].asString)
+            return result
+        }
+        val full = export(selected)
+        assertEquals("SCREENING", full["phase"].asString)
+        assertEquals(19, full["primaryTimerCount"].asInt)
+        assertEquals(0, full["minOffsetMs"].asInt)
+        assertEquals(2, full["maxOffsetMs"].asInt)
+        assertEquals("SCREENING", export(selected, true)["phase"].asString)
+        val legacy = export(null)
+        assertEquals("UNKNOWN", legacy["phase"].asString)
+        assertTrue(legacy["primaryTimerCount"].isJsonNull)
+        assertTrue(legacy["missing"].toString().contains("CHECKPOINT_ATTEMPT"))
+        ledger.record(fault, "reused", ResearchPhase.CONTROL, probes)
+        assertNull(ledger.selected(fault))
     }
 
     private fun archive(sessions: List<DiagnosticSession>, crashes: List<CrashCapsule>, baseline: DiagnosticArchiveBaseline? = null) =

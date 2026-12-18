@@ -109,6 +109,7 @@ internal data class DiagnosticDetails(
     val probeAccounting: ResearchProbeAccounting? = null,
     val faultStage: String? = null,
     val standardControl: DiagnosticStandardControl? = null,
+    val batchTiming: DiagnosticBatchTiming? = null,
 )
 
 @Keep

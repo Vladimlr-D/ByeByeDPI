@@ -109,6 +109,36 @@ internal object StopAnalysis {
                 if (result["timer"] == "BOTH_LATE") missing.add("SCHEDULER_TRACE")
                 missing.add("INDEPENDENT_PEER_OBSERVATION")
             }
+            source == "CAUGHT_EXCEPTION" && d?.reason == "SOCKS_BATCH" -> {
+                result["boundary"] = "SOCKS_BATCH"
+                result["confirmedDecisionCause"] = "SOCKS_BATCH"
+                val stage = ResearchPathStage.entries.firstOrNull { it.name == d.faultStage }?.name ?: UNKNOWN
+                val completed = d.faultCompleted?.takeIf { it >= 0 }
+                val invalid = d.faultInvalid?.takeIf { completed != null && it in 0..completed }
+                val failures = d.stageCounts?.get(stage)?.takeIf { stage != UNKNOWN && invalid != null && it in 0..invalid }
+                val replies = d.replyCodes?.takeIf { codes -> codes.values.all { it >= 0 } }
+                    ?.values?.sumOf { it.toLong() }?.takeIf { completed != null && it <= completed.toLong() }
+                result["faultStage"] = stage
+                result["faultPlanned"] = d.faultPlanned?.takeIf { it >= 0 }
+                result["faultCompleted"] = completed
+                result["faultInvalid"] = invalid
+                result["stageFailures"] = failures
+                result["protocolReplies"] = replies
+                result["response"] = when (replies) {
+                    null -> UNKNOWN
+                    0L -> "NO_PROTOCOL_REPLY"
+                    else -> "PROTOCOL_REPLY_OBSERVED"
+                }
+                val timing = d.batchTiming?.takeIf { !d.attemptId.isNullOrBlank() && completed != null &&
+                    it.count in 1..completed && it.minOffsetMs <= it.maxOffsetMs }
+                result["primaryTimerCount"] = timing?.count
+                result["minOffsetMs"] = timing?.minOffsetMs
+                result["maxOffsetMs"] = timing?.maxOffsetMs
+                if (timing == null || timing.count != completed) missing.add("PRIMARY_TIMER_COVERAGE")
+                if (failures == null) missing.add("FAULT_STAGE_COUNTS")
+                if (replies == null) missing.add("PROTOCOL_REPLY_COUNTS")
+                if (replies == 0L) missing.add("INDEPENDENT_PEER_OBSERVATION")
+            }
             else -> {
                 result["boundary"] = d?.reason?.takeIf { it in setOf("LOCAL_CONTROL_FAILED", "SOCKS_BATCH",
                     "LOCAL_CONTROL_HTTP_INTERRUPTED") } ?: UNKNOWN

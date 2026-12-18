@@ -282,6 +282,39 @@ def stop_report(session, events, malformed):
                 if row["timer"] == "BOTH_LATE":
                     missing.append("SCHEDULER_TRACE")
         missing.append("INDEPENDENT_PEER_OBSERVATION")
+    elif source == "CAUGHT_EXCEPTION" and d.get("reason") == "SOCKS_BATCH":
+        completed = number(d.get("faultCompleted"))
+        invalid = number(d.get("faultInvalid"))
+        if completed is None or invalid is None or invalid > completed:
+            invalid = None
+        stage = observation["faultStage"]
+        failed = number(obj(d.get("stageCounts")).get(stage))
+        if stage == "UNKNOWN" or failed is None or invalid is None or failed > invalid:
+            failed = None
+            missing.append("FAULT_STAGE_COUNTS")
+        codes = d.get("replyCodes")
+        replies = None
+        if isinstance(codes, dict) and all(number(n) is not None for n in codes.values()):
+            total = sum(codes.values())
+            if completed is not None and total <= completed:
+                replies = total
+        if replies is None:
+            missing.append("PROTOCOL_REPLY_COUNTS")
+        elif replies == 0:
+            missing.append("INDEPENDENT_PEER_OBSERVATION")
+        timing = obj(d.get("batchTiming"))
+        count = number(timing.get("count"))
+        low, high = timing.get("minOffsetMs"), timing.get("maxOffsetMs")
+        if not (identifier(d.get("attemptId")) and completed and count and count <= completed
+                and type(low) is int and type(high) is int and -2**63 <= low <= high < 2**63):
+            count = low = high = None
+        if count is None or count != completed:
+            missing.append("PRIMARY_TIMER_COVERAGE")
+        observation.update(boundary="SOCKS_BATCH", faultPlanned=number(d.get("faultPlanned")),
+                           faultCompleted=completed, faultInvalid=invalid, stageFailures=failed,
+                           protocolReplies=replies, primaryTimerCount=count, minOffsetMs=low, maxOffsetMs=high,
+                           response="UNKNOWN" if replies is None else
+                           "NO_PROTOCOL_REPLY" if replies == 0 else "PROTOCOL_REPLY_OBSERVED")
     elif outcome == "INFRASTRUCTURE":
         if d.get("reason") in ("LOCAL_CONTROL_FAILED", "SOCKS_BATCH", "LOCAL_CONTROL_HTTP_INTERRUPTED"):
             observation["boundary"] = d["reason"]
@@ -290,7 +323,7 @@ def stop_report(session, events, malformed):
     gaps = next_seq-1-len(seq) if valid and next_seq and next_seq > max(seq, default=0) else None
     if gaps != 0 or malformed or session.get("omittedEvents") != 0 or session.get("byteLimitOmissions") != 0:
         missing.append("FULL_TIMELINE")
-    cause = "UNKNOWN"
+    cause = "SOCKS_BATCH" if observation["boundary"] == "SOCKS_BATCH" and source == "CAUGHT_EXCEPTION" else "UNKNOWN"
     if observation["boundary"] == "LOCAL_CONTROL" and observation["shape"] != "UNKNOWN":
         cause = "LOCAL_REQUEST_REJECTED"
     elif observation["boundary"] in ("BEFORE", "AFTER") and observation.get("path") in ("DIRECT", "WORKER"):

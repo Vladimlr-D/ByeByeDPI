@@ -6,4 +6,5 @@
     <string name="live_unconfirmed_stop">Stop unconfirmed</string>
     <string name="live_target">Target reached</string>
     <string name="live_interrupted">Run stopped early</string>
+    <string name="live_run_counts">%1$s\nSaved measurements: %2$d · Candidates checked: %3$d</string>
 </resources>
