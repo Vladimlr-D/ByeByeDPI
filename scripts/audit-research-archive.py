@@ -126,10 +126,12 @@ def number(value):
 def control_count(events):
     # A missing key is never a join. Reused attempt keys are ambiguous.
     pending = {}
-    counts = collections.Counter()
+    count = 0
     for e in events:
         d = e["details"]
         key = identifier(d.get("attemptId"))
+        if e.get("kind") == "ATTEMPT":
+            pending.clear()
         if not key:
             continue
         if e.get("kind") == "PREFLIGHT" and d.get("decision") == "LOCAL_SOCKS_REJECTED":
@@ -139,9 +141,9 @@ def control_count(events):
                     ("LOCAL_CONTROL_FAILED", "LOCAL_CONTROL_HTTP_INTERRUPTED")
                     and d.get("completed") == d.get("planned") == 1
                     and d.get("probes") == [] and d.get("omittedProbeRecords") == 0):
-                counts[key] += 1
+                count += 1
             pending[key] = False
-    return sum(counts.values())
+    return count
 
 
 def deadline(sample):
@@ -185,6 +187,19 @@ def deadline(sample):
                                 "NETWORK_BIND DNS_LOOKUP DNS_RESOLVED TCP_CONNECT TCP_CONNECTED"))
 
 
+def local_evidence(local):
+    return dict(
+        shape=code(local.get("requestShape"), "TARGET_MISMATCH OTHER_TARGET_METHOD_VERSION OTHER"),
+        target=code(local.get("mismatchTarget"), "DIFFERENT_CANONICAL_TOKEN NO_DIFFERENT_CANONICAL_TOKEN"),
+        witness=code(local.get("mismatchWitness"), "EXACT ABSENT DIFFERENT_OR_MALFORMED DUPLICATE"),
+        template=code(local.get("builtinTemplate"), "BUILTIN_HTTP_MATCH OTHER_SAME_LENGTH")
+        if number(local.get("endpointRxBytes")) == 43 and local.get("requestShape") == "TARGET_MISMATCH" else "UNKNOWN",
+        bytes=number(local.get("endpointRxBytes")), replyBytes=number(local.get("clientRxBytes")),
+        readOrder=code(local.get("readOrder"), "BEFORE_WRITE_START_MARK AFTER_WRITE_RETURN_MARK ORDER_UNRESOLVED WRITE_START_NOT_OBSERVED"),
+        written=code(local.get("writtenStartLine"), "EXACT METHOD_ONLY HTTP_VERSION_ONLY BOTH"),
+        received=code(local.get("receivedStartLine"), "EXACT METHOD_ONLY HTTP_VERSION_ONLY BOTH"))
+
+
 def stop_report(session, events, malformed):
     run = identifier(session.get("relatedRunId"))
     owner = identifier(session.get("ownerSegment"))
@@ -196,15 +211,24 @@ def stop_report(session, events, malformed):
     scoped = [e for e in ordered if run and e["details"].get("runId") == run
               and (e.get("segmentId") is None or owner and e["segmentId"] == owner)]
     attempts = {}
+    ordinal_count = 0
     trace = []
     samples = []
     for e in scoped if valid else []:
         d = e["details"]
         key = identifier(d.get("attemptId"))
-        ordinal = attempts.setdefault(key, len(attempts)+1) if key else None
+        if e.get("kind") == "ATTEMPT":
+            attempts.clear()
+        if key and key not in attempts:
+            ordinal_count += 1
+            attempts[key] = ordinal_count
+        ordinal = attempts.get(key)
         trace.append(dict(seq=e["seq"], elapsedMs=e["elapsedMs"], attempt=ordinal,
                           phase=code(d.get("phase"), "CONTROL SCREENING VALIDATION COMPARISON MANUAL"),
                           kind=code(e.get("kind"), "RUN_STATE ATTEMPT PREFLIGHT BATCH TERMINAL CLEANUP CHECKPOINT RECOVERY")))
+        local = obj(d.get("localControl"))
+        if e.get("kind") == "PREFLIGHT" and local.get("matched") is False:
+            trace[-1]["local"] = local_evidence(local)
         probes = d.get("probes")
         if e.get("kind") in ("BATCH", "TERMINAL") and isinstance(probes, list):
             for p in probes:
@@ -213,6 +237,7 @@ def stop_report(session, events, malformed):
     cps = [e for e in scoped if e.get("kind") == "CHECKPOINT"]
     cp = cps[0] if valid and len(cps) == 1 else {}
     d = cp.get("details", {})
+    cp_attempt = next((r["attempt"] for r in trace if r["seq"] == cp.get("seq")), None)
     outcome = code(d.get("decision"), "TARGET MANUAL_COMPLETE TIME BUDGET RESPONSE_BUDGET EXHAUSTED STOPPED PAUSED NETWORK_CHANGED INFRASTRUCTURE INTERRUPTED MANUAL_PARTIAL")
     source = code(d.get("stage"), "CAUGHT_EXCEPTION REPORTED_OUTCOME NO_REPORTED_OUTCOME") if outcome == "INFRASTRUCTURE" else "UNKNOWN"
     missing = []
@@ -241,16 +266,7 @@ def stop_report(session, events, malformed):
         missing.append("UNAMBIGUOUS_CONTROL")
     elif (outcome == "INFRASTRUCTURE" and local.get("matched") is False
           and d.get("reason") == "LOCAL_CONTROL_FAILED"):
-        observation.update(boundary="LOCAL_CONTROL",
-            shape=code(local.get("requestShape"), "TARGET_MISMATCH OTHER_TARGET_METHOD_VERSION OTHER"),
-            target=code(local.get("mismatchTarget"), "DIFFERENT_CANONICAL_TOKEN NO_DIFFERENT_CANONICAL_TOKEN"),
-            witness=code(local.get("mismatchWitness"), "EXACT ABSENT DIFFERENT_OR_MALFORMED DUPLICATE"),
-            template=code(local.get("builtinTemplate"), "BUILTIN_HTTP_MATCH OTHER_SAME_LENGTH")
-            if number(local.get("endpointRxBytes")) == 43 and local.get("requestShape") == "TARGET_MISMATCH" else "UNKNOWN",
-            bytes=number(local.get("endpointRxBytes")), replyBytes=number(local.get("clientRxBytes")),
-            readOrder=code(local.get("readOrder"), "BEFORE_WRITE_START_MARK AFTER_WRITE_RETURN_MARK ORDER_UNRESOLVED WRITE_START_NOT_OBSERVED"),
-            written=code(local.get("writtenStartLine"), "EXACT METHOD_ONLY HTTP_VERSION_ONLY BOTH"),
-            received=code(local.get("receivedStartLine"), "EXACT METHOD_ONLY HTTP_VERSION_ONLY BOTH"))
+        observation.update(boundary="LOCAL_CONTROL", **local_evidence(local))
         missing.append("SENDER_TO_RECEIVER_CORRELATION")
     elif source == "CAUGHT_EXCEPTION" and standard:
         observation.update(boundary=code(standard.get("boundary"), "BEFORE AFTER"),
@@ -294,7 +310,7 @@ def stop_report(session, events, malformed):
                 coverage=dict(events=len(events), malformed=malformed, missingSlots=gaps,
                               omitted=number(session.get("omittedEvents")), byteLimit=number(session.get("byteLimitOmissions")),
                               outsideRun=len(events)-len(scoped), monotonic=valid),
-                closed=closed, checkpointSeq=cp.get("seq"), attempt=attempts.get(identifier(d.get("attemptId"))),
+                closed=closed, checkpointSeq=cp.get("seq"), attempt=cp_attempt,
                 outcome=outcome, source=source, reason=code(d.get("reason"), "LOCAL_CONTROL_FAILED LOCAL_CONTROL_HTTP_INTERRUPTED SOCKS_BATCH"),
                 completed=number(d.get("completed")), saved=d.get("checkpointSaved") if type(d.get("checkpointSaved")) is bool else None,
                 observation=observation, confirmedDecisionCause=cause, rootCause="UNKNOWN", missing=sorted(set(missing)),
@@ -443,6 +459,9 @@ def main():
                 if row:
                     print(key, report["observation"]["path"], row["stage"], row["timer"], row["response"])
             print("Контекст, без привязки к причине завершения")
+            for event in report["sequence"]:
+                if "local" in event:
+                    print(event["seq"], event["attempt"], json.dumps(event["local"]))
             for row in report["contextOnly"]:
                 print(row["seq"], row["attempt"], row["stage"], row["timer"], row["response"])
             for key in ("build", "journalSchema", "coverage", "processExitContext", "closed", "checkpointSeq", "attempt", "reason", "observation"):

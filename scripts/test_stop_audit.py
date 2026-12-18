@@ -131,3 +131,17 @@ class Stops(unittest.TestCase):
             self.assertEqual("UNKNOWN", result["rootCause"])
             self.assertEqual("PRIMARY_WITHIN_10_MS", result["contextOnly"][0]["timer"])
             self.assertEqual("NO_STATUS_BYTES_UNKNOWN", result["contextOnly"][0]["response"])
+
+    def test_reused_attempt_and_correlation(self):
+        rows = [event("PREFLIGHT", 1, attemptId="same", decision="LOCAL_SOCKS_REJECTED",
+                      localControl=dict(matched=False, writtenStartLine="EXACT", receivedStartLine="METHOD_ONLY")),
+                event("ATTEMPT", 2, attemptId="same"),
+                event("TERMINAL", 3, attemptId="same", reason="LOCAL_CONTROL_FAILED",
+                      planned=1, completed=1, probes=[], omittedProbeRecords=0),
+                event("CHECKPOINT", 4, decision="TIME")]
+        result = audit(archive(rows))
+        self.assertEqual(0, result["identifiedControlOnlyTerminal"])
+        report = result["stopAnalysis"]
+        self.assertEqual("METHOD_ONLY", report["sequence"][0]["local"]["received"])
+        self.assertEqual("TIME", report["outcome"])
+        self.assertNotIn("received", report["observation"])
