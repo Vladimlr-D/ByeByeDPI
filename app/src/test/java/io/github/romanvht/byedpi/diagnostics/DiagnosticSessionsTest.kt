@@ -985,7 +985,7 @@ class DiagnosticSessionsTest {
     }
 
     private fun stopZip(final: DiagnosticDetails?, earlier: DiagnosticDetails? = null,
-                        foreign: Boolean = false): com.google.gson.JsonObject {
+                        foreign: Boolean = false, simulateOmission: Boolean = false): com.google.gson.JsonObject {
         val journal = store()
         val runId = UUID.randomUUID().toString()
         val id = journal.begin(DiagnosticOrigin.RESEARCH, runId).sessionId
@@ -994,11 +994,22 @@ class DiagnosticSessionsTest {
         if (final != null) assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
             final.copy(runId = if (foreign) UUID.randomUUID().toString() else runId)))
         if (final != null && !foreign) journal.close(id)
-        val files = unzip(archive(listOf(checkNotNull(journal.read(id))), emptyList()))
+        val source = checkNotNull(journal.read(id))
+        val selected = if (simulateOmission) source.copy(omittedEvents = 1) else source
+        val files = unzip(archive(listOf(selected), emptyList()))
         val report = JsonParser.parseString(files.getValue("nae/stop-evidence.json").decodeToString())
             .asJsonObject.getAsJsonObject("stopAnalysis")
         val text = files.getValue("ANALYSIS.md").decodeToString()
         assertTrue(text.contains("## Latest exported research journal"))
+        val journalPath = "timeline.jsonl"
+        val bytes = files.getValue(journalPath)
+        val record = files.getValue("SHA256SUMS.txt").decodeToString().lineSequence()
+            .single { it.endsWith("  $journalPath") }
+        val published = record.substringBefore("  ")
+        assertEquals(published, bytes.benchmarkHash())
+        val changed = bytes.copyOf()
+        changed[0] = (changed[0].toInt() xor 1).toByte()
+        assertFalse(published == changed.benchmarkHash())
         assertFalse(report.toString().contains(runId))
         assertFalse(report.toString().contains("PREVIOUS_ATTEMPT"))
         assertEquals("UNKNOWN", report.get("rootCause").asString)
@@ -1006,6 +1017,18 @@ class DiagnosticSessionsTest {
             if (value.isJsonPrimitive) assertTrue("Missing $key", text.contains("$key=" + value.asString))
         }
         return report
+    }
+
+    @Test fun stopZipSeparatesJournalCoverageFromMeasurementQuality() {
+        val final = DiagnosticDetails(decision = "TIME")
+        val complete = stopZip(final)
+        val partial = stopZip(final, simulateOmission = true)
+        assertEquals("COMPLETE", complete.get("journalCoverage").asString)
+        assertEquals("PARTIAL", partial.get("journalCoverage").asString)
+        for (report in listOf(complete, partial)) {
+            assertEquals("NOT_ASSESSED", report.get("measurementQuality").asString)
+            assertEquals("INCLUDED_NOT_INDEPENDENTLY_VERIFIED", report.get("exportChecksum").asString)
+        }
     }
 
     @Test fun stopZipLocalTemplateIsNotSenderEvidence() {
