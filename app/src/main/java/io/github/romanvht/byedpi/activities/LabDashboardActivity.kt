@@ -692,6 +692,9 @@ class LabDashboardActivity : BaseActivity() {
             ui.optionalText(getText(R.string.r4_guide_hint)), trailing = "") {
             startActivity(GuideActivity.intent(this))
         }
+        ui.add(content, ui.actionRow(R.drawable.ne_flask, "Локальная проверка", "Топ‑10", trailing = "") {
+            startActivity(Intent(this, LocalReaderActivity::class.java))
+        }, 8)
         val toolRows = listOf(backup to library, benchmark to latency, memory to guide)
         for ((left, right) in toolRows) {
             ui.add(content, ui.row().apply {
