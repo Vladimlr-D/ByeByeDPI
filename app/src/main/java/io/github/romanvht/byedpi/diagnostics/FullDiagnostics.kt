@@ -196,7 +196,8 @@ internal object FullDiagnostics {
                     "finalStandardControl" to finalStandardControl,
                     "precedingRejectedProbeDetails" to precedingRejectedProbeDetails)
             }))
-        val stopEvidence = ResearchStopEvidence.project(sessions, writer)
+        val stopAnalysis = StopAnalysis.project(sessions, exportedEvents)
+        val stopEvidence = ResearchStopEvidence.project(sessions, writer) + ("stopAnalysis" to stopAnalysis)
         json("nae/stop-evidence.json", stopEvidence)
         json("benchmark/registry.json", mapOf("version" to BenchmarkRegistry.VERSION,
             "actions" to BenchmarkCapability.entries.map(BenchmarkCapability::exported)))
@@ -235,6 +236,7 @@ internal object FullDiagnostics {
             if (omissions.isNotEmpty()) appendLine("Omissions by reason: $omissions. For byte-budget omissions, open Diagnostic Sessions and export the selected session or its linked run.")
             if (scopedRunId != null) appendLine("Scoped to run $scopedRunId. Unreadable files may belong to other runs.")
             if (baseline != null) appendLine("Compared event and crash identities with full report ${baseline.reportId}. Other source snapshots are current.")
+            if (stopAnalysis != null) appendLine(StopAnalysis.markdown(stopAnalysis))
             appendLine("Event loss reported by selected sessions: ${sessions.sumOf { it.omittedEvents }}.")
             appendLine("Exported Java/Kotlin fatal events: ${exportedCrashes.size}. See reliability/crash-capsules.json.")
             appendLine("Route attestation: ${device.routeUnknownReason ?: "SEE_DEVICE_SNAPSHOT"}.")

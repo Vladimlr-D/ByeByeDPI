@@ -984,6 +984,81 @@ class DiagnosticSessionsTest {
         assertTrue(snapshot(files()).get("caughtException").isJsonNull)
     }
 
+    private fun stopZip(final: DiagnosticDetails?, earlier: DiagnosticDetails? = null,
+                        foreign: Boolean = false): com.google.gson.JsonObject {
+        val journal = store()
+        val runId = UUID.randomUUID().toString()
+        val id = journal.begin(DiagnosticOrigin.RESEARCH, runId).sessionId
+        if (earlier != null) assertTrue(journal.append(id, DiagnosticCategory.NETWORK, DiagnosticKind.PREFLIGHT,
+            earlier.copy(runId = runId, attemptId = "PREVIOUS_ATTEMPT")))
+        if (final != null) assertTrue(journal.append(id, DiagnosticCategory.ENGINE, DiagnosticKind.CHECKPOINT,
+            final.copy(runId = if (foreign) UUID.randomUUID().toString() else runId)))
+        if (final != null && !foreign) journal.close(id)
+        val files = unzip(archive(listOf(checkNotNull(journal.read(id))), emptyList()))
+        val report = JsonParser.parseString(files.getValue("nae/stop-evidence.json").decodeToString())
+            .asJsonObject.getAsJsonObject("stopAnalysis")
+        val text = files.getValue("ANALYSIS.md").decodeToString()
+        assertTrue(text.contains("## Latest exported research journal"))
+        assertFalse(report.toString().contains(runId))
+        assertFalse(report.toString().contains("PREVIOUS_ATTEMPT"))
+        assertEquals("UNKNOWN", report.get("rootCause").asString)
+        for ((key, value) in report.entrySet()) {
+            if (value.isJsonPrimitive) assertTrue("Missing $key", text.contains("$key=" + value.asString))
+        }
+        return report
+    }
+
+    @Test fun stopZipLocalTemplateIsNotSenderEvidence() {
+        val local = DiagnosticLocalControl("REQUEST_MISMATCH", false, 43, null, null, 0, false,
+            requestShape = "TARGET_MISMATCH",
+            mismatchWitness = io.github.romanvht.byedpi.lab.LocalControlWitnessEvidence.ABSENT,
+            builtinTemplate = io.github.romanvht.byedpi.lab.LocalControlTemplateEvidence.BUILTIN_HTTP_MATCH)
+        val report = stopZip(DiagnosticDetails(decision = "INFRASTRUCTURE", reason = "LOCAL_CONTROL_FAILED",
+            stage = "CAUGHT_EXCEPTION", localControl = local, completed = 203))
+        assertEquals("LOCAL_REQUEST_REJECTED", report["confirmedDecisionCause"].asString)
+        assertEquals("BUILTIN_HTTP_MATCH", report["template"].asString)
+        assertEquals("ABSENT", report["witness"].asString)
+        assertTrue(report["missing"].toString().contains("SENDER_TO_RECEIVER_CORRELATION"))
+    }
+
+    @Test fun stopZipClosingWorkerDeadlineDistinguishesAbsentBytes() {
+        val timing = io.github.romanvht.byedpi.lab.ResearchSocketTiming(primaryDeadline =
+            io.github.romanvht.byedpi.lab.ResearchDeadlineScheduleTiming(0L, 4000L, 4001L, 4001L))
+        val sample = DiagnosticControlAttempt("DESTINATION_HTTP", null, 4003L, 4000,
+            "TIMEOUT", "PROBE_DEADLINE", null, 0, timing)
+        for (path in listOf("WORKER", "DIRECT")) {
+            val control = DiagnosticStandardControl("AFTER", path, "PRIVATE_ENDPOINT", "VALIDATION", sample,
+                retry = if (path == "DIRECT") sample.copy(receivedBytes = null, timing = null) else null)
+            val result = stopZip(DiagnosticDetails(decision = "INFRASTRUCTURE", stage = "CAUGHT_EXCEPTION",
+                exceptionType = "ResearchBatchFault", standardControl = control, completed = 4118, checkpointSaved = true))
+            assertEquals("CONTROL_DEADLINE", result["confirmedDecisionCause"].asString)
+            assertEquals("AFTER", result["boundary"].asString)
+            assertEquals(path, result["path"].asString)
+            assertEquals(4118, result["completed"].asInt)
+            assertTrue(result["saved"].asBoolean)
+            assertFalse(result.toString().contains("PRIVATE_ENDPOINT"))
+            assertEquals(if (path == "DIRECT") "UNKNOWN" else "NO_STATUS_ZERO_BYTES", result["response"].asString)
+            assertEquals(if (path == "DIRECT") "UNKNOWN" else "PRIMARY_WITHIN_10_MS", result["timer"].asString)
+        }
+    }
+
+    @Test fun stopZipDoesNotBorrowAnEarlierControl() {
+        val prior = DiagnosticDetails(localControl = DiagnosticLocalControl("REQUEST_MISMATCH", false,
+            43, null, null, 0, false, requestShape = "TARGET_MISMATCH"))
+        val result = stopZip(DiagnosticDetails(decision = "INFRASTRUCTURE", reason = "LOCAL_CONTROL_FAILED"), prior)
+        assertEquals("UNKNOWN", result["confirmedDecisionCause"].asString)
+        assertFalse(result.has("shape"))
+        assertTrue(result["missing"].toString().contains("CHECKPOINT_CONTROL_OR_PROBE"))
+    }
+
+    @Test fun stopZipOpenJournalCannotUseForeignCheckpointAsExit() {
+        val result = stopZip(DiagnosticDetails(decision = "INFRASTRUCTURE"), foreign = true)
+        assertEquals("UNKNOWN", result["outcome"].asString)
+        assertFalse(result["closed"].asBoolean)
+        assertTrue(result["missing"].toString().contains("CORRELATED_PROCESS_EXIT"))
+        assertTrue(result["missing"].toString().contains("UNAMBIGUOUS_CHECKPOINT"))
+    }
+
     private fun archive(sessions: List<DiagnosticSession>, crashes: List<CrashCapsule>, baseline: DiagnosticArchiveBaseline? = null) =
         ByteArrayOutputStream().also { bytes ->
             FullDiagnostics.write(bytes, currentBuild, sessions.first().startSnapshot, ResearchStatus(), sessions, 0,
