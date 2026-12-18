@@ -249,6 +249,17 @@ class ResearchAdaptiveControlTest {
         }
     }
 
+    @Test fun localControlReadOrderReportsOnlyObservedOrder() {
+        assertEquals(LocalControlReadOrder.BEFORE_WRITE_START_MARK, localControlReadOrder(9, 10, 20))
+        assertEquals(LocalControlReadOrder.AFTER_WRITE_RETURN_MARK, localControlReadOrder(21, 10, 20))
+        assertEquals(LocalControlReadOrder.ORDER_UNRESOLVED, localControlReadOrder(15, 10, 20))
+        assertEquals(LocalControlReadOrder.ORDER_UNRESOLVED, localControlReadOrder(10, 10, 20))
+        assertEquals(LocalControlReadOrder.ORDER_UNRESOLVED, localControlReadOrder(20, 10, 20))
+        assertEquals(LocalControlReadOrder.ORDER_UNRESOLVED, localControlReadOrder(15, 10, null))
+        assertEquals(LocalControlReadOrder.WRITE_START_NOT_OBSERVED, localControlReadOrder(9, null, null))
+        assertEquals(LocalControlReadOrder.ORDER_UNRESOLVED, localControlReadOrder(21, 20, 10))
+    }
+
     @Test fun correlatedRejectedStartLineSplitsMethodVersionAndBothWithoutOpeningGate() {
         val path = "/control-01234567-89ab-cdef-0123-456789abcdef"
         val witness = "11111111-2222-3333-4444-555555555555"

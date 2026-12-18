@@ -270,6 +270,9 @@ internal object FullDiagnostics {
                         appendLine("Rejected loopback native sample: $template; write returned " +
                             "${finalLocalControl.writtenStartLine?.name ?: "not recorded"}. Origin not inferred.")
                     }
+                    finalLocalControl.readOrder?.let { order ->
+                        appendLine("Loopback complete-read order: ${order.name}. This does not identify a socket or sender.")
+                    }
                     if (finalLocalControl.mismatchWitness != null && finalLocalControl.mismatchTarget != null) {
                         appendLine("Rejected loopback envelope: witness ${finalLocalControl.mismatchWitness.name}; " +
                             "target marker ${finalLocalControl.mismatchTarget.name}. This does not identify a cause.")
