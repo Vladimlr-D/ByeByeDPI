@@ -36,6 +36,10 @@ internal data class ReaderResult(val profile: String, val sessions: List<ReaderS
     val stability = (passes.minOrNull() ?: 0) * 50
     val speed = sessions.sumOf { if (it.opened) 1000L - it.elapsedMs.coerceIn(200L, 1000L) else 0L } / 40.0
     val score = if (complete) (60 * functions + 25 * stability + 15 * speed) / 100 else null
+    // Comparison only: derive both scores from the same five sessions, never remeasure.
+    val bottomTwoStability: Int? = if (complete) passes.sorted().take(2).sum() * 25 else null
+    val comparisonScore: Double? = bottomTwoStability?.let { (60 * functions + 25 * it + 15 * speed) / 100 }
+    val fullFailureSessions = sessions.filter { !it.opened && !it.read }.map { it.index }.sorted()
     val failures = sessions.flatMap { row ->
         listOfNotNull("открытие №${row.index}".takeUnless { row.opened },
             "чтение №${row.index}".takeUnless { row.read })
