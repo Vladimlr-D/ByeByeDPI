@@ -1089,6 +1089,41 @@ class DiagnosticSessionsTest {
         assertTrue(result["missing"].toString().contains("UNAMBIGUOUS_CHECKPOINT"))
     }
 
+    @Test fun functionalScaleUsesOnlySyntheticCasesInFullAndDifferentialZip() {
+        val journal = store()
+        val full = archive(listOf(journal.current()), emptyList())
+        val base = DiagnosticArchiveBaseline.read(full.inputStream())
+        val changed = journal.begin(DiagnosticOrigin.RESEARCH, UUID.randomUUID().toString())
+        val diff = archive(listOf(changed), emptyList(), base)
+        val path = LocalFunctionalScaleExperiment.PATH
+        for (zip in listOf(full, diff)) {
+            val entries = unzip(zip)
+            val bytes = entries.getValue(path)
+            assertArrayEquals(unzip(full).getValue(path), bytes)
+            assertTrue(entries.getValue("SHA256SUMS.txt").decodeToString().contains(bytes.benchmarkHash() + "  " + path))
+            val data = JsonParser.parseString(bytes.decodeToString()).asJsonObject
+            assertEquals("EXPERIMENTAL_SYNTHETIC_ONLY", data["scope"].asString)
+            assertEquals("NOT_ASSESSED", data["realMeasurements"].asString)
+            val cases = data.getAsJsonArray("cases").associate { it.asJsonObject["case"].asString to it.asJsonObject }
+            assertEquals("100%", cases.getValue("PERFECT")["display"].asString)
+            assertEquals("0%", cases.getValue("ZERO")["display"].asString)
+            val incomplete = cases.getValue("INCOMPLETE")
+            assertEquals("INCOMPLETE", incomplete["status"].asString)
+            assertTrue(incomplete["percent"]?.isJsonNull != false)
+            assertEquals(90, incomplete["coveragePct"].asInt)
+            assertEquals(80, incomplete["lowerPct"].asInt)
+            assertEquals(90, incomplete["upperPct"].asInt)
+            val invalid = cases.getValue("INVALID_ONLY")
+            assertEquals("NO_EVIDENCE", invalid["status"].asString)
+            assertTrue(invalid["percent"]?.isJsonNull != false)
+            assertEquals(50, cases.getValue("FIXED_OPERATION_WEIGHTS")["percent"].asInt)
+            assertEquals(1, cases.getValue("FIXED_OPERATION_WEIGHTS")["failedOperations"].asInt)
+            assertEquals(">99%", cases.getValue("NEAR_PERFECT")["display"].asString)
+            assertEquals("<1%", cases.getValue("NEAR_ZERO")["display"].asString)
+            assertTrue(entries.getValue("ANALYSIS.md").decodeToString().contains(path))
+        }
+    }
+
     @Test fun localQualityExperimentStaysSyntheticInFullAndDifferentialZip() {
         val journal = store()
         val first = journal.current()
