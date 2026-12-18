@@ -1,5 +1,9 @@
 # Точка продолжения R10
 
+## R11.1897 · сводка остановки в штатном ZIP
+
+Изменения 303be8915af1e8a03ca31426bd372e9803631cbc, упаковка netevolve/ui-diagnostics-1897 на 836078e2caac55427f3d06e390989af546161034. [Android Lab 548](https://github.com/Vladimlr-D/ByeByeDPI/actions/runs/50311049884/job/155189108921) SUCCESS. [XML](https://github.com/Vladimlr-D/ByeByeDPI/actions/runs/50311049884/artifacts/17234195721) 450/450, в том числе четыре stopZip через FullDiagnostics.write. ANALYSIS.md и nae/stop-evidence.json → stopAnalysis выводят одну проекцию последнего экспортированного исследовательского журнала. [CI-only debug](https://github.com/Vladimlr-D/ByeByeDPI/actions/runs/50311049884/artifacts/17233765985) SHA-256 APK 06459f94d9acfb48efb93a6cdeeb589d2b0989f75af4c607785089c127844468. Сертификат несовместим с установленной версией. Подпись владельцем и проверка готового обновления остаются отдельным этапом. Не выдано. Физический запуск не проводился. R11-10 BLOCKED.
+
 ## R11-10 · локальный аудит остановок 1886–1896
 
 Ветка netevolve/stop-audit-1896 от поставленной 1f73039, отдельно от PR #2. Код 219bd6d и 20d8a036dfdb12a3b63635cbd8ae96aac8072272. Исправлены две ложные связи попыток в аудите ZIP, 15/15 локальных проверок. [Матрица, команды и ограничения](updates/NE-R11-001/NETEVOLVE_STOP_AUDIT_1896.md). BLOCKED. Следующий шаг при наличии изолированного Android-стенда — сверить экспорт через входы создания и улучшения. Механизмы полевых отказов не установлены, APK не выпускался.
