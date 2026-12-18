@@ -199,6 +199,11 @@ internal object FullDiagnostics {
         val stopAnalysis = StopAnalysis.project(sessions, exportedEvents)
         val stopEvidence = ResearchStopEvidence.project(sessions, writer) + ("stopAnalysis" to stopAnalysis)
         json("nae/stop-evidence.json", stopEvidence)
+        val qualityExperiment = try {
+            LocalQualityExperiment.run().also { json(LocalQualityExperiment.PATH, it) }
+        } catch (_: Exception) {
+            null // An optional self-test must never prevent exporting the journal.
+        }
         json("benchmark/registry.json", mapOf("version" to BenchmarkRegistry.VERSION,
             "actions" to BenchmarkCapability.entries.map(BenchmarkCapability::exported)))
         json("device/resources.json", mapOf("capturePid" to pid, "javaHeapUsedBytes" to javaHeapBytes,
@@ -311,6 +316,7 @@ internal object FullDiagnostics {
                 else "Reason recorded at last checkpoint: $recordedReason. Root cause not inferred.")
             appendLine("Run interruptions and evidence gaps: nae/stop-evidence.json. " +
                 "A missing close or a changed writer does not prove a crash.")
+            appendLine(LocalQualityExperiment.summary(qualityExperiment))
             appendLine("See timeline.jsonl for events and manifest.json for source coverage.")
         }.toByteArray(Charsets.UTF_8)
         val files = entries.map { (path, data) -> mapOf("path" to path, "sizeBytes" to data.size, "sha256" to data.benchmarkHash()) }

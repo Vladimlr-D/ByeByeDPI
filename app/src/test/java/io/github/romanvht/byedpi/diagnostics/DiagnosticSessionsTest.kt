@@ -1082,6 +1082,43 @@ class DiagnosticSessionsTest {
         assertTrue(result["missing"].toString().contains("UNAMBIGUOUS_CHECKPOINT"))
     }
 
+    @Test fun localQualityExperimentStaysSyntheticInFullAndDifferentialZip() {
+        val journal = store()
+        val first = journal.current()
+        val full = archive(listOf(first), emptyList())
+        val base = DiagnosticArchiveBaseline.read(full.inputStream())
+        val changed = journal.begin(DiagnosticOrigin.RESEARCH, UUID.randomUUID().toString())
+        val diff = archive(listOf(changed), emptyList(), base)
+        val path = LocalQualityExperiment.PATH
+        val expected = unzip(full).getValue(path)
+        for (zip in listOf(full, diff)) {
+            val entries = unzip(zip)
+            val bytes = entries.getValue(path)
+            assertArrayEquals(expected, bytes)
+            assertTrue(entries.getValue("SHA256SUMS.txt").decodeToString().contains(bytes.benchmarkHash() + "  " + path))
+            val data = JsonParser.parseString(bytes.decodeToString()).asJsonObject
+            assertEquals("EXPERIMENTAL_SYNTHETIC_ONLY", data["scope"].asString)
+            assertEquals("NOT_ASSESSED", data["realMeasurements"].asString)
+            assertEquals(1, data["falseReliable"].asInt)
+            assertEquals(1, data["falseReview"].asInt)
+            assertEquals(2, data["abstained"].asInt)
+            val cases = data.getAsJsonArray("cases").associate { it.asJsonObject["case"].asString to it.asJsonObject }
+            assertEquals(9, cases.size)
+            assertTrue(cases.getValue("SILENT_DRIFT")["integrity"].asBoolean)
+            assertEquals("INVALID_TIME", cases.getValue("SILENT_DRIFT")["oracle"].asString)
+            assertEquals("USABLE", cases.getValue("AT_LIMIT")["oracle"].asString)
+            assertEquals("INVALID_BYTES", cases.getValue("SAME_LENGTH_MUTATION")["oracle"].asString)
+            for (name in listOf("NO_REFERENCE", "NO_CLOCK")) {
+                assertEquals("NOT_ASSESSED", cases.getValue(name)["oracle"].asString)
+                assertEquals("NOT_ASSESSED", cases.getValue(name)["fixedRule"].asString)
+            }
+            val text = entries.getValue("ANALYSIS.md").decodeToString()
+            assertTrue(text.contains("NOT_ASSESSED") && text.contains(path))
+            assertTrue(text.contains("Ошибочно признаны надёжными: 1"))
+        }
+        assertTrue(LocalQualityExperiment.summary(null).contains("Самотест недоступен"))
+    }
+
     private fun archive(sessions: List<DiagnosticSession>, crashes: List<CrashCapsule>, baseline: DiagnosticArchiveBaseline? = null) =
         ByteArrayOutputStream().also { bytes ->
             FullDiagnostics.write(bytes, currentBuild, sessions.first().startSnapshot, ResearchStatus(), sessions, 0,
