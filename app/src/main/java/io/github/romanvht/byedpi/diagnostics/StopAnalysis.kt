@@ -37,6 +37,16 @@ internal object StopAnalysis {
             "schema" to 1, "journalSchema" to session.schemaVersion, "build" to session.build.versionCode,
             "events" to rows.size, "missingSlots" to gaps, "omitted" to session.omittedEvents,
             "byteLimit" to session.byteLimitOmissions, "monotonic" to ordered, "closed" to (session.closedAt != null),
+            "journalCoverage" to when {
+                !ordered -> "INCONSISTENT"
+                session.omittedEvents > 0 || session.byteLimitOmissions > 0 || (gaps ?: 0) > 0 -> "PARTIAL"
+                rows.isEmpty() || gaps == null -> UNKNOWN
+                else -> "COMPLETE"
+            },
+            // The archive writer hashes the exported bytes. This can detect
+            // later corruption, not missing or inaccurate original observations.
+            "exportChecksum" to "INCLUDED_NOT_INDEPENDENTLY_VERIFIED",
+            "measurementQuality" to "NOT_ASSESSED",
             "checkpointSeq" to checkpoint?.seq, "outcome" to outcome, "source" to source,
             "completed" to d?.completed, "saved" to d?.checkpointSaved,
             "confirmedDecisionCause" to UNKNOWN, "rootCause" to UNKNOWN, "boundary" to UNKNOWN)
@@ -120,6 +130,7 @@ internal object StopAnalysis {
     fun markdown(report: Map<String, Any?>): String = buildString {
         appendLine("## Latest exported research journal")
         appendLine("Decision evidence only. The root cause may be outside the journal.")
+        appendLine("Journal coverage is not measurement reliability. Export checksums do not verify the original observations.")
         report.entries.filter { it.value != null }.chunked(5).forEach { group ->
             appendLine(group.joinToString(" · ", "- ") { (key, value) -> "$key=$value" })
         }
