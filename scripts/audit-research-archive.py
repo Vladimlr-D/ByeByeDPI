@@ -107,7 +107,201 @@ def execution_overrun_evidence(events):
             "interpretation": "Observed timing segments only. Null is not zero. Millisecond clock differences can reflect rounding, and a small gap does not exclude a process or thread scheduling pause."}
 
 
-def audit(path, build=None, session_id=None):
+def obj(value):
+    return value if isinstance(value, dict) else {}
+
+
+def code(value, allowed):
+    return value if isinstance(value, str) and value in allowed.split() else "UNKNOWN"
+
+
+def identifier(value):
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def number(value):
+    return value if type(value) is int and 0 <= value < 2**63 else None
+
+
+def control_count(events):
+    # A missing key is never a join. Reused attempt keys are ambiguous.
+    pending = {}
+    counts = collections.Counter()
+    for e in events:
+        d = e["details"]
+        key = identifier(d.get("attemptId"))
+        if not key:
+            continue
+        if e.get("kind") == "PREFLIGHT" and d.get("decision") == "LOCAL_SOCKS_REJECTED":
+            pending[key] = key not in pending
+        if e.get("kind") == "TERMINAL":
+            if (pending.get(key) and d.get("reason") in
+                    ("LOCAL_CONTROL_FAILED", "LOCAL_CONTROL_HTTP_INTERRUPTED")
+                    and d.get("completed") == d.get("planned") == 1
+                    and d.get("probes") == [] and d.get("omittedProbeRecords") == 0):
+                counts[key] += 1
+            pending[key] = False
+    return sum(counts.values())
+
+
+def deadline(sample):
+    t = obj(sample.get("timing") or sample.get("executionTiming"))
+
+    def offset(key):
+        schedule = obj(t.get(key))
+        if all(number(schedule.get(k)) is not None for k in ("requestedDelayMs", "nanoElapsedMs")):
+            return _callback_past_request_ms(schedule)
+        return None
+
+    primary, backup = [offset(k)
+                       for k in ("primaryDeadline", "backupDeadline")]
+    # Descriptive bands only, never a change to the application's deadline.
+    timer = "UNKNOWN"
+    if primary is not None:
+        if backup is not None and min(primary, backup) >= 100:
+            timer = "BOTH_LATE"
+        elif abs(primary) <= 10:
+            timer = "PRIMARY_WITHIN_10_MS"
+        else:
+            timer = "OTHER_OFFSET"
+    response = "UNKNOWN"
+    if (number(sample.get("statusCode")) or 0) in range(100, 600) or number(sample.get("receivedBytes")):
+        response = "DATA_OBSERVED"
+    elif number(sample.get("receivedBytes")) == 0 and "statusCode" in sample and sample["statusCode"] is None:
+        response = "NO_STATUS_ZERO_BYTES"
+    if "transportDetail" in sample and "responseCode" in sample:
+        if sample["responseCode"] is None:
+            response = "NO_STATUS_BYTES_UNKNOWN"
+        elif (number(sample["responseCode"]) or 0) in range(100, 600):
+            response = "DATA_OBSERVED"
+    return dict(timer=timer, primaryOffsetMs=primary, backupOffsetMs=backup,
+                response=response, elapsedMs=number(sample.get("elapsedMs")),
+                budgetMs=number(sample.get("deadlineMs")),
+                reason=code(sample.get("reason") or sample.get("transportDetail"),
+                            "PROBE_DEADLINE PROBE_EXECUTION_DEADLINE_OVERRUN"),
+                stage=code(sample.get("pathStage") or sample.get("stage"),
+                           "CONTEXT LISTENER_TCP SOCKS_GREETING SOCKS_CONNECT DESTINATION_TLS DESTINATION_HTTP"),
+                directStep=code(sample.get("lastDirectStep"),
+                                "NETWORK_BIND DNS_LOOKUP DNS_RESOLVED TCP_CONNECT TCP_CONNECTED"))
+
+
+def stop_report(session, events, malformed):
+    run = identifier(session.get("relatedRunId"))
+    owner = identifier(session.get("ownerSegment"))
+    ordered = sorted(events, key=lambda e: number(e.get("seq")) or 0)
+    seq = [number(e.get("seq")) for e in ordered]
+    times = [number(e.get("elapsedMs")) for e in ordered]
+    valid = (None not in seq and 0 not in seq and len(set(seq)) == len(seq)
+             and None not in times and times == sorted(times))
+    scoped = [e for e in ordered if run and e["details"].get("runId") == run
+              and (e.get("segmentId") is None or owner and e["segmentId"] == owner)]
+    attempts = {}
+    trace = []
+    samples = []
+    for e in scoped if valid else []:
+        d = e["details"]
+        key = identifier(d.get("attemptId"))
+        ordinal = attempts.setdefault(key, len(attempts)+1) if key else None
+        trace.append(dict(seq=e["seq"], elapsedMs=e["elapsedMs"], attempt=ordinal,
+                          phase=code(d.get("phase"), "CONTROL SCREENING VALIDATION COMPARISON MANUAL"),
+                          kind=code(e.get("kind"), "RUN_STATE ATTEMPT PREFLIGHT BATCH TERMINAL CLEANUP CHECKPOINT RECOVERY")))
+        probes = d.get("probes")
+        if e.get("kind") in ("BATCH", "TERMINAL") and isinstance(probes, list):
+            for p in probes:
+                if obj(p).get("transportDetail") in ("PROBE_DEADLINE", "PROBE_EXECUTION_DEADLINE_OVERRUN"):
+                    samples.append(dict(seq=e["seq"], attempt=ordinal, **deadline(p)))
+    cps = [e for e in scoped if e.get("kind") == "CHECKPOINT"]
+    cp = cps[0] if valid and len(cps) == 1 else {}
+    d = cp.get("details", {})
+    outcome = code(d.get("decision"), "TARGET MANUAL_COMPLETE TIME BUDGET RESPONSE_BUDGET EXHAUSTED STOPPED PAUSED NETWORK_CHANGED INFRASTRUCTURE INTERRUPTED MANUAL_PARTIAL")
+    source = code(d.get("stage"), "CAUGHT_EXCEPTION REPORTED_OUTCOME NO_REPORTED_OUTCOME") if outcome == "INFRASTRUCTURE" else "UNKNOWN"
+    missing = []
+    closed = bool(identifier(session.get("closedAt")))
+    if not closed:
+        missing.extend(["SESSION_CLOSE", "CORRELATED_PROCESS_EXIT"])
+    if not cp or outcome == "UNKNOWN":
+        missing.append("UNAMBIGUOUS_CHECKPOINT")
+    if not valid:
+        missing.append("MONOTONIC_SEQUENCE")
+    if not run:
+        missing.append("RUN_ID")
+    if any(e.get("segmentId") is None for e in scoped):
+        missing.append("SEGMENT_BINDING")
+    if outcome == "INFRASTRUCTURE" and source == "UNKNOWN":
+        missing.append("OUTCOME_SOURCE")
+    if not identifier(d.get("attemptId")):
+        missing.append("CHECKPOINT_ATTEMPT")
+    observation = dict(boundary="UNKNOWN", phase=code(d.get("phase"),
+                       "SCREENING VALIDATION COMPARISON CONTROL MANUAL"),
+                       faultStage=code(d.get("faultStage"), "WORKER_START LISTENER_TCP SOCKS_GREETING "
+                                       "SOCKS_CONNECT DESTINATION_TLS DESTINATION_HTTP CLEANUP CONTEXT"))
+    local = obj(d.get("localControl"))
+    standard = obj(d.get("standardControl"))
+    if local and standard:
+        missing.append("UNAMBIGUOUS_CONTROL")
+    elif (outcome == "INFRASTRUCTURE" and local.get("matched") is False
+          and d.get("reason") == "LOCAL_CONTROL_FAILED"):
+        observation.update(boundary="LOCAL_CONTROL",
+            shape=code(local.get("requestShape"), "TARGET_MISMATCH OTHER_TARGET_METHOD_VERSION OTHER"),
+            target=code(local.get("mismatchTarget"), "DIFFERENT_CANONICAL_TOKEN NO_DIFFERENT_CANONICAL_TOKEN"),
+            witness=code(local.get("mismatchWitness"), "EXACT ABSENT DIFFERENT_OR_MALFORMED DUPLICATE"),
+            template=code(local.get("builtinTemplate"), "BUILTIN_HTTP_MATCH OTHER_SAME_LENGTH")
+            if number(local.get("endpointRxBytes")) == 43 and local.get("requestShape") == "TARGET_MISMATCH" else "UNKNOWN",
+            bytes=number(local.get("endpointRxBytes")), replyBytes=number(local.get("clientRxBytes")),
+            readOrder=code(local.get("readOrder"), "BEFORE_WRITE_START_MARK AFTER_WRITE_RETURN_MARK ORDER_UNRESOLVED WRITE_START_NOT_OBSERVED"),
+            written=code(local.get("writtenStartLine"), "EXACT METHOD_ONLY HTTP_VERSION_ONLY BOTH"),
+            received=code(local.get("receivedStartLine"), "EXACT METHOD_ONLY HTTP_VERSION_ONLY BOTH"))
+        missing.append("SENDER_TO_RECEIVER_CORRELATION")
+    elif source == "CAUGHT_EXCEPTION" and standard:
+        observation.update(boundary=code(standard.get("boundary"), "BEFORE AFTER"),
+                           path=code(standard.get("path"), "DIRECT WORKER"),
+                           phase=code(standard.get("phase"), "SCREENING VALIDATION COMPARISON CONTROL MANUAL"))
+        for key in ("initial", "retry"):
+            if key == "initial" or standard.get(key) is not None:
+                row = deadline(obj(standard.get(key)))
+                observation[key] = row
+                for field in ("timer", "response", "stage", "reason"):
+                    if row[field] == "UNKNOWN":
+                        missing.append(key.upper()+"_"+field.upper())
+                if row["timer"] == "BOTH_LATE":
+                    missing.append("SCHEDULER_TRACE")
+        missing.append("INDEPENDENT_PEER_OBSERVATION")
+    elif outcome == "INFRASTRUCTURE":
+        if d.get("reason") in ("LOCAL_CONTROL_FAILED", "SOCKS_BATCH", "LOCAL_CONTROL_HTTP_INTERRUPTED"):
+            observation["boundary"] = d["reason"]
+        missing.append("CHECKPOINT_CONTROL_OR_PROBE")
+    next_seq = number(session.get("nextSeq"))
+    gaps = next_seq-1-len(seq) if valid and next_seq and next_seq > max(seq, default=0) else None
+    if gaps != 0 or malformed or session.get("omittedEvents") != 0 or session.get("byteLimitOmissions") != 0:
+        missing.append("FULL_TIMELINE")
+    cause = "UNKNOWN"
+    if observation["boundary"] == "LOCAL_CONTROL" and observation["shape"] != "UNKNOWN":
+        cause = "LOCAL_REQUEST_REJECTED"
+    elif observation["boundary"] in ("BEFORE", "AFTER") and observation.get("path") in ("DIRECT", "WORKER"):
+        final = observation.get("retry", observation["initial"])
+        if final["reason"] == "PROBE_DEADLINE" and not standard.get("retryWithoutProbeReason"):
+            cause = "CONTROL_DEADLINE"
+    if observation["boundary"] == "UNKNOWN" and outcome == "INFRASTRUCTURE":
+        missing.append("EXACT_BOUNDARY")
+    if observation["phase"] == "UNKNOWN":
+        missing.append("PHASE")
+    if any(row["timer"] == "BOTH_LATE" for row in samples):
+        missing.append("SCHEDULER_TRACE")
+    if samples and any(row["response"] != "DATA_OBSERVED" for row in samples):
+        missing.append("PROBE_RESPONSE_BYTES")
+    return dict(schema=1, journalSchema=number(session.get("schemaVersion")),
+                build=number(obj(session.get("build")).get("versionCode")),
+                coverage=dict(events=len(events), malformed=malformed, missingSlots=gaps,
+                              omitted=number(session.get("omittedEvents")), byteLimit=number(session.get("byteLimitOmissions")),
+                              outsideRun=len(events)-len(scoped), monotonic=valid),
+                closed=closed, checkpointSeq=cp.get("seq"), attempt=attempts.get(identifier(d.get("attemptId"))),
+                outcome=outcome, source=source, reason=code(d.get("reason"), "LOCAL_CONTROL_FAILED LOCAL_CONTROL_HTTP_INTERRUPTED SOCKS_BATCH"),
+                completed=number(d.get("completed")), saved=d.get("checkpointSaved") if type(d.get("checkpointSaved")) is bool else None,
+                observation=observation, confirmedDecisionCause=cause, rootCause="UNKNOWN", missing=sorted(set(missing)),
+                contextOnly=samples, sequence=trace), scoped if valid else []
+
+
+def audit(path, build=None, session_id=None, stop_only=False):
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         if len(set(names)) != len(names) or sum(i.file_size for i in archive.infolist()) > 128 * 1024**2:
@@ -124,25 +318,56 @@ def audit(path, build=None, session_id=None):
             raise ValueError("Checksum coverage mismatch")
         manifest = json.loads(archive.read("manifest.json"))
         sessions = json.loads(archive.read("reliability/sessions.json"))
-        selected = [s for s in sessions if s.get("origin") == "RESEARCH"
-                    and (build is None or s.get("build", {}).get("versionCode") == build)
+        selected = [s for s in sessions if obj(s).get("origin") == "RESEARCH"
+                    and (build is None or obj(s.get("build")).get("versionCode") == build)
                     and (session_id is None or s.get("sessionId") == session_id)]
         if not selected:
             raise ValueError("No matching research session")
-        session = max(selected, key=lambda s: (s.get("openedAt", ""), s.get("sessionId", "")))
-        events = [row["event"] for row in map(json.loads, archive.read("timeline.jsonl").splitlines())
-                  if row.get("sessionId") == session["sessionId"]]
+        session = max(selected, key=lambda s: (identifier(s.get("openedAt")) or "", identifier(s.get("sessionId")) or ""))
+        sid = identifier(session.get("sessionId"))
+        if not sid or sum(obj(s).get("sessionId") == sid for s in sessions) != 1:
+            raise ValueError("Ambiguous session")
+        events = []
+        malformed = 0
+        if "timeline.jsonl" in names:
+            for line in archive.read("timeline.jsonl").splitlines():
+                try:
+                    row = obj(json.loads(line))
+                except (ValueError, RecursionError):
+                    malformed += 1
+                    continue
+                if not identifier(row.get("sessionId")):
+                    malformed += 1
+                elif row["sessionId"] == sid:
+                    e = obj(row.get("event"))
+                    if isinstance(e.get("details"), dict):
+                        events.append(e)
+                    else:
+                        malformed += 1
+        else:
+            malformed += 1
+        exits = "NOT_INCLUDED"
+        if "reliability/process-exits.json" in names:
+            try:
+                history = obj(json.loads(archive.read("reliability/process-exits.json")))
+                records = history.get("records")
+                if history.get("status") == "ANDROID_HISTORY" and isinstance(records, list):
+                    # DiagnosticSessions.owner and ReliabilityRuntime.segment are
+                    # independently generated. PID/time cannot bridge that gap.
+                    exits = "UNLINKED_HISTORY" if records else "EMPTY_HISTORY"
+                else:
+                    exits = "UNAVAILABLE"
+            except (ValueError, RecursionError):
+                exits = "UNREADABLE"
+    stop, scoped = stop_report(session, events, malformed)
+    stop["processExitContext"] = exits
+    if stop_only:
+        return stop
     totals = session.get("researchTotals") or {}
     phases = totals.get("byPhase") or {}
     reported = sum(p.get("batchReportedProbes", 0) + p.get("terminalReportedProbes", 0)
                    for p in phases.values()) if phases else None
-    failed_preflight = {e["details"].get("attemptId") for e in events if e.get("kind") == "PREFLIGHT"
-                        and e["details"].get("decision") == "LOCAL_SOCKS_REJECTED"}
-    control_only = sum(d["completed"] for e in events if e.get("kind") == "TERMINAL"
-                       for d in [e["details"]] if d.get("attemptId") in failed_preflight
-                       and d.get("reason") in {"LOCAL_CONTROL_FAILED", "LOCAL_CONTROL_HTTP_INTERRUPTED"}
-                       and d.get("completed") == d.get("planned") == 1
-                       and d.get("probes") == [] and d.get("omittedProbeRecords") == 0)
+    control_only = control_count(scoped)
     sampled = collections.Counter(p.get("outcome", "UNKNOWN") for e in events
                                   if e.get("kind") in {"BATCH", "TERMINAL"}
                                   for p in e["details"].get("probes") or [])
@@ -177,7 +402,7 @@ def audit(path, build=None, session_id=None):
         resources.append({"ordinal": ordinal, "catalogRef": next(iter(row["refs"])) if len(row["refs"]) == 1 else None,
                           "optionalForScoring": role, "counts": counts, "scopes": row["scopes"]})
     tracked = sum(r["counts"]["observed"] for r in resources)
-    return {"reportId": manifest["reportId"], "sessionId": session["sessionId"],
+    return {"stopAnalysis": stop, "reportId": manifest["reportId"], "sessionId": session["sessionId"],
             "build": session["build"]["versionCode"], "eventCount": len(events),
             "journalOmissions": {k: session.get(k) for k in ("omittedEvents", "byteLimitOmissions")},
             "reportedBatchAndTerminal": reported, "identifiedControlOnlyTerminal": control_only,
@@ -198,7 +423,31 @@ def main():
     parser.add_argument("archive")
     parser.add_argument("--build", type=int)
     parser.add_argument("--session")
+    parser.add_argument("--stop", choices=("json", "text"), help="Only bounded stop evidence")
     args = parser.parse_args()
+    if args.stop:
+        try:
+            report = audit(args.archive, args.build, args.session, stop_only=True)
+        except (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile, RuntimeError):
+            parser.error("Cannot verify archive or select research session")
+        if args.stop == "json":
+            print(json.dumps(report, indent=2))
+        else:
+            print("Завершение по журналу", report["outcome"], "· источник", report["source"])
+            print("Наблюдение", report["observation"]["boundary"], "· первопричина", report["rootCause"])
+            print("Недостающие сигналы", ", ".join(report["missing"]) or "—")
+            print("Основание решения", report["confirmedDecisionCause"], "· замеры", report["completed"],
+                  "· сохранение", report["saved"])
+            for key in ("initial", "retry"):
+                row = report["observation"].get(key)
+                if row:
+                    print(key, report["observation"]["path"], row["stage"], row["timer"], row["response"])
+            print("Контекст, без привязки к причине завершения")
+            for row in report["contextOnly"]:
+                print(row["seq"], row["attempt"], row["stage"], row["timer"], row["response"])
+            for key in ("build", "journalSchema", "coverage", "processExitContext", "closed", "checkpointSeq", "attempt", "reason", "observation"):
+                print(key, "=", json.dumps(report[key]))
+        return
     print(json.dumps(audit(args.archive, args.build, args.session), ensure_ascii=False, indent=2))
 
 
