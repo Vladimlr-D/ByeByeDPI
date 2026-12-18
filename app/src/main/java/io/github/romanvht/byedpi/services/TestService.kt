@@ -13,6 +13,7 @@ import android.util.AtomicFile
 import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.google.gson.Gson
@@ -126,14 +127,15 @@ class TestService : Service() {
             return ResearchConnection(network.networkHandle, name, carrier)
         }
 
-        internal fun startResearch(context: Context, report: ResearchReport): ResearchStartResult {
+        internal fun startResearch(context: Context, report: ResearchReport, userInitiated: Boolean = false): ResearchStartResult {
             val busy = isRunning || NativeWorkerPool.occupied
             researchStartBlocker(report.plan, busy, if (busy) null else researchNetwork(context))?.let { return it }
             mutableResearch.value = ResearchStatus(report = report, running = true,
                 elapsedClock = ResearchElapsedClock(report.id, report.elapsedMs, SystemClock.elapsedRealtime()))
             return try {
                 ContextCompat.startForegroundService(context, Intent(context, TestService::class.java)
-                    .setAction(START_ACTION).putExtra("research", true))
+                    .setAction(START_ACTION).putExtra("research", true)
+                    .putExtra("userLabNotice", userInitiated))
                 ResearchStartResult.STARTED
             } catch (exception: Exception) {
                 mutableResearch.value = ResearchStatus(report.copy(outcome = ResearchOutcome.INFRASTRUCTURE,
@@ -146,7 +148,7 @@ class TestService : Service() {
         /** Admission of a saved run is checked again at the owner boundary, not just in the UI. */
         internal fun resumeResearch(context: Context, saved: ResearchReport): ResearchStartResult {
             if (!research.value.canResumeSavedLaboratory(saved)) return ResearchStartResult.BUSY
-            return startResearch(context, saved)
+            return startResearch(context, saved, userInitiated = context is LabResearchActivity)
         }
 
         internal suspend fun restoreResearch(context: Context) {
@@ -275,6 +277,10 @@ class TestService : Service() {
     private var testJob: Job? = null
     private var lastStartId = 0
     private var destroyed = false
+    private var researchNotice: ResearchNotice? = null
+    private var noticeUpdates: Job? = null
+    private var noticeStartMs = 0L
+
     private var notifiedStrategy = -1
     private var notifiedCompleted = -1
 
@@ -290,14 +296,29 @@ class TestService : Service() {
         when (intent?.action) {
             START_ACTION -> {
                 try {
+                    if (testJob == null && intent.getBooleanExtra("research", false)) {
+                        val status = research.value
+                        val report = status.report
+                        if (report != null && status.running && !report.isManual) {
+                            // A completed card must never route to a subsequent run.
+                            runCatching { notificationManager().cancel("research-result", NOTIFICATION_ID) }
+                            if (ResearchNotice.eligible(intent.getBooleanExtra("userLabNotice", false),
+                                    report.isManual, report.plan.timeLimitSeconds)) {
+                                noticeStartMs = System.currentTimeMillis() - status.displayElapsedMs(SystemClock.elapsedRealtime())
+                                researchNotice = ResearchNotice.active(status, report.probesUsed)
+                            }
+                        }
+                    }
                     startForeground()
                     if (!isRunning) {
                         @Suppress("DEPRECATION")
                         stopForeground(true)
                         stopSelfResult(startId)
                     } else if (testJob == null) {
-                        if (intent.getBooleanExtra("research", false)) startResearch()
-                        else startTesting()
+                        if (intent.getBooleanExtra("research", false)) {
+                            if (researchNotice != null) observeResearchNotice()
+                            startResearch()
+                        } else startTesting()
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to show proxy test notification", e)
@@ -638,8 +659,7 @@ class TestService : Service() {
                             Toast.makeText(this@TestService, R.string.r5_memory_failed, Toast.LENGTH_SHORT).show()
                         }
                     }
-                    if (!destroyed) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
-                        .notify(NOTIFICATION_ID, notification())
+                    if (!destroyed && researchNotice == null) notificationManager().notify(NOTIFICATION_ID, notification())
                 },
                 onRetryStarted = { candidate, phase, generation ->
                     check(startingRetries.add(taskKey(candidate, phase, generation)))
@@ -1272,9 +1292,18 @@ class TestService : Service() {
                     diagnosticId?.let { id ->
                         withContext(Dispatchers.IO) { runCatching { diagnostics.close(id, outcome.name, endResearchRunning = false) } }
                     }
+                    noticeUpdates?.cancel()
+                    noticeUpdates = null
+                    val showResult = researchNotice != null && !destroyed && !research.value.resetting
+                    researchNotice = null
                     testJob = null
                     @Suppress("DEPRECATION")
                     stopForeground(true)
+                    if (showResult) {
+                        val finished = ResearchNotice.finished(report.plan.improve, outcome,
+                            if (persisted) report.probesUsed else null, stoppedCleanly)
+                        postResearchNotice(finished)
+                    }
                     stopSelfResult(lastStartId)
                     mutableResearch.value = ResearchStatus(report = report.takeUnless { discarded },
                         resetting = research.value.resetting, stopConfirmed = stoppedCleanly,
@@ -1425,7 +1454,62 @@ class TestService : Service() {
         }
     }
 
+    private fun notificationManager() = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+
+    private fun buildResearchNotice(card: ResearchNotice): Notification {
+        val sdk = Build.VERSION.SDK_INT
+        val allowed = card.ongoing && sdk >= 36 && runCatching {
+            NotificationManagerCompat.from(this).canPostPromotedNotifications()
+        }.getOrDefault(false)
+        return card.build(this, CHANNEL, noticeStartMs, sdk, allowed)
+    }
+
+    private fun postResearchNotice(card: ResearchNotice) {
+        // A disabled shade or OEM notification failure must not change the run outcome.
+        try {
+            val tag = if (card.ongoing) null else "research-result"
+            notificationManager().notify(tag, NOTIFICATION_ID, buildResearchNotice(card))
+        } catch (_: RuntimeException) {
+            Log.w(TAG, "Research notification unavailable")
+        }
+    }
+
+    private fun observeResearchNotice() {
+        noticeUpdates = scope.launch {
+            var lastPosted = SystemClock.elapsedRealtime()
+            var previous = research.value.report
+            var saved = previous?.probesUsed ?: 0
+            research.collect { state ->
+                val report = state.report ?: return@collect
+                if (!state.running || destroyed) return@collect
+                if (previous !== report) {
+                    previous = report
+                    saved = report.probesUsed
+                }
+                if (ResearchNotice.active(state, saved) == researchNotice) return@collect
+                // StateFlow conflates intermediate changes. Read the latest checkpoint after the wait.
+                delay(ResearchNotice.INTERVAL_MS - (SystemClock.elapsedRealtime() - lastPosted))
+                val latest = research.value
+                val current = latest.report ?: return@collect
+                if (destroyed || !latest.running || current.id != report.id) return@collect
+                val card = ResearchNotice.active(latest, current.probesUsed)
+                if (card != researchNotice) {
+                    researchNotice = card
+                    postResearchNotice(card)
+                    lastPosted = SystemClock.elapsedRealtime()
+                }
+            }
+        }
+    }
+
     private fun notification(): Notification {
+        researchNotice?.let { card ->
+            try {
+                return buildResearchNotice(card)
+            } catch (_: RuntimeException) {
+                Log.w(TAG, "Using standard foreground notification")
+            }
+        }
         val value = state.value
         val active = research.value.takeIf { it.running }?.report
         val timeLimit = active?.plan?.timeLimitSeconds

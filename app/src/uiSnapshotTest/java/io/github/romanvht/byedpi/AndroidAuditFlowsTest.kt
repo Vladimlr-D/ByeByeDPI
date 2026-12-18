@@ -1,5 +1,7 @@
 package io.github.romanvht.byedpi
 
+import android.app.Notification
+import io.github.romanvht.byedpi.services.ResearchNotice
 import android.content.Intent
 import android.os.Looper
 import android.view.View
@@ -264,6 +266,72 @@ class AndroidAuditFlowsTest {
                 assertEquals("present", preferences.getString("fixture_preserved", null))
             }
         }
+    }
+
+    @Test fun promotionOnlyForExplicitLongLaboratoryRuns() {
+        assertFalse(ResearchNotice.eligible(false, false, 600))
+        assertFalse(ResearchNotice.eligible(true, true, 600))
+        assertFalse(ResearchNotice.eligible(true, false, 30))
+        assertTrue(ResearchNotice.eligible(true, false, null))
+        assertTrue(ResearchNotice.eligible(true, false, 60))
+        val card = ResearchNotice.active(ResearchStatus(report(1, false, null), running = true), 0)
+        assertFalse(card.requestPromotion(35, true))
+        assertFalse(card.requestPromotion(36, false))
+        assertTrue(card.requestPromotion(36, true))
+        assertTrue(ResearchNotice.INTERVAL_MS >= 5000L)
+    }
+
+    @Test fun researchCardKeepsClockAndDoesNotTurnProbeSuccessIntoRating() {
+        val app = RuntimeEnvironment.getApplication()
+        val first = ResearchMeasurement("private-command", null, 1, ResearchPhase.SCREENING, ResearchProfile.quick,
+            listOf(ResearchProbe("https://fixture.invalid/", "core", 9L, true)), "fixture", 0)
+        for (improve in listOf(false, true)) {
+            val snapshot = report(1, improve, null).copy(measurements = listOf(first))
+            val state = ResearchStatus(snapshot, running = true, phase = ResearchPhase.SCREENING,
+                candidate = "private-command", manualProgress = first, generation = 97)
+            val card = ResearchNotice.active(state, snapshot.probesUsed)
+            val n = card.build(app, "test", 12345L, 34, false)
+            assertTrue(n.flags and Notification.FLAG_ONGOING_EVENT != 0)
+            assertTrue(n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            assertTrue(n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+            assertEquals(12345L, n.`when`)
+            val body = n.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+            assertEquals(app.getString(R.string.live_status, app.getString(R.string.r2_screening), 1), body)
+            assertFalse(listOf("%", "test network", "fixture", "private-command", "97").any { it in body })
+            assertEquals(app.getString(R.string.live_open_run), n.actions.first().title.toString())
+            assertEquals(n.contentIntent, n.actions.first().actionIntent)
+            assertEquals(io.github.romanvht.byedpi.data.STOP_ACTION, shadowOf(n.actions.last().actionIntent).savedIntent.action)
+            val intent = shadowOf(n.contentIntent).savedIntent
+            assertEquals(LabResearchActivity::class.java.name, intent.component?.className)
+            assertEquals(improve, intent.getBooleanExtra("improve", !improve))
+            assertTrue(intent.getBooleanExtra(LabResearchActivity.EXTRA_TOP, false))
+            assertEquals(if (improve) "IMPROVE" else "CREATE", intent.getStringExtra(LabResearchActivity.ENTRY_ROUTE))
+            val changed = ResearchNotice.active(state.copy(phase = ResearchPhase.VALIDATION), 2)
+            assertEquals(12345L, changed.build(app, "test", 12345L, 36, false).`when`)
+            assertEquals(R.string.r2_validation, changed.label)
+        }
+    }
+
+    @Test fun finalResearchCardClearsPromotionAndUsesReportRouteOnlyWhenSaved() {
+        val app = RuntimeEnvironment.getApplication()
+        for (outcome in listOf(ResearchOutcome.STOPPED, ResearchOutcome.PAUSED, ResearchOutcome.INTERRUPTED,
+                ResearchOutcome.NETWORK_CHANGED, ResearchOutcome.INFRASTRUCTURE, ResearchOutcome.TARGET)) {
+            val card = ResearchNotice.finished(true, outcome, 51, true)
+            assertEquals(outcome == ResearchOutcome.TARGET, card.label == R.string.live_target)
+            assertFalse(card.requestPromotion(36, true))
+            val n = card.build(app, "test", 0L, 36, true)
+            assertEquals(0, n.flags and Notification.FLAG_ONGOING_EVENT)
+            assertFalse(n.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+            assertEquals(app.getString(R.string.live_open_report), n.actions.single().title.toString())
+            val intent = shadowOf(n.contentIntent).savedIntent
+            assertEquals(LabResearchActivity::class.java.name, intent.component?.className)
+            assertTrue(intent.getBooleanExtra("improve", false))
+            assertEquals("REPORT", intent.getStringExtra(LabResearchActivity.ENTRY_ROUTE))
+        }
+        val unsaved = ResearchNotice.finished(false, ResearchOutcome.TARGET, null, true)
+        assertEquals(R.string.live_not_saved, unsaved.label)
+        assertNull(unsaved.build(app, "test", 0L, 36, true).contentIntent)
+        assertEquals(R.string.live_unconfirmed_stop, ResearchNotice.finished(false, ResearchOutcome.TARGET, 1, false).label)
     }
 
     @Test fun activeAndPausedNotificationBodiesOpenDashboardAndKeepExplicitActions() {

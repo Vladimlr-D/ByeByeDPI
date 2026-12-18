@@ -1,0 +1,9 @@
+<resources>
+    <string name="live_status">%1$s · Saved measurements: %2$d</string>
+    <string name="live_open_run">Open run</string>
+    <string name="live_open_report">Open report</string>
+    <string name="live_not_saved">Run stopped. Final result not saved</string>
+    <string name="live_unconfirmed_stop">Stop unconfirmed</string>
+    <string name="live_target">Target reached</string>
+    <string name="live_interrupted">Run stopped early</string>
+</resources>

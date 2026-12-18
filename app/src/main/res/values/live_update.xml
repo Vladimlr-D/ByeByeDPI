@@ -1,0 +1,9 @@
+<resources>
+    <string name="live_status">%1$s · Сохранено замеров: %2$d</string>
+    <string name="live_open_run">Открыть прогон</string>
+    <string name="live_open_report">Открыть отчёт</string>
+    <string name="live_not_saved">Прогон остановлен. Итог не сохранён</string>
+    <string name="live_unconfirmed_stop">Остановка не подтверждена</string>
+    <string name="live_target">Цель достигнута</string>
+    <string name="live_interrupted">Прогон остановлен до завершения</string>
+</resources>

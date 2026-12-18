@@ -1116,7 +1116,7 @@ class LabResearchActivity : BaseActivity() {
                     return@launch
                 }
                 val report = ResearchReport(UUID.randomUUID().toString(), System.currentTimeMillis(), plan)
-                val start = TestService.startResearch(this@LabResearchActivity, report)
+                val start = TestService.startResearch(this@LabResearchActivity, report, userInitiated = true)
                 if (start.message == null) {
                     selectWorkspace(true)
                     getPreferences().edit().putString("r3_last_goal_$improve", goalField.text.toString())
