@@ -692,9 +692,6 @@ class LabDashboardActivity : BaseActivity() {
             ui.optionalText(getText(R.string.r4_guide_hint)), trailing = "") {
             startActivity(GuideActivity.intent(this))
         }
-        ui.add(content, ui.actionRow(R.drawable.ne_flask, "Локальная проверка", "Топ‑10", trailing = "") {
-            startActivity(Intent(this, LocalReaderActivity::class.java))
-        }, 8)
         val toolRows = listOf(backup to library, benchmark to latency, memory to guide)
         for ((left, right) in toolRows) {
             ui.add(content, ui.row().apply {
@@ -703,6 +700,9 @@ class LabDashboardActivity : BaseActivity() {
                 for (tile in listOf(left, right)) tile.layoutParams.height = LinearLayout.LayoutParams.MATCH_PARENT
             }, if (left === backup) 0 else 8)
         }
+        ui.add(content, ui.actionRow(R.drawable.ne_flask, "Локальная проверка", "Топ‑10", trailing = "") {
+            startActivity(Intent(this, LocalReaderActivity::class.java))
+        }, 8)
         val reports = ui.panel(padding = 10).apply {
             ui.add(this, ui.label(getText(R.string.r4_diagnostic_reports), 15, bold = true))
             if (ui.showOptionalDetails) ui.add(this, ui.label(getText(R.string.r4_diagnostic_subtitle), 12, R.color.lab_muted), 2)
