@@ -189,8 +189,25 @@ internal fun observeRejectedLocalControlStartLine(shape: LocalControlRequestShap
         ?.takeUnless { it == LocalControlStartLine.EXACT }
 }
 
-/** Per exchange, populated only after the same loopback request write returns. */
+/** Monotonic observation marks, not socket identity or packet arrival. */
+internal enum class LocalControlReadOrder {
+    BEFORE_WRITE_START_MARK, AFTER_WRITE_RETURN_MARK, ORDER_UNRESOLVED, WRITE_START_NOT_OBSERVED,
+}
+
+internal fun localControlReadOrder(read: Long, writeStarted: Long?, writeReturned: Long?): LocalControlReadOrder {
+    if (writeStarted == null) return LocalControlReadOrder.WRITE_START_NOT_OBSERVED
+    if (writeReturned != null && writeReturned - writeStarted < 0) return LocalControlReadOrder.ORDER_UNRESOLVED
+    return when {
+        read - writeStarted < 0 -> LocalControlReadOrder.BEFORE_WRITE_START_MARK
+        writeReturned != null && read - writeReturned > 0 -> LocalControlReadOrder.AFTER_WRITE_RETURN_MARK
+        else -> LocalControlReadOrder.ORDER_UNRESOLVED
+    }
+}
+
+/** Per exchange. Raw monotonic marks stay in memory and never enter a report. */
 internal class LocalControlWriteObservation {
+    @Volatile var writeStartedNs: Long? = null
+    @Volatile var writeReturnedNs: Long? = null
     @Volatile var writtenStartLine: LocalControlStartLine? = null
 }
 
@@ -205,6 +222,7 @@ internal data class LocalSocksResult(
     val mismatchEvidence: LocalControlMismatchEvidence? = null,
     val writtenStartLine: LocalControlStartLine? = null,
     val receivedStartLine: LocalControlStartLine? = null,
+    val readOrder: LocalControlReadOrder? = null,
 )
 
 private data class LocalEndpointObservation(
@@ -216,6 +234,7 @@ private data class LocalEndpointObservation(
     val requestShape: LocalControlRequestShape? = null,
     val mismatchEvidence: LocalControlMismatchEvidence? = null,
     val receivedStartLine: LocalControlStartLine? = null,
+    val completeReadNs: Long? = null,
 )
 
 /**
@@ -335,10 +354,11 @@ private suspend fun localSocksExchange(port: Int, numericLoopback: Boolean, now:
                 var shape: LocalControlRequestShape? = null
                 var mismatchEvidence: LocalControlMismatchEvidence? = null
                 var receivedStartLine: LocalControlStartLine? = null
+                var completeReadNs: Long? = null
                 val request = StringBuilder()
                 fun observation(error: LocalControlEndpointError? = null) = LocalEndpointObservation(
                     matched, if (state == LocalControlEndpointState.NOT_ACCEPTED) null else request.length,
-                    sent, state, error, shape, mismatchEvidence, receivedStartLine)
+                    sent, state, error, shape, mismatchEvidence, receivedStartLine, completeReadNs)
                 try {
                     endpoint.accept().use { socket ->
                         state = LocalControlEndpointState.ACCEPTED
@@ -355,6 +375,7 @@ private suspend fun localSocksExchange(port: Int, numericLoopback: Boolean, now:
                         val complete = complete()
                         if (nonce == null) {
                             if (complete) {
+                                completeReadNs = System.nanoTime()
                                 val envelope = request.toString()
                                 shape = classifyLocalControlEnvelope(envelope, path, witness)
                                 receivedStartLine = observeRejectedLocalControlStartLine(shape, envelope, path)
@@ -408,11 +429,18 @@ private suspend fun localSocksExchange(port: Int, numericLoopback: Boolean, now:
                 LocalEndpointObservation(false, null, null, LocalControlEndpointState.UNSETTLED,
                     LocalControlEndpointError.AWAIT_TIMEOUT)
             }
+            val readOrder = observed.completeReadNs?.takeIf {
+                observed.state == LocalControlEndpointState.REQUEST_MISMATCH
+            }?.let { read ->
+                // Read the return mark first: observing it guarantees the earlier start is visible.
+                val writeReturned = writerEvidence?.writeReturnedNs
+                localControlReadOrder(read, writerEvidence?.writeStartedNs, writeReturned)
+            }
             LocalSocksResult(sampled, observed.matched, observed.received, observed.sent, observed.state, observed.error, observed.requestShape,
                 observed.mismatchEvidence,
                 writerEvidence?.writtenStartLine?.takeIf {
                     observed.receivedStartLine != null || observed.mismatchEvidence?.builtinTemplate != null
-                }, observed.receivedStartLine)
+                }, observed.receivedStartLine, readOrder)
         }
     } finally {
         accepted.cancel()

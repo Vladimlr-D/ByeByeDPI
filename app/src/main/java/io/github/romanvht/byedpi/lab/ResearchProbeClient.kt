@@ -352,8 +352,12 @@ internal class ResearchProbeClient(
             val policy = if (expected == null) "$cacheControl\r\nRange: bytes=0-2047" else cacheControl
             val witnessHeader = localControlWitness?.let { "$LOCAL_CONTROL_WITNESS_HEADER: $it\r\n" }.orEmpty()
             val request = "GET $path$query HTTP/1.1\r\nHost: $hostHeader\r\nConnection: close\r\nAccept-Encoding: identity\r\n$policy\r\n$witnessHeader\r\n"
-            tunnel.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
+            val requestStream = tunnel.getOutputStream()
+            val requestBytes = request.toByteArray(Charsets.US_ASCII)
+            if (localControlWrite != null) localControlWrite.writeStartedNs = System.nanoTime()
+            requestStream.write(requestBytes)
             if (localControlWrite != null) {
+                localControlWrite.writeReturnedNs = System.nanoTime()
                 localControlWrite.writtenStartLine = localControlStartLine(request.substringBefore("\r\n"), path)
             }
             val replyStream = tunnel.getInputStream()

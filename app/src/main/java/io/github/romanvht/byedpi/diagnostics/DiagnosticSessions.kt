@@ -50,6 +50,7 @@ internal data class DiagnosticLocalControl(
     val writtenStartLine: io.github.romanvht.byedpi.lab.LocalControlStartLine? = null,
     val receivedStartLine: io.github.romanvht.byedpi.lab.LocalControlStartLine? = null,
     val builtinTemplate: io.github.romanvht.byedpi.lab.LocalControlTemplateEvidence? = null,
+    val readOrder: io.github.romanvht.byedpi.lab.LocalControlReadOrder? = null,
 )
 
 /** Only fixed transport categories and bounded numeric evidence; no endpoint content. */
