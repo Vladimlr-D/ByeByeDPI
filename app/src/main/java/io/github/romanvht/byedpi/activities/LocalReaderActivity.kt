@@ -94,6 +94,10 @@ class LocalReaderActivity : AppCompatActivity() {
         appendLine("Покрытие ${row.sessions.size * 20}% · сеансы ${row.sessions.size}/5")
         if (total != null) {
             appendLine("Функции ${row.functions}% · стабильность ${row.stability}% · скорость ${percent(row.speed)}")
+            row.comparisonScore?.let { appendLine("Сравнение: среднее двух худших сеансов · ${percent(it)}") }
+        }
+        if (row.fullFailureSessions.isNotEmpty()) {
+            appendLine("Полностью сорваны сеансы: " + row.fullFailureSessions.joinToString())
         }
         append(when {
             !row.complete -> "Неполные данные"
