@@ -204,6 +204,12 @@ internal object FullDiagnostics {
         } catch (_: Exception) {
             null // An optional self-test must never prevent exporting the journal.
         }
+        val scaleIncluded = try {
+            json(LocalFunctionalScaleExperiment.PATH, LocalFunctionalScaleExperiment.run())
+            true
+        } catch (_: Exception) {
+            false // The optional demonstration must not block export.
+        }
         json("benchmark/registry.json", mapOf("version" to BenchmarkRegistry.VERSION,
             "actions" to BenchmarkCapability.entries.map(BenchmarkCapability::exported)))
         json("device/resources.json", mapOf("capturePid" to pid, "javaHeapUsedBytes" to javaHeapBytes,
@@ -317,6 +323,8 @@ internal object FullDiagnostics {
             appendLine("Run interruptions and evidence gaps: nae/stop-evidence.json. " +
                 "A missing close or a changed writer does not prove a crash.")
             appendLine(LocalQualityExperiment.summary(qualityExperiment))
+            if (scaleIncluded) appendLine("Шкала 0–100%: только локальные примеры, реальные замеры не оценены. " +
+                LocalFunctionalScaleExperiment.PATH)
             appendLine("See timeline.jsonl for events and manifest.json for source coverage.")
         }.toByteArray(Charsets.UTF_8)
         val files = entries.map { (path, data) -> mapOf("path" to path, "sizeBytes" to data.size, "sha256" to data.benchmarkHash()) }
