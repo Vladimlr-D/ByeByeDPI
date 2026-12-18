@@ -789,6 +789,7 @@ class LabDashboardActivity : BaseActivity() {
         val needsCard = report != null && (!snapshot.isRunning || research.running)
         val evidence = if (report != null && (needsCard || visibleReport != null))
             requestDashboardEvidence(report) else null
+        if (research.running && evidence != null) TestService.publishDisplayedRating(evidence.report, evidence.rows)
         val projectionState = when {
             report == null || evidence != null -> ProjectionState.READY
             failedProjection?.samePresentationEvidence(report) == true -> ProjectionState.FAILED

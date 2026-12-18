@@ -2,6 +2,11 @@ package io.github.romanvht.byedpi
 
 import android.app.Notification
 import io.github.romanvht.byedpi.services.ResearchNotice
+import androidx.core.app.NotificationCompat
+import io.github.romanvht.byedpi.services.DisplayedHttpRating
+import io.github.romanvht.byedpi.lab.ADAPTIVE_SCORING_VERSION
+import io.github.romanvht.byedpi.lab.ResearchPresentationCache
+import io.github.romanvht.byedpi.lab.localizedResearchPercent
 import android.content.Intent
 import android.os.Looper
 import android.view.View
@@ -266,6 +271,89 @@ class AndroidAuditFlowsTest {
                 assertEquals("present", preferences.getString("fixture_preserved", null))
             }
         }
+    }
+
+    @Test fun confirmedHttpRatingUsesTheLiveReportRowAndKeepsTheCardClock() {
+        val app = RuntimeEnvironment.getApplication()
+        val resource = ResearchResource("https://fixture.invalid/", "web")
+        val initial = report(1, false, null)
+        val plan = initial.plan.copy(resources = listOf(resource), profile = ResearchProfile.quick)
+        val probe = ResearchProbe(resource.url, resource.category, 700L, true)
+        val first = ResearchMeasurement("fixture", null, 1, ResearchPhase.VALIDATION, ResearchProfile.quick,
+            listOf(probe), "fixture", 0, scoringVersion = ADAPTIVE_SCORING_VERSION)
+        val pending = initial.copy(plan = plan, measurements = listOf(first))
+        val cache = ResearchPresentationCache()
+        assertNull(DisplayedHttpRating.from(pending, cache.ranking(pending)))
+        val current = pending.copy(measurements = listOf(first, first.copy(probes = listOf(probe.copy(elapsedMs = 900L)))))
+        val rows = cache.ranking(current)
+        val leader = rows.single()
+        assertTrue(leader.confirmed)
+        val percent = checkNotNull(leader.assessment.networkRating)
+        assertNotEquals(leader.assessment.successfulTrialRate, percent)
+        val rating = checkNotNull(DisplayedHttpRating.from(current, rows))
+        val state = ResearchStatus(current, running = true, phase = ResearchPhase.VALIDATION)
+        val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
+        val published = ReflectionHelpers.getStaticField<MutableStateFlow<DisplayedHttpRating?>>(TestService::class.java, "displayedRating")
+        val previous = flow.value
+        val before = published.value
+        try {
+            published.value = null
+            flow.value = state
+            Robolectric.buildActivity(LabResearchActivity::class.java,
+                Intent(app, LabResearchActivity::class.java)).setup().use {
+                awaitUi { published.value?.forReport(current) != null }
+                assertEquals(percent, published.value?.forReport(current))
+                TestService.publishDisplayedRating(current.copy(id = "foreign"), emptyList())
+                assertEquals(percent, published.value?.forReport(current))
+            }
+        } finally {
+            flow.value = previous
+            published.value = before
+        }
+        val card = checkNotNull(ResearchNotice.active(state, current.id, rating))
+        assertEquals(percent, card.httpRating)
+        val chip = checkNotNull(card.chipText(36, true))
+        assertTrue(chip.length <= 7 && ':' !in chip)
+        val shown = localizedResearchPercent(percent)
+        assertEquals(shown.filterNot { it.isWhitespace() || it.category == CharCategory.FORMAT }, chip)
+        val notification = card.build(app, "test", 12345L, 36, true)
+        assertTrue(notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertEquals(12345L, notification.`when`)
+        assertEquals(chip, NotificationCompat.getShortCriticalText(notification))
+        assertTrue(notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()
+            .contains(app.getString(R.string.live_confirmed_http, shown)))
+        for ((sdk, allowed) in listOf(34 to true, 36 to false)) {
+            val plain = card.build(app, "test", 12345L, sdk, allowed)
+            assertNull(NotificationCompat.getShortCriticalText(plain))
+            assertTrue(plain.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        }
+        val stopped = current.copy(outcome = ResearchOutcome.STOPPED)
+        val final = ResearchNotice.finished(stopped, true, true, rating)
+        assertEquals(R.string.r2_stopped, final.label)
+        assertEquals(percent, final.httpRating)
+        assertNull(final.chipText(36, true))
+        assertFalse(final.ongoing)
+        assertNull(ResearchNotice.finished(stopped, false, true, rating).httpRating)
+        assertNull(ResearchNotice.finished(pending.copy(outcome = ResearchOutcome.STOPPED), true, true, rating).httpRating)
+        for (changed in listOf(current.copy(id = "other"), current.copy(measurements = current.measurements + first),
+                current.copy(algorithmVersion = current.algorithmVersion - 1),
+                current.copy(plan = plan.copy(improve = true)))) {
+            val fallback = checkNotNull(ResearchNotice.active(state.copy(report = changed), changed.id, rating))
+            assertNull(fallback.httpRating)
+            assertNull(fallback.chipText(36, true))
+        }
+        assertNull(DisplayedHttpRating.from(current, listOf(leader.copy(confirmed = false))))
+        for (bad in listOf(null, -1.0, 101.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertNull(DisplayedHttpRating.from(current,
+                listOf(leader.copy(assessment = leader.assessment.copy(networkRating = bad)))))
+        }
+        val legacy = first.copy(scoringVersion = 4)
+        assertNull(DisplayedHttpRating.from(current.copy(measurements = listOf(legacy)),
+            listOf(leader.copy(measurement = legacy))))
+        assertNull(DisplayedHttpRating.from(current.copy(plan = plan.copy(contentSearchRevision = 1)), rows))
+        val preliminary = first.copy(phase = ResearchPhase.SCREENING)
+        val screening = pending.copy(measurements = listOf(preliminary))
+        assertNull(DisplayedHttpRating.from(screening, cache.ranking(screening)))
     }
 
     @Test fun promotionOnlyForExplicitLongLaboratoryRuns() {

@@ -1562,6 +1562,7 @@ class LabResearchActivity : BaseActivity() {
         }
         rankingReport = report
         val projected = presentationCache.ranking(report, leaders)
+        TestService.publishDisplayedRating(report, projected)
         val allRows = projected.mapNotNull { entry ->
             val candidate = entry.measurement
             val proven = entry.confirmed

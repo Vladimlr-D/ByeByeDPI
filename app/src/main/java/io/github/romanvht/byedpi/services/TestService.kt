@@ -100,6 +100,18 @@ class TestService : Service() {
         val state: StateFlow<TestState> = mutableState.asStateFlow()
         private val mutableResearch = MutableStateFlow(ResearchStatus())
         internal val research = mutableResearch.asStateFlow()
+        private val displayedRating = MutableStateFlow<DisplayedHttpRating?>(null)
+
+        /** Read only the projection already rendered by a live report or the dashboard. */
+        internal fun publishDisplayedRating(report: ResearchReport, rows: List<ResearchRankedEvidence>) {
+            val state = research.value
+            if (!state.running || state.restoredFromDisk || state.resetting ||
+                state.report?.samePresentationEvidence(report) != true) return
+            val next = DisplayedHttpRating.from(report, rows)
+            if (next == null || displayedRating.value?.forReport(report) != next.forReport(report)) {
+                displayedRating.value = next
+            }
+        }
         val isRunning: Boolean
             get() = state.value.isRunning || research.value.running || research.value.resetting
 
@@ -130,6 +142,7 @@ class TestService : Service() {
         internal fun startResearch(context: Context, report: ResearchReport, userInitiated: Boolean = false): ResearchStartResult {
             val busy = isRunning || NativeWorkerPool.occupied
             researchStartBlocker(report.plan, busy, if (busy) null else researchNetwork(context))?.let { return it }
+            displayedRating.value = null
             mutableResearch.value = ResearchStatus(report = report, running = true,
                 elapsedClock = ResearchElapsedClock(report.id, report.elapsedMs, SystemClock.elapsedRealtime()))
             return try {
@@ -346,6 +359,7 @@ class TestService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        displayedRating.value = null
         if (testJob != null) stop()
         scope.cancel()
         super.onDestroy()
@@ -1306,10 +1320,10 @@ class TestService : Service() {
                     @Suppress("DEPRECATION")
                     stopForeground(true)
                     if (showResult) {
-                        val finished = ResearchNotice.finished(report.plan.improve, outcome,
-                            if (persisted) report.probesUsed else null, stoppedCleanly)
+                        val finished = ResearchNotice.finished(report, persisted, stoppedCleanly, displayedRating.value)
                         postResearchNotice(finished)
                     }
+                    displayedRating.value = null
                     stopSelfResult(lastStartId)
                     mutableResearch.value = ResearchStatus(report = report.takeUnless { discarded },
                         resetting = research.value.resetting, stopConfirmed = stoppedCleanly,
@@ -1485,10 +1499,11 @@ class TestService : Service() {
             var lastPosted = SystemClock.elapsedRealtime()
             val runId = research.value.report?.id ?: return@launch
             var last = research.value
-            research.collect { state ->
+            var lastRating: DisplayedHttpRating? = null
+            research.combine(displayedRating) { state, rating -> state to rating }.collect { (state, rating) ->
                 if (!state.running || destroyed || state.report?.id != runId) return@collect
                 // Worker status churn does not require rescanning the saved report.
-                if (last.report === state.report && last.phase == state.phase && last.stopping == state.stopping &&
+                if (lastRating === rating && last.report === state.report && last.phase == state.phase && last.stopping == state.stopping &&
                     last.pausing == state.pausing && last.recovering == state.recovering) return@collect
                 last = state
                 // StateFlow conflates intermediate changes. Read the latest checkpoint after the wait.
@@ -1496,7 +1511,8 @@ class TestService : Service() {
                 val latest = research.value
                 if (destroyed) return@collect
                 last = latest
-                val card = ResearchNotice.active(latest, runId) ?: return@collect
+                lastRating = displayedRating.value
+                val card = ResearchNotice.active(latest, runId, lastRating) ?: return@collect
                 if (card != researchNotice) {
                     researchNotice = card
                     postResearchNotice(card)
