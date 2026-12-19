@@ -100,4 +100,34 @@ class LocalReaderBenchTest {
             assertNull(result.comparisonScore)
         }
     }
+
+    @Test fun localReportUsesOneScoreAndStatusAcrossViews() {
+        val records = (1..5).map { ReaderSession(it, "slot$it", it != 2, it != 2, 200) }
+        val report = LocalReaderReport(listOf(
+            ReaderResult("H", records),
+            ReaderResult("J", records.map { it.copy(opened = false, read = false) }),
+            ReaderResult("M", records.dropLast(1))
+        ))
+        assertEquals(2, report.evaluatedCount)
+        val full = report.rows[0].text
+        val zero = report.rows[1].text
+        val unknown = report.rows[2].text
+        assertTrue(full.contains("Сетевой рейтинг (локальный) · 60%"))
+        assertTrue(full.contains("Сравнение: среднее двух худших сеансов · 72%"))
+        assertTrue(full.contains("Полностью сорваны сеансы: 2"))
+        assertTrue(full.contains("Есть обязательные отказы"))
+        assertFalse(full.contains("Все требования выполнены"))
+        assertTrue(zero.contains("Сетевой рейтинг (локальный) · 0%"))
+        assertTrue(unknown.startsWith("Профиль M\n"))
+        assertTrue(unknown.contains("Сетевой рейтинг (локальный) · не оценено"))
+        assertTrue(unknown.contains("Неполные данные"))
+        assertFalse(unknown.contains("Сравнение:"))
+        assertTrue(unknown.contains("Полностью сорваны сеансы: 2"))
+        val exported = report.asText()
+        assertTrue(exported.contains("Оценено профилей: 2 из 3"))
+        for (row in report.rows) {
+            assertEquals(1, exported.windowed(row.text.length).count { it == row.text })
+        }
+        assertFalse(exported.contains("slot2"))
+    }
 }
