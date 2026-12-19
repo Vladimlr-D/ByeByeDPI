@@ -130,4 +130,42 @@ class LocalReaderBenchTest {
         }
         assertFalse(exported.contains("slot2"))
     }
+
+    @Test fun localReportExplainsOnlyStabilityDifferences() {
+        val all = (1..5).map { ReaderSession(it, "slot$it", true, true, 200) }
+        val full = all.map { if (it.index == 2) it.copy(opened = false, read = false) else it }
+        val split = all.map {
+            when (it.index) {
+                2 -> it.copy(opened = false)
+                4 -> it.copy(read = false)
+                else -> it
+            }
+        }
+        val report = LocalReaderReport(listOf(ReaderResult("H", full), ReaderResult("G", split)))
+        val explanation = "Разница +12,5 п.п.: стабильность 0% → 50%; функции и скорость те же."
+        assertTrue(report.rows[0].text.contains(explanation))
+        assertTrue(report.rows[0].text.contains("Полностью сорваны сеансы: 2"))
+        assertFalse(report.rows[1].text.contains("Разница"))
+        assertTrue(report.asText().contains(explanation))
+    }
+
+    @Test fun localReportCountsOnlyUsableSessionsWithoutReportingInvalidFailures() {
+        val all = (1..5).map { ReaderSession(it, "slot$it", false, false, 200) }
+        val cases = listOf(
+            all.dropLast(1) to (80 to false),
+            all.map { it.copy(nonce = "replay") } to (0 to true),
+            all.map { if (it.index == 2) it.copy(index = 1) else it } to (60 to true),
+            all.map { if (it.index == 2) it.copy(elapsedMs = -1) else it } to (80 to true)
+        )
+        for ((rows, expected) in cases) {
+            val (coverage, invalid) = expected
+            val record = LocalReaderReportRow(1, ReaderResult("M", rows)).text
+            assertTrue(record.contains("Покрытие $coverage%"))
+            assertTrue(record.contains("рейтинг (локальный) · не оценено"))
+            assertEquals(invalid, record.contains("Недостоверные замеры"))
+            assertEquals(!invalid, record.contains("Неполные данные"))
+            assertEquals(!invalid, record.contains("Полностью сорваны сеансы"))
+            assertFalse(record.contains("Разница"))
+        }
+    }
 }
