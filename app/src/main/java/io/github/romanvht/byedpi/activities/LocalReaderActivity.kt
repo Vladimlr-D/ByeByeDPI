@@ -1,19 +1,22 @@
 package io.github.romanvht.byedpi.activities
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import io.github.romanvht.byedpi.benchmark.ReaderResult
+import io.github.romanvht.byedpi.benchmark.LocalReaderReport
 import io.github.romanvht.byedpi.benchmark.runReaderBench
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.round
 
 class LocalReaderActivity : AppCompatActivity() {
     private var task: Job? = null
@@ -42,6 +45,19 @@ class LocalReaderActivity : AppCompatActivity() {
         val action = Button(this).apply { text = "Запустить" }
         column.addView(action)
         column.addView(status)
+        column.addView(label("Нажми на профиль, чтобы открыть его карточку.", 14f))
+        var report: LocalReaderReport? = null
+        val copyReport = Button(this).apply {
+            text = "Копировать локальный отчёт"
+            isEnabled = false
+            setOnClickListener {
+                val snapshot = report ?: return@setOnClickListener
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Локальная проверка NetEvolve", snapshot.asText()))
+                Toast.makeText(this@LocalReaderActivity, "Отчёт скопирован", Toast.LENGTH_SHORT).show()
+            }
+        }
+        column.addView(copyReport)
         column.addView(rows)
         setContentView(ScrollView(this).apply { addView(column) })
         action.setOnClickListener {
@@ -50,6 +66,8 @@ class LocalReaderActivity : AppCompatActivity() {
                 action.isEnabled = false
                 return@setOnClickListener
             }
+            report = null
+            copyReport.isEnabled = false
             rows.removeAllViews()
             action.text = "Отменить"
             status.text = "Выполнено 0 из 50"
@@ -58,10 +76,22 @@ class LocalReaderActivity : AppCompatActivity() {
                     val results = runReaderBench { count ->
                         withContext(Dispatchers.Main) { status.text = "Выполнено $count из 50" }
                     }
-                    status.text = "Оценено профилей: ${results.count { it.complete }} из 10"
-                    results.forEachIndexed { index, result ->
-                        rows.addView(label(describe(index + 1, result), 16f))
+                    val snapshot = LocalReaderReport(results)
+                    status.text = "Оценено профилей: ${snapshot.evaluatedCount} из ${snapshot.rows.size}"
+                    snapshot.rows.forEach { row ->
+                        rows.addView(label(row.text, 16f).apply {
+                            isFocusable = true
+                            setOnClickListener {
+                                AlertDialog.Builder(this@LocalReaderActivity)
+                                    .setTitle("Карточка профиля ${row.profile}")
+                                    .setMessage(row.text)
+                                    .setPositiveButton("Закрыть", null)
+                                    .show()
+                            }
+                        })
                     }
+                    report = snapshot
+                    copyReport.isEnabled = true
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     status.text = "Отменено"
                     throw cancelled
@@ -78,33 +108,5 @@ class LocalReaderActivity : AppCompatActivity() {
     override fun onDestroy() {
         task?.cancel()
         super.onDestroy()
-    }
-
-    private fun percent(value: Double) = when {
-        value > 99 && value < 100 -> ">99%"
-        value > 0 && value < 1 -> "<1%"
-        else -> "${round(value).toInt()}%"
-    }
-
-    private fun describe(place: Int, row: ReaderResult) = buildString {
-        val total = row.score
-        if (total != null) append("$place. ")
-        appendLine("Профиль ${row.profile}")
-        appendLine("Сетевой рейтинг (локальный) · ${total?.let(::percent) ?: "не оценено"}")
-        appendLine("Покрытие ${row.sessions.size * 20}% · сеансы ${row.sessions.size}/5")
-        if (total != null) {
-            appendLine("Функции ${row.functions}% · стабильность ${row.stability}% · скорость ${percent(row.speed)}")
-            row.comparisonScore?.let { appendLine("Сравнение: среднее двух худших сеансов · ${percent(it)}") }
-        }
-        if (row.fullFailureSessions.isNotEmpty()) {
-            appendLine("Полностью сорваны сеансы: " + row.fullFailureSessions.joinToString())
-        }
-        append(when {
-            !row.complete -> "Неполные данные"
-            total == 100.0 -> "Все требования выполнены"
-            row.failures.isEmpty() -> "Превышено время открытия"
-            else -> "Есть обязательные отказы"
-        })
-        if (row.failures.isNotEmpty()) append("\nОтказы: " + row.failures.joinToString())
     }
 }
