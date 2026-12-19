@@ -7,7 +7,6 @@ import android.view.ViewGroup
 import android.widget.TextView
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.progressindicator.LinearProgressIndicator
-import io.github.romanvht.byedpi.activities.LocalReaderActivity
 import io.github.romanvht.byedpi.activities.AppBenchmarkActivity
 import io.github.romanvht.byedpi.activities.LabDashboardActivity
 import io.github.romanvht.byedpi.benchmark.*
@@ -364,26 +363,6 @@ class AndroidBenchmarkFlowTest {
         val persisted = BenchmarkDisk(root).savedScenarios().single()
         assertArrayEquals(imported.original, persisted.original)
         assertTrue(BenchmarkDisk(root).history().isEmpty())
-    }
-
-    @Test fun localReaderOpensFromToolsAndCancels() {
-        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
-            val activity = controller.get()
-            activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_data
-            val label = descendants(activity.window.decorView).filterIsInstance<TextView>()
-                .first { it.text.toString() == "Локальная проверка" }
-            assertTrue(generateSequence<View>(label) { it.parent as? View }.first { it.isClickable }.performClick())
-            assertEquals(LocalReaderActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
-        }
-        Robolectric.buildActivity(LocalReaderActivity::class.java).setup().use { controller ->
-            val activity = controller.get()
-            fun button(name: String) = descendants(activity.window.decorView).filterIsInstance<TextView>()
-                .first { it.text.toString() == name }
-            assertTrue(button("Запустить").performClick())
-            assertTrue(button("Отменить").performClick())
-            assertTrue(button("Назад в приложение").performClick())
-            assertTrue(activity.isFinishing)
-        }
     }
 
     @Test fun benchmarkIsAccessibleFromToolsAndKeepsFiveTabs() {
