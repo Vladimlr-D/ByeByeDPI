@@ -447,7 +447,8 @@ class AndroidUiSnapshotTest {
         assertFalse(hasText(content, activity.getString(R.string.r4_diagnostic_journal)))
         assertFalse(hasText(content, activity.getString(R.string.r9_reliability_center)))
         assertTrue(hasText(content, activity.getString(R.string.r7_diagnostic_sessions)))
-        val wideCards = listOf("Локальная проверка", activity.getString(R.string.r4_diagnostic_reports),
+        assertFalse(hasText(content, "Локальная проверка"))
+        val wideCards = listOf(activity.getString(R.string.r4_diagnostic_reports),
             activity.getString(R.string.ne_source), activity.getString(R.string.close_app))
         for ((index, title) in wideCards.withIndex()) {
             val card = content.getChildAt(rows.size + index)
