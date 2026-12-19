@@ -1,5 +1,6 @@
 package io.github.romanvht.byedpi.benchmark
 
+import java.math.BigDecimal
 import kotlin.math.round
 
 /** Presentation snapshot for a single synthetic reader run. Never re-evaluates measurements. */
@@ -21,23 +22,38 @@ internal class LocalReaderReportRow(place: Int, result: ReaderResult) {
         if (total != null) append("$place. ")
         appendLine("Профиль $profile")
         appendLine("Сетевой рейтинг (локальный) · ${total?.let(::formatReaderPercent) ?: "не оценено"}")
-        appendLine("Покрытие ${result.sessions.size * 20}% · сеансы ${result.sessions.size}/5")
+        val slots = result.sessions.groupingBy { it.index }.eachCount()
+        val identifiers = result.sessions.groupingBy { it.nonce }.eachCount()
+        val usable = result.sessions.count {
+            it.index in 1..5 && slots[it.index] == 1 && identifiers[it.nonce] == 1 &&
+                it.nonce.isNotBlank() && it.elapsedMs >= 0
+        }
+        val hasInvalid = usable != result.sessions.size
+        appendLine("Покрытие ${usable * 20}% · сеансы $usable/5")
         if (total != null) {
             appendLine("Функции ${result.functions}% · стабильность ${result.stability}% · скорость ${formatReaderPercent(result.speed)}")
             result.comparisonScore?.let {
                 appendLine("Сравнение: среднее двух худших сеансов · ${formatReaderPercent(it)}")
+                val alternative = checkNotNull(result.bottomTwoStability)
+                if (alternative != result.stability) {
+                    // Functions and speed are identical. Each stability point contributes 1/4 p.p.
+                    val delta = BigDecimal.valueOf((alternative - result.stability).toLong())
+                        .divide(BigDecimal.valueOf(4)).stripTrailingZeros().toPlainString().replace('.', ',')
+                    appendLine("Разница +$delta п.п.: стабильность ${result.stability}% → $alternative%; функции и скорость те же.")
+                }
             }
         }
-        if (result.fullFailureSessions.isNotEmpty()) {
+        if (!hasInvalid && result.fullFailureSessions.isNotEmpty()) {
             appendLine("Полностью сорваны сеансы: " + result.fullFailureSessions.joinToString())
         }
         append(when {
+            hasInvalid -> "Недостоверные замеры: есть повторы или некорректные записи"
             !result.complete -> "Неполные данные"
             result.failures.isNotEmpty() -> "Есть обязательные отказы"
             total == 100.0 -> "Все требования выполнены"
             else -> "Превышено время открытия"
         })
-        if (result.failures.isNotEmpty()) append("\nОтказы: " + result.failures.joinToString())
+        if (!hasInvalid && result.failures.isNotEmpty()) append("\nОтказы: " + result.failures.joinToString())
     }
 }
 
