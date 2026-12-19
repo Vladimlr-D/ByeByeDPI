@@ -23,7 +23,7 @@ jobs:
       - name: Determine batch packaging policy
         id: ui_batch
         run: |
-          if [[ ( "$GITHUB_REF" == 'refs/heads/netevolve/ui-diagnostics-1892' || "$GITHUB_REF" == 'refs/heads/netevolve/ui-diagnostics-1904' ) && "$GITHUB_EVENT_NAME" == push ]]; then
+          if [[ ( "$GITHUB_REF" == 'refs/heads/netevolve/ui-diagnostics-1892' || "$GITHUB_REF" == 'refs/heads/netevolve/ui-diagnostics-1905' ) && "$GITHUB_EVENT_NAME" == push ]]; then
             echo "package_apk=true" >> "$GITHUB_OUTPUT"
             echo "Isolated capture package for owner testing." >> "$GITHUB_STEP_SUMMARY"
           elif [ -f docs/updates/NE-R10-001/NPS_UI_BATCH_OPEN ] || [ -f docs/updates/NE-R10-001/R10_EXECUTION_WIP ]; then
