@@ -58,6 +58,7 @@ import io.github.romanvht.byedpi.ui.ResearchElapsedViews
 import io.github.romanvht.byedpi.ui.ResearchExpertViews
 import io.github.romanvht.byedpi.ui.ResearchResultsPane
 import io.github.romanvht.byedpi.ui.ResultsItem
+import io.github.romanvht.byedpi.ui.displayExistingRating
 import io.github.romanvht.byedpi.ui.resultsColumns
 import io.github.romanvht.byedpi.ui.resultsState
 import io.github.romanvht.byedpi.ui.AppearancePreset
@@ -1578,7 +1579,7 @@ class LabResearchActivity : BaseActivity() {
                 getString(R.string.r10_candidate_coverage, assessment.resourceCount, eligibleResources, candidate.profile.repeats),
                 assessment.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: "—",
                 assessment.latencyP95Ms?.let { getString(R.string.r2_milliseconds, it) } ?: "—",
-                displayedRating?.let(::localizedResearchPercent) ?: "—",
+                displayExistingRating(displayedRating),
                 if (eligibleResources > 0) (assessment.resourceCount.toFloat() / eligibleResources).coerceIn(0f, 1f) else 0f,
                 (measuredRate / 100).toFloat().coerceIn(0f, 1f), assessment.latencyP95LowConfidence,
                 RankingSortValue(0, candidate.command, proven,
@@ -1591,7 +1592,9 @@ class LabResearchActivity : BaseActivity() {
         val validKeys = allRows.map { it.key }.toSet()
         resultsItems = allRows.map {
             ResultsItem(it.key, it.rank, it.confirmed, it.localVerified, it.command, it.score,
-                it.coverage, it.details, it.trials)
+                it.coverage, it.details, it.trials, rating = it.rating,
+                ratingTitle = if (report.plan.contentSearchRevision != null)
+                    R.string.r10_content_search_rating else R.string.r10_table_rating)
         }
         if (resultsFocusKey?.let { it in validKeys } != true) resultsFocusKey = null
         renderResultsPane()
@@ -2126,11 +2129,11 @@ class LabResearchActivity : BaseActivity() {
         return buildString {
             append(getString(R.string.audit_assessment, percent(result.availability), percent(result.stability),
                 result.latencyP50Ms?.let { getString(R.string.r2_milliseconds, it) } ?: getString(R.string.r2_metric_empty),
-                percent(result.networkRating)))
+                displayExistingRating(result.networkRating)))
             result.contentCalibration?.let { content ->
                 appendLine()
                 append(getString(R.string.r10_content_search_result, content.pagePasses, content.repeats,
-                    content.imagePasses, content.repeats, localizedResearchPercent(content.rating)))
+                    content.imagePasses, content.repeats, displayExistingRating(content.rating)))
             }
             result.searchSignal?.let { signal ->
                 appendLine()
