@@ -10,13 +10,27 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
 import com.google.android.material.button.MaterialButton
 import io.github.romanvht.byedpi.R
+import java.text.NumberFormat
+import java.util.Locale
 
 /** Projection of existing presentation rows. No scoring, qualification or I/O here. */
 internal data class ResultsItem(
     val key: String, val rank: Int, val confirmed: Boolean, val localVerified: Boolean,
     val command: String, val stability: String, val coverage: String,
     val details: String, val probes: String,
+    val rating: String = "—", val ratingTitle: Int = R.string.r10_table_rating,
 )
+
+/** Existing scores are already scaled to 0..100. Formatting only. */
+internal fun displayExistingRating(value: Double?, locale: Locale = Locale.getDefault()): String {
+    if (value == null || !value.isFinite() || value !in 0.0..100.0) return "—"
+    val formatter = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 1 }
+    return when {
+        value > 0.0 && value < 0.1 -> "<${formatter.format(0.1)}%"
+        value < 100.0 && value > 99.9 -> ">${formatter.format(99.9)}%"
+        else -> "${formatter.format(if (value == 0.0) 0.0 else value)}%"
+    }
+}
 
 internal enum class ResultsState { EMPTY, RUNNING, RESULTS, UNAVAILABLE, BLOCKED }
 
@@ -111,8 +125,9 @@ internal class ResearchResultsPane(
             ui.add(this, heading(R.string.r11_results_confirmed_lead, 16))
             ui.add(this, itemHeading(leader), 6)
             val score = ui.column().apply {
-                ui.add(this, ui.label(leader.stability, 32, R.color.lab_accent, bold = true))
-                ui.add(this, ui.label(context.getText(R.string.r10_rank_stability), 14, R.color.lab_muted))
+                ui.add(this, ui.label(leader.rating, 32, R.color.lab_accent, bold = true))
+                ui.add(this, ui.label(context.getText(leader.ratingTitle), 14, R.color.lab_muted))
+                ui.add(this, ui.label(context.getText(R.string.r10_rank_stability).toString() + " · " + leader.stability, 14, R.color.lab_muted), 2)
             }
             val coverage = ui.column().apply {
                 ui.add(this, ui.label(leader.coverage, 16, bold = true))
@@ -157,7 +172,7 @@ internal class ResearchResultsPane(
             }, if (confirmed) 0 else 10)
             if (!compact) ui.add(parent, ui.row().apply {
                 ui.equal(this, ui.label(context.getText(R.string.r11_results_candidate), 13, R.color.lab_muted, true))
-                ui.equal(this, ui.label(context.getText(R.string.r10_rank_stability), 13, R.color.lab_muted, true), 6)
+                ui.equal(this, ui.label(context.getText(candidates.first().ratingTitle), 13, R.color.lab_muted, true), 6)
                 ui.equal(this, ui.label(context.getText(R.string.r10_table_coverage), 13, R.color.lab_muted, true), 6)
                 ui.equal(this, ui.label(context.getText(R.string.r10_table_status), 13, R.color.lab_muted, true), 6)
             }, 4)
@@ -180,7 +195,8 @@ internal class ResearchResultsPane(
 
     private fun row(item: ResultsItem, selected: Boolean, compact: Boolean): LinearLayout {
         val row = if (compact) ui.column() else ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
-        val labels = listOf(itemHeading(item), ui.label(item.stability, 15,
+        val rating = if (compact) context.getText(item.ratingTitle).toString() + " · " + item.rating else item.rating
+        val labels = listOf(itemHeading(item), ui.label(rating, 15,
             if (item.confirmed) R.color.lab_accent else R.color.r2_diag_warning, bold = true),
             ui.label(item.coverage, 14), evidence(item))
         row.apply {
@@ -201,6 +217,7 @@ internal class ResearchResultsPane(
         tag = "lab-results-details"
         ui.add(this, heading(R.string.r11_results_details, 16))
         ui.add(this, itemHeading(item), 5)
+        ui.add(this, ui.label(context.getText(item.ratingTitle).toString() + " · " + item.rating, 16, bold = true), 5)
         ui.add(this, ui.label(item.coverage, 15, bold = true), 6)
         ui.add(this, evidence(item), 5)
         ui.add(this, ui.label(item.details, 14, R.color.lab_muted), 6)
