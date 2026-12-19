@@ -25,6 +25,11 @@ import io.github.romanvht.byedpi.lab.WorkerIsolationStore
 import io.github.romanvht.byedpi.ui.benchmarkEvidence
 import io.github.romanvht.byedpi.ui.benchmarkTitle
 import io.github.romanvht.byedpi.ui.InlineOperationFeedback
+import io.github.romanvht.byedpi.ui.R2Ui
+import io.github.romanvht.byedpi.ui.ResearchResultsPane
+import io.github.romanvht.byedpi.ui.ResultsItem
+import io.github.romanvht.byedpi.ui.ResultsState
+import io.github.romanvht.byedpi.ui.displayExistingRating
 import io.github.romanvht.byedpi.ui.renderOperationProgress
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -48,6 +53,43 @@ import java.util.UUID
 @Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class AndroidBenchmarkFlowTest {
+
+    @Test fun resultScreensShowExistingRatingWithoutConfusingZeroAndUnknown() {
+        val locale = Locale.US
+        assertEquals("0%", displayExistingRating(0.0, locale))
+        assertEquals("100%", displayExistingRating(100.0, locale))
+        assertEquals("72.5%", displayExistingRating(72.5, locale))
+        assertEquals("—", displayExistingRating(null, locale))
+        assertEquals("—", displayExistingRating(Double.NaN, locale))
+        assertEquals("—", displayExistingRating(100.1, locale))
+        assertEquals("—", displayExistingRating(-1.0, locale))
+        assertEquals("<0.1%", displayExistingRating(0.001, locale))
+        assertEquals(">99.9%", displayExistingRating(99.999, locale))
+
+        val context = android.view.ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_Lab)
+        val pane = ResearchResultsPane(context, R2Ui(context), {}, {}, {}, {}, {}, {}, {})
+        val first = ResultsItem("alpha", 1, true, false, "local fixture", "43%", "5/5",
+            "Details", "Probes", rating = displayExistingRating(72.5, locale))
+        val zero = first.copy(key = "zero", rank = 2, confirmed = false, rating = displayExistingRating(0.0, locale))
+        val missing = first.copy(key = "missing", rank = 3, confirmed = false, rating = displayExistingRating(null, locale))
+        val rows = listOf(first, zero, missing)
+        fun labels(root: View) = descendants(root).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+        val title = context.getText(R.string.r10_table_rating).toString()
+        pane.render(rows, expert = false, focus = null, state = ResultsState.RESULTS,
+            columns = false, compact = true, showFullTable = false)
+        val simple = labels(pane.root)
+        assertTrue("72.5%" in simple)
+        assertTrue("$title · 0%" in simple)
+        assertTrue("$title · —" in simple)
+        pane.render(rows, expert = true, focus = "alpha", state = ResultsState.RESULTS,
+            columns = true, compact = false, showFullTable = false)
+        val expert = labels(pane.root)
+        assertTrue("72.5%" in expert)
+        assertTrue("0%" in expert)
+        assertTrue("—" in expert)
+        assertTrue("$title · 72.5%" in expert)
+    }
+
     @Test fun feedbackUsesOnlyTheControllerBudgetAndClearsOnCancellation() = runBlocking {
         val context = android.view.ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_Lab)
         val progress = LinearProgressIndicator(context)
