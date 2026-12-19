@@ -37,4 +37,67 @@ class LocalReaderBenchTest {
         assertEquals(0, results.single { it.profile == "H" }.stability)
         assertEquals(0.0, results.single { it.profile == "E" }.speed, 0.0)
     }
+
+    @Test fun localFormulaRepeatabilityFromFreshSessions() = runBlocking<Unit> {
+        // Margin declared before the run. A host-repeatability check, not an Android threshold.
+        val margin = 2.0
+        val samples = linkedMapOf<String, MutableList<Pair<Double, Double>>>()
+        val nonces = mutableSetOf<String>()
+        repeat(6) { round ->
+            val rows = withTimeout(45000) { runReaderBench {} }.associateBy { it.profile }
+            assertEquals(('A'..'J').map { it.toString() }.toSet(), rows.keys)
+            for ((profile, row) in rows) {
+                assertTrue("$profile round $round: incomplete", row.complete)
+                assertTrue(row.sessions.all { nonces.add(it.nonce) })
+                samples.getOrPut(profile) { mutableListOf() }.add(row.score!! to row.comparisonScore!!)
+            }
+            val fast = rows.getValue("A")
+            val slow = rows.getValue("E")
+            val partial = rows.getValue("G")
+            val total = rows.getValue("H")
+            val none = rows.getValue("J")
+            assertEquals(100.0, fast.score!!, 0.0)
+            assertEquals(100, slow.functions)
+            assertEquals(0.0, slow.speed, 0.0)
+            assertTrue(slow.fullFailureSessions.isEmpty())
+            assertEquals(partial.functions, total.functions)
+            assertEquals(2, partial.failures.size)
+            assertEquals(2, total.failures.size)
+            assertTrue(partial.fullFailureSessions.isEmpty())
+            assertEquals(listOf(2), total.fullFailureSessions)
+            assertEquals(12.5, total.comparisonScore!! - total.score!!, 1e-8)
+            assertEquals(0.0, partial.comparisonScore!! - partial.score!!, 1e-8)
+            assertTrue(partial.score!! > total.score!!)
+            // Clamp-speed of partial/full fixtures is deterministic here; shared speed noise
+            // may differ by scheduling, so comparison equality uses the frozen margin.
+            assertEquals(partial.comparisonScore!!, total.comparisonScore!!, margin)
+            assertEquals(0.0, none.score!!, 0.0)
+            assertEquals(0.0, none.comparisonScore!!, 0.0)
+        }
+        assertEquals(300, nonces.size)
+        for ((profile, observed) in samples) {
+            val a = observed.map { it.first }
+            val b = observed.map { it.second }
+            val primarySpan = a.maxOrNull()!! - a.minOrNull()!!
+            val comparisonSpan = b.maxOrNull()!! - b.minOrNull()!!
+            println("LOCAL_RATING_REPEAT $profile primarySpan=$primarySpan comparisonSpan=$comparisonSpan")
+            assertTrue("$profile primary span $primarySpan", primarySpan <= margin)
+            assertTrue("$profile comparison span $comparisonSpan", comparisonSpan <= margin)
+        }
+    }
+
+    @Test fun incompleteAndInvalidObservationsDoNotBecomeZero() {
+        val failed = (1..5).map { ReaderSession(it, "slot$it", false, false, 220) }
+        assertEquals(0.0, ReaderResult("zero", failed).score!!, 0.0)
+        val invalid = listOf(failed.dropLast(1),
+            failed.map { it.copy(nonce = "replayed") },
+            failed.map { if (it.index == 2) it.copy(elapsedMs = -1) else it },
+            failed.map { if (it.index == 2) it.copy(index = 1) else it })
+        invalid.forEach { rows ->
+            val result = ReaderResult("invalid", rows)
+            assertFalse(result.complete)
+            assertNull(result.score)
+            assertNull(result.comparisonScore)
+        }
+    }
 }
