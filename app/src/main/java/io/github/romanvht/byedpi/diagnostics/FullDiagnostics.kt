@@ -27,22 +27,24 @@ import io.github.romanvht.byedpi.utility.DiagnosticExport
 import java.io.OutputStream
 import java.io.File
 import java.util.UUID
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 internal object FullDiagnostics {
     internal const val SESSION_BYTES = 4L * 1024 * 1024
     private const val SOURCE_FILE_LIMIT = 4L * 1024 * 1024
     internal data class Source(val status: String, val reason: String, val path: String, val data: Any? = null)
 
-    fun write(context: Context, target: OutputStream, baseline: DiagnosticArchiveBaseline? = null, runId: String? = null) {
+    fun write(context: Context, target: OutputStream, baseline: DiagnosticArchiveBaseline? = null, runId: String? = null) =
+        prepare(context, baseline, runId).writeTo(target)
+
+    /** Capture once in memory. Preview metadata and export always describe the same entries. */
+    fun prepare(context: Context, baseline: DiagnosticArchiveBaseline? = null, runId: String? = null): PreparedDiagnosticArchive {
         require(runId == null || baseline == null)
         val (sessions, omittedSessions, journalStatus, writer, excludedEvents) =
             DiagnosticRuntime.get(context).recentForExport(byteLimit = SESSION_BYTES, runId = runId)
         val runtime = Runtime.getRuntime()
         if (runId != null) require(sessions.isNotEmpty()) { "Requested run has no readable diagnostic sessions" }
         val state = TestService.research.value.let { if (runId == null || it.report?.id == runId) it else ResearchStatus() }
-        write(target, DiagnosticRuntime.build(), DiagnosticRuntime.snapshot(context), state,
+        return prepare(DiagnosticRuntime.build(), DiagnosticRuntime.snapshot(context), state,
             sessions, omittedSessions.size, System.currentTimeMillis(), Process.myPid(), runtime.totalMemory() - runtime.freeMemory(),
             context.filesDir.usableSpace, if (runId == null) DiagnosticExport.journal() else "",
             if (runId == null) systemExits(context) else null,
@@ -57,7 +59,18 @@ internal object FullDiagnostics {
               capturedSources: Map<String, Source> = emptyMap(), crashes: List<CrashCapsule> = emptyList(),
               omittedDetails: List<OmittedDiagnosticSession> = emptyList(), baseline: DiagnosticArchiveBaseline? = null,
               safeStartup: Boolean? = null, journalStatus: String? = null, writer: DiagnosticWriterStatus? = null,
-              scopedRunId: String? = null, excludedEvents: Map<String, Int> = emptyMap()) {
+              scopedRunId: String? = null, excludedEvents: Map<String, Int> = emptyMap()) =
+        prepare(build, device, state, sessions, omittedSessions, capturedAt, pid, javaHeapBytes, usableSpace,
+            safeLegacyJournal, osExits, capturedSources, crashes, omittedDetails, baseline, safeStartup,
+            journalStatus, writer, scopedRunId, excludedEvents).writeTo(target)
+
+    internal fun prepare(build: DiagnosticBuild, device: DiagnosticSnapshot, state: ResearchStatus,
+              sessions: List<DiagnosticSession>, omittedSessions: Int, capturedAt: Long, pid: Int,
+              javaHeapBytes: Long, usableSpace: Long, safeLegacyJournal: String = "", osExits: Map<String, Any>? = null,
+              capturedSources: Map<String, Source> = emptyMap(), crashes: List<CrashCapsule> = emptyList(),
+              omittedDetails: List<OmittedDiagnosticSession> = emptyList(), baseline: DiagnosticArchiveBaseline? = null,
+              safeStartup: Boolean? = null, journalStatus: String? = null, writer: DiagnosticWriterStatus? = null,
+              scopedRunId: String? = null, excludedEvents: Map<String, Int> = emptyMap()): PreparedDiagnosticArchive {
         val reportId = UUID.randomUUID().toString()
         val captured = benchmarkUtc(capturedAt)
         val entries = linkedMapOf<String, ByteArray>()
@@ -343,13 +356,11 @@ internal object FullDiagnostics {
         entries["SHA256SUMS.txt"] = entries.entries.joinToString("\n", postfix = "\n") { (name, data) ->
             "${data.benchmarkHash()}  $name"
         }.toByteArray(Charsets.UTF_8)
-        ZipOutputStream(target).use { zip ->
-            for ((path, bytes) in entries) {
-                zip.putNextEntry(ZipEntry(path))
-                zip.write(bytes)
-                zip.closeEntry()
-            }
-        }
+        return PreparedDiagnosticArchive(entries, captured, sessions.size, omittedSessions, exportedEvents.size,
+            sources.map { (name, value) ->
+                DiagnosticPreviewSource(name, value.getValue("status").orEmpty(),
+                    value.getValue("reason").orEmpty(), value["path"])
+            })
     }
 
 

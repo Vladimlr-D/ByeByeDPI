@@ -455,17 +455,58 @@ class AndroidAuditFlowsTest {
         }
     }
 
-    @Test fun recoveryScreenOffersFullDiagnosticExportDirectly() {
+    @Test fun recoveryScreenPreviewsTheExactFullArchiveBeforeChoosingDestination() {
         Robolectric.buildActivity(DiagnosticSessionsActivity::class.java).setup().use { controller ->
-            val activity = controller.get()
-            fun exportButton() = descendants(activity.window.decorView).filterIsInstance<TextView>()
-                .firstOrNull { it.text == activity.getText(R.string.r8_full_diagnostics) }
+            fun activity() = controller.get()
+            fun exportButton() = descendants(activity().window.decorView).filterIsInstance<TextView>()
+                .firstOrNull { it.text == activity().getText(R.string.r8_full_diagnostics) }
+            fun state() = androidx.lifecycle.ViewModelProvider(activity())[
+                io.github.romanvht.byedpi.activities.DiagnosticExportState::class.java]
+            fun preview() = (ShadowDialog.getLatestDialog() as? AlertDialog)
+                ?.takeIf { it.isShowing && it.getButton(AlertDialog.BUTTON_POSITIVE)?.text ==
+                    activity().getText(R.string.diagnostic_preview_save) }
             awaitUi { exportButton() != null }
             assertTrue(checkNotNull(exportButton()).performClick())
-            val intent = checkNotNull(shadowOf(activity).nextStartedActivity)
+            awaitUi { preview() != null }
+            assertNull(shadowOf(activity()).nextStartedActivity)
+            assertNotNull(state().fullArchive)
+            checkNotNull(preview()).getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+            assertNull(state().fullArchive)
+            assertNull(shadowOf(activity()).nextStartedActivity)
+
+            assertTrue(checkNotNull(exportButton()).performClick())
+            awaitUi { preview() != null }
+            val frozen = checkNotNull(state().fullArchive)
+            controller.recreate()
+            awaitUi { preview() != null }
+            assertSame(frozen, state().fullArchive)
+            val dialog = checkNotNull(preview())
+            val contents = descendants(checkNotNull(dialog.window).decorView)
+                .filterIsInstance<TextView>().joinToString("\n") { it.text.toString() }
+            assertTrue(contents.contains("manifest.json"))
+            assertTrue(contents.contains("SHA256SUMS.txt"))
+            assertNull(shadowOf(activity()).nextStartedActivity)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            val intent = checkNotNull(shadowOf(activity()).nextStartedActivity)
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, intent.action)
             assertEquals("application/zip", intent.type)
             assertEquals("NetEvolve_Full_Diagnostics.zip", intent.getStringExtra(Intent.EXTRA_TITLE))
+            assertTrue(state().fullDocumentPending)
+            assertSame(frozen, state().fullArchive)
+        }
+    }
+
+    @Test fun toolsFullDiagnosticsOpensPreviewScreenRatherThanAnExportPicker() {
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_data
+            val row = descendants(activity.window.decorView).filterIsInstance<TextView>()
+                .single { it.text == activity.getText(R.string.r8_full_diagnostics) }
+            assertTrue(row.performClick())
+            val destination = checkNotNull(shadowOf(activity).nextStartedActivity)
+            assertEquals(DiagnosticSessionsActivity::class.java.name, destination.component?.className)
+            assertTrue(destination.getBooleanExtra(DiagnosticSessionsActivity.EXTRA_PREVIEW_FULL, false))
+            assertNull(shadowOf(activity).nextStartedActivity)
         }
     }
 

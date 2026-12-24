@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diagnostic_preview_title">Diagnostic report preview</string>
+    <string name="diagnostic_preview_capture">Capture %1$s. Sessions: %2$d; omitted: %3$d; events: %4$d.</string>
+    <string name="diagnostic_preview_file_summary">Files: %1$d · %2$d bytes before compression.</string>
+    <string name="diagnostic_preview_privacy">The report contains technical information about the app, device and retained events. Review the ZIP before sharing it with anyone. Nothing is sent automatically. This exact snapshot will be saved.</string>
+    <string name="diagnostic_preview_coverage">Source coverage (not proof of a root cause):</string>
+    <string name="diagnostic_preview_partial">partial</string>
+    <string name="diagnostic_preview_unavailable">unavailable</string>
+    <string name="diagnostic_preview_included">included</string>
+    <string name="diagnostic_preview_unknown">unknown</string>
+    <string name="diagnostic_preview_source">%1$s — %2$s: %3$s</string>
+    <string name="diagnostic_preview_files">Archive files:</string>
+    <string name="diagnostic_preview_file">%1$s · %2$d bytes</string>
+    <string name="diagnostic_preview_save">Choose save location</string>
+    <string name="diagnostic_preview_expired">The snapshot was lost. Open the preview again; no new report has been written.</string>
+    <string name="diagnostic_preview_nae">N.A.E.</string>
+    <string name="diagnostic_preview_stops">Test interruptions</string>
+    <string name="diagnostic_preview_memory">Memory summary</string>
+    <string name="diagnostic_preview_scoring">Scoring (journal)</string>
+    <string name="diagnostic_preview_workers">Workers (journal)</string>
+    <string name="diagnostic_preview_connection">Connection state</string>
+    <string name="diagnostic_preview_network">Network events</string>
+    <string name="diagnostic_preview_dns">DNS</string>
+    <string name="diagnostic_preview_allowlist">Availability summary</string>
+    <string name="diagnostic_preview_benchmark">App Benchmark</string>
+    <string name="diagnostic_preview_reliability">Reliability</string>
+    <string name="diagnostic_preview_resources">Resources</string>
+    <string name="diagnostic_preview_storage">Storage</string>
+    <string name="diagnostic_preview_ui">Interface</string>
+    <string name="diagnostic_preview_other">Other source</string>
+    <string name="diagnostic_preview_reason_live">live state and a bounded journal</string>
+    <string name="diagnostic_preview_reason_stops">event boundaries, not the cause of failure</string>
+    <string name="diagnostic_preview_reason_events">retained events only</string>
+    <string name="diagnostic_preview_reason_no_events">no events in this category in the snapshot</string>
+    <string name="diagnostic_preview_reason_connection">current state without route verification</string>
+    <string name="diagnostic_preview_reason_registry">operation registry and bounded journal</string>
+    <string name="diagnostic_preview_reason_reliability">journal, crash capsules and available system metadata</string>
+    <string name="diagnostic_preview_reason_heap">Java heap snapshot only</string>
+    <string name="diagnostic_preview_reason_storage">available storage only</string>
+    <string name="diagnostic_preview_reason_aggregate">bounded aggregate without private input</string>
+    <string name="diagnostic_preview_reason_no_data">no retained observations</string>
+    <string name="diagnostic_preview_reason_unreadable">source unreadable or over the limit</string>
+    <string name="diagnostic_preview_reason_ui">current-process timing, not frame presentation</string>
+    <string name="diagnostic_preview_reason_collector">collector did not provide data</string>
+</resources>

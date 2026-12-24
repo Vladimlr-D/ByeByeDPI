@@ -42,7 +42,6 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.R
-import io.github.romanvht.byedpi.diagnostics.FullDiagnostics
 import io.github.romanvht.byedpi.diagnostics.EntryMilestone
 import io.github.romanvht.byedpi.diagnostics.ReliabilityRuntime
 import io.github.romanvht.byedpi.diagnostics.RecoveryMode
@@ -151,10 +150,6 @@ class LabDashboardActivity : BaseActivity() {
 
     private val logsExport = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { file ->
         if (file != null) saveReport(file) { it.write(DiagnosticExport.journal().toByteArray(Charsets.UTF_8)) }
-    }
-
-    private val fullExport = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { file ->
-        if (file != null) saveReport(file) { output -> FullDiagnostics.write(this, output) }
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -706,7 +701,10 @@ class LabDashboardActivity : BaseActivity() {
             ui.add(this, MaterialButton(this@LabDashboardActivity).apply {
                 setText(R.string.r8_full_diagnostics)
                 ui.styleR3Button(this, primary = true)
-                setOnClickListener { fullExport.launch("NetEvolve_Full_Diagnostics.zip") }
+                setOnClickListener {
+                    startActivity(Intent(this@LabDashboardActivity, DiagnosticSessionsActivity::class.java)
+                        .putExtra(DiagnosticSessionsActivity.EXTRA_PREVIEW_FULL, true))
+                }
             }, 8)
             ui.add(this, ui.actionRow(R.drawable.ic_speed, getText(R.string.ne_ready_title),
                 ui.optionalText(getText(R.string.ne_ready_intro))) {
