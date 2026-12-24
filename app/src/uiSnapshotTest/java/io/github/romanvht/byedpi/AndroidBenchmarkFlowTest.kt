@@ -139,6 +139,10 @@ class AndroidBenchmarkFlowTest {
             assertEquals(proof["serverWitness"], proof["readerEvidence"])
             assertEquals(false, record.metadata["qualifiedApplicationSession"])
         }
+        val facts = result.localFacts()
+        assertEquals(2, facts.observed)
+        assertEquals(1, facts.succeeded)
+        assertEquals(1, facts.failed)
         assertSyntheticReadbackScore(result, "local-readonly-text", 50.0)
         val evidence = File(System.getProperty("netevolve.snapshot.dir", "build/round2-snapshots"))
         evidence.mkdirs()
@@ -180,6 +184,10 @@ class AndroidBenchmarkFlowTest {
                 assertNotEquals(proof.string("referencePixels"), proof.string("negativePixels"))
             }
         }
+        val facts = result.localFacts()
+        assertEquals(3, facts.observed)
+        assertEquals(1, facts.succeeded)
+        assertEquals(2, facts.failed)
         assertSyntheticReadbackScore(result, "local-readonly-image", 100.0 / 3)
         val evidence = File(System.getProperty("netevolve.snapshot.dir", "build/round2-snapshots"))
         evidence.mkdirs()
@@ -523,6 +531,44 @@ class AndroidBenchmarkFlowTest {
         File(out, "host-r9-journal-recovery-report.zip").writeBytes(journalArchive)
         assertEquals(setOf(report.runId, regression.runId, recovery.runId, checkedCrash.runId, checkedCheckpoint.runId, checkedJournal.runId),
             disk.history().map { it.runId }.toSet())
+    }
+
+    @Test fun appBenchmarkShowsLocalFactsAndCoverageForBt21() {
+        val app = RuntimeEnvironment.getApplication()
+        Robolectric.buildActivity(AppBenchmarkActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val benchmark = BenchmarkApp.get(app)
+            val entry = factoryBenchmarks.single { it.id == "BT21" }
+            benchmark.useFactory(entry)
+            fun waitUntil(timeoutMs: Long, condition: () -> Boolean) {
+                val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+                while (!condition() && System.nanoTime() < deadline) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    Thread.sleep(8)
+                }
+                shadowOf(Looper.getMainLooper()).idle()
+                assertTrue(condition())
+            }
+            waitUntil(5000) { benchmark.state.value.imported?.scenario?.scenarioId == "BT21-local-transfer-integrity" }
+            benchmark.start(foreground = false)
+            waitUntil(25_000) {
+                val state = benchmark.state.value
+                state.current?.terminal == true && !state.running
+            }
+            val facts = checkNotNull(benchmark.state.value.current).localFacts()
+            assertEquals(6, facts.observed)
+            assertEquals(2, facts.succeeded)
+            assertEquals(4, facts.failed)
+            val labels = descendants(activity.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            assertTrue(activity.getString(R.string.local_facts_scope) in labels)
+            assertTrue(activity.getString(R.string.local_facts_coverage, 6, 6) in labels)
+            assertTrue(activity.getString(R.string.local_facts_counts, 2, 4, 0, 0, 0) in labels)
+            assertTrue(labels.any {
+                it.contains(activity.getString(R.string.local_transfer_truncated, 24)) &&
+                    it.contains(activity.getString(R.string.local_facts_failure)) &&
+                    it.contains(activity.getString(R.string.local_facts_bytes, "24575", 24576))
+            })
+        }
     }
 
     @Test fun activityRetainsSelectedPlanThroughRecreation() {

@@ -294,6 +294,7 @@ class AppBenchmarkActivity : BaseActivity() {
             val evaluated = if (resolved > 0) "$passed/$resolved" else "—"
             ui.add(results, ui.label(getString(R.string.r6_rates, "$passed/$planned", evaluated), 13), 4)
             ui.add(results, ui.label(Verdict.entries.joinToString(" · ") { "${it.name} ${rows.getValue(it.name)}" }, 13), 4)
+            drawLocalFacts(results, report)
             report.raw.lastOrNull { it.testId == "manual.morphe.user-observation.v1" }?.let { evidence ->
                 val data = evidence.fixture.takeIf { it.isJsonObject }?.asJsonObject
                 val profileMatches = data?.get("functionalProfileId")?.let {
@@ -386,6 +387,53 @@ class AppBenchmarkActivity : BaseActivity() {
             scenarioScroll.scrollTo(0, scenarioOffset)
             resultsScroll.scrollTo(0, resultsOffset)
         }
+    }
+
+    private fun drawLocalFacts(results: LinearLayout, report: BenchmarkSnapshot) {
+        val facts = report.localFacts()
+        if (facts.planned == 0) return
+        ui.add(results, ui.label(getText(R.string.local_facts_title), 15, bold = true), 8)
+        ui.add(results, ui.label(getText(R.string.local_facts_scope), 12, R.color.lab_muted), 3)
+        ui.add(results, ui.label(getString(R.string.local_facts_coverage, facts.observed, facts.planned), 13, bold = true), 4)
+        ui.add(results, ui.label(getString(R.string.local_facts_counts,
+            facts.succeeded, facts.failed, facts.missing, facts.invalid, facts.blocked), 13), 3)
+        val steps = report.plan.steps.associateBy(BenchmarkStep::id)
+        fun description(row: LocalBenchmarkFact): String {
+            val status = when (row.status) {
+                LocalFactStatus.MEASURED_SUCCESS -> R.string.local_facts_success
+                LocalFactStatus.MEASURED_FAILURE -> R.string.local_facts_failure
+                LocalFactStatus.NOT_MEASURED -> R.string.local_facts_missing
+                LocalFactStatus.INVALID -> R.string.local_facts_invalid
+                LocalFactStatus.BLOCKED -> R.string.local_facts_blocked
+            }
+            val outcome = when (row.observedOutcome) {
+                "MATCHED_PIXELS" -> R.string.local_facts_pixels_match
+                "DIFFERENT_PIXELS" -> R.string.local_facts_pixels_different
+                "DECODE_FAILED" -> R.string.local_facts_decode_failed
+                "COMPLETE" -> R.string.local_facts_body_complete
+                "TRUNCATED" -> R.string.local_facts_body_truncated
+                "CORRUPTED" -> R.string.local_facts_body_corrupted
+                else -> null
+            }
+            val bytes = row.expectedBytes?.let {
+                getString(R.string.local_facts_bytes, row.receivedBytes?.toString() ?: "—", it)
+            }
+            return listOfNotNull(
+                benchmarkTitle(steps[row.stepId], row.action),
+                getString(R.string.local_facts_control, row.controlVerdict?.name ?: "—"),
+                getString(status),
+                outcome?.let(::getString), bytes,
+                row.reasonCode?.let(::noticeText),
+            ).joinToString(" · ")
+        }
+        facts.rows.take(6).forEach { row ->
+            ui.add(results, ui.label(description(row), 13), 4)
+        }
+        if (facts.planned > 6) ui.add(results, button(R.string.local_facts_all) {
+            AlertDialog.Builder(this).setTitle(R.string.local_facts_title)
+                .setItems(facts.rows.map(::description).toTypedArray()) { _, _ -> }
+                .setPositiveButton(android.R.string.ok, null).show()
+        }, 4)
     }
 
     private fun connectionState(): String =

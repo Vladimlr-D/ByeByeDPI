@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="diagnostic_preview_title">Состав диагностического отчёта</string>
+    <string name="diagnostic_preview_capture">Снимок %1$s. Сеансов: %2$d; пропущено: %3$d; событий: %4$d.</string>
+    <string name="diagnostic_preview_file_summary">Файлов: %1$d · %2$d байт до сжатия.</string>
+    <string name="diagnostic_preview_privacy">Отчёт содержит технические сведения о приложении, устройстве и сохранённых событиях. Проверьте содержимое ZIP перед передачей другим людям. Ничего не отправляется автоматически. Будет сохранён именно этот снимок.</string>
+    <string name="diagnostic_preview_coverage">Охват источников (не доказательство первопричины):</string>
+    <string name="diagnostic_preview_partial">частично</string>
+    <string name="diagnostic_preview_unavailable">нет данных</string>
+    <string name="diagnostic_preview_included">включено</string>
+    <string name="diagnostic_preview_unknown">неизвестно</string>
+    <string name="diagnostic_preview_source">%1$s — %2$s: %3$s</string>
+    <string name="diagnostic_preview_files">Файлы в архиве:</string>
+    <string name="diagnostic_preview_file">%1$s · %2$d байт</string>
+    <string name="diagnostic_preview_save">Выбрать место сохранения</string>
+    <string name="diagnostic_preview_expired">Снимок утрачен. Откройте предпросмотр заново; новый отчёт не записан.</string>
+    <string name="diagnostic_preview_nae">N.A.E.</string>
+    <string name="diagnostic_preview_stops">Остановки испытаний</string>
+    <string name="diagnostic_preview_memory">Сводка памяти</string>
+    <string name="diagnostic_preview_scoring">Оценщик (журнал)</string>
+    <string name="diagnostic_preview_workers">Исполнители (журнал)</string>
+    <string name="diagnostic_preview_connection">Состояние соединения</string>
+    <string name="diagnostic_preview_network">Сетевые события</string>
+    <string name="diagnostic_preview_dns">DNS</string>
+    <string name="diagnostic_preview_allowlist">Сводка доступности</string>
+    <string name="diagnostic_preview_benchmark">App Benchmark</string>
+    <string name="diagnostic_preview_reliability">Надёжность</string>
+    <string name="diagnostic_preview_resources">Ресурсы</string>
+    <string name="diagnostic_preview_storage">Хранилище</string>
+    <string name="diagnostic_preview_ui">Интерфейс</string>
+    <string name="diagnostic_preview_other">Другой источник</string>
+    <string name="diagnostic_preview_reason_live">текущее состояние и ограниченный журнал</string>
+    <string name="diagnostic_preview_reason_stops">границы событий, не причина сбоя</string>
+    <string name="diagnostic_preview_reason_events">только сохранённые события</string>
+    <string name="diagnostic_preview_reason_no_events">в снимке нет событий этой категории</string>
+    <string name="diagnostic_preview_reason_connection">текущее состояние без подтверждения маршрута</string>
+    <string name="diagnostic_preview_reason_registry">реестр операций и ограниченный журнал</string>
+    <string name="diagnostic_preview_reason_reliability">журнал, капсулы сбоев и доступные системные сведения</string>
+    <string name="diagnostic_preview_reason_heap">только моментальный замер памяти Java</string>
+    <string name="diagnostic_preview_reason_storage">только свободное место</string>
+    <string name="diagnostic_preview_reason_aggregate">ограниченная сводка без исходных личных данных</string>
+    <string name="diagnostic_preview_reason_no_data">нет сохранённых наблюдений</string>
+    <string name="diagnostic_preview_reason_unreadable">источник недоступен или превышен лимит</string>
+    <string name="diagnostic_preview_reason_ui">тайминги текущего процесса, без измерения показа кадра</string>
+    <string name="diagnostic_preview_reason_collector">источник не предоставил сведения</string>
+</resources>

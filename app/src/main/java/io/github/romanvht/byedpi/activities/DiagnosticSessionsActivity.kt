@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 class DiagnosticSessionsActivity : BaseActivity() {
     companion object {
         const val EXTRA_RELIABILITY_CENTER = "reliability_center"
+        const val EXTRA_PREVIEW_FULL = "preview_full_diagnostics"
     }
 
     private val ui by lazy { R2Ui(this) }
@@ -38,9 +39,22 @@ class DiagnosticSessionsActivity : BaseActivity() {
     private lateinit var feedback: InlineOperationFeedback
     private lateinit var exportState: DiagnosticExportState
     private var refreshJob: Job? = null
+    private var preparingFull = false
+    private var fullPreviewDialog: AlertDialog? = null
     private val output = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip"), ::save)
     private val fullDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
-        if (destination != null) saveDiagnostics(destination, baseline = null)
+        val prepared = exportState.fullArchive.takeIf { exportState.fullDocumentPending }
+        exportState.discardFullArchive()
+        if (destination != null && prepared != null) work {
+            withContext(Dispatchers.IO) {
+                checkNotNull(contentResolver.openOutputStream(destination)).use(prepared::writeTo)
+            }
+            toast(R.string.r2_diag_saved)
+        } else if (destination != null) {
+            // The process may have died while Android's file picker was open.
+            // Never replace a lost, approved snapshot with a newly captured one.
+            toast(R.string.diagnostic_preview_expired)
+        }
     }
     private val runDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
         val runId = exportState.runId
@@ -90,6 +104,16 @@ class DiagnosticSessionsActivity : BaseActivity() {
         root.addView(ScrollView(this).apply { addView(board); isFillViewport = true })
         setContentView(root)
         refresh()
+        val pending = exportState.fullArchive
+        if (pending != null && !exportState.fullDocumentPending) showFullPreview(pending)
+        else if (savedInstanceState == null && !exportState.fullDocumentPending &&
+            intent.getBooleanExtra(EXTRA_PREVIEW_FULL, false)) requestFullPreview()
+    }
+
+    override fun onDestroy() {
+        fullPreviewDialog?.dismiss()
+        fullPreviewDialog = null
+        super.onDestroy()
     }
 
     private fun refresh() {
@@ -189,7 +213,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
                     .toTypedArray()) { _, index -> showCrash(capsules[index]) }
                 .setNegativeButton(android.R.string.cancel, null).show()
         }, 4)
-        ui.add(this, button(R.string.r8_full_diagnostics) { fullDocument.launch("NetEvolve_Full_Diagnostics.zip") }, 4)
+        ui.add(this, button(R.string.r8_full_diagnostics) { requestFullPreview() }, 4)
         ui.add(this, button(R.string.r9_delta_export) { chooseBaseline.launch(arrayOf("application/zip", "application/octet-stream")) }, 4)
         ui.add(this, button(R.string.r9_verify_worker_isolation) {
             startActivity(android.content.Intent(this@DiagnosticSessionsActivity, AppBenchmarkActivity::class.java)
@@ -201,6 +225,102 @@ class DiagnosticSessionsActivity : BaseActivity() {
             startActivity(android.content.Intent(this@DiagnosticSessionsActivity, ToolsDetailsActivity::class.java))
         }, 4)
     }
+
+    private fun requestFullPreview() {
+        if (preparingFull || exportState.fullArchive != null || exportState.fullDocumentPending) return
+        preparingFull = true
+        work {
+            try {
+                val prepared = withContext(Dispatchers.IO) { FullDiagnostics.prepare(applicationContext) }
+                exportState.fullArchive = prepared
+                showFullPreview(prepared)
+            } finally {
+                preparingFull = false
+            }
+        }
+    }
+
+    private fun showFullPreview(prepared: PreparedDiagnosticArchive) {
+        fullPreviewDialog?.dismiss()
+        val text = buildString {
+            appendLine(getString(R.string.diagnostic_preview_capture, prepared.capturedAtUtc,
+                prepared.sessionCount, prepared.omittedSessions, prepared.eventCount))
+            appendLine(getString(R.string.diagnostic_preview_file_summary, prepared.files.size, prepared.uncompressedBytes))
+            appendLine()
+            appendLine(getString(R.string.diagnostic_preview_privacy))
+            appendLine()
+            appendLine(getString(R.string.diagnostic_preview_coverage))
+            prepared.sources.forEach { source ->
+                val status = when (source.status) {
+                    "PARTIAL" -> R.string.diagnostic_preview_partial
+                    "UNAVAILABLE" -> R.string.diagnostic_preview_unavailable
+                    "INCLUDED" -> R.string.diagnostic_preview_included
+                    else -> R.string.diagnostic_preview_unknown
+                }
+                appendLine(getString(R.string.diagnostic_preview_source, diagnosticSourceTitle(source.name),
+                    getString(status), diagnosticSourceReason(source.reason)))
+            }
+            appendLine()
+            appendLine(getString(R.string.diagnostic_preview_files))
+            prepared.files.forEach { file ->
+                appendLine(getString(R.string.diagnostic_preview_file, file.path, file.sizeBytes))
+            }
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.diagnostic_preview_title).setMessage(text)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> exportState.discardFullArchive() }
+            .setOnCancelListener { exportState.discardFullArchive() }
+            .setPositiveButton(R.string.diagnostic_preview_save) { _, _ ->
+                if (exportState.fullArchive === prepared && !exportState.fullDocumentPending) {
+                    exportState.fullDocumentPending = true
+                    try {
+                        fullDocument.launch("NetEvolve_Full_Diagnostics.zip")
+                    } catch (_: Exception) {
+                        exportState.discardFullArchive()
+                        toast(R.string.ne_export_failed)
+                    }
+                }
+            }.create()
+        fullPreviewDialog = dialog
+        dialog.setOnDismissListener {
+            if (fullPreviewDialog === dialog) fullPreviewDialog = null
+        }
+        dialog.show()
+    }
+
+    private fun diagnosticSourceTitle(name: String): String = getString(when (name) {
+        "nae" -> R.string.diagnostic_preview_nae
+        "researchStops" -> R.string.diagnostic_preview_stops
+        "memory" -> R.string.diagnostic_preview_memory
+        "scoring" -> R.string.diagnostic_preview_scoring
+        "workers" -> R.string.diagnostic_preview_workers
+        "vpnSocks" -> R.string.diagnostic_preview_connection
+        "network" -> R.string.diagnostic_preview_network
+        "dns" -> R.string.diagnostic_preview_dns
+        "allowlist" -> R.string.diagnostic_preview_allowlist
+        "benchmark" -> R.string.diagnostic_preview_benchmark
+        "reliability" -> R.string.diagnostic_preview_reliability
+        "performance" -> R.string.diagnostic_preview_resources
+        "storagePermissions" -> R.string.diagnostic_preview_storage
+        "uiNavigation" -> R.string.diagnostic_preview_ui
+        else -> R.string.diagnostic_preview_other
+    })
+
+    private fun diagnosticSourceReason(reason: String): String = getString(when (reason) {
+        "LIVE_STATE_AND_SESSION_WINDOW" -> R.string.diagnostic_preview_reason_live
+        "JOURNAL_BOUNDARIES_NOT_ROOT_CAUSE" -> R.string.diagnostic_preview_reason_stops
+        "BOUNDED_SESSION_WINDOW" -> R.string.diagnostic_preview_reason_events
+        "NO_EVENTS_IN_CAPTURE_WINDOW" -> R.string.diagnostic_preview_reason_no_events
+        "CURRENT_STATE_WITHOUT_VERIFIED_ROUTE" -> R.string.diagnostic_preview_reason_connection
+        "REGISTRY_AND_SESSION_WINDOW" -> R.string.diagnostic_preview_reason_registry
+        "SESSIONS_CRASH_CAPSULES_AND_AVAILABLE_OS_EXIT_METADATA" -> R.string.diagnostic_preview_reason_reliability
+        "JAVA_HEAP_SNAPSHOT_ONLY" -> R.string.diagnostic_preview_reason_heap
+        "AVAILABLE_STORAGE_ONLY" -> R.string.diagnostic_preview_reason_storage
+        "BOUNDED_AGGREGATE_WITHOUT_PRIVATE_INPUT" -> R.string.diagnostic_preview_reason_aggregate
+        "NO_STORED_DATA", "NO_CURRENT_PROCESS_UI_SAMPLES" -> R.string.diagnostic_preview_reason_no_data
+        "SOURCE_UNREADABLE_OR_OVER_BUDGET" -> R.string.diagnostic_preview_reason_unreadable
+        "CURRENT_PROCESS_CALLBACK_AND_PRE_DRAW_TIMING_NOT_FRAME_PRESENTATION" -> R.string.diagnostic_preview_reason_ui
+        else -> R.string.diagnostic_preview_reason_collector
+    })
 
     private fun saveDiagnostics(destination: Uri, baseline: DiagnosticArchiveBaseline?, runId: String? = null) = work {
         withContext(Dispatchers.IO) {
@@ -377,4 +497,16 @@ internal class DiagnosticExportState : ViewModel() {
     var categories: Set<DiagnosticCategory> = emptySet()
     var baseline: DiagnosticArchiveBaseline? = null
     var runId: String? = null
+    var fullArchive: PreparedDiagnosticArchive? = null
+    var fullDocumentPending = false
+
+    fun discardFullArchive() {
+        fullArchive = null
+        fullDocumentPending = false
+    }
+
+    override fun onCleared() {
+        discardFullArchive()
+        super.onCleared()
+    }
 }

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_facts_title">Локальные функциональные наблюдения</string>
+    <string name="local_facts_scope">Только собственные контрольные данные. PASS контроля означает совпадение с ожидаемым результатом, в том числе при намеренном повреждении. Работоспособность внешнего сервиса не подтверждена.</string>
+    <string name="local_facts_coverage">Наблюдалось: %1$d из %2$d проверок плана (включая пропущенные)</string>
+    <string name="local_facts_counts">Успешно: %1$d · Неуспешно: %2$d · Не измерено: %3$d · Непригодно: %4$d · Заблокировано: %5$d</string>
+    <string name="local_facts_success">Наблюдалось успешно</string>
+    <string name="local_facts_failure">Наблюдалось неуспешно</string>
+    <string name="local_facts_missing">Не измерено</string>
+    <string name="local_facts_invalid">Измерение непригодно</string>
+    <string name="local_facts_blocked">Заблокировано</string>
+    <string name="local_facts_control">Контроль: %1$s</string>
+    <string name="local_facts_bytes">Получено / ожидалось: %1$s / %2$d байт</string>
+    <string name="local_facts_pixels_match">Пиксели совпали</string>
+    <string name="local_facts_pixels_different">Пиксели различаются</string>
+    <string name="local_facts_decode_failed">Декодирование не удалось</string>
+    <string name="local_facts_body_complete">Полное тело</string>
+    <string name="local_facts_body_truncated">Неполное тело</string>
+    <string name="local_facts_body_corrupted">Повреждённое тело</string>
+    <string name="local_facts_all">Все локальные наблюдения</string>
+</resources>
