@@ -37,11 +37,15 @@ jobs:
           python3 scripts/check-r9-completion.py --validate
           python3 -B scripts/test_r10_gates.py
           python3 -B scripts/test_manual_calibration_audit.py
-      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
-        with:
-          distribution: temurin
-          java-version: '21.0.9' # Match the patch version independently of the LTS build suffix.
-          cache: gradle
+      - name: Use hosted runner JDK 21 (WIP, no Adoptium API request)
+        run: |
+          set -euo pipefail
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          runtime=$("$JAVA_HOME_21_X64/bin/java" -version 2>&1)
+          printf '%s\n' "$runtime"
+          grep -Eq 'version "21\.0\.13"' <<< "$runtime"
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$JAVA_HOME_21_X64" >> "$GITHUB_PATH"
       - name: Install Android toolchain
         run: |
           set -e
