@@ -1,0 +1,6 @@
+<resources>
+    <string name="local_transfer_title">Local body integrity 16/24 KiB</string>
+    <string name="local_transfer_complete">%1$d KiB · complete control</string>
+    <string name="local_transfer_truncated">%1$d KiB · truncated control</string>
+    <string name="local_transfer_corrupted">%1$d KiB · corrupted control</string>
+</resources>

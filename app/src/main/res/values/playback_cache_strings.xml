@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_cache_settings">Очистить кэш YouTube / Morphe</string>
+    <string name="playback_cache_choose">Выберите приложение. В его настройках очистите только кэш, не данные.</string>
+    <string name="playback_cache_missing">YouTube и Morphe с известными идентификаторами не найдены. Можно открыть общий список приложений и выбрать установленную версию самостоятельно.</string>
+    <string name="playback_cache_apps">Список приложений</string>
+    <string name="playback_cache_unavailable">Системные настройки недоступны</string>
+</resources>

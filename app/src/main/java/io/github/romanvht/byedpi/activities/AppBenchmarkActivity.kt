@@ -31,6 +31,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import io.github.romanvht.byedpi.BuildConfig
 import io.github.romanvht.byedpi.R
+import io.github.romanvht.byedpi.utility.PlaybackCacheSettings
 import io.github.romanvht.byedpi.benchmark.*
 import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.lab.MORPHE_FUNCTIONAL_PROFILE_ID
@@ -200,6 +201,9 @@ class AppBenchmarkActivity : BaseActivity() {
             }
         })
         ui.add(source, button(R.string.r6_profile, enabled = !state.running) { chooseProfile() })
+        ui.add(source, button(R.string.playback_cache_settings, enabled = !state.running) {
+            PlaybackCacheSettings.show(this)
+        }, 4)
         state.notice?.let { notice ->
             ui.add(source, ui.label(getString(R.string.r6_reason, noticeText(notice)), 13, R.color.r2_danger), 4)
         }

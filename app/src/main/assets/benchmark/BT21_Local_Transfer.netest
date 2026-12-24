@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "BT21-local-transfer-integrity",
+  "revision": 1,
+  "name": "BT21 · Local transfer integrity",
+  "profile": "regression",
+  "isolation": true,
+  "writeToAdaptiveMemory": false,
+  "budgets": {
+    "maxDurationSeconds": 65,
+    "maxProbes": 6,
+    "maxTrafficBytes": 196608,
+    "maxReportBytes": 4194304
+  },
+  "steps": [
+    {
+      "id": "16-complete",
+      "action": "functional.verify_transfer_integrity",
+      "actionVersion": 1,
+      "params": {
+        "size": "KIB16",
+        "control": "COMPLETE"
+      },
+      "timeoutSeconds": 10,
+      "dependsOn": []
+    },
+    {
+      "id": "16-truncated",
+      "action": "functional.verify_transfer_integrity",
+      "actionVersion": 1,
+      "params": {
+        "size": "KIB16",
+        "control": "TRUNCATED"
+      },
+      "timeoutSeconds": 10,
+      "dependsOn": []
+    },
+    {
+      "id": "16-corrupted",
+      "action": "functional.verify_transfer_integrity",
+      "actionVersion": 1,
+      "params": {
+        "size": "KIB16",
+        "control": "CORRUPTED"
+      },
+      "timeoutSeconds": 10,
+      "dependsOn": []
+    },
+    {
+      "id": "24-complete",
+      "action": "functional.verify_transfer_integrity",
+      "actionVersion": 1,
+      "params": {
+        "size": "KIB24",
+        "control": "COMPLETE"
+      },
+      "timeoutSeconds": 10,
+      "dependsOn": []
+    },
+    {
+      "id": "24-truncated",
+      "action": "functional.verify_transfer_integrity",
+      "actionVersion": 1,
+      "params": {
+        "size": "KIB24",
+        "control": "TRUNCATED"
+      },
+      "timeoutSeconds": 10,
+      "dependsOn": []
+    },
+    {
+      "id": "24-corrupted",
+      "action": "functional.verify_transfer_integrity",
+      "actionVersion": 1,
+      "params": {
+        "size": "KIB24",
+        "control": "CORRUPTED"
+      },
+      "timeoutSeconds": 10,
+      "dependsOn": []
+    }
+  ],
+  "report": {
+    "rawMeasurements": true,
+    "metrics": true,
+    "logs": true,
+    "exceptions": true,
+    "screenshots": false
+  }
+}

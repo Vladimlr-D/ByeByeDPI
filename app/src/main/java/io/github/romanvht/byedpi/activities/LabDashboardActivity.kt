@@ -708,6 +708,10 @@ class LabDashboardActivity : BaseActivity() {
                 ui.styleR3Button(this, primary = true)
                 setOnClickListener { fullExport.launch("NetEvolve_Full_Diagnostics.zip") }
             }, 8)
+            ui.add(this, ui.actionRow(R.drawable.ic_speed, getText(R.string.ne_ready_title),
+                ui.optionalText(getText(R.string.ne_ready_intro))) {
+                startActivity(Intent(this@LabDashboardActivity, DeviceReadinessActivity::class.java))
+            }.apply { tag = "ne-device-readiness" }, 6)
             ui.add(this, ui.actionRow(R.drawable.r2_database, getText(R.string.r7_diagnostic_sessions),
                 ui.optionalText(getText(R.string.r7_diagnostic_sessions_hint))) {
                 startActivity(Intent(this@LabDashboardActivity, DiagnosticSessionsActivity::class.java))

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playback_cache_settings">Clear YouTube / Morphe cache</string>
+    <string name="playback_cache_choose">Choose an app. In its settings, clear only the cache, not app data.</string>
+    <string name="playback_cache_missing">YouTube and Morphe with known package IDs were not found. Open the app list to choose an installed version yourself.</string>
+    <string name="playback_cache_apps">App list</string>
+    <string name="playback_cache_unavailable">System settings are unavailable</string>
+</resources>

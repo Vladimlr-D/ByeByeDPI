@@ -1,0 +1,36 @@
+<resources>
+    <string name="ne_ready_title">Readiness and network profiles</string>
+    <string name="ne_ready_intro">Android conditions and separate module observations. This is not a network score or proof of service functionality.</string>
+    <string name="ne_ready_current">Current network: %1$s</string>
+    <string name="ne_ready_observed_at">Observed: %1$s</string>
+    <string name="ne_ready_refresh">Refresh both checks</string>
+    <string name="ne_ready_wifi">Wi-Fi</string>
+    <string name="ne_ready_mobile">Mobile network</string>
+    <string name="ne_ready_other">Other network</string>
+    <string name="ne_ready_offline">No connection</string>
+    <string name="ne_ready_unknown">Unknown</string>
+    <string name="ne_ready_yes">Yes</string>
+    <string name="ne_ready_attention">Needs attention</string>
+    <string name="ne_ready_device">Android conditions</string>
+    <string name="ne_ready_notifications">Notifications allowed</string>
+    <string name="ne_ready_notifications_help">Review NetEvolve notification permission in system settings.</string>
+    <string name="ne_ready_background">Battery optimization exemption</string>
+    <string name="ne_ready_background_help">Background limits may affect long checks; exemption is not a guarantee of background operation.</string>
+    <string name="ne_ready_vpn">VPN consent granted</string>
+    <string name="ne_ready_vpn_help">This indicates Android consent, not an active connection.</string>
+    <string name="ne_ready_time">Automatic time enabled</string>
+    <string name="ne_ready_time_help">This is the time setting only; clock accuracy is not measured.</string>
+    <string name="ne_ready_profiles">Diagnostic display profiles</string>
+    <string name="ne_ready_profiles_help">Display detail is saved separately. It does not change connections or network configuration.</string>
+    <string name="ne_ready_basic">Brief</string>
+    <string name="ne_ready_detailed">Detailed</string>
+    <string name="ne_ready_active">Current network</string>
+    <string name="ne_ready_result">%1$s: %2$s</string>
+    <string name="ne_ready_telegram">Telegram — separate check</string>
+    <string name="ne_ready_telegram_known">Known client found</string>
+    <string name="ne_ready_telegram_help">A client not found does not prove Telegram is absent. Connection and proxy have not been tested.</string>
+    <string name="ne_ready_service_unmeasured">Service functionality: not measured.</string>
+    <string name="ne_ready_preview">Preview readiness report</string>
+    <string name="ne_ready_copy">Copy report</string>
+    <string name="ne_ready_copied">Report copied</string>
+</resources>

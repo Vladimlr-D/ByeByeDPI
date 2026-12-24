@@ -29,5 +29,6 @@ internal val factoryBenchmarks = listOf(
     FactoryBenchmark("BT18", R.string.r10_bt18_nonce, "BT18_R10_Local_Nonce.netest"),
     FactoryBenchmark("BT19", R.string.r11_bt19_text, "BT19_Local_Text.netest"),
     FactoryBenchmark("BT20", R.string.r11_bt20_image, "BT20_Local_Image.netest"),
+    FactoryBenchmark("BT21", R.string.local_transfer_title, "BT21_Local_Transfer.netest"),
     FactoryBenchmark("MORPHE-CAL", R.string.r11_owner_playback_title, "05_Morphe_Calibration.netest"),
 )

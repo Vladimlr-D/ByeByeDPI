@@ -1,0 +1,68 @@
+package io.github.romanvht.byedpi
+
+import android.os.Looper
+import android.content.Context
+import androidx.appcompat.app.AlertDialog
+import org.robolectric.shadows.ShadowDialog
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import io.github.romanvht.byedpi.activities.DeviceReadinessActivity
+import io.github.romanvht.byedpi.activities.LabDashboardActivity
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], shadows = [AndroidUiSnapshotTest.SnapshotEnvironment::class])
+@LooperMode(LooperMode.Mode.PAUSED)
+class DeviceReadinessFlowTest {
+    @Test fun toolsOpensReadinessThenShowsSeparateLocalObservations() {
+        Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_data
+            shadowOf(Looper.getMainLooper()).idle()
+            val entry = checkNotNull(activity.window.decorView.findViewWithTag<View>("ne-device-readiness"))
+            assertTrue(entry.performClick())
+            assertEquals(DeviceReadinessActivity::class.java.name,
+                shadowOf(activity).nextStartedActivity.component?.className)
+        }
+        Robolectric.buildActivity(DeviceReadinessActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val texts = descendants(activity.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            assertTrue(texts.contains(activity.getString(R.string.ne_ready_wifi)))
+            assertTrue(texts.contains(activity.getString(R.string.ne_ready_mobile)))
+            assertTrue(texts.contains(activity.getString(R.string.ne_ready_service_unmeasured)))
+            assertTrue(texts.contains(activity.getString(R.string.ne_ready_preview)))
+        }
+    }
+
+    @Test fun changingWifiDisplayProfileDoesNotChangeMobile() {
+        Robolectric.buildActivity(DeviceReadinessActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val prefs = activity.getSharedPreferences("readiness_display_profiles_v1", Context.MODE_PRIVATE)
+            prefs.edit().clear().commit()
+            val wifi = checkNotNull(activity.window.decorView.findViewWithTag<View>("ne-readiness-profile-WIFI"))
+            assertTrue(wifi.performClick())
+            val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+            val list = checkNotNull(dialog.listView)
+            list.performItemClick(list.adapter.getView(1, null, list), 1, 1)
+            assertEquals("DETAILED", prefs.getString("wifi", null))
+            assertNull(prefs.getString("mobile", null))
+            controller.recreate()
+            assertEquals("DETAILED", prefs.getString("wifi", null))
+            assertNull(prefs.getString("mobile", null))
+        }
+    }
+
+    private fun descendants(view: View): Sequence<View> = sequence {
+        yield(view)
+        if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
+    }
+}

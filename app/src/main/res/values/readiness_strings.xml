@@ -1,0 +1,36 @@
+<resources>
+    <string name="ne_ready_title">Готовность и профили сети</string>
+    <string name="ne_ready_intro">Проверка условий Android и отдельных модулей. Это не сетевой рейтинг и не подтверждение работы сервисов.</string>
+    <string name="ne_ready_current">Текущая сеть: %1$s</string>
+    <string name="ne_ready_observed_at">Проверено: %1$s</string>
+    <string name="ne_ready_refresh">Обновить обе проверки</string>
+    <string name="ne_ready_wifi">Wi-Fi</string>
+    <string name="ne_ready_mobile">Мобильная сеть</string>
+    <string name="ne_ready_other">Другая сеть</string>
+    <string name="ne_ready_offline">Нет подключения</string>
+    <string name="ne_ready_unknown">Не установлено</string>
+    <string name="ne_ready_yes">Да</string>
+    <string name="ne_ready_attention">Требует внимания</string>
+    <string name="ne_ready_device">Условия Android</string>
+    <string name="ne_ready_notifications">Уведомления разрешены</string>
+    <string name="ne_ready_notifications_help">Проверьте разрешение уведомлений в системных настройках NetEvolve.</string>
+    <string name="ne_ready_background">Исключение из оптимизации батареи</string>
+    <string name="ne_ready_background_help">Ограничения фоновой работы могут влиять на длительные проверки; исключение не гарантирует работу в фоне.</string>
+    <string name="ne_ready_vpn">Разрешение VPN получено</string>
+    <string name="ne_ready_vpn_help">Это состояние разрешения Android, а не факт действующего подключения.</string>
+    <string name="ne_ready_time">Автоматическое время включено</string>
+    <string name="ne_ready_time_help">Это только настройка времени; точность часов не измерена.</string>
+    <string name="ne_ready_profiles">Профили отображения диагностики</string>
+    <string name="ne_ready_profiles_help">Настройки подробности сохраняются отдельно. Они не изменяют сетевое подключение или конфигурацию.</string>
+    <string name="ne_ready_basic">Краткий</string>
+    <string name="ne_ready_detailed">Подробный</string>
+    <string name="ne_ready_active">Текущая сеть</string>
+    <string name="ne_ready_result">%1$s: %2$s</string>
+    <string name="ne_ready_telegram">Telegram — отдельная проверка</string>
+    <string name="ne_ready_telegram_known">Найден известный клиент</string>
+    <string name="ne_ready_telegram_help">Если клиент не найден, это не означает, что Telegram не установлен. Соединение и прокси не проверялись.</string>
+    <string name="ne_ready_service_unmeasured">Работоспособность сервисов: не измерена.</string>
+    <string name="ne_ready_preview">Предпросмотр отчёта готовности</string>
+    <string name="ne_ready_copy">Копировать отчёт</string>
+    <string name="ne_ready_copied">Отчёт скопирован</string>
+</resources>

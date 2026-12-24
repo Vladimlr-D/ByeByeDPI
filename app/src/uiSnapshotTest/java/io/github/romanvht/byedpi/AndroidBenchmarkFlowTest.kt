@@ -389,14 +389,19 @@ class AndroidBenchmarkFlowTest {
     @Test fun factoryCatalogKeepsOriginalContractsAndPersistsOnlyValidatedScenarios() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val connected = factoryBenchmarks.filter { it.asset != null }
-        val expectedIds = (1..20).map { "BT" + it.toString().padStart(2, '0') }.toSet() + setOf("BT01B", "BT14-M", "BT17-T", "BT17-D", "MORPHE-CAL")
+        val expectedIds = (1..21).map { "BT" + it.toString().padStart(2, '0') }.toSet() + setOf("BT01B", "BT14-M", "BT17-T", "BT17-D", "MORPHE-CAL")
         assertEquals(expectedIds, factoryBenchmarks.map { it.id }.toSet())
         assertEquals(expectedIds.size, factoryBenchmarks.size)
         assertEquals("BT17_R10_Catalog_Audit.netest", connected.single { it.id == "BT17" }.asset)
         assertEquals("BT18_R10_Local_Nonce.netest", connected.single { it.id == "BT18" }.asset)
+        assertEquals("BT21_Local_Transfer.netest", connected.single { it.id == "BT21" }.asset)
         assertTrue(factoryBenchmarks.filter { it.asset == null }.all { it.gap != null })
         val originals = connected.associate { entry -> entry.id to BenchmarkScenarioCodec.decode(
             context.assets.open("benchmark/${entry.asset}")) }
+        val transfer = originals.getValue("BT21").scenario.steps
+        assertEquals(6, transfer.size)
+        assertEquals(context.getString(R.string.local_transfer_complete, 16), context.benchmarkTitle(transfer.first()))
+        assertEquals(context.getString(R.string.local_transfer_corrupted, 24), context.benchmarkTitle(transfer.last()))
         assertEquals("2efac40cbc4f3a08374e82d751aad432877c86b44111ae37d35bcead601f9528", originals.getValue("BT01").hash)
         assertEquals("b3a44cf6083de93f2283842910dc9e46122df7b19c21220abd4e3bbb5cfb4c1b", originals.getValue("BT01B").hash)
         val root = File(context.noBackupFilesDir, "benchmark-v1")

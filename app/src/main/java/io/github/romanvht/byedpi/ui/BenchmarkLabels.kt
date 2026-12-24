@@ -12,6 +12,12 @@ internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step
     val capability = BenchmarkCapability.entries.firstOrNull { it.id == action }
     val label = when (capability) {
         BenchmarkCapability.MORPHE_CALIBRATION -> R.string.r11_owner_playback_title
+        BenchmarkCapability.TRANSFER_INTEGRITY -> when (step?.params?.get("control")?.asString) {
+            "COMPLETE" -> R.string.local_transfer_complete
+            "TRUNCATED" -> R.string.local_transfer_truncated
+            "CORRUPTED" -> R.string.local_transfer_corrupted
+            else -> R.string.local_transfer_title
+        }
         BenchmarkCapability.IMAGE_READBACK -> when (step?.params?.get("control")?.asString) {
             "MATCH" -> R.string.r11_bt20_match
             "DIFFERENT" -> R.string.r11_bt20_different
@@ -71,6 +77,11 @@ internal fun Context.benchmarkTitle(step: BenchmarkStep?, action: String? = step
             val stress = step?.params?.get("stress")?.takeIf { it.isJsonPrimitive }?.asString
             val suffix = if (capability == BenchmarkCapability.EVOLUTION_EXPANDED && stress != null && stress != "CLEAN") " · $stress" else ""
             getString(label, getString(variant)) + suffix
+        }
+        BenchmarkCapability.TRANSFER_INTEGRITY -> {
+            val size = step?.params?.get("size")?.takeIf { it.isJsonPrimitive }?.asString
+            val kib = when (size) { "KIB16" -> 16; "KIB24" -> 24; else -> null }
+            if (kib != null) getString(label, kib) else getString(R.string.local_transfer_title)
         }
         BenchmarkCapability.LOCAL_NONCE -> {
             val level = step?.params?.get("levelId")?.takeIf { it.isJsonPrimitive }?.asString

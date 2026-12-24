@@ -1,0 +1,6 @@
+<resources>
+    <string name="local_transfer_title">Локальная целостность тела 16/24 КиБ</string>
+    <string name="local_transfer_complete">%1$d КиБ · полный контроль</string>
+    <string name="local_transfer_truncated">%1$d КиБ · контроль усечения</string>
+    <string name="local_transfer_corrupted">%1$d КиБ · контроль повреждения</string>
+</resources>

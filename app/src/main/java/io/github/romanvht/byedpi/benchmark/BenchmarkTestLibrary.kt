@@ -28,6 +28,9 @@ internal class BenchmarkTestLibrary(
     suspend fun execute(capability: BenchmarkCapability, step: BenchmarkStep, sandbox: BenchmarkSandbox,
                         identity: BenchmarkAttemptIdentity): Observation =
         when (capability) {
+            BenchmarkCapability.TRANSFER_INTEGRITY -> verifyTransferIntegrity(identity,
+                TransferBodySize.valueOf(step.params.string("size")),
+                TransferIntegrityControl.valueOf(step.params.string("control")))
             BenchmarkCapability.IMAGE_READBACK -> withContext(Dispatchers.IO) {
                 verifyImageReadback(identity, ImageControl.valueOf(step.params.string("control")))
             }
