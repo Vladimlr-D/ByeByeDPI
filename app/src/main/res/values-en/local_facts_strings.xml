@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="local_facts_title">Local functional observations</string>
+    <string name="local_facts_scope">App-owned fixtures only. A control PASS means the result matched expectations, including deliberate damage. External service functionality is not verified.</string>
+    <string name="local_facts_coverage">Observed: %1$d of %2$d planned checks (including skipped checks)</string>
+    <string name="local_facts_counts">Successful: %1$d · Unsuccessful: %2$d · Not measured: %3$d · Invalid: %4$d · Blocked: %5$d</string>
+    <string name="local_facts_success">Observed successfully</string>
+    <string name="local_facts_failure">Observed unsuccessfully</string>
+    <string name="local_facts_missing">Not measured</string>
+    <string name="local_facts_invalid">Invalid evidence</string>
+    <string name="local_facts_blocked">Blocked</string>
+    <string name="local_facts_control">Control: %1$s</string>
+    <string name="local_facts_bytes">Received / expected: %1$s / %2$d bytes</string>
+    <string name="local_facts_pixels_match">Pixels matched</string>
+    <string name="local_facts_pixels_different">Pixels differ</string>
+    <string name="local_facts_decode_failed">Decoding failed</string>
+    <string name="local_facts_body_complete">Complete body</string>
+    <string name="local_facts_body_truncated">Truncated body</string>
+    <string name="local_facts_body_corrupted">Corrupted body</string>
+    <string name="local_facts_all">All local observations</string>
+</resources>

@@ -20,6 +20,7 @@ internal object BenchmarkReport {
         if (snapshot.originalScenarioUtf8 != null) check(scenario.benchmarkHash() == snapshot.scenarioHash)
         val plan = effectivePlan(snapshot)
         val capabilities = snapshot.capabilitiesJson?.toByteArray() ?: BenchmarkRegistry.export(snapshot.build)
+        val facts = snapshot.localFacts()
         val summary = mapOf(
             "schemaVersion" to 1, "runId" to snapshot.runId, "runStatus" to snapshot.state.name.lowercase(),
             "partial" to (snapshot.state != BenchmarkState.COMPLETED || snapshot.results.any { it.status == Verdict.ABORTED }),
@@ -34,7 +35,7 @@ internal object BenchmarkReport {
             },
             "counts" to snapshot.counts(), "results" to snapshot.results, "metrics" to snapshot.metrics,
             "warnings" to snapshot.warnings + listOfNotNull("REGISTRY_SNAPSHOT_UNAVAILABLE".takeIf { snapshot.capabilitiesJson == null }),
-        )
+        ) + if (facts.planned > 0) mapOf("localFunctionalObservations" to facts.exported()) else emptyMap()
         val omitTimeline = compact || !snapshot.plan.report.logs
         val files = linkedMapOf(
             "scenario.netest" to scenario, "effective_plan.json" to plan, "capabilities.json" to capabilities,
@@ -257,7 +258,36 @@ internal object BenchmarkReport {
             }
             append("</tr>")
         }
-        append("</tbody></table></html>")
+        append("</tbody></table>")
+        val facts = snapshot.localFacts()
+        if (facts.planned > 0) {
+            append("<h2>Local functional observations</h2>")
+            append("<p>App-owned fixtures only, not verification of an external service. ")
+            append("A control PASS means the expected observation was detected, including deliberately damaged or incomplete data.</p>")
+            append("<p>Observed: ${facts.observed}/${facts.planned}; successful: ${facts.succeeded}; failed: ${facts.failed}; ")
+            append("not measured: ${facts.missing}; invalid: ${facts.invalid}; blocked: ${facts.blocked}. ")
+            append("The denominator includes unselected and unobserved checks.</p>")
+            append("<table><thead><tr><th>Step</th><th>Local control</th><th>Control verdict</th><th>Observation</th><th>Observed outcome</th><th>Received / expected bytes</th><th>Reason</th></tr></thead><tbody>")
+            for (row in facts.rows) {
+                val control = listOfNotNull(row.action, row.expectedBytes?.let { "${it / 1024} KiB" }, row.control).joinToString(" · ")
+                val bytes = row.expectedBytes?.let { "${row.receivedBytes?.toString() ?: "—"} / $it" } ?: "—"
+                val status = when (row.status) {
+                    LocalFactStatus.MEASURED_SUCCESS -> "Observed successfully"
+                    LocalFactStatus.MEASURED_FAILURE -> "Observed unsuccessfully"
+                    LocalFactStatus.NOT_MEASURED -> "Not measured"
+                    LocalFactStatus.INVALID -> "Invalid evidence"
+                    LocalFactStatus.BLOCKED -> "Blocked"
+                }
+                append("<tr>")
+                for (value in listOf(row.stepId, control, row.controlVerdict?.name ?: "—", status,
+                    row.observedOutcome ?: "—", bytes, row.reasonCode.orEmpty())) {
+                    append("<td>").append(escape(value)).append("</td>")
+                }
+                append("</tr>")
+            }
+            append("</tbody></table>")
+        }
+        append("</html>")
     }.toByteArray()
 
     private fun measurementsCsv(snapshot: BenchmarkSnapshot) = buildString {
