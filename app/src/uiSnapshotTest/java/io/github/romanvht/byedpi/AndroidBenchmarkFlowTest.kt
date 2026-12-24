@@ -577,13 +577,14 @@ class AndroidBenchmarkFlowTest {
             val benchmark = BenchmarkApp.get(app)
             benchmark.useBuiltIn("quick")
             val deadline = System.nanoTime() + 5_000_000_000L
-            while (benchmark.state.value.imported == null && System.nanoTime() < deadline) {
+            while (benchmark.state.value.imported?.scenario?.scenarioId != "r6-builtin-quick-v1" && System.nanoTime() < deadline) {
                 shadowOf(Looper.getMainLooper()).idle()
                 Thread.sleep(8)
             }
-            assertNotNull(benchmark.state.value.imported)
+            assertEquals("r6-builtin-quick-v1", benchmark.state.value.imported?.scenario?.scenarioId)
             benchmark.selection(setOf("T002"))
             shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(setOf("T002"), benchmark.state.value.selected)
             controller.recreate()
             assertEquals(setOf("T002"), benchmark.state.value.selected)
             val root = controller.get().window.decorView
