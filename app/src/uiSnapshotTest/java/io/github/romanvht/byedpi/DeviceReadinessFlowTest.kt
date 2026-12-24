@@ -62,7 +62,7 @@ class DeviceReadinessFlowTest {
     }
 
     @Test fun storedHistoryIsSeparateAndNotPresentedAsServiceEvidence() {
-        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
         val history = context.getSharedPreferences("readiness_observations_v1", Context.MODE_PRIVATE)
         val oldMobile = "1|MOBILE|123|OK|ATTENTION|UNKNOWN|OK|UNKNOWN"
         val oldWifi = "1|WIFI|123|ATTENTION|OK|UNKNOWN|OK|UNKNOWN"
