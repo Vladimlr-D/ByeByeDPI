@@ -33,4 +33,9 @@
     <string name="ne_ready_preview">Предпросмотр отчёта готовности</string>
     <string name="ne_ready_copy">Копировать отчёт</string>
     <string name="ne_ready_copied">Отчёт скопирован</string>
+    <string name="ne_ready_last_observation">Последняя проверка условий</string>
+    <string name="ne_ready_no_observation">Для этой сети ещё нет локального наблюдения.</string>
+    <string name="ne_ready_current_observation">В последнем обновлении: %1$s</string>
+    <string name="ne_ready_historical_observation">Историческое наблюдение: %1$s (не текущий статус)</string>
+    <string name="ne_ready_observation_network">Тип сети при наблюдении: %1$s</string>
 </resources>

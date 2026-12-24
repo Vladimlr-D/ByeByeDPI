@@ -61,6 +61,31 @@ class DeviceReadinessFlowTest {
         }
     }
 
+    @Test fun storedHistoryIsSeparateAndNotPresentedAsServiceEvidence() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+        val history = context.getSharedPreferences("readiness_observations_v1", Context.MODE_PRIVATE)
+        val oldMobile = "1|MOBILE|123|OK|ATTENTION|UNKNOWN|OK|UNKNOWN"
+        val oldWifi = "1|WIFI|123|ATTENTION|OK|UNKNOWN|OK|UNKNOWN"
+        history.edit().clear().putString("MOBILE", oldMobile).putString("WIFI", oldWifi).commit()
+        Robolectric.buildActivity(DeviceReadinessActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            val key = if (history.getString("MOBILE", null) == oldMobile) "MOBILE" else "WIFI"
+            val old = if (key == "MOBILE") oldMobile else oldWifi
+            assertEquals(old, history.getString(key, null))
+            val row = checkNotNull(activity.window.decorView.findViewWithTag<View>("ne-readiness-observation-$key"))
+            val expected = activity.getString(R.string.ne_ready_historical_observation,
+                java.text.DateFormat.getDateTimeInstance().format(java.util.Date(123L)))
+            assertTrue(descendants(row).filterIsInstance<TextView>().any { it.text.toString().contains(expected) })
+            assertTrue(row.performClick())
+            val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+            assertTrue(descendants(dialog.window!!.decorView).filterIsInstance<TextView>().any {
+                it.text.toString().contains(activity.getString(R.string.ne_ready_service_unmeasured))
+            })
+            assertEquals(old, history.getString(key, null))
+        }
+        history.edit().clear().commit()
+    }
+
     private fun descendants(view: View): Sequence<View> = sequence {
         yield(view)
         if (view is ViewGroup) for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))

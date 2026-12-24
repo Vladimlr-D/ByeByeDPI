@@ -57,3 +57,28 @@ internal data class ReadinessProfiles(
         else -> null
     }
 }
+
+
+/** One saved observation per known transport. No network identifiers, scores, or service claims. */
+internal data class ReadinessObservation(val state: DeviceReadiness, val capturedAt: Long) {
+    fun encode(): String? {
+        if (state.network !in setOf(DiagnosticNetwork.WIFI, DiagnosticNetwork.MOBILE) || capturedAt <= 0) return null
+        return listOf("1", state.network.name, capturedAt.toString(), state.notifications.name,
+            state.background.name, state.vpnConsent.name, state.automaticTime.name,
+            state.telegramInstalled.name).joinToString("|")
+    }
+
+    companion object {
+        fun decode(encoded: String?, expected: DiagnosticNetwork): ReadinessObservation? {
+            if (expected !in setOf(DiagnosticNetwork.WIFI, DiagnosticNetwork.MOBILE) || encoded == null) return null
+            return runCatching {
+                val parts = encoded.split('|')
+                require(parts.size == 8 && parts[0] == "1" && parts[1] == expected.name)
+                val capturedAt = parts[2].toLong().also { require(it > 0) }
+                ReadinessObservation(DeviceReadiness(expected, ReadinessState.valueOf(parts[3]),
+                    ReadinessState.valueOf(parts[4]), ReadinessState.valueOf(parts[5]),
+                    ReadinessState.valueOf(parts[6]), ReadinessState.valueOf(parts[7])), capturedAt)
+            }.getOrNull()
+        }
+    }
+}

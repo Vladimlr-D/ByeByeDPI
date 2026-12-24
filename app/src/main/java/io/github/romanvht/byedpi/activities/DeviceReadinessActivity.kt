@@ -19,6 +19,7 @@ import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.diagnostics.DeviceReadiness
 import io.github.romanvht.byedpi.diagnostics.DiagnosticNetwork
 import io.github.romanvht.byedpi.diagnostics.DiagnosticProfile
+import io.github.romanvht.byedpi.diagnostics.ReadinessObservation
 import io.github.romanvht.byedpi.diagnostics.ReadinessProfiles
 import io.github.romanvht.byedpi.diagnostics.ReadinessState
 import io.github.romanvht.byedpi.ui.R2Ui
@@ -28,6 +29,7 @@ import io.github.romanvht.byedpi.utility.PermissionUtils
 class DeviceReadinessActivity : BaseActivity() {
     private val ui by lazy { R2Ui(this) }
     private val preferences by lazy { getSharedPreferences("readiness_display_profiles_v1", Context.MODE_PRIVATE) }
+    private val history by lazy { getSharedPreferences("readiness_observations_v1", Context.MODE_PRIVATE) }
     private lateinit var board: LinearLayout
     private var observed: DeviceReadiness? = null
     private var capturedAt: Long = 0
@@ -92,8 +94,12 @@ class DeviceReadinessActivity : BaseActivity() {
     }
 
     private fun refresh() {
-        observed = snapshot()
+        val state = snapshot()
+        observed = state
         capturedAt = System.currentTimeMillis()
+        ReadinessObservation(state, capturedAt).encode()?.let { encoded ->
+            history.edit().putString(state.network.name, encoded).apply()
+        }
         render()
     }
 
@@ -173,6 +179,38 @@ class DeviceReadinessActivity : BaseActivity() {
                     render()
                 }.setNegativeButton(android.R.string.cancel, null).show()
         }.apply { tag = "ne-readiness-profile-${network.name}" }, 5)
+        val previous = ReadinessObservation.decode(
+            runCatching { history.getString(network.name, null) }.getOrNull(), network)
+        if (previous == null) {
+            ui.add(parent, ui.label(getText(R.string.ne_ready_no_observation), 12, R.color.lab_muted), 2)
+        } else {
+            val current = active && previous.capturedAt == capturedAt
+            val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(previous.capturedAt))
+            val description = getString(if (current) R.string.ne_ready_current_observation else
+                R.string.ne_ready_historical_observation, date)
+            ui.add(parent, ui.actionRow(R.drawable.ic_description, getString(R.string.ne_ready_last_observation),
+                description) { showObservation(previous, current) }.apply {
+                tag = "ne-readiness-observation-${network.name}"
+            }, 3)
+        }
+    }
+
+    private fun showObservation(observation: ReadinessObservation, current: Boolean) {
+        val state = observation.state
+        val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(observation.capturedAt))
+        val lines = listOf(
+            getString(if (current) R.string.ne_ready_current_observation else R.string.ne_ready_historical_observation, date),
+            getString(R.string.ne_ready_observation_network, getString(displayNetwork(state.network))),
+            getString(R.string.ne_ready_result, getString(R.string.ne_ready_notifications), getString(displayState(state.notifications))),
+            getString(R.string.ne_ready_result, getString(R.string.ne_ready_background), getString(displayState(state.background))),
+            getString(R.string.ne_ready_result, getString(R.string.ne_ready_vpn), getString(displayState(state.vpnConsent))),
+            getString(R.string.ne_ready_result, getString(R.string.ne_ready_time), getString(displayState(state.automaticTime))),
+            getString(R.string.ne_ready_result, getString(R.string.ne_ready_telegram_known), getString(displayState(state.telegramInstalled))),
+            getString(R.string.ne_ready_service_unmeasured),
+            getString(R.string.ne_ready_time_help)
+        )
+        AlertDialog.Builder(this).setTitle(R.string.ne_ready_last_observation)
+            .setMessage(lines.joinToString("\n")).setPositiveButton(android.R.string.ok, null).show()
     }
 
     private fun preview(state: DeviceReadiness) {

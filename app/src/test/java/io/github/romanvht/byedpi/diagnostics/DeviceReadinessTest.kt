@@ -19,6 +19,20 @@ class DeviceReadinessTest {
         assertEquals(changed, changed.with(DiagnosticNetwork.UNKNOWN, DiagnosticProfile.BASIC))
         assertNull(changed.forNetwork(DiagnosticNetwork.OFFLINE))
     }
+    @Test fun observationsRoundTripAndCannotBeAssignedAcrossNetworks() {
+        val state = DeviceReadiness(DiagnosticNetwork.WIFI, ReadinessState.OK, ReadinessState.ATTENTION,
+            ReadinessState.UNKNOWN, ReadinessState.OK, ReadinessState.UNKNOWN)
+        val value = ReadinessObservation(state, 123L)
+        val encoded = checkNotNull(value.encode())
+        assertEquals(value, ReadinessObservation.decode(encoded, DiagnosticNetwork.WIFI))
+        assertNull(ReadinessObservation.decode(encoded, DiagnosticNetwork.MOBILE))
+        assertNull(ReadinessObservation.decode(encoded.replace("|123|", "|0|"), DiagnosticNetwork.WIFI))
+        assertNull(ReadinessObservation.decode(encoded + "|extra", DiagnosticNetwork.WIFI))
+        assertNull(ReadinessObservation.decode(encoded.replace("ATTENTION", "MISSING"), DiagnosticNetwork.WIFI))
+        assertNull(ReadinessObservation(state.copy(network = DiagnosticNetwork.UNKNOWN), 123L).encode())
+        assertNull(ReadinessObservation(state.copy(network = DiagnosticNetwork.OFFLINE), 123L).encode())
+        assertNull(ReadinessObservation(state, -1L).encode())
+    }
     @Test fun reportDoesNotClaimServiceSuccessOrConvertUnknown() {
         val report = DeviceReadiness(DiagnosticNetwork.UNKNOWN, ReadinessState.OK, ReadinessState.ATTENTION,
             ReadinessState.UNKNOWN, ReadinessState.OK, ReadinessState.OK).reportLines()

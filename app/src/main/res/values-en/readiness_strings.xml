@@ -33,4 +33,9 @@
     <string name="ne_ready_preview">Preview readiness report</string>
     <string name="ne_ready_copy">Copy report</string>
     <string name="ne_ready_copied">Report copied</string>
+    <string name="ne_ready_last_observation">Latest device check</string>
+    <string name="ne_ready_no_observation">No local observation for this network yet.</string>
+    <string name="ne_ready_current_observation">At last refresh: %1$s</string>
+    <string name="ne_ready_historical_observation">Historical observation: %1$s (not current status)</string>
+    <string name="ne_ready_observation_network">Observed network type: %1$s</string>
 </resources>
