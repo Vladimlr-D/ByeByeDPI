@@ -43,7 +43,7 @@ jobs:
           test -x "$JAVA_HOME_21_X64/bin/java"
           runtime=$("$JAVA_HOME_21_X64/bin/java" -version 2>&1)
           printf '%s\n' "$runtime"
-          grep -Eq 'version "21\.0\.13"' <<< "$runtime"
+          grep -Eq 'version "21\.0\.13\.1"' <<< "$runtime"
           printf 'JAVA_HOME=%s\n' "$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           printf '%s/bin\n' "$JAVA_HOME_21_X64" >> "$GITHUB_PATH"
       - name: Install Android toolchain
