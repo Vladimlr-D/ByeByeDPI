@@ -56,12 +56,18 @@ class PlaybackCacheSettingsTest {
             assertTrue(cacheButton(activity).performClick())
             val dialog = ShadowDialog.getLatestDialog() as AlertDialog
             assertNull(shadowOf(activity).nextStartedActivity)
-            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+            assertTrue(dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick())
+            // AppCompat posts dialog button callbacks to the main looper.
+            shadowOf(Looper.getMainLooper()).idle()
             assertNull(shadowOf(activity).nextStartedActivity)
             assertTrue(cacheButton(activity).performClick())
-            (ShadowDialog.getLatestDialog() as AlertDialog)
-                .getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-            assertEquals(Settings.ACTION_APPLICATION_SETTINGS, shadowOf(activity).nextStartedActivity.action)
+            val fallback = ShadowDialog.getLatestDialog() as AlertDialog
+            assertTrue(fallback.getButton(AlertDialog.BUTTON_POSITIVE).performClick())
+            shadowOf(Looper.getMainLooper()).idle()
+            val destination = checkNotNull(shadowOf(activity).nextStartedActivity) {
+                "Explicit app-list confirmation must open system settings"
+            }
+            assertEquals(Settings.ACTION_APPLICATION_SETTINGS, destination.action)
         }
     }
 
