@@ -33,6 +33,18 @@ class DeviceReadinessTest {
         assertNull(ReadinessObservation(state.copy(network = DiagnosticNetwork.OFFLINE), 123L).encode())
         assertNull(ReadinessObservation(state, -1L).encode())
     }
+    @Test fun localConditionCountsDoNotAbsorbTelegramOrUnknowns() {
+        val state = DeviceReadiness(DiagnosticNetwork.WIFI, ReadinessState.OK, ReadinessState.ATTENTION,
+            ReadinessState.UNKNOWN, ReadinessState.OK, ReadinessState.OK)
+        assertEquals(LocalConditionCounts(2, 1, 1), state.androidConditionCounts())
+        assertEquals(state.androidConditionCounts(), state.copy(telegramInstalled = ReadinessState.UNKNOWN).androidConditionCounts())
+        assertEquals(ReadinessCheck.entries.filter { it != ReadinessCheck.TELEGRAM_PACKAGE }, state.androidConditions().map { it.check })
+        val allUnknown = state.copy(notifications = ReadinessState.UNKNOWN, background = ReadinessState.UNKNOWN,
+            vpnConsent = ReadinessState.UNKNOWN, automaticTime = ReadinessState.UNKNOWN)
+        assertEquals(LocalConditionCounts(0, 0, 4), allUnknown.androidConditionCounts())
+        assertTrue(allUnknown.reportLines().contains("service_function=NOT_MEASURED"))
+    }
+
     @Test fun reportDoesNotClaimServiceSuccessOrConvertUnknown() {
         val report = DeviceReadiness(DiagnosticNetwork.UNKNOWN, ReadinessState.OK, ReadinessState.ATTENTION,
             ReadinessState.UNKNOWN, ReadinessState.OK, ReadinessState.OK).reportLines()

@@ -40,6 +40,7 @@ class DeviceReadinessFlowTest {
             assertTrue(texts.contains(activity.getString(R.string.ne_ready_mobile)))
             assertTrue(texts.contains(activity.getString(R.string.ne_ready_service_unmeasured)))
             assertTrue(texts.contains(activity.getString(R.string.ne_ready_preview)))
+            assertTrue(texts.contains(activity.getString(R.string.ne_ready_condition_limits)))
         }
     }
 
@@ -81,6 +82,14 @@ class DeviceReadinessFlowTest {
             assertTrue(descendants(dialog.window!!.decorView).filterIsInstance<TextView>().any {
                 it.text.toString().contains(activity.getString(R.string.ne_ready_service_unmeasured))
             })
+            val dialogText = descendants(dialog.window!!.decorView).filterIsInstance<TextView>().joinToString("\n") { it.text.toString() }
+            assertTrue(dialogText.contains(activity.getString(R.string.ne_ready_history_limit)))
+            assertTrue(dialogText.contains(activity.getString(R.string.ne_ready_condition_counts, 2, 1, 1)))
+            assertTrue(dialogText.contains(activity.getString(R.string.ne_ready_vpn_unknown)))
+            assertFalse(dialogText.contains(activity.getString(R.string.ne_ready_vpn_attention)))
+            assertTrue(dialogText.contains(activity.getString(if (key == "MOBILE")
+                R.string.ne_ready_background_attention else R.string.ne_ready_notifications_attention)))
+            assertTrue(dialogText.contains(activity.getString(R.string.ne_ready_telegram_unknown)))
             assertEquals(old, history.getString(key, null))
         }
         history.edit().clear().commit()

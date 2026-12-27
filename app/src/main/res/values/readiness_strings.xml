@@ -38,4 +38,25 @@
     <string name="ne_ready_current_observation">В последнем обновлении: %1$s</string>
     <string name="ne_ready_historical_observation">Историческое наблюдение: %1$s (не текущий статус)</string>
     <string name="ne_ready_observation_network">Тип сети при наблюдении: %1$s</string>
+    <string name="ne_ready_condition_counts">Условия Android: в норме %1$d · требуют внимания %2$d · не установлено %3$d</string>
+    <string name="ne_ready_condition_limits">Это наблюдения настроек, а не причина конкретного сетевого сбоя и не оценка доступности.</string>
+    <string name="ne_ready_history_limit">Данные относятся к указанному времени. Для актуального состояния обновите проверку.</string>
+    <string name="ne_ready_transport_known">Определён тип активной сети; доступность Интернета не проверялась.</string>
+    <string name="ne_ready_transport_other">Android сообщил другой тип активной сети. Доступность Интернета не проверялась.</string>
+    <string name="ne_ready_transport_offline">Android не сообщил активную сеть на момент проверки. Проверьте подключение в настройках устройства; причина отсутствия сети не установлена.</string>
+    <string name="ne_ready_transport_unknown">Тип сети нельзя установить однозначно: данные Android могут быть недоступны или неоднозначны. Это не означает отсутствие Интернета.</string>
+    <string name="ne_ready_notifications_ok">Разрешение было выдано и уведомления включены на момент проверки; доставка конкретного уведомления не измерена.</string>
+    <string name="ne_ready_notifications_attention">Уведомления не разрешены или отключены. Если это сохраняется, проверьте настройки уведомлений NetEvolve; это не доказывает причину сетевого сбоя.</string>
+    <string name="ne_ready_notifications_unknown">Android не предоставил определённый результат. Повторите проверку; неизвестное состояние не означает запрет уведомлений.</string>
+    <string name="ne_ready_background_ok">Исключение из оптимизации батареи было доступно. Это не гарантирует работу в фоне.</string>
+    <string name="ne_ready_background_attention">Исключение из оптимизации батареи не установлено. Если длительные проверки останавливаются, проверьте фоновые ограничения NetEvolve в Android; причина остановки не доказана.</string>
+    <string name="ne_ready_background_unknown">Статус исключения не определён. Проверьте его вручную в настройках батареи Android; отсутствие данных не означает ограничение.</string>
+    <string name="ne_ready_vpn_ok">Разрешение Android было получено. Это не подтверждает наличие действующего VPN-подключения или работу сервисов.</string>
+    <string name="ne_ready_vpn_attention">Разрешение Android не получено на момент проверки. Проверьте системное разрешение приложения, если оно требуется; ничего не включается автоматически.</string>
+    <string name="ne_ready_vpn_unknown">Получить определённый статус разрешения не удалось. Не считать его отклонённым или выданным; повторите проверку.</string>
+    <string name="ne_ready_time_ok">Автоматическое время включено. Точность часов не измерена.</string>
+    <string name="ne_ready_time_attention">Автоматическое время выключено. Если настройка нежелательна, проверьте дату и время в Android; фактическая погрешность неизвестна.</string>
+    <string name="ne_ready_time_unknown">Статус автоматического времени не определён. Проверьте настройку в Android; погрешность часов неизвестна.</string>
+    <string name="ne_ready_telegram_ok">Обнаружен известный пакет клиента. Авторизация, соединение и прокси не проверялись.</string>
+    <string name="ne_ready_telegram_unknown">Известный пакет не подтверждён. Может быть установлен другой клиент или недоступны сведения Android; это не означает отсутствие Telegram.</string>
 </resources>

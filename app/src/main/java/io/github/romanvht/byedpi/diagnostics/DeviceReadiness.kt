@@ -5,6 +5,11 @@ internal enum class ReadinessState { OK, ATTENTION, UNKNOWN }
 internal enum class DiagnosticNetwork { WIFI, MOBILE, OTHER, OFFLINE, UNKNOWN }
 internal enum class DiagnosticProfile { BASIC, DETAILED }
 
+/** Presentation-only conditions. UNKNOWN is not a denied permission. */
+internal enum class ReadinessCheck { NOTIFICATIONS, BACKGROUND, VPN_CONSENT, AUTOMATIC_TIME, TELEGRAM_PACKAGE }
+internal data class ReadinessFinding(val check: ReadinessCheck, val state: ReadinessState)
+internal data class LocalConditionCounts(val ok: Int, val attention: Int, val unknown: Int)
+
 internal data class DeviceReadiness(
     val network: DiagnosticNetwork,
     val notifications: ReadinessState,
@@ -13,6 +18,19 @@ internal data class DeviceReadiness(
     val automaticTime: ReadinessState,
     val telegramInstalled: ReadinessState,
 ) {
+    fun androidConditions(): List<ReadinessFinding> = listOf(
+        ReadinessFinding(ReadinessCheck.NOTIFICATIONS, notifications),
+        ReadinessFinding(ReadinessCheck.BACKGROUND, background),
+        ReadinessFinding(ReadinessCheck.VPN_CONSENT, vpnConsent),
+        ReadinessFinding(ReadinessCheck.AUTOMATIC_TIME, automaticTime),
+    )
+
+    fun androidConditionCounts(): LocalConditionCounts {
+        val states = androidConditions().map { it.state }
+        return LocalConditionCounts(states.count { it == ReadinessState.OK },
+            states.count { it == ReadinessState.ATTENTION }, states.count { it == ReadinessState.UNKNOWN })
+    }
+
     /** No aggregate PASS: these observations cannot establish service functionality. */
     fun reportLines(): List<String> = listOf(
         "schema=1", "scope=LOCAL_DEVICE_READINESS", "network=${network.name}",

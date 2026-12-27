@@ -22,6 +22,9 @@ import io.github.romanvht.byedpi.diagnostics.DiagnosticProfile
 import io.github.romanvht.byedpi.diagnostics.ReadinessObservation
 import io.github.romanvht.byedpi.diagnostics.ReadinessProfiles
 import io.github.romanvht.byedpi.diagnostics.ReadinessState
+import io.github.romanvht.byedpi.diagnostics.ReadinessCheck
+import io.github.romanvht.byedpi.diagnostics.ReadinessFinding
+import io.github.romanvht.byedpi.ui.ReadinessCopy
 import io.github.romanvht.byedpi.ui.R2Ui
 import io.github.romanvht.byedpi.utility.PermissionUtils
 
@@ -136,14 +139,16 @@ class DeviceReadinessActivity : BaseActivity() {
             ui.add(this, ui.label(getString(R.string.ne_ready_current, getString(displayNetwork(state.network))), 16, bold = true))
             ui.add(this, ui.label(getString(R.string.ne_ready_observed_at,
                 java.text.DateFormat.getDateTimeInstance().format(java.util.Date(capturedAt))), 12, R.color.lab_muted), 4)
+            ui.add(this, ui.label(getText(ReadinessCopy.networkDetail(state.network)), 12, R.color.lab_muted), 4)
             ui.add(this, button(R.string.ne_ready_refresh) { refresh() }, 6)
         }, 8)
         ui.add(board, ui.panel().apply {
             ui.add(this, ui.label(getText(R.string.ne_ready_device), 16, bold = true))
-            row(this, R.string.ne_ready_notifications, state.notifications, R.string.ne_ready_notifications_help, detailed)
-            row(this, R.string.ne_ready_background, state.background, R.string.ne_ready_background_help, detailed)
-            row(this, R.string.ne_ready_vpn, state.vpnConsent, R.string.ne_ready_vpn_help, detailed)
-            row(this, R.string.ne_ready_time, state.automaticTime, R.string.ne_ready_time_help, detailed)
+            val counts = state.androidConditionCounts()
+            ui.add(this, ui.label(getString(R.string.ne_ready_condition_counts, counts.ok, counts.attention, counts.unknown),
+                13, R.color.lab_muted), 4)
+            ui.add(this, ui.label(getText(R.string.ne_ready_condition_limits), 12, R.color.lab_muted), 2)
+            state.androidConditions().forEach { finding -> row(this, finding, detailed) }
         }, 8)
         ui.add(board, ui.panel().apply {
             ui.add(this, ui.label(getText(R.string.ne_ready_profiles), 16, bold = true))
@@ -153,17 +158,22 @@ class DeviceReadinessActivity : BaseActivity() {
         }, 8)
         ui.add(board, ui.panel().apply {
             ui.add(this, ui.label(getText(R.string.ne_ready_telegram), 16, bold = true))
-            row(this, R.string.ne_ready_telegram_known, state.telegramInstalled, R.string.ne_ready_telegram_help, true)
+            row(this, ReadinessFinding(ReadinessCheck.TELEGRAM_PACKAGE, state.telegramInstalled), true)
             ui.add(this, ui.label(getText(R.string.ne_ready_service_unmeasured), 13, R.color.lab_muted), 5)
         }, 8)
         ui.add(board, button(R.string.ne_ready_preview) { preview(state) }, 8)
         restoreAppearanceFocus()
     }
 
-    private fun row(parent: LinearLayout, title: Int, state: ReadinessState, help: Int, detailed: Boolean) {
-        ui.add(parent, ui.label(getString(R.string.ne_ready_result, getString(title), getString(displayState(state))),
-            14, if (state == ReadinessState.ATTENTION) R.color.r2_danger else R.color.lab_text), 6)
-        if (detailed || state != ReadinessState.OK) ui.add(parent, ui.label(getText(help), 12, R.color.lab_muted), 2)
+    private fun findingTitle(finding: ReadinessFinding): String =
+        getString(R.string.ne_ready_result, getString(ReadinessCopy.title(finding.check)), getString(displayState(finding.state)))
+
+    private fun row(parent: LinearLayout, finding: ReadinessFinding, detailed: Boolean) {
+        ui.add(parent, ui.label(findingTitle(finding), 14,
+            if (finding.state == ReadinessState.ATTENTION) R.color.r2_danger else R.color.lab_text), 6)
+        // Brief mode must not hide an observed problem or an unknown condition.
+        if (detailed || finding.state != ReadinessState.OK)
+            ui.add(parent, ui.label(getText(ReadinessCopy.detail(finding)), 12, R.color.lab_muted), 2)
     }
 
     private fun profileCard(parent: LinearLayout, network: DiagnosticNetwork, profile: DiagnosticProfile, active: Boolean) {
@@ -198,17 +208,21 @@ class DeviceReadinessActivity : BaseActivity() {
     private fun showObservation(observation: ReadinessObservation, current: Boolean) {
         val state = observation.state
         val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(observation.capturedAt))
-        val lines = listOf(
-            getString(if (current) R.string.ne_ready_current_observation else R.string.ne_ready_historical_observation, date),
-            getString(R.string.ne_ready_observation_network, getString(displayNetwork(state.network))),
-            getString(R.string.ne_ready_result, getString(R.string.ne_ready_notifications), getString(displayState(state.notifications))),
-            getString(R.string.ne_ready_result, getString(R.string.ne_ready_background), getString(displayState(state.background))),
-            getString(R.string.ne_ready_result, getString(R.string.ne_ready_vpn), getString(displayState(state.vpnConsent))),
-            getString(R.string.ne_ready_result, getString(R.string.ne_ready_time), getString(displayState(state.automaticTime))),
-            getString(R.string.ne_ready_result, getString(R.string.ne_ready_telegram_known), getString(displayState(state.telegramInstalled))),
-            getString(R.string.ne_ready_service_unmeasured),
-            getString(R.string.ne_ready_time_help)
-        )
+        val lines = buildList {
+            add(getString(if (current) R.string.ne_ready_current_observation else R.string.ne_ready_historical_observation, date))
+            if (!current) add(getString(R.string.ne_ready_history_limit))
+            add(getString(R.string.ne_ready_observation_network, getString(displayNetwork(state.network))))
+            val counts = state.androidConditionCounts()
+            add(getString(R.string.ne_ready_condition_counts, counts.ok, counts.attention, counts.unknown))
+            add(getString(R.string.ne_ready_condition_limits))
+            for (finding in state.androidConditions() + ReadinessFinding(ReadinessCheck.TELEGRAM_PACKAGE, state.telegramInstalled)) {
+                add("")
+                add(findingTitle(finding))
+                add(getString(ReadinessCopy.detail(finding)))
+            }
+            add("")
+            add(getString(R.string.ne_ready_service_unmeasured))
+        }
         AlertDialog.Builder(this).setTitle(R.string.ne_ready_last_observation)
             .setMessage(lines.joinToString("\n")).setPositiveButton(android.R.string.ok, null).show()
     }

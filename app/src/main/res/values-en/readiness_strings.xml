@@ -38,4 +38,25 @@
     <string name="ne_ready_current_observation">At last refresh: %1$s</string>
     <string name="ne_ready_historical_observation">Historical observation: %1$s (not current status)</string>
     <string name="ne_ready_observation_network">Observed network type: %1$s</string>
+    <string name="ne_ready_condition_counts">Android conditions: OK %1$d · attention %2$d · unknown %3$d</string>
+    <string name="ne_ready_condition_limits">These are setting observations, not the cause of a particular connection failure or an availability rating.</string>
+    <string name="ne_ready_history_limit">These data refer to the displayed time. Refresh the check for current conditions.</string>
+    <string name="ne_ready_transport_known">The active transport was identified; Internet availability was not tested.</string>
+    <string name="ne_ready_transport_other">Android reported another active transport. Internet availability was not tested.</string>
+    <string name="ne_ready_transport_offline">Android reported no active network at the observation time. Review device connectivity settings; the cause is unknown.</string>
+    <string name="ne_ready_transport_unknown">The transport could not be determined unambiguously: Android data may be unavailable or ambiguous. This is not proof of no Internet access.</string>
+    <string name="ne_ready_notifications_ok">Notification permission and enablement were available when checked; delivery of a particular notification was not measured.</string>
+    <string name="ne_ready_notifications_attention">Notifications were not permitted or were disabled. If this persists, review NetEvolve notification settings; this does not prove a connection failure cause.</string>
+    <string name="ne_ready_notifications_unknown">Android did not provide a definite result. Refresh the check; an unknown state does not mean notifications are denied.</string>
+    <string name="ne_ready_background_ok">The battery optimization exemption was available. This does not guarantee background operation.</string>
+    <string name="ne_ready_background_attention">The battery optimization exemption was not set. If long checks stop, review NetEvolve background restrictions in Android; the cause of stopping is not established.</string>
+    <string name="ne_ready_background_unknown">The exemption status is unknown. Review Android battery settings manually; missing data does not establish a restriction.</string>
+    <string name="ne_ready_vpn_ok">Android consent was granted. This does not establish an active VPN connection or service functionality.</string>
+    <string name="ne_ready_vpn_attention">Android consent was not granted when checked. Review the system permission if needed; nothing is enabled automatically.</string>
+    <string name="ne_ready_vpn_unknown">A definite consent status was unavailable. Do not treat it as granted or denied; refresh the check.</string>
+    <string name="ne_ready_time_ok">Automatic time was enabled. Clock accuracy was not measured.</string>
+    <string name="ne_ready_time_attention">Automatic time was disabled. Review Android date and time settings if needed; actual clock error is unknown.</string>
+    <string name="ne_ready_time_unknown">Automatic time status is unknown. Review the setting in Android; clock error is unknown.</string>
+    <string name="ne_ready_telegram_ok">A known client package was detected. Sign-in, connection and proxy were not tested.</string>
+    <string name="ne_ready_telegram_unknown">No known package was confirmed. Another client may be installed or Android data unavailable; this does not establish that Telegram is absent.</string>
 </resources>

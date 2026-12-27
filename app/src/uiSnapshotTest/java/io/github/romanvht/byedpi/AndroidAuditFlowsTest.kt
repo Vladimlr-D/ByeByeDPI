@@ -503,6 +503,7 @@ class AndroidAuditFlowsTest {
     }
 
     @Test fun toolsFullDiagnosticsOpensPreviewScreenRatherThanAnExportPicker() {
+        var previewIntent: Intent? = null
         Robolectric.buildActivity(LabDashboardActivity::class.java).setup().use { controller ->
             val activity = controller.get()
             activity.findViewById<BottomNavigationView>(R.id.lab_navigation).selectedItemId = R.id.lab_data
@@ -512,6 +513,28 @@ class AndroidAuditFlowsTest {
             val destination = checkNotNull(shadowOf(activity).nextStartedActivity)
             assertEquals(DiagnosticSessionsActivity::class.java.name, destination.component?.className)
             assertTrue(destination.getBooleanExtra(DiagnosticSessionsActivity.EXTRA_PREVIEW_FULL, false))
+            assertNull(shadowOf(activity).nextStartedActivity)
+            previewIntent = destination
+        }
+        // Follow the actual Tools navigation, not just the destination Intent contract.
+        Robolectric.buildActivity(DiagnosticSessionsActivity::class.java, checkNotNull(previewIntent)).setup().use { controller ->
+            val activity = controller.get()
+            val state = androidx.lifecycle.ViewModelProvider(activity)[
+                io.github.romanvht.byedpi.activities.DiagnosticExportState::class.java]
+            fun preview() = (ShadowDialog.getLatestDialog() as? AlertDialog)
+                ?.takeIf { it.isShowing && it.getButton(AlertDialog.BUTTON_POSITIVE)?.text ==
+                    activity.getText(R.string.diagnostic_preview_save) }
+            awaitUi { state.fullArchive != null && preview() != null }
+            val dialog = checkNotNull(preview())
+            val contents = descendants(checkNotNull(dialog.window).decorView)
+                .filterIsInstance<TextView>().joinToString("\n") { it.text.toString() }
+            assertTrue(contents.contains("manifest.json"))
+            assertTrue(contents.contains(activity.getString(R.string.diagnostic_preview_privacy)))
+            assertNull(shadowOf(activity).nextStartedActivity)
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(state.fullArchive)
+            assertFalse(state.fullDocumentPending)
             assertNull(shadowOf(activity).nextStartedActivity)
         }
     }
