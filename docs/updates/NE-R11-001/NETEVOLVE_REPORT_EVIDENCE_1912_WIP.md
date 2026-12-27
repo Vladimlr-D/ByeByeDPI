@@ -12,3 +12,9 @@
 ## Host CI подтверждена; упаковка
 - Exact host CI 52149750900 (job 161257662394), SHA `dc39d5deaba639517c9c9b305b96a62004cd0220`, 487/487, 74 XML, 0 failures/errors/skipped. CRC и SHA-256 host artifact 17991998974 (`d3a30f653f4137ade72bf37f3cb054c11bb4a4d8c9f6d8da95f373a39ae6b6b4`) проверены; оба новых теста и реальный UI-тест PASS.
 - Пакетный коммит: versionCode 1912, previous 1911, разрешена упаковка ветки; рабочий код не меняется. Физическая приёмка открыта.
+
+## R11.1912 выдана
+- 27.12.2026 22:08 МСК: R11.1912, exact source `991096a7ded43c421ba459ce237e3df5a73e3f85`, [CI 52153711888](https://github.com/Vladimlr-D/ByeByeDPI/actions/runs/52153711888), job 161270369263, 487/487 tests, 0 failures/errors/skipped. Подписанный APK 11 326 742 байт, SHA-256 `d0c38bb72e840b4d09651e532cf72d1d5b944bfb7be22209b50ab96085947ed0`, совместимая фактическая подпись 1911.
+- Artifact host 17993583356 SHA-256 `fb8ccd6bec1eae5c51835a49677d2f499e1ea284c9257f80c0b81baed1eed98c`; CI-only debug 17993824443 `d21d73f48348df00a320e74cf4fee63071278f0964a0c383d21c8e47dae9c01c`; signing tools 17993787262 `073d56b902260fecf475f196a8b10fb42b8dab99a2c482ad4497d28c32f8b2d0`; digest/CRC, exact host raw XML и необходимые тесты проверены.
+- APK: io.github.romanvht.byedpi.lab, 1912, R11.1912 • N.A.E. 11, min21/target34, четыре ABI, 16KiB zipalign, v1/v2/v3, embedded source и совпадение payload проверены; signer `871bacfa9c2573f398d073d4863f7b2c1f9cce7416ff2c2aedb16b4ebd889b8a` совпадает с byte-verified 1911 SHA-256 `435a55cb73a322282e0d9f715eb2525f18f55a157332dba84ce1242dcc0680f9`. Временные материалы подписи удалены. Подписанный APK доставлен в чат, вложение проверено.
+- Физическая приёмка: собрать полный ZIP 1912; сверить `manifest.evidenceCoverage`, тот же summary в ANALYSIS.md и фактические сохранённые данные/потери/состояние источников. Не повторять принятые критерии 1911; мобильная история и ярлык кэша остаются непроверенными. Сетевой результат не устанавливался.
