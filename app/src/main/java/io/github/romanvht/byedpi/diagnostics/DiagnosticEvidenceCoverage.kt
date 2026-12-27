@@ -1,0 +1,83 @@
+package io.github.romanvht.byedpi.diagnostics
+
+import android.content.Context
+import io.github.romanvht.byedpi.R
+import java.util.Locale
+
+/** Completeness of this bounded export only, never a diagnosis or a success metric. */
+internal data class DiagnosticEvidenceCoverage(
+    val journalStatus: String,
+    val sessionCount: Int,
+    val omittedSessions: Int,
+    val eventCount: Int,
+    val missingSequenceSlots: Long,
+    val retentionOmissions: Long,
+    val writerFailures: Long?,
+    val terminalCheckpointCount: Int,
+    val crashCapsuleCount: Int,
+    val researchRunning: Boolean,
+    val includedSources: Int,
+    val partialSources: Int,
+    val unavailableSources: Int,
+    val unknownSources: Int,
+) {
+    fun summary(context: Context?): String {
+        fun text(id: Int, english: String, vararg args: Any): String =
+            context?.getString(id, *args) ?: String.format(Locale.ROOT, english, *args)
+        val journal = when (journalStatus) {
+            "READABLE" -> text(R.string.diagnostic_evidence_readable, "readable")
+            "NOT_PRESENT" -> text(R.string.diagnostic_evidence_absent, "not present")
+            "UNREADABLE" -> text(R.string.diagnostic_evidence_unreadable, "unreadable")
+            else -> text(R.string.diagnostic_preview_unknown, "unknown")
+        }
+        val errors = writerFailures?.toString() ?: text(R.string.diagnostic_preview_unknown, "unknown")
+        val run = if (researchRunning) text(R.string.diagnostic_evidence_active, "active")
+            else text(R.string.diagnostic_evidence_inactive, "inactive")
+        return listOf(
+            text(R.string.diagnostic_evidence_heading, "What this report contains"),
+            text(R.string.diagnostic_evidence_journal, "Journal: %1\$s. Sessions: %2\$d; omitted: %3\$d; events: %4\$d.",
+                journal, sessionCount, omittedSessions, eventCount),
+            text(R.string.diagnostic_evidence_loss, "Missing sequence slots: %1\$d; retention omissions: %2\$d. These counts may overlap.",
+                missingSequenceSlots, retentionOmissions),
+            text(R.string.diagnostic_evidence_writer, "Current writer failures: %1\$s.", errors),
+            text(R.string.diagnostic_evidence_run, "Research at capture: %1\$s. Recorded terminal checkpoints: %2\$d; Java/Kotlin crash capsules: %3\$d.",
+                run, terminalCheckpointCount, crashCapsuleCount),
+            text(R.string.diagnostic_evidence_sources, "Sources included: %1\$d; partial: %2\$d; unavailable: %3\$d; unknown: %4\$d.",
+                includedSources, partialSources, unavailableSources, unknownSources),
+            text(R.string.diagnostic_evidence_limit,
+                "This is a bounded snapshot. Missing data or zero crash capsules do not prove that there was no failure. The counts are not a score or root-cause finding."),
+        ).joinToString("\n")
+    }
+
+    fun payload(summary: String): Map<String, Any?> = mapOf(
+        "schemaVersion" to 1, "scope" to "FULL_BOUNDED_EXPORT",
+        "journalStatus" to journalStatus, "sessionCount" to sessionCount,
+        "omittedSessions" to omittedSessions, "eventCount" to eventCount,
+        "missingSequenceSlots" to missingSequenceSlots, "retentionOmissions" to retentionOmissions,
+        "writerFailureScope" to "CURRENT_PROCESS", "writerFailures" to writerFailures,
+        "terminalCheckpointCount" to terminalCheckpointCount, "crashCapsuleCount" to crashCapsuleCount,
+        "researchRunning" to researchRunning, "sourceCounts" to mapOf(
+            "included" to includedSources, "partial" to partialSources,
+            "unavailable" to unavailableSources, "unknown" to unknownSources),
+        "summary" to summary,
+    )
+
+    companion object {
+        fun capture(sessions: List<DiagnosticSession>, omittedSessions: Int, exportedEvents: Int,
+                    terminalCheckpointCount: Int, crashCapsuleCount: Int, researchRunning: Boolean,
+                    journalStatus: String?, writer: DiagnosticWriterStatus?,
+                    sources: List<DiagnosticPreviewSource>): DiagnosticEvidenceCoverage {
+            val included = sources.count { it.status == "INCLUDED" }
+            val partial = sources.count { it.status == "PARTIAL" }
+            val unavailable = sources.count { it.status == "UNAVAILABLE" }
+            return DiagnosticEvidenceCoverage(
+                journalStatus?.takeIf { it in setOf("READABLE", "NOT_PRESENT", "UNREADABLE") } ?: "UNKNOWN",
+                sessions.size, omittedSessions, exportedEvents,
+                sessions.sumOf { (it.nextSeq.toLong() - 1L - it.events.size).coerceAtLeast(0L) },
+                sessions.sumOf { it.omittedEvents.toLong() },
+                writer?.failures?.values?.sum(), terminalCheckpointCount, crashCapsuleCount,
+                researchRunning, included, partial, unavailable,
+                sources.size - included - partial - unavailable)
+        }
+    }
+}

@@ -562,6 +562,8 @@ class AndroidAuditFlowsTest {
                 val contents = descendants(checkNotNull(dialog.window).decorView)
                     .filterIsInstance<TextView>().joinToString("\n") { it.text.toString() }
                 assertTrue(contents.contains(summary))
+                val evidenceSummary = checkNotNull(frozen.evidenceSummary)
+                assertTrue(contents.contains(evidenceSummary))
                 assertTrue(contents.contains("device/readiness.json"))
                 assertEquals(before, history.all)
                 // A later screen refresh or other change must not change the previewed report.
@@ -595,6 +597,12 @@ class AndroidAuditFlowsTest {
                 assertEquals("NOT_RECORDED", slots[1].asJsonObject.get("status").asString)
                 assertFalse(archive.getValue("device/readiness.json").contains("private-control-value"))
                 assertTrue(archive.getValue("ANALYSIS.md").contains(summary))
+                val manifest = com.google.gson.JsonParser.parseString(archive.getValue("manifest.json")).asJsonObject
+                val coverage = manifest.getAsJsonObject("evidenceCoverage")
+                assertEquals(evidenceSummary, coverage.get("summary").asString)
+                assertTrue(archive.getValue("ANALYSIS.md").contains(evidenceSummary))
+                assertEquals(frozen.eventCount, coverage.get("eventCount").asInt)
+                assertEquals(frozen.sessionCount, coverage.get("sessionCount").asInt)
                 assertEquals("1|WIFI|456|OK|OK|OK|OK|OK", history.getString("WIFI", null))
                 dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
                 shadowOf(Looper.getMainLooper()).idle()

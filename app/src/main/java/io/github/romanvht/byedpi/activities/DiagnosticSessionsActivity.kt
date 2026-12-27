@@ -243,12 +243,18 @@ class DiagnosticSessionsActivity : BaseActivity() {
     private fun showFullPreview(prepared: PreparedDiagnosticArchive) {
         fullPreviewDialog?.dismiss()
         val text = buildString {
-            appendLine(getString(R.string.diagnostic_preview_capture, prepared.capturedAtUtc,
-                prepared.sessionCount, prepared.omittedSessions, prepared.eventCount))
+            if (prepared.evidenceSummary == null) {
+                appendLine(getString(R.string.diagnostic_preview_capture, prepared.capturedAtUtc,
+                    prepared.sessionCount, prepared.omittedSessions, prepared.eventCount))
+            } else appendLine(getString(R.string.diagnostic_evidence_capture_time, prepared.capturedAtUtc))
             appendLine(getString(R.string.diagnostic_preview_file_summary, prepared.files.size, prepared.uncompressedBytes))
             appendLine()
             appendLine(getString(R.string.diagnostic_preview_privacy))
             appendLine()
+            prepared.evidenceSummary?.let {
+                appendLine(it)
+                appendLine()
+            }
             prepared.readinessSummary?.let {
                 appendLine(it)
                 appendLine()

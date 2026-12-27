@@ -53,7 +53,7 @@ internal object FullDiagnostics {
             if (runId == null) ReliabilityRuntime.evidence(context).snapshot() else emptyList(),
             omittedSessions, baseline, RecoveryMode.enabled(context), journalStatus, writer, runId, excludedEvents,
             if (runId == null && baseline == null) runCatching { ReadinessReportCapture.capture(context, readinessTextContext) }.getOrNull() else null,
-            readinessRequested = runId == null && baseline == null)
+            readinessRequested = runId == null && baseline == null, coverageTextContext = readinessTextContext)
     }
 
     fun write(target: OutputStream, build: DiagnosticBuild, device: DiagnosticSnapshot, state: ResearchStatus,
@@ -74,7 +74,8 @@ internal object FullDiagnostics {
               omittedDetails: List<OmittedDiagnosticSession> = emptyList(), baseline: DiagnosticArchiveBaseline? = null,
               safeStartup: Boolean? = null, journalStatus: String? = null, writer: DiagnosticWriterStatus? = null,
               scopedRunId: String? = null, excludedEvents: Map<String, Int> = emptyMap(),
-              readiness: ReadinessArchiveReport? = null, readinessRequested: Boolean = readiness != null): PreparedDiagnosticArchive {
+              readiness: ReadinessArchiveReport? = null, readinessRequested: Boolean = readiness != null,
+              coverageTextContext: Context? = null): PreparedDiagnosticArchive {
         val reportId = UUID.randomUUID().toString()
         val captured = benchmarkUtc(capturedAt)
         val entries = linkedMapOf<String, ByteArray>()
@@ -263,11 +264,27 @@ internal object FullDiagnostics {
                 sources["deviceReadiness"] = source("PARTIAL", "LOCAL_READINESS_NOT_SERVICE_FUNCTION", ReadinessArchiveReport.PATH)
             } else sources["deviceReadiness"] = source("UNAVAILABLE", "LOCAL_READINESS_CAPTURE_UNAVAILABLE")
         }
+        val previewSources = sources.map { (name, value) ->
+            DiagnosticPreviewSource(name, value.getValue("status").orEmpty(),
+                value.getValue("reason").orEmpty(), value["path"])
+        }
+        // Scope this new summary to FULL, not a historical RUN or a differential window.
+        val coverage = if (scopedRunId == null && baseline == null) DiagnosticEvidenceCoverage.capture(
+            sessions, omittedSessions, exportedEvents.size,
+            exportedEvents.count { (_, event) -> event.kind == DiagnosticKind.CHECKPOINT &&
+                event.details.runId != null && event.details.decision != null },
+            exportedCrashes.size, state.running, journalStatus, writer, previewSources) else null
+        val coverageSummary = coverage?.summary(coverageTextContext)
         val omissions = omittedDetails.groupingBy(OmittedDiagnosticSession::reason).eachCount()
         entries["ANALYSIS.md"] = buildString {
             appendLine("# NetEvolve diagnostics")
             appendLine()
             appendLine("Report $reportId · $captured · Build ${build.versionCode}")
+            if (coverageSummary != null) {
+                appendLine()
+                appendLine(coverageSummary)
+                appendLine()
+            }
             appendLine("Exported ${exportedEvents.size} events from ${sessions.size} sessions. Sessions omitted or unreadable: $omittedSessions.")
             if (omissions.isNotEmpty()) appendLine("Omissions by reason: $omissions. For byte-budget omissions, open Diagnostic Sessions and export the selected session or its linked run.")
             if (scopedRunId != null) appendLine("Scoped to run $scopedRunId. Unreadable files may belong to other runs.")
@@ -371,15 +388,14 @@ internal object FullDiagnostics {
             "matchingCrashesOmitted" to (crashes.size - exportedCrashes.size),
             "build" to build, "capture" to "READ_ONLY_BOUNDED_WINDOW", "omittedSessions" to omittedSessions,
             "omittedSessionDetails" to omittedDetails.take(128), "omittedSessionDetailsTruncated" to (omittedDetails.size > 128),
-            "sources" to sources, "files" to files))
+            "sources" to sources, "files" to files) +
+            (if (coverage != null && coverageSummary != null) mapOf("evidenceCoverage" to coverage.payload(coverageSummary))
+                else emptyMap()))
         entries["SHA256SUMS.txt"] = entries.entries.joinToString("\n", postfix = "\n") { (name, data) ->
             "${data.benchmarkHash()}  $name"
         }.toByteArray(Charsets.UTF_8)
         return PreparedDiagnosticArchive(entries, captured, sessions.size, omittedSessions, exportedEvents.size,
-            sources.map { (name, value) ->
-                DiagnosticPreviewSource(name, value.getValue("status").orEmpty(),
-                    value.getValue("reason").orEmpty(), value["path"])
-            }, localReadiness?.summary.takeIf { readinessRequested })
+            previewSources, localReadiness?.summary.takeIf { readinessRequested }, coverageSummary)
     }
 
 

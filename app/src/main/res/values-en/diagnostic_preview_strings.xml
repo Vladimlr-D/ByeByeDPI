@@ -46,4 +46,17 @@
     <string name="diagnostic_preview_readiness">Local Android readiness</string>
     <string name="diagnostic_preview_reason_readiness">local conditions and history, not service functionality</string>
     <string name="diagnostic_preview_reason_readiness_unavailable">local observation could not be captured</string>
+    <string name="diagnostic_evidence_heading">What this report contains</string>
+    <string name="diagnostic_evidence_readable">readable</string>
+    <string name="diagnostic_evidence_absent">not present</string>
+    <string name="diagnostic_evidence_unreadable">unreadable</string>
+    <string name="diagnostic_evidence_active">active</string>
+    <string name="diagnostic_evidence_inactive">inactive</string>
+    <string name="diagnostic_evidence_journal">Journal: %1$s. Sessions: %2$d; omitted: %3$d; events: %4$d.</string>
+    <string name="diagnostic_evidence_loss">Missing sequence slots: %1$d; retention omissions: %2$d. These counts may overlap.</string>
+    <string name="diagnostic_evidence_writer">Current writer failures: %1$s.</string>
+    <string name="diagnostic_evidence_run">Research at capture: %1$s. Recorded terminal checkpoints: %2$d; Java/Kotlin crash capsules: %3$d.</string>
+    <string name="diagnostic_evidence_sources">Sources included: %1$d; partial: %2$d; unavailable: %3$d; unknown: %4$d.</string>
+    <string name="diagnostic_evidence_limit">This is a bounded snapshot. Missing data or zero crash capsules do not prove that there was no failure. The counts are not a score or root-cause finding.</string>
+    <string name="diagnostic_evidence_capture_time">Captured at %1$s.</string>
 </resources>
