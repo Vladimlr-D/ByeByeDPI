@@ -51,4 +51,64 @@ class PreparedDiagnosticArchiveTest {
         // Verify the exact archive is still a valid differential-export baseline.
         assertTrue(DiagnosticArchiveBaseline.read(output.toByteArray().inputStream()).reportId.isNotBlank())
     }
+
+    @Test fun readinessSummaryAndManifestMatchFrozenReport() {
+        val summary = "Local readiness: 2 OK, 1 ATTENTION, 1 UNKNOWN. No service measurement."
+        val values = mutableMapOf<String, Any?>("scope" to "LOCAL_DEVICE_READINESS", "summary" to summary,
+            "externalServiceVerified" to false)
+        val prepared = FullDiagnostics.prepare(
+            DiagnosticBuild("test", 1910, "source", "core", 2, 1),
+            DiagnosticSnapshot("wifi", "VPN", false, false), ResearchStatus(),
+            emptyList(), 0, 1000, 100, 2048, 4096,
+            readiness = ReadinessArchiveReport(values, summary))
+        values["summary"] = "changed"
+        assertEquals(summary, prepared.readinessSummary)
+        val entries = unzip(prepared)
+        val readiness = JsonParser.parseString(entries.getValue(ReadinessArchiveReport.PATH)).asJsonObject
+        assertEquals(summary, readiness.get("summary").asString)
+        assertFalse(readiness.get("externalServiceVerified").asBoolean)
+        assertTrue(entries.getValue("ANALYSIS.md").contains(summary))
+        val manifest = JsonParser.parseString(entries.getValue("manifest.json")).asJsonObject
+        val source = manifest.getAsJsonObject("sources").getAsJsonObject("deviceReadiness")
+        assertEquals("PARTIAL", source.get("status").asString)
+        assertEquals(ReadinessArchiveReport.PATH, source.get("path").asString)
+        assertTrue(prepared.files.any { it.path == ReadinessArchiveReport.PATH })
+        assertTrue(entries.getValue("SHA256SUMS.txt").contains("  " + ReadinessArchiveReport.PATH))
+    }
+
+    @Test fun missingReadinessReportedAndScopedExportsCannotIncludeCurrentReadiness() {
+        val build = DiagnosticBuild("test", 1910, "source", "core", 2, 1)
+        val device = DiagnosticSnapshot("wifi", "VPN", false, false)
+        val unavailable = FullDiagnostics.prepare(build, device, ResearchStatus(), emptyList(), 0, 1000, 100, 2048, 4096,
+            readinessRequested = true)
+        assertNull(unavailable.readinessSummary)
+        assertEquals("UNAVAILABLE", unavailable.sources.single { it.name == "deviceReadiness" }.status)
+        assertFalse(unavailable.files.any { it.path == ReadinessArchiveReport.PATH })
+        val output = ByteArrayOutputStream()
+        unavailable.writeTo(output)
+        val baseline = DiagnosticArchiveBaseline.read(output.toByteArray().inputStream())
+        val fresh = ReadinessArchiveReport(mapOf("scope" to "LOCAL_DEVICE_READINESS"), "new observation")
+        val run = FullDiagnostics.prepare(build, device, ResearchStatus(), emptyList(), 0, 1000, 100, 2048, 4096,
+            scopedRunId = "old-run", readiness = fresh)
+        val delta = FullDiagnostics.prepare(build, device, ResearchStatus(), emptyList(), 0, 1000, 100, 2048, 4096,
+            baseline = baseline, readiness = fresh)
+        for (prepared in listOf(run, delta)) {
+            assertNull(prepared.readinessSummary)
+            assertFalse(prepared.files.any { it.path == ReadinessArchiveReport.PATH })
+            assertFalse(prepared.sources.any { it.name == "deviceReadiness" })
+        }
+    }
+
+    private fun unzip(prepared: PreparedDiagnosticArchive): Map<String, String> {
+        val output = ByteArrayOutputStream()
+        prepared.writeTo(output)
+        val entries = linkedMapOf<String, String>()
+        ZipInputStream(output.toByteArray().inputStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                assertNull(entries.put(entry.name, zip.readBytes().decodeToString()))
+            }
+        }
+        return entries
+    }
 }

@@ -59,4 +59,12 @@
     <string name="ne_ready_time_unknown">Automatic time status is unknown. Review the setting in Android; clock error is unknown.</string>
     <string name="ne_ready_telegram_ok">A known client package was detected. Sign-in, connection and proxy were not tested.</string>
     <string name="ne_ready_telegram_unknown">No known package was confirmed. Another client may be installed or Android data unavailable; this does not establish that Telegram is absent.</string>
+    <string name="ne_ready_report_heading">Local device readiness</string>
+    <string name="ne_ready_report_fresh">Fresh observation for report: %1$s · %2$s</string>
+    <string name="ne_ready_report_history_recorded">Saved observation</string>
+    <string name="ne_ready_report_history_invalid">Saved observation is invalid.</string>
+    <string name="ne_ready_report_history_unreadable">Saved observation could not be read.</string>
+    <string name="ne_ready_report_history_recorded_at">%1$s · %2$s</string>
+    <string name="ne_ready_report_history_line">History %1$s: %2$s</string>
+    <string name="ne_ready_report_history_caution">History refers to saved observations; device clock accuracy was not checked. Export does not overwrite history.</string>
 </resources>

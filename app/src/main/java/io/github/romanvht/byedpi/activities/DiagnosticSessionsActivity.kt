@@ -231,7 +231,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
         preparingFull = true
         work {
             try {
-                val prepared = withContext(Dispatchers.IO) { FullDiagnostics.prepare(applicationContext) }
+                val prepared = withContext(Dispatchers.IO) { FullDiagnostics.prepare(applicationContext, readinessTextContext = this@DiagnosticSessionsActivity) }
                 exportState.fullArchive = prepared
                 showFullPreview(prepared)
             } finally {
@@ -249,6 +249,10 @@ class DiagnosticSessionsActivity : BaseActivity() {
             appendLine()
             appendLine(getString(R.string.diagnostic_preview_privacy))
             appendLine()
+            prepared.readinessSummary?.let {
+                appendLine(it)
+                appendLine()
+            }
             appendLine(getString(R.string.diagnostic_preview_coverage))
             prepared.sources.forEach { source ->
                 val status = when (source.status) {
@@ -301,6 +305,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
         "reliability" -> R.string.diagnostic_preview_reliability
         "performance" -> R.string.diagnostic_preview_resources
         "storagePermissions" -> R.string.diagnostic_preview_storage
+        "deviceReadiness" -> R.string.diagnostic_preview_readiness
         "uiNavigation" -> R.string.diagnostic_preview_ui
         else -> R.string.diagnostic_preview_other
     })
@@ -315,6 +320,8 @@ class DiagnosticSessionsActivity : BaseActivity() {
         "SESSIONS_CRASH_CAPSULES_AND_AVAILABLE_OS_EXIT_METADATA" -> R.string.diagnostic_preview_reason_reliability
         "JAVA_HEAP_SNAPSHOT_ONLY" -> R.string.diagnostic_preview_reason_heap
         "AVAILABLE_STORAGE_ONLY" -> R.string.diagnostic_preview_reason_storage
+        "LOCAL_READINESS_NOT_SERVICE_FUNCTION" -> R.string.diagnostic_preview_reason_readiness
+        "LOCAL_READINESS_CAPTURE_UNAVAILABLE" -> R.string.diagnostic_preview_reason_readiness_unavailable
         "BOUNDED_AGGREGATE_WITHOUT_PRIVATE_INPUT" -> R.string.diagnostic_preview_reason_aggregate
         "NO_STORED_DATA", "NO_CURRENT_PROCESS_UI_SAMPLES" -> R.string.diagnostic_preview_reason_no_data
         "SOURCE_UNREADABLE_OR_OVER_BUDGET" -> R.string.diagnostic_preview_reason_unreadable

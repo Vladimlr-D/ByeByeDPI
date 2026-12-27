@@ -37,7 +37,8 @@ internal object FullDiagnostics {
         prepare(context, baseline, runId).writeTo(target)
 
     /** Capture once in memory. Preview metadata and export always describe the same entries. */
-    fun prepare(context: Context, baseline: DiagnosticArchiveBaseline? = null, runId: String? = null): PreparedDiagnosticArchive {
+    fun prepare(context: Context, baseline: DiagnosticArchiveBaseline? = null, runId: String? = null,
+                readinessTextContext: Context = context): PreparedDiagnosticArchive {
         require(runId == null || baseline == null)
         val (sessions, omittedSessions, journalStatus, writer, excludedEvents) =
             DiagnosticRuntime.get(context).recentForExport(byteLimit = SESSION_BYTES, runId = runId)
@@ -50,7 +51,9 @@ internal object FullDiagnostics {
             if (runId == null) systemExits(context) else null,
             if (runId == null) readSources(context) else emptyMap(),
             if (runId == null) ReliabilityRuntime.evidence(context).snapshot() else emptyList(),
-            omittedSessions, baseline, RecoveryMode.enabled(context), journalStatus, writer, runId, excludedEvents)
+            omittedSessions, baseline, RecoveryMode.enabled(context), journalStatus, writer, runId, excludedEvents,
+            if (runId == null && baseline == null) runCatching { ReadinessReportCapture.capture(context, readinessTextContext) }.getOrNull() else null,
+            readinessRequested = runId == null && baseline == null)
     }
 
     fun write(target: OutputStream, build: DiagnosticBuild, device: DiagnosticSnapshot, state: ResearchStatus,
@@ -70,7 +73,8 @@ internal object FullDiagnostics {
               capturedSources: Map<String, Source> = emptyMap(), crashes: List<CrashCapsule> = emptyList(),
               omittedDetails: List<OmittedDiagnosticSession> = emptyList(), baseline: DiagnosticArchiveBaseline? = null,
               safeStartup: Boolean? = null, journalStatus: String? = null, writer: DiagnosticWriterStatus? = null,
-              scopedRunId: String? = null, excludedEvents: Map<String, Int> = emptyMap()): PreparedDiagnosticArchive {
+              scopedRunId: String? = null, excludedEvents: Map<String, Int> = emptyMap(),
+              readiness: ReadinessArchiveReport? = null, readinessRequested: Boolean = readiness != null): PreparedDiagnosticArchive {
         val reportId = UUID.randomUUID().toString()
         val captured = benchmarkUtc(capturedAt)
         val entries = linkedMapOf<String, ByteArray>()
@@ -251,6 +255,14 @@ internal object FullDiagnostics {
             capture.data?.let { json(capture.path, it) }
             sources[key] = source(capture.status, capture.reason, capture.path.takeIf { capture.data != null })
         }
+        // A fresh device observation is not evidence for a historical RUN or delta.
+        val localReadiness = readiness.takeIf { scopedRunId == null && baseline == null }
+        if (scopedRunId == null && baseline == null && readinessRequested) {
+            if (localReadiness != null) {
+                json(ReadinessArchiveReport.PATH, localReadiness.payload)
+                sources["deviceReadiness"] = source("PARTIAL", "LOCAL_READINESS_NOT_SERVICE_FUNCTION", ReadinessArchiveReport.PATH)
+            } else sources["deviceReadiness"] = source("UNAVAILABLE", "LOCAL_READINESS_CAPTURE_UNAVAILABLE")
+        }
         val omissions = omittedDetails.groupingBy(OmittedDiagnosticSession::reason).eachCount()
         entries["ANALYSIS.md"] = buildString {
             appendLine("# NetEvolve diagnostics")
@@ -335,6 +347,13 @@ internal object FullDiagnostics {
                 else "Reason recorded at last checkpoint: $recordedReason. Root cause not inferred.")
             appendLine("Run interruptions and evidence gaps: nae/stop-evidence.json. " +
                 "A missing close or a changed writer does not prove a crash.")
+            if (localReadiness != null && readinessRequested) {
+                appendLine()
+                appendLine(localReadiness.summary)
+                appendLine("See " + ReadinessArchiveReport.PATH + " for the corresponding observations.")
+            } else if (scopedRunId == null && baseline == null && readinessRequested) {
+                appendLine("Local readiness: capture unavailable; no settings or service outcome inferred.")
+            }
             appendLine(LocalQualityExperiment.summary(qualityExperiment))
             if (scaleIncluded) appendLine("Шкала 0–100%: только локальные примеры, реальные замеры не оценены. " +
                 LocalFunctionalScaleExperiment.PATH)
@@ -360,7 +379,7 @@ internal object FullDiagnostics {
             sources.map { (name, value) ->
                 DiagnosticPreviewSource(name, value.getValue("status").orEmpty(),
                     value.getValue("reason").orEmpty(), value["path"])
-            })
+            }, localReadiness?.summary.takeIf { readinessRequested })
     }
 
 

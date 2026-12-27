@@ -88,7 +88,7 @@ internal data class ReadinessObservation(val state: DeviceReadiness, val capture
 
     companion object {
         fun decode(encoded: String?, expected: DiagnosticNetwork): ReadinessObservation? {
-            if (expected !in setOf(DiagnosticNetwork.WIFI, DiagnosticNetwork.MOBILE) || encoded == null) return null
+            if (expected !in setOf(DiagnosticNetwork.WIFI, DiagnosticNetwork.MOBILE) || encoded == null || encoded.length > 256) return null
             return runCatching {
                 val parts = encoded.split('|')
                 require(parts.size == 8 && parts[0] == "1" && parts[1] == expected.name)

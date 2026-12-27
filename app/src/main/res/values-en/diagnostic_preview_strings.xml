@@ -43,4 +43,7 @@
     <string name="diagnostic_preview_reason_unreadable">source unreadable or over the limit</string>
     <string name="diagnostic_preview_reason_ui">current-process timing, not frame presentation</string>
     <string name="diagnostic_preview_reason_collector">collector did not provide data</string>
+    <string name="diagnostic_preview_readiness">Local Android readiness</string>
+    <string name="diagnostic_preview_reason_readiness">local conditions and history, not service functionality</string>
+    <string name="diagnostic_preview_reason_readiness_unavailable">local observation could not be captured</string>
 </resources>

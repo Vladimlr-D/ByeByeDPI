@@ -43,4 +43,7 @@
     <string name="diagnostic_preview_reason_unreadable">источник недоступен или превышен лимит</string>
     <string name="diagnostic_preview_reason_ui">тайминги текущего процесса, без измерения показа кадра</string>
     <string name="diagnostic_preview_reason_collector">источник не предоставил сведения</string>
+    <string name="diagnostic_preview_readiness">Локальная готовность Android</string>
+    <string name="diagnostic_preview_reason_readiness">локальные условия и история, не измерение работы сервисов</string>
+    <string name="diagnostic_preview_reason_readiness_unavailable">не удалось получить локальное наблюдение</string>
 </resources>

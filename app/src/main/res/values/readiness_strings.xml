@@ -59,4 +59,12 @@
     <string name="ne_ready_time_unknown">Статус автоматического времени не определён. Проверьте настройку в Android; погрешность часов неизвестна.</string>
     <string name="ne_ready_telegram_ok">Обнаружен известный пакет клиента. Авторизация, соединение и прокси не проверялись.</string>
     <string name="ne_ready_telegram_unknown">Известный пакет не подтверждён. Может быть установлен другой клиент или недоступны сведения Android; это не означает отсутствие Telegram.</string>
+    <string name="ne_ready_report_heading">Локальная готовность устройства</string>
+    <string name="ne_ready_report_fresh">Новое наблюдение для отчёта: %1$s · %2$s</string>
+    <string name="ne_ready_report_history_recorded">Сохранённое наблюдение</string>
+    <string name="ne_ready_report_history_invalid">Сохранённое наблюдение непригодно для чтения.</string>
+    <string name="ne_ready_report_history_unreadable">Не удалось прочитать сохранённое наблюдение.</string>
+    <string name="ne_ready_report_history_recorded_at">%1$s · %2$s</string>
+    <string name="ne_ready_report_history_line">История %1$s: %2$s</string>
+    <string name="ne_ready_report_history_caution">История относится к сохранённым моментам; время устройства не проверено. Экспорт не перезаписывает историю.</string>
 </resources>

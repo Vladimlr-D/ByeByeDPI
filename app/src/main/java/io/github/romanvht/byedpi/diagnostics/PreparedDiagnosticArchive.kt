@@ -4,7 +4,7 @@ import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-/** No diagnostic payload is exposed to the UI; only the captured manifest's coverage and file sizes. */
+/** The UI sees captured coverage, file sizes and an allowlisted local-readiness summary, never raw payloads. */
 internal data class DiagnosticPreviewSource(val name: String, val status: String, val reason: String, val path: String?)
 internal data class DiagnosticPreviewFile(val path: String, val sizeBytes: Int)
 
@@ -15,6 +15,7 @@ internal class PreparedDiagnosticArchive(
     val omittedSessions: Int,
     val eventCount: Int,
     val sources: List<DiagnosticPreviewSource>,
+    val readinessSummary: String? = null,
 ) {
     private val entries = entries.toMap()
     val files: List<DiagnosticPreviewFile> = this.entries.map { (path, data) -> DiagnosticPreviewFile(path, data.size) }

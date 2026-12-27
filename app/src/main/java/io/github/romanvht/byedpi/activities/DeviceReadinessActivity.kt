@@ -3,16 +3,11 @@ package io.github.romanvht.byedpi.activities
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
-import androidx.core.app.NotificationManagerCompat
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import io.github.romanvht.byedpi.R
@@ -24,15 +19,17 @@ import io.github.romanvht.byedpi.diagnostics.ReadinessProfiles
 import io.github.romanvht.byedpi.diagnostics.ReadinessState
 import io.github.romanvht.byedpi.diagnostics.ReadinessCheck
 import io.github.romanvht.byedpi.diagnostics.ReadinessFinding
+import io.github.romanvht.byedpi.diagnostics.ReadinessCapture
+import io.github.romanvht.byedpi.diagnostics.ReadinessHistory
+import io.github.romanvht.byedpi.diagnostics.ReadinessHistorySlot
 import io.github.romanvht.byedpi.ui.ReadinessCopy
 import io.github.romanvht.byedpi.ui.R2Ui
-import io.github.romanvht.byedpi.utility.PermissionUtils
 
 /** Passive device diagnostics. Never changes permissions, connectivity, or another app. */
 class DeviceReadinessActivity : BaseActivity() {
     private val ui by lazy { R2Ui(this) }
     private val preferences by lazy { getSharedPreferences("readiness_display_profiles_v1", Context.MODE_PRIVATE) }
-    private val history by lazy { getSharedPreferences("readiness_observations_v1", Context.MODE_PRIVATE) }
+    private val history by lazy { getSharedPreferences(ReadinessHistory.PREFERENCES, Context.MODE_PRIVATE) }
     private lateinit var board: LinearLayout
     private var observed: DeviceReadiness? = null
     private var capturedAt: Long = 0
@@ -59,36 +56,6 @@ class DeviceReadinessActivity : BaseActivity() {
         refresh()
     }
 
-    private fun snapshot(): DeviceReadiness {
-        val network = runCatching {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) DiagnosticNetwork.UNKNOWN
-            else {
-                val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-                val active = manager.activeNetwork
-                val cap = active?.let(manager::getNetworkCapabilities)
-                DeviceReadiness.transport(active == null || cap != null, active != null,
-                    cap?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true,
-                    cap?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true,
-                    cap?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true)
-            }
-        }.getOrDefault(DiagnosticNetwork.UNKNOWN)
-        val telegram = runCatching {
-            // Known packages only. Other Telegram clients may exist, so a missing package is not proof of absence.
-            listOf("org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram", "org.telegram.plus")
-                .any { pkg -> runCatching { packageManager.getApplicationInfo(pkg, 0) }.isSuccess }
-        }.getOrNull()
-        return DeviceReadiness(
-            network,
-            DeviceReadiness.flag(runCatching {
-                PermissionUtils.hasNotificationPermission(this) && NotificationManagerCompat.from(this).areNotificationsEnabled()
-            }.getOrNull()),
-            DeviceReadiness.flag(runCatching { PermissionUtils.isBatteryOptimizationDisabled(this) }.getOrNull()),
-            DeviceReadiness.flag(runCatching { PermissionUtils.hasVpnPermission(this) }.getOrNull()),
-            DeviceReadiness.flag(runCatching { Settings.Global.getInt(contentResolver, Settings.Global.AUTO_TIME) == 1 }.getOrNull()),
-            if (telegram == true) ReadinessState.OK else ReadinessState.UNKNOWN,
-        )
-    }
-
     private fun profiles(): ReadinessProfiles {
         fun read(key: String) = runCatching {
             DiagnosticProfile.valueOf(preferences.getString(key, DiagnosticProfile.BASIC.name).orEmpty())
@@ -97,27 +64,18 @@ class DeviceReadinessActivity : BaseActivity() {
     }
 
     private fun refresh() {
-        val state = snapshot()
+        val fresh = ReadinessCapture.observe(this)
+        val state = fresh.state
         observed = state
-        capturedAt = System.currentTimeMillis()
-        ReadinessObservation(state, capturedAt).encode()?.let { encoded ->
+        capturedAt = fresh.capturedAt
+        fresh.encode()?.let { encoded ->
             history.edit().putString(state.network.name, encoded).apply()
         }
         render()
     }
 
-    private fun displayNetwork(network: DiagnosticNetwork): Int = when (network) {
-        DiagnosticNetwork.WIFI -> R.string.ne_ready_wifi
-        DiagnosticNetwork.MOBILE -> R.string.ne_ready_mobile
-        DiagnosticNetwork.OTHER -> R.string.ne_ready_other
-        DiagnosticNetwork.OFFLINE -> R.string.ne_ready_offline
-        DiagnosticNetwork.UNKNOWN -> R.string.ne_ready_unknown
-    }
-    private fun displayState(state: ReadinessState): Int = when (state) {
-        ReadinessState.OK -> R.string.ne_ready_yes
-        ReadinessState.ATTENTION -> R.string.ne_ready_attention
-        ReadinessState.UNKNOWN -> R.string.ne_ready_unknown
-    }
+    private fun displayNetwork(network: DiagnosticNetwork): Int = ReadinessCopy.networkTitle(network)
+    private fun displayState(state: ReadinessState): Int = ReadinessCopy.stateTitle(state)
     private fun displayProfile(profile: DiagnosticProfile): Int = when (profile) {
         DiagnosticProfile.BASIC -> R.string.ne_ready_basic
         DiagnosticProfile.DETAILED -> R.string.ne_ready_detailed
@@ -132,6 +90,7 @@ class DeviceReadinessActivity : BaseActivity() {
     private fun render() {
         val state = observed ?: return
         val saved = profiles()
+        val slots = ReadinessHistory.read(this)
         val detailed = saved.forNetwork(state.network) == DiagnosticProfile.DETAILED
         board.removeAllViews()
         ui.add(board, ui.label(getText(R.string.ne_ready_intro), 13, R.color.lab_muted))
@@ -153,8 +112,8 @@ class DeviceReadinessActivity : BaseActivity() {
         ui.add(board, ui.panel().apply {
             ui.add(this, ui.label(getText(R.string.ne_ready_profiles), 16, bold = true))
             ui.add(this, ui.label(getText(R.string.ne_ready_profiles_help), 12, R.color.lab_muted), 4)
-            profileCard(this, DiagnosticNetwork.WIFI, saved.wifi, state.network == DiagnosticNetwork.WIFI)
-            profileCard(this, DiagnosticNetwork.MOBILE, saved.mobile, state.network == DiagnosticNetwork.MOBILE)
+            profileCard(this, slots[0], saved.wifi, state.network == DiagnosticNetwork.WIFI)
+            profileCard(this, slots[1], saved.mobile, state.network == DiagnosticNetwork.MOBILE)
         }, 8)
         ui.add(board, ui.panel().apply {
             ui.add(this, ui.label(getText(R.string.ne_ready_telegram), 16, bold = true))
@@ -176,7 +135,8 @@ class DeviceReadinessActivity : BaseActivity() {
             ui.add(parent, ui.label(getText(ReadinessCopy.detail(finding)), 12, R.color.lab_muted), 2)
     }
 
-    private fun profileCard(parent: LinearLayout, network: DiagnosticNetwork, profile: DiagnosticProfile, active: Boolean) {
+    private fun profileCard(parent: LinearLayout, slot: ReadinessHistorySlot, profile: DiagnosticProfile, active: Boolean) {
+        val network = slot.network
         val title = getString(displayNetwork(network))
         val subtitle = getString(displayProfile(profile)) + if (active) " · " + getString(R.string.ne_ready_active) else ""
         ui.add(parent, ui.actionRow(R.drawable.r2_database, title, subtitle) {
@@ -189,10 +149,9 @@ class DeviceReadinessActivity : BaseActivity() {
                     render()
                 }.setNegativeButton(android.R.string.cancel, null).show()
         }.apply { tag = "ne-readiness-profile-${network.name}" }, 5)
-        val previous = ReadinessObservation.decode(
-            runCatching { history.getString(network.name, null) }.getOrNull(), network)
+        val previous = slot.observation
         if (previous == null) {
-            ui.add(parent, ui.label(getText(R.string.ne_ready_no_observation), 12, R.color.lab_muted), 2)
+            ui.add(parent, ui.label(getText(ReadinessCopy.historyStatus(slot.status)), 12, R.color.lab_muted), 2)
         } else {
             val current = active && previous.capturedAt == capturedAt
             val date = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(previous.capturedAt))

@@ -6,9 +6,29 @@ import io.github.romanvht.byedpi.diagnostics.DiagnosticNetwork
 import io.github.romanvht.byedpi.diagnostics.ReadinessCheck
 import io.github.romanvht.byedpi.diagnostics.ReadinessFinding
 import io.github.romanvht.byedpi.diagnostics.ReadinessState
+import io.github.romanvht.byedpi.diagnostics.ReadinessHistoryStatus
 
 /** Localized explanation of recorded facts. No network probe or configuration action. */
 internal object ReadinessCopy {
+    @StringRes fun networkTitle(network: DiagnosticNetwork): Int = when (network) {
+        DiagnosticNetwork.WIFI -> R.string.ne_ready_wifi
+        DiagnosticNetwork.MOBILE -> R.string.ne_ready_mobile
+        DiagnosticNetwork.OTHER -> R.string.ne_ready_other
+        DiagnosticNetwork.OFFLINE -> R.string.ne_ready_offline
+        DiagnosticNetwork.UNKNOWN -> R.string.ne_ready_unknown
+    }
+    @StringRes fun stateTitle(state: ReadinessState): Int = when (state) {
+        ReadinessState.OK -> R.string.ne_ready_yes
+        ReadinessState.ATTENTION -> R.string.ne_ready_attention
+        ReadinessState.UNKNOWN -> R.string.ne_ready_unknown
+    }
+
+    @StringRes fun historyStatus(status: ReadinessHistoryStatus): Int = when (status) {
+        ReadinessHistoryStatus.RECORDED -> R.string.ne_ready_report_history_recorded
+        ReadinessHistoryStatus.NOT_RECORDED -> R.string.ne_ready_no_observation
+        ReadinessHistoryStatus.INVALID -> R.string.ne_ready_report_history_invalid
+        ReadinessHistoryStatus.UNREADABLE -> R.string.ne_ready_report_history_unreadable
+    }
     @StringRes fun title(check: ReadinessCheck): Int = when (check) {
         ReadinessCheck.NOTIFICATIONS -> R.string.ne_ready_notifications
         ReadinessCheck.BACKGROUND -> R.string.ne_ready_background

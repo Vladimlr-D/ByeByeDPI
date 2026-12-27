@@ -539,6 +539,72 @@ class AndroidAuditFlowsTest {
         }
     }
 
+    @Test fun fullReportUsesFreshReadinessAndDoesNotMutateOrRecaptureHistory() {
+        val context = RuntimeEnvironment.getApplication()
+        val history = context.getSharedPreferences("readiness_observations_v1", android.content.Context.MODE_PRIVATE)
+        val oldWifi = "1|WIFI|123|OK|ATTENTION|UNKNOWN|OK|UNKNOWN"
+        history.edit().clear().putString("WIFI", oldWifi).putString("unrelated", "private-control-value").commit()
+        val before = history.all.toMap()
+        try {
+            val intent = Intent(context, DiagnosticSessionsActivity::class.java)
+                .putExtra(DiagnosticSessionsActivity.EXTRA_PREVIEW_FULL, true)
+            Robolectric.buildActivity(DiagnosticSessionsActivity::class.java, intent).setup().use { controller ->
+                val activity = controller.get()
+                val state = androidx.lifecycle.ViewModelProvider(activity)[
+                    io.github.romanvht.byedpi.activities.DiagnosticExportState::class.java]
+                fun preview() = (ShadowDialog.getLatestDialog() as? AlertDialog)
+                    ?.takeIf { it.isShowing && it.getButton(AlertDialog.BUTTON_POSITIVE)?.text ==
+                        activity.getText(R.string.diagnostic_preview_save) }
+                awaitUi { state.fullArchive != null && preview() != null }
+                val frozen = checkNotNull(state.fullArchive)
+                val summary = checkNotNull(frozen.readinessSummary)
+                val dialog = checkNotNull(preview())
+                val contents = descendants(checkNotNull(dialog.window).decorView)
+                    .filterIsInstance<TextView>().joinToString("\n") { it.text.toString() }
+                assertTrue(contents.contains(summary))
+                assertTrue(contents.contains("device/readiness.json"))
+                assertEquals(before, history.all)
+                // A later screen refresh or other change must not change the previewed report.
+                history.edit().putString("WIFI", "1|WIFI|456|OK|OK|OK|OK|OK").commit()
+                val output = java.io.ByteArrayOutputStream()
+                frozen.writeTo(output)
+                val archive = linkedMapOf<String, String>()
+                java.util.zip.ZipInputStream(output.toByteArray().inputStream()).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        archive[entry.name] = zip.readBytes().decodeToString()
+                    }
+                }
+                val payload = com.google.gson.JsonParser.parseString(archive.getValue("device/readiness.json")).asJsonObject
+                assertEquals(summary, payload.get("summary").asString)
+                assertFalse(payload.get("externalServiceVerified").asBoolean)
+                assertFalse(payload.get("rootCauseEstablished").asBoolean)
+                assertEquals("NOT_MEASURED", payload.getAsJsonObject("current").get("serviceFunction").asString)
+                assertTrue(payload.getAsJsonObject("current").get("observedAtMs").asLong > 123L)
+                val slots = payload.getAsJsonArray("history")
+                assertEquals(2, slots.size())
+                val wifi = slots[0].asJsonObject
+                assertEquals("WIFI", wifi.get("network").asString)
+                assertEquals("HISTORICAL_ONLY", wifi.get("scope").asString)
+                assertEquals(123L, wifi.getAsJsonObject("observation").get("observedAtMs").asLong)
+                val counts = wifi.getAsJsonObject("observation").getAsJsonObject("androidCounts")
+                assertEquals(2, counts.get("ok").asInt)
+                assertEquals(1, counts.get("attention").asInt)
+                assertEquals(1, counts.get("unknown").asInt)
+                assertEquals("MOBILE", slots[1].asJsonObject.get("network").asString)
+                assertEquals("NOT_RECORDED", slots[1].asJsonObject.get("status").asString)
+                assertFalse(archive.getValue("device/readiness.json").contains("private-control-value"))
+                assertTrue(archive.getValue("ANALYSIS.md").contains(summary))
+                assertEquals("1|WIFI|456|OK|OK|OK|OK|OK", history.getString("WIFI", null))
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+                shadowOf(Looper.getMainLooper()).idle()
+                assertNull(state.fullArchive)
+            }
+        } finally {
+            history.edit().clear().commit()
+        }
+    }
+
     @Test fun researchCloseFinishesOnceWithoutStoppingTheRunningServiceState() {
         val context = RuntimeEnvironment.getApplication()
         val flow = ReflectionHelpers.getStaticField<MutableStateFlow<ResearchStatus>>(TestService::class.java, "mutableResearch")
