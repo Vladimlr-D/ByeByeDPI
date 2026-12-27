@@ -1113,3 +1113,5 @@ WIP от выданной 1907 в `netevolve/readiness-diagnostics-1908`. [Ко�
 От базы 1909 `b86359b4`: отдельные наблюдения четырёх настроек, предупреждения UNKNOWN/ATTENTION без причинности, объяснение типа сети, исторические ограничения, RU/EN; проверка фактического входа Tools в уже существующий ZIP preview. [Checkpoint](updates/NE-R11-001/NETEVOLVE_READINESS_EXPLANATIONS_1910_WIP.md). CI ожидается; никакие сетевые механизмы не изменены.
 
 R11 · WIP 1910: exact host CI 52108429274 480/480, 73 XML, 0 failures/errors/skipped, подтверждены тексты локальной готовности и прямой Tools→ZIP preview. Отдельная точная упаковка 1910 начата; физическая приёмка открыта.
+
+R11.1910 выдана 27.12.2026 16:31 МСК. Exact CI 52112379815, source 287a8e1a35ecad3539a9a31bd087f8ce95b5f637, 480/480, compatible signature, SHA-256 5b5789c134735ac5bd5a24aacd87478080f62e04f75e068e28bfd2a18befcf6f. [Доказательства](updates/NE-R11-001/NETEVOLVE_READINESS_EXPLANATIONS_1910_WIP.md); новая физическая приёмка открыта.
