@@ -20,17 +20,21 @@ internal data class DiagnosticEvidenceCoverage(
     val partialSources: Int,
     val unavailableSources: Int,
     val unknownSources: Int,
+    val crashStore: CrashStoreCoverage = CrashStoreCoverage("UNKNOWN"),
 ) {
     fun summary(context: Context?): String {
         fun text(id: Int, english: String, vararg args: Any): String =
             context?.getString(id, *args) ?: String.format(Locale.ROOT, english, *args)
-        val journal = when (journalStatus) {
+        fun storeStatus(status: String) = when (status) {
             "READABLE" -> text(R.string.diagnostic_evidence_readable, "readable")
             "NOT_PRESENT" -> text(R.string.diagnostic_evidence_absent, "not present")
             "UNREADABLE" -> text(R.string.diagnostic_evidence_unreadable, "unreadable")
             else -> text(R.string.diagnostic_preview_unknown, "unknown")
         }
-        val errors = writerFailures?.toString() ?: text(R.string.diagnostic_preview_unknown, "unknown")
+        val journal = storeStatus(journalStatus)
+        val unknown = text(R.string.diagnostic_preview_unknown, "unknown")
+        fun count(value: Int?) = value?.toString() ?: unknown
+        val errors = writerFailures?.toString() ?: unknown
         val run = if (researchRunning) text(R.string.diagnostic_evidence_active, "active")
             else text(R.string.diagnostic_evidence_inactive, "inactive")
         return listOf(
@@ -40,8 +44,14 @@ internal data class DiagnosticEvidenceCoverage(
             text(R.string.diagnostic_evidence_loss, "Missing sequence slots: %1\$d; retention omissions: %2\$d. These counts may overlap.",
                 missingSequenceSlots, retentionOmissions),
             text(R.string.diagnostic_evidence_writer, "Current writer failures: %1\$s.", errors),
-            text(R.string.diagnostic_evidence_run, "Research at capture: %1\$s. Recorded terminal checkpoints: %2\$d; Java/Kotlin crash capsules: %3\$d.",
+            text(R.string.diagnostic_evidence_run, "Research at capture: %1\$s. Recorded terminal checkpoints: %2\$d; exported Java/Kotlin crash capsules: %3\$d.",
                 run, terminalCheckpointCount, crashCapsuleCount),
+            text(R.string.diagnostic_evidence_crash_store,
+                "Crash store listing: %1\$s. Indexed files: %2\$s; inspected: %3\$s; invalid/unreadable: %4\$s; readable omitted: %5\$s; uninspected: %6\$s; pending files: %7\$s.",
+                storeStatus(crashStore.status), count(crashStore.indexedCapsuleFiles),
+                count(crashStore.inspectedCapsuleFiles), count(crashStore.invalidOrUnreadableFiles),
+                count(crashStore.omittedReadableCapsules), count(crashStore.uninspectedCapsuleFiles),
+                count(crashStore.pendingCapsuleFiles)),
             text(R.string.diagnostic_evidence_sources, "Sources included: %1\$d; partial: %2\$d; unavailable: %3\$d; unknown: %4\$d.",
                 includedSources, partialSources, unavailableSources, unknownSources),
             text(R.string.diagnostic_evidence_limit,
@@ -59,6 +69,7 @@ internal data class DiagnosticEvidenceCoverage(
         "researchRunning" to researchRunning, "sourceCounts" to mapOf(
             "included" to includedSources, "partial" to partialSources,
             "unavailable" to unavailableSources, "unknown" to unknownSources),
+        "crashStore" to crashStore.payload(),
         "summary" to summary,
     )
 
@@ -66,7 +77,8 @@ internal data class DiagnosticEvidenceCoverage(
         fun capture(sessions: List<DiagnosticSession>, omittedSessions: Int, exportedEvents: Int,
                     terminalCheckpointCount: Int, crashCapsuleCount: Int, researchRunning: Boolean,
                     journalStatus: String?, writer: DiagnosticWriterStatus?,
-                    sources: List<DiagnosticPreviewSource>): DiagnosticEvidenceCoverage {
+                    sources: List<DiagnosticPreviewSource>,
+                    crashStoreCoverage: CrashStoreCoverage? = null): DiagnosticEvidenceCoverage {
             val included = sources.count { it.status == "INCLUDED" }
             val partial = sources.count { it.status == "PARTIAL" }
             val unavailable = sources.count { it.status == "UNAVAILABLE" }
@@ -77,7 +89,8 @@ internal data class DiagnosticEvidenceCoverage(
                 sessions.sumOf { it.omittedEvents.toLong() },
                 writer?.failures?.values?.sum(), terminalCheckpointCount, crashCapsuleCount,
                 researchRunning, included, partial, unavailable,
-                sources.size - included - partial - unavailable)
+                sources.size - included - partial - unavailable,
+                crashStoreCoverage ?: CrashStoreCoverage("UNKNOWN"))
         }
     }
 }
