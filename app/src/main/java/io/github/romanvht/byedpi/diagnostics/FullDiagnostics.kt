@@ -45,15 +45,17 @@ internal object FullDiagnostics {
         val runtime = Runtime.getRuntime()
         if (runId != null) require(sessions.isNotEmpty()) { "Requested run has no readable diagnostic sessions" }
         val state = TestService.research.value.let { if (runId == null || it.report?.id == runId) it else ResearchStatus() }
+        val crashSnapshot = if (runId == null) ReliabilityRuntime.evidence(context).capture() else null
         return prepare(DiagnosticRuntime.build(), DiagnosticRuntime.snapshot(context), state,
             sessions, omittedSessions.size, System.currentTimeMillis(), Process.myPid(), runtime.totalMemory() - runtime.freeMemory(),
             context.filesDir.usableSpace, if (runId == null) DiagnosticExport.journal() else "",
             if (runId == null) systemExits(context) else null,
             if (runId == null) readSources(context) else emptyMap(),
-            if (runId == null) ReliabilityRuntime.evidence(context).snapshot() else emptyList(),
+            crashSnapshot?.capsules.orEmpty(),
             omittedSessions, baseline, RecoveryMode.enabled(context), journalStatus, writer, runId, excludedEvents,
             if (runId == null && baseline == null) runCatching { ReadinessReportCapture.capture(context, readinessTextContext) }.getOrNull() else null,
-            readinessRequested = runId == null && baseline == null, coverageTextContext = readinessTextContext)
+            readinessRequested = runId == null && baseline == null, coverageTextContext = readinessTextContext,
+            crashStoreCoverage = crashSnapshot?.coverage)
     }
 
     fun write(target: OutputStream, build: DiagnosticBuild, device: DiagnosticSnapshot, state: ResearchStatus,
@@ -75,7 +77,8 @@ internal object FullDiagnostics {
               safeStartup: Boolean? = null, journalStatus: String? = null, writer: DiagnosticWriterStatus? = null,
               scopedRunId: String? = null, excludedEvents: Map<String, Int> = emptyMap(),
               readiness: ReadinessArchiveReport? = null, readinessRequested: Boolean = readiness != null,
-              coverageTextContext: Context? = null): PreparedDiagnosticArchive {
+              coverageTextContext: Context? = null,
+              crashStoreCoverage: CrashStoreCoverage? = null): PreparedDiagnosticArchive {
         val reportId = UUID.randomUUID().toString()
         val captured = benchmarkUtc(capturedAt)
         val entries = linkedMapOf<String, ByteArray>()
@@ -273,7 +276,7 @@ internal object FullDiagnostics {
             sessions, omittedSessions, exportedEvents.size,
             exportedEvents.count { (_, event) -> event.kind == DiagnosticKind.CHECKPOINT &&
                 event.details.runId != null && event.details.decision != null },
-            exportedCrashes.size, state.running, journalStatus, writer, previewSources) else null
+            exportedCrashes.size, state.running, journalStatus, writer, previewSources, crashStoreCoverage) else null
         val coverageSummary = coverage?.summary(coverageTextContext)
         val omissions = omittedDetails.groupingBy(OmittedDiagnosticSession::reason).eachCount()
         entries["ANALYSIS.md"] = buildString {

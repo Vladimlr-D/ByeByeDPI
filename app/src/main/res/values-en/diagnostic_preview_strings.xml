@@ -55,8 +55,9 @@
     <string name="diagnostic_evidence_journal">Journal: %1$s. Sessions: %2$d; omitted: %3$d; events: %4$d.</string>
     <string name="diagnostic_evidence_loss">Missing sequence slots: %1$d; retention omissions: %2$d. These counts may overlap.</string>
     <string name="diagnostic_evidence_writer">Current writer failures: %1$s.</string>
-    <string name="diagnostic_evidence_run">Research at capture: %1$s. Recorded terminal checkpoints: %2$d; Java/Kotlin crash capsules: %3$d.</string>
+    <string name="diagnostic_evidence_run">Research at capture: %1$s. Recorded terminal checkpoints: %2$d; exported Java/Kotlin crash capsules: %3$d.</string>
     <string name="diagnostic_evidence_sources">Sources included: %1$d; partial: %2$d; unavailable: %3$d; unknown: %4$d.</string>
     <string name="diagnostic_evidence_limit">This is a bounded snapshot. Missing data or zero crash capsules do not prove that there was no failure. The counts are not a score or root-cause finding.</string>
     <string name="diagnostic_evidence_capture_time">Captured at %1$s.</string>
+    <string name="diagnostic_evidence_crash_store">Crash store listing: %1$s. Indexed files: %2$s; inspected: %3$s; invalid/unreadable: %4$s; readable omitted: %5$s; uninspected: %6$s; pending files: %7$s.</string>
 </resources>
