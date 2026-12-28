@@ -1,3 +1,7 @@
+## Актуальная контрольная точка · R11.1913 выдана
+
+28.12.2026 19:42 МСК: R11.1913 отправлен владельцу. Exact source `bf75f48ad726cf2e22ac9e7e2b34f9673daf058e`, [CI 52333145851](https://github.com/Vladimlr-D/ByeByeDPI/actions/runs/52333145851), job 161857078184 SUCCESS. 496/496 tests, 75 XML, 0 failures/errors/skipped, 9 новых crash regressions, BT19/20 PASS. Host 18065544519 SHA-256 `637b899a082e880fd65e552b9ac733eb2a2f6815132ac409a451412d468579c0`; CI-only APK 18065749060 `6a4180a07760f47ff9e0effa52853ab4fa799a18e283b7374186ccd4505b2629`; signing tools 18066610766 `f1a3ff29653aa841d2aa72dacc177a81eadc3ddbd8ec43f05a0c07a06a457438`. Digest/CRC подтверждены. Локальная проверка подписи сначала остановилась из-за отсутствовавшего gradle.properties в каталоге проверки; получен из exact source, повтор PASS, исходники/контракт не изменялись. NetEvolve-R11-1913.apk 11 330 838 байт, SHA-256 `ec8b9bdabc7253c222141dadd5e36b059c324bfbe04e3195056e104eacf25bb3`; фактическая подпись 1912 совпала, v1/v2/v3, 4 ABI, 16KiB, payload, package/version/source проверены. APK выдан в чат. Физическая проверка открыта: один FULL ZIP 1913, crashStore counts и frozen preview/ANALYSIS/manifest; отсутствие капсул не доказывает отсутствие сбоев. Рабочий генератор, рейтинг, Memory, live gate и сеть не изменены; исследование Codex вне production.
+
 ## Контроль версии · 28.12.2026
 
 Первая интеграционная CI 52332793388 выявила расхождение Gradle 1913 и R9_APK_VERSION.json 1912 до сборки. Обновлён контракт previous 1912 / expected 1913; тесты и APK следующего exact SHA ожидаются.
