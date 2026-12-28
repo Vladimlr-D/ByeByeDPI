@@ -150,10 +150,16 @@ internal class CrashEvidence(private val directory: File) {
         val steps: List<EntryBreadcrumb?>? = breadcrumbs
         // Gson can construct Kotlin non-null fields with null values. A syntactically
         // valid but incomplete document must not consume a readable retention slot.
-        if (schemaVersion != 1 || capsuleBuild == null || capsuleBuild.versionCode <= 0 ||
+        if (schemaVersion != 1 || capsuleBuild == null ||
             listOf(capsuleBuild.versionName, capsuleBuild.core, role).any { it.isNullOrBlank() } ||
-            segment == null || !isCrashId(segment) || pid <= 0 || elapsedMs < 0 ||
+            segment == null || !isCrashId(segment) || elapsedMs < 0 ||
             trace.isNullOrEmpty() || trace.first()?.relation != "THROWN" || steps == null) return false
+        // The existing controlled BT16 crash-capsule fixture is intentionally not a
+        // real process or build. It uses both zero fields in its isolated BENCHMARK
+        // store. Preserve this schema-1 round trip without accepting zero PID/build
+        // as a real application/process capsule.
+        val syntheticBenchmark = role == "BENCHMARK" && capsuleBuild.versionCode == 0 && pid == 0
+        if (!syntheticBenchmark && (capsuleBuild.versionCode <= 0 || pid <= 0)) return false
         return trace.all { error ->
             val frames: List<DiagnosticFrame?>? = error?.frames
             error != null && listOf(error.type, error.relation, error.messageCode).none { it.isNullOrBlank() } &&

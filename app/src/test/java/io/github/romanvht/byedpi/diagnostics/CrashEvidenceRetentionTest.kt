@@ -234,6 +234,21 @@ class CrashEvidenceRetentionTest {
         }
     }
 
+
+    @Test fun existingSyntheticBenchmarkSchemaOneRoundTripsWithoutAcceptingZeroProcessIdentity() {
+        val dir = folder.newFolder()
+        val store = CrashEvidence(dir)
+        store.prepare()
+        val controlled = capsule().copy(role = "BENCHMARK", pid = 0, timestampMs = 0, elapsedMs = 0,
+            build = build.copy(versionName = "controlled", versionCode = 0, commit = null))
+        assertTrue(store.record(controlled))
+        val real = capsule().copy(pid = 0, build = build.copy(versionCode = 0))
+        assertTrue(store.record(real))
+        val captured = store.capture()
+        assertEquals(listOf(controlled), captured.capsules)
+        assertEquals(CrashStoreCoverage("READABLE", 2, 2, 1, 0, 0, 0), captured.coverage)
+    }
+
     private fun archive(captured: CrashCapsuleSnapshot): PreparedDiagnosticArchive =
         FullDiagnostics.prepare(build, DiagnosticSnapshot("wifi", "VPN", false, false), ResearchStatus(),
             emptyList(), 0, 1000, 100, 2048, 4096,
