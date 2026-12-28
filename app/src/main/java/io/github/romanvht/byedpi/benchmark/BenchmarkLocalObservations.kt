@@ -144,11 +144,14 @@ internal fun BenchmarkSnapshot.localFacts(): LocalBenchmarkFacts {
             } else {
                 val isText = step.action == BenchmarkCapability.TEXT_READBACK.id
                 val witness = checkNotNull(fixture["serverWitness"].strictObject())
+                val sessionId = checkNotNull(fixture["sessionId"].strictString()).also { require(it.isNotBlank()) }
+                val profile = if (isText) "local-readonly-text" else "local-readonly-image"
+                require(fixture["profile"].strictString() == profile && fixture["revision"].strictInt() == 1)
+                val binding = localReadbackBinding(
+                    BenchmarkAttemptIdentity(runId, attempt.attemptId, scenarioHash, step.id),
+                    profile, 1, sessionId, checkNotNull(control))
                 require(witness == fixture["readerEvidence"].strictObject() &&
-                    witness["binding"].digest() != null && witness["payloadHash"].digest() != null &&
-                    !fixture["sessionId"].strictString().isNullOrBlank())
-                require(fixture["profile"].strictString() == if (isText) "local-readonly-text" else "local-readonly-image")
-                require(fixture["revision"].strictInt() == 1)
+                    witness["binding"].digest() == binding && witness["payloadHash"].digest() != null)
                 if (isText) require(fixture["challengeVisible"]?.let {
                     it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean
                 } == true)

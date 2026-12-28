@@ -30,10 +30,15 @@ internal data class BenchmarkAttemptIdentity(val runId: String, val attemptId: S
 
 internal enum class LocalReadbackAdmission { ACCEPTED, MISSING, INVALID, REPLAY }
 
+/** Identical v1 identity binding for the live local receipt and its retrospective projection. */
+internal fun localReadbackBinding(identity: BenchmarkAttemptIdentity, profile: String, revision: Int,
+                                  sessionId: String, control: String): String =
+    listOf(profile, revision.toString(), identity.scenarioHash, identity.stepId, identity.runId,
+        identity.attemptId, sessionId, control).joinToString("/").toByteArray().benchmarkHash()
+
 internal class LocalReadbackSession(identity: BenchmarkAttemptIdentity, profile: String, revision: Int, control: String) {
     val sessionId = UUID.randomUUID().toString()
-    val binding = listOf(profile, revision.toString(), identity.scenarioHash, identity.stepId, identity.runId,
-        identity.attemptId, sessionId, control).joinToString("/").toByteArray().benchmarkHash()
+    val binding = localReadbackBinding(identity, profile, revision, sessionId, control)
     private var consumed = false
 
     @Synchronized

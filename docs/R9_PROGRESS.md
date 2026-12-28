@@ -1135,3 +1135,8 @@ R11 · 27.12.2026 · WIP 1912 с физически проверенной 1911:
 R11 · WIP 1912: Exact host CI 52149750900 (job 161257662394), SHA `dc39d5deaba639517c9c9b305b96a62004cd0220`, 487/487, 74 XML, 0 failures/errors/skipped. CRC и SHA-256 host artifact 17991998974 (`d3a30f653f4137ade72bf37f3cb054c11bb4a4d8c9f6d8da95f373a39ae6b6b4`) проверены; оба новых теста и реальный UI-тест PASS. Пакетная CI начата; APK ещё не выдана.
 
 27.12.2026 22:08 МСК: R11.1912, exact source `991096a7ded43c421ba459ce237e3df5a73e3f85`, [CI 52153711888](https://github.com/Vladimlr-D/ByeByeDPI/actions/runs/52153711888), job 161270369263, 487/487 tests, 0 failures/errors/skipped. Подписанный APK 11 326 742 байт, SHA-256 `d0c38bb72e840b4d09651e532cf72d1d5b944bfb7be22209b50ab96085947ed0`, совместимая фактическая подпись 1911. [Доказательства](updates/NE-R11-001/NETEVOLVE_REPORT_EVIDENCE_1912_WIP.md). Физическая приёмка нового ZIP открыта.
+
+
+## R11 · WIP 28.12.2026: достоверность ретроспективного локального readback
+
+Отдельная ветка `netevolve/local-readback-evidence-20261228` от `74e29dc151fb6db6ab82ad9fe75d45a4c15b4fa4`. [Контракт и регрессия](updates/NE-R11-001/NETEVOLVE_LOCAL_READBACK_EVIDENCE_WIP.md). В локальной отчётной проекции устранено принятие согласованных, но чужих свидетельств текстового/графического readback. Live gate и сеть не изменены; CI ожидается, локальный запуск Gradle недоступен. Не считать тесты выполненными или физическую приёмку закрытой. Версия 1912 и её внешняя ветка без изменений; APK не выпускался.
