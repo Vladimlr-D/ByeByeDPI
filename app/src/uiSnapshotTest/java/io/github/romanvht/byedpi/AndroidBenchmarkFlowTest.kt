@@ -144,6 +144,7 @@ class AndroidBenchmarkFlowTest {
         assertEquals(1, facts.succeeded)
         assertEquals(1, facts.failed)
         assertSyntheticReadbackScore(result, "local-readonly-text", 50.0)
+        assertRetrospectiveReadbackRejectsStaleWitness(result)
         val evidence = File(System.getProperty("netevolve.snapshot.dir", "build/round2-snapshots"))
         evidence.mkdirs()
         File(evidence, "BT19-host-text-readback.zip").writeBytes(BenchmarkReport.archive(result))
@@ -189,9 +190,44 @@ class AndroidBenchmarkFlowTest {
         assertEquals(1, facts.succeeded)
         assertEquals(2, facts.failed)
         assertSyntheticReadbackScore(result, "local-readonly-image", 100.0 / 3)
+        assertRetrospectiveReadbackRejectsStaleWitness(result)
         val evidence = File(System.getProperty("netevolve.snapshot.dir", "build/round2-snapshots"))
         evidence.mkdirs()
         File(evidence, "BT20-host-image-readback.zip").writeBytes(BenchmarkReport.archive(result))
+    }
+
+    /** A pair of matching receipts is insufficient if it belongs to a different local attempt. */
+    private fun assertRetrospectiveReadbackRejectsStaleWitness(result: BenchmarkSnapshot) {
+        val original = result.localFacts()
+        val first = result.raw.first()
+        val stale = result.raw[1].fixture.asJsonObject.getAsJsonObject("serverWitness")
+        assertNotEquals(first.fixture.asJsonObject.getAsJsonObject("serverWitness")["binding"], stale["binding"])
+        assertEquals(LocalFactStatus.MEASURED_SUCCESS, original.rows.first().status)
+        val substituted = first.copy(fixture = first.fixture.deepCopy().asJsonObject.apply {
+            add("serverWitness", stale.deepCopy())
+            add("readerEvidence", stale.deepCopy())
+        })
+        val changed = result.copy(raw = listOf(substituted) + result.raw.drop(1))
+        val facts = changed.localFacts()
+        assertEquals(original.planned, facts.planned)
+        assertEquals(original.rows.drop(1), facts.rows.drop(1))
+        assertEquals(LocalFactStatus.INVALID, facts.rows.first().status)
+        assertEquals("LOCAL_EVIDENCE_INCONSISTENT", facts.rows.first().reasonCode)
+        assertEquals(original.observed - 1, facts.observed)
+        assertEquals(0, facts.succeeded)
+        assertEquals(1, facts.invalid)
+        // The affected report is still exportable: the observation is invalid, not an operation failure.
+        val archive = BenchmarkReport.archive(changed, compact = true)
+        assertTrue(BenchmarkReport.verify(archive))
+        val summary = java.util.zip.ZipInputStream(archive.inputStream()).use { input ->
+            while (checkNotNull(input.nextEntry).name != "summary.json") Unit
+            com.google.gson.JsonParser.parseString(input.readBytes().decodeToString()).asJsonObject
+        }.getAsJsonObject("localFunctionalObservations")
+        assertFalse(summary.get("externalServiceVerified").asBoolean)
+        assertEquals(original.planned, summary.get("planned").asInt)
+        assertEquals(0, summary.get("measuredSuccess").asInt)
+        assertEquals(1, summary.get("invalid").asInt)
+        assertEquals(original.failed, summary.get("measuredFailure").asInt)
     }
 
     /** Test-only projection. A controlled fixture is not a production strategy result. */
