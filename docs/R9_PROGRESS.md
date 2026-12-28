@@ -1144,3 +1144,5 @@ R11 · WIP 1912: Exact host CI 52149750900 (job 161257662394), SHA `dc39d5deaba6
 ## R11 · интеграция 1913 (28.12.2026)
 
 [Контракт](updates/NE-R11-001/NETEVOLVE_DIAGNOSTIC_INTEGRITY_1913_WIP.md). Независимые RED/GREEN readback 487/487, crash retention 496/496 (первая регрессия 494/495 сохранена); exact package CI на новой рабочей ветке ожидается. Codex offline исследование без преимущества обучения, остаётся вне production. 1912 последняя выданная, физическая приёмка открыта; сетевой алгоритм/рейтинг/Memory неизменны.
+
+Первая integration CI 52332793388 (b2a6fe5) остановилась до Android-тестов на обязательной проверке version contract: Gradle 1913, R9_APK_VERSION.json 1912. Исправлен только контракт (previous 1912, expected 1913), сертификат и рабочий код неизменны. Повтор exact package CI на следующем SHA; первый FAIL сохранён.
