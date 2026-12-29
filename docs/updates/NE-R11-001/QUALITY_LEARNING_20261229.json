@@ -1,0 +1,1489 @@
+{
+  "controls_pass": true,
+  "protocol": "quality-20261229",
+  "scenarios": {
+    "blind": {
+      "actions": {
+        "retain": 12
+      },
+      "brier_gains": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "by_time": {
+        "4": {
+          "adaptive": {
+            "abstain": 0,
+            "brier": 0.6566754557291564,
+            "cell_brier": {
+              "00": 0.9425667317708093,
+              "01": 0.4681803385416663,
+              "10": 0.4650317382812484
+            },
+            "decided": 9600,
+            "ece": 0.6649999999999987,
+            "false_review": 2785,
+            "false_yes": 3799,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.9893229166666667,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "frozen": {
+            "abstain": 0,
+            "brier": 0.6566754557291564,
+            "cell_brier": {
+              "00": 0.9425667317708093,
+              "01": 0.4681803385416663,
+              "10": 0.4650317382812484
+            },
+            "decided": 9600,
+            "ece": 0.6649999999999987,
+            "false_review": 2785,
+            "false_yes": 3799,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.9893229166666667,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "paired": {
+            "abstain": 0,
+            "brier": 0.6991666666666667,
+            "cell_brier": {
+              "00": 0.9893229166666667,
+              "01": 0.48385416666666664,
+              "10": 0.5166666666666667
+            },
+            "decided": 9600,
+            "ece": 0.6991666666666667,
+            "false_review": 929,
+            "false_yes": 5783,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 7680,
+            "risk": 0.7529947916666667,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 7680
+          }
+        },
+        "5": {
+          "adaptive": {
+            "abstain": 0,
+            "brier": 0.6629873046874906,
+            "cell_brier": {
+              "00": 0.9445100911458094,
+              "01": 0.47663085937500094,
+              "10": 0.4746427408854165
+            },
+            "decided": 9600,
+            "ece": 0.6717708333333312,
+            "false_review": 2842,
+            "false_yes": 3807,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.99140625,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "frozen": {
+            "abstain": 0,
+            "brier": 0.6629873046874906,
+            "cell_brier": {
+              "00": 0.9445100911458094,
+              "01": 0.47663085937500094,
+              "10": 0.4746427408854165
+            },
+            "decided": 9600,
+            "ece": 0.6717708333333312,
+            "false_review": 2842,
+            "false_yes": 3807,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.99140625,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "paired": {
+            "abstain": 0,
+            "brier": 0.6978125,
+            "cell_brier": {
+              "00": 0.99140625,
+              "01": 0.49322916666666666,
+              "10": 0.5065104166666666
+            },
+            "decided": 9600,
+            "ece": 0.6978125,
+            "false_review": 947,
+            "false_yes": 5752,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 7680,
+            "risk": 0.7489583333333333,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 7680
+          }
+        }
+      },
+      "composition_alarms": 0,
+      "conditional_alarms": 0,
+      "held_out": {
+        "adaptive": {
+          "abstain": 0,
+          "brier": 0.6598313802083329,
+          "cell_brier": {
+            "00": 0.9435384114583569,
+            "01": 0.47240559895832085,
+            "10": 0.46983723958331486
+          },
+          "decided": 19200,
+          "ece": 0.6683854166666666,
+          "false_review": 5627,
+          "false_yes": 7606,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 7680,
+          "risk": 0.9903645833333333,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 7680
+        },
+        "frozen": {
+          "abstain": 0,
+          "brier": 0.6598313802083329,
+          "cell_brier": {
+            "00": 0.9435384114583569,
+            "01": 0.47240559895832085,
+            "10": 0.46983723958331486
+          },
+          "decided": 19200,
+          "ece": 0.6683854166666666,
+          "false_review": 5627,
+          "false_yes": 7606,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 7680,
+          "risk": 0.9903645833333333,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 7680
+        },
+        "paired": {
+          "abstain": 0,
+          "brier": 0.6984895833333333,
+          "cell_brier": {
+            "00": 0.9903645833333333,
+            "01": 0.48854166666666665,
+            "10": 0.5115885416666667
+          },
+          "decided": 19200,
+          "ece": 0.6984895833333333,
+          "false_review": 1876,
+          "false_yes": 11535,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 15360,
+          "risk": 0.7509765625,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 15360
+        }
+      },
+      "primary_pass": null,
+      "wins": 0
+    },
+    "mix": {
+      "actions": {
+        "retain": 12
+      },
+      "brier_gains": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "by_time": {
+        "4": {
+          "adaptive": {
+            "abstain": 0,
+            "brier": 0.019753540039062982,
+            "cell_brier": {
+              "00": 0.01716803135016072,
+              "01": 0.02556966145833404,
+              "10": 0.023202582465278038
+            },
+            "decided": 9600,
+            "ece": 0.007903645833333276,
+            "false_review": 84,
+            "false_yes": 109,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 6240,
+            "risk": 0.01746794871794872,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 6240
+          },
+          "frozen": {
+            "abstain": 0,
+            "brier": 0.019753540039062982,
+            "cell_brier": {
+              "00": 0.01716803135016072,
+              "01": 0.02556966145833404,
+              "10": 0.023202582465278038
+            },
+            "decided": 9600,
+            "ece": 0.007903645833333276,
+            "false_review": 84,
+            "false_yes": 109,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 6240,
+            "risk": 0.01746794871794872,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 6240
+          },
+          "paired": {
+            "abstain": 0,
+            "brier": 0.16302083333333334,
+            "cell_brier": {
+              "00": 0.01746794871794872,
+              "01": 0.026041666666666668,
+              "10": 0.9763888888888889
+            },
+            "decided": 9600,
+            "ece": 0.16302083333333334,
+            "false_review": 50,
+            "false_yes": 1515,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 7680,
+            "risk": 0.197265625,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 7680
+          }
+        },
+        "5": {
+          "adaptive": {
+            "abstain": 0,
+            "brier": 0.01855432128906318,
+            "cell_brier": {
+              "00": 0.016572077824520037,
+              "01": 0.02303059895833389,
+              "10": 0.021175672743055887
+            },
+            "decided": 9600,
+            "ece": 0.007721354166666662,
+            "false_review": 76,
+            "false_yes": 105,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 6240,
+            "risk": 0.016826923076923076,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 6240
+          },
+          "frozen": {
+            "abstain": 0,
+            "brier": 0.01855432128906318,
+            "cell_brier": {
+              "00": 0.016572077824520037,
+              "01": 0.02303059895833389,
+              "10": 0.021175672743055887
+            },
+            "decided": 9600,
+            "ece": 0.007721354166666662,
+            "false_review": 76,
+            "false_yes": 105,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 6240,
+            "risk": 0.016826923076923076,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 6240
+          },
+          "paired": {
+            "abstain": 0,
+            "brier": 0.16239583333333332,
+            "cell_brier": {
+              "00": 0.016826923076923076,
+              "01": 0.0234375,
+              "10": 0.9784722222222222
+            },
+            "decided": 9600,
+            "ece": 0.16239583333333332,
+            "false_review": 45,
+            "false_yes": 1514,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 7680,
+            "risk": 0.19713541666666667,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 7680
+          }
+        }
+      },
+      "composition_alarms": 12,
+      "conditional_alarms": 0,
+      "held_out": {
+        "adaptive": {
+          "abstain": 0,
+          "brier": 0.019153930664061944,
+          "cell_brier": {
+            "00": 0.01687005458733873,
+            "01": 0.02430013020833422,
+            "10": 0.022189127604166168
+          },
+          "decided": 19200,
+          "ece": 0.006914062499999963,
+          "false_review": 160,
+          "false_yes": 214,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 12480,
+          "risk": 0.0171474358974359,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 12480
+        },
+        "frozen": {
+          "abstain": 0,
+          "brier": 0.019153930664061944,
+          "cell_brier": {
+            "00": 0.01687005458733873,
+            "01": 0.02430013020833422,
+            "10": 0.022189127604166168
+          },
+          "decided": 19200,
+          "ece": 0.006914062499999963,
+          "false_review": 160,
+          "false_yes": 214,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 12480,
+          "risk": 0.0171474358974359,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 12480
+        },
+        "paired": {
+          "abstain": 0,
+          "brier": 0.16270833333333334,
+          "cell_brier": {
+            "00": 0.0171474358974359,
+            "01": 0.024739583333333332,
+            "10": 0.9774305555555556
+          },
+          "decided": 19200,
+          "ece": 0.16270833333333334,
+          "false_review": 95,
+          "false_yes": 3029,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 15360,
+          "risk": 0.19720052083333334,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 15360
+        }
+      },
+      "primary_pass": null,
+      "wins": 0
+    },
+    "persistent": {
+      "actions": {
+        "replace": 12
+      },
+      "brier_gains": [
+        0.7387343749999978,
+        0.7423476562500003,
+        0.730261718749998,
+        0.7245078125000007,
+        0.7434609375000004,
+        0.7410546874999949,
+        0.756765625000007,
+        0.7471718750000006,
+        0.7184960937499982,
+        0.7314609374999953,
+        0.7518007812500048,
+        0.7434531250000054
+      ],
+      "by_time": {
+        "4": {
+          "adaptive": {
+            "abstain": 0,
+            "brier": 0.01874902343750012,
+            "cell_brier": {
+              "00": 0.01892089843750013,
+              "01": 0.014964192708333261,
+              "10": 0.020469563802083535
+            },
+            "decided": 9600,
+            "ece": 0.007187500000000016,
+            "false_review": 103,
+            "false_yes": 80,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.020833333333333332,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "frozen": {
+            "abstain": 0,
+            "brier": 0.7574811197916688,
+            "cell_brier": {
+              "00": 0.9418286132812214,
+              "01": 0.014931640625000025,
+              "10": 0.9444083658854506
+            },
+            "decided": 9600,
+            "ece": 0.7702083333333282,
+            "false_review": 3789,
+            "false_yes": 3766,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.9807291666666667,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "paired": {
+            "abstain": 0,
+            "brier": 0.4036458333333333,
+            "cell_brier": {
+              "00": 0.9807291666666667,
+              "01": 0.015104166666666667,
+              "10": 0.020833333333333332
+            },
+            "decided": 9600,
+            "ece": 0.4036458333333333,
+            "false_review": 29,
+            "false_yes": 3846,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 7680,
+            "risk": 0.50078125,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 7680
+          }
+        },
+        "5": {
+          "adaptive": {
+            "abstain": 0,
+            "brier": 0.019272460937500038,
+            "cell_brier": {
+              "00": 0.01972167968749976,
+              "01": 0.019443359375000017,
+              "10": 0.01873779296875033
+            },
+            "decided": 9600,
+            "ece": 0.007916666666666692,
+            "false_review": 115,
+            "false_yes": 73,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.019010416666666665,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "frozen": {
+            "abstain": 0,
+            "brier": 0.7587929687500025,
+            "cell_brier": {
+              "00": 0.9410880533853886,
+              "01": 0.019488932291666854,
+              "10": 0.9461499023437842
+            },
+            "decided": 9600,
+            "ece": 0.771145833333328,
+            "false_review": 3805,
+            "false_yes": 3763,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.9799479166666667,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "paired": {
+            "abstain": 0,
+            "brier": 0.4035416666666667,
+            "cell_brier": {
+              "00": 0.9799479166666667,
+              "01": 0.019791666666666666,
+              "10": 0.019010416666666665
+            },
+            "decided": 9600,
+            "ece": 0.4035416666666667,
+            "false_review": 38,
+            "false_yes": 3836,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 7680,
+            "risk": 0.49947916666666664,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 7680
+          }
+        }
+      },
+      "composition_alarms": 0,
+      "conditional_alarms": 12,
+      "held_out": {
+        "adaptive": {
+          "abstain": 0,
+          "brier": 0.019010742187499454,
+          "cell_brier": {
+            "00": 0.019321289062500125,
+            "01": 0.017203776041667125,
+            "10": 0.019603678385414946
+          },
+          "decided": 19200,
+          "ece": 0.007239583333333408,
+          "false_review": 218,
+          "false_yes": 153,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 7680,
+          "risk": 0.019921875,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 7680
+        },
+        "frozen": {
+          "abstain": 0,
+          "brier": 0.7581370442708216,
+          "cell_brier": {
+            "00": 0.9414583333333112,
+            "01": 0.0172102864583339,
+            "10": 0.9452791341145761
+          },
+          "decided": 19200,
+          "ece": 0.7706770833333343,
+          "false_review": 7594,
+          "false_yes": 7529,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 7680,
+          "risk": 0.9803385416666667,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 7680
+        },
+        "paired": {
+          "abstain": 0,
+          "brier": 0.40359375,
+          "cell_brier": {
+            "00": 0.9803385416666667,
+            "01": 0.017447916666666667,
+            "10": 0.019921875
+          },
+          "decided": 19200,
+          "ece": 0.40359375,
+          "false_review": 67,
+          "false_yes": 7682,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 15360,
+          "risk": 0.5001302083333333,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 15360
+        }
+      },
+      "primary_pass": true,
+      "wins": 12
+    },
+    "stable": {
+      "actions": {
+        "retain": 12
+      },
+      "brier_gains": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "by_time": {
+        "4": {
+          "adaptive": {
+            "abstain": 0,
+            "brier": 0.018705078125000187,
+            "cell_brier": {
+              "00": 0.01657796223958297,
+              "01": 0.022503255208333555,
+              "10": 0.018933105468750717
+            },
+            "decided": 9600,
+            "ece": 0.006979166666666647,
+            "false_review": 118,
+            "false_yes": 64,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.016666666666666666,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "frozen": {
+            "abstain": 0,
+            "brier": 0.018705078125000187,
+            "cell_brier": {
+              "00": 0.01657796223958297,
+              "01": 0.022503255208333555,
+              "10": 0.018933105468750717
+            },
+            "decided": 9600,
+            "ece": 0.006979166666666647,
+            "false_review": 118,
+            "false_yes": 64,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.016666666666666666,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "paired": {
+            "abstain": 0,
+            "brier": 0.4035416666666667,
+            "cell_brier": {
+              "00": 0.016666666666666666,
+              "01": 0.022916666666666665,
+              "10": 0.9807291666666667
+            },
+            "decided": 9600,
+            "ece": 0.4035416666666667,
+            "false_review": 44,
+            "false_yes": 3830,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 7680,
+            "risk": 0.4986979166666667,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 7680
+          }
+        },
+        "5": {
+          "adaptive": {
+            "abstain": 0,
+            "brier": 0.019167968750000236,
+            "cell_brier": {
+              "00": 0.01898030598958312,
+              "01": 0.01849283854166684,
+              "10": 0.019693196614584053
+            },
+            "decided": 9600,
+            "ece": 0.0060416666666666344,
+            "false_review": 113,
+            "false_yes": 74,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.019270833333333334,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "frozen": {
+            "abstain": 0,
+            "brier": 0.019167968750000236,
+            "cell_brier": {
+              "00": 0.01898030598958312,
+              "01": 0.01849283854166684,
+              "10": 0.019693196614584053
+            },
+            "decided": 9600,
+            "ece": 0.0060416666666666344,
+            "false_review": 113,
+            "false_yes": 74,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.019270833333333334,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "paired": {
+            "abstain": 0,
+            "brier": 0.4034375,
+            "cell_brier": {
+              "00": 0.019270833333333334,
+              "01": 0.01875,
+              "10": 0.9799479166666667
+            },
+            "decided": 9600,
+            "ece": 0.4034375,
+            "false_review": 36,
+            "false_yes": 3837,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 7680,
+            "risk": 0.499609375,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 7680
+          }
+        }
+      },
+      "composition_alarms": 0,
+      "conditional_alarms": 0,
+      "held_out": {
+        "adaptive": {
+          "abstain": 0,
+          "brier": 0.018936523437500175,
+          "cell_brier": {
+            "00": 0.017779134114583737,
+            "01": 0.020498046875000658,
+            "10": 0.019313151041666372
+          },
+          "decided": 19200,
+          "ece": 0.00578125,
+          "false_review": 231,
+          "false_yes": 138,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 7680,
+          "risk": 0.01796875,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 7680
+        },
+        "frozen": {
+          "abstain": 0,
+          "brier": 0.018936523437500175,
+          "cell_brier": {
+            "00": 0.017779134114583737,
+            "01": 0.020498046875000658,
+            "10": 0.019313151041666372
+          },
+          "decided": 19200,
+          "ece": 0.00578125,
+          "false_review": 231,
+          "false_yes": 138,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 7680,
+          "risk": 0.01796875,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 7680
+        },
+        "paired": {
+          "abstain": 0,
+          "brier": 0.40348958333333335,
+          "cell_brier": {
+            "00": 0.01796875,
+            "01": 0.020833333333333332,
+            "10": 0.9803385416666667
+          },
+          "decided": 19200,
+          "ece": 0.40348958333333335,
+          "false_review": 80,
+          "false_yes": 7667,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 15360,
+          "risk": 0.4991536458333333,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 15360
+        }
+      },
+      "primary_pass": null,
+      "wins": 0
+    },
+    "temporary": {
+      "actions": {
+        "rollback": 12
+      },
+      "brier_gains": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "by_time": {
+        "4": {
+          "adaptive": {
+            "abstain": 0,
+            "brier": 0.019724934895832866,
+            "cell_brier": {
+              "00": 0.018706868489582775,
+              "01": 0.01841471354166648,
+              "10": 0.021398111979166145
+            },
+            "decided": 9600,
+            "ece": 0.005937499999999975,
+            "false_review": 120,
+            "false_yes": 73,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.019010416666666665,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "frozen": {
+            "abstain": 0,
+            "brier": 0.019724934895832866,
+            "cell_brier": {
+              "00": 0.018706868489582775,
+              "01": 0.01841471354166648,
+              "10": 0.021398111979166145
+            },
+            "decided": 9600,
+            "ece": 0.005937499999999975,
+            "false_review": 120,
+            "false_yes": 73,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.019010416666666665,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "paired": {
+            "abstain": 0,
+            "brier": 0.40260416666666665,
+            "cell_brier": {
+              "00": 0.019010416666666665,
+              "01": 0.01875,
+              "10": 0.978125
+            },
+            "decided": 9600,
+            "ece": 0.40260416666666665,
+            "false_review": 36,
+            "false_yes": 3829,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 7680,
+            "risk": 0.49856770833333336,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 7680
+          }
+        },
+        "5": {
+          "adaptive": {
+            "abstain": 0,
+            "brier": 0.022247070312499638,
+            "cell_brier": {
+              "00": 0.024436035156249473,
+              "01": 0.022548828124999944,
+              "10": 0.019907226562499655
+            },
+            "decided": 9600,
+            "ece": 0.0077083333333333275,
+            "false_review": 122,
+            "false_yes": 96,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.025,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "frozen": {
+            "abstain": 0,
+            "brier": 0.022247070312499638,
+            "cell_brier": {
+              "00": 0.024436035156249473,
+              "01": 0.022548828124999944,
+              "10": 0.019907226562499655
+            },
+            "decided": 9600,
+            "ece": 0.0077083333333333275,
+            "false_review": 122,
+            "false_yes": 96,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 3840,
+            "risk": 0.025,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 3840
+          },
+          "paired": {
+            "abstain": 0,
+            "brier": 0.4064583333333333,
+            "cell_brier": {
+              "00": 0.025,
+              "01": 0.022916666666666665,
+              "10": 0.9796875
+            },
+            "decided": 9600,
+            "ece": 0.4064583333333333,
+            "false_review": 44,
+            "false_yes": 3858,
+            "missing": 0,
+            "no_label": 0,
+            "reliable": 7680,
+            "risk": 0.50234375,
+            "scored": 9600,
+            "total": 9600,
+            "unseen": 0,
+            "unsupported_decisions": 0,
+            "unverified": 0,
+            "unverified_yes": 0,
+            "verified_yes": 7680
+          }
+        }
+      },
+      "composition_alarms": 0,
+      "conditional_alarms": 12,
+      "held_out": {
+        "adaptive": {
+          "abstain": 0,
+          "brier": 0.020986002604166602,
+          "cell_brier": {
+            "00": 0.021571451822916213,
+            "01": 0.02048177083333359,
+            "10": 0.020652669270833496
+          },
+          "decided": 19200,
+          "ece": 0.005885416666666626,
+          "false_review": 242,
+          "false_yes": 169,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 7680,
+          "risk": 0.022005208333333335,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 7680
+        },
+        "frozen": {
+          "abstain": 0,
+          "brier": 0.020986002604166602,
+          "cell_brier": {
+            "00": 0.021571451822916213,
+            "01": 0.02048177083333359,
+            "10": 0.020652669270833496
+          },
+          "decided": 19200,
+          "ece": 0.005885416666666626,
+          "false_review": 242,
+          "false_yes": 169,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 7680,
+          "risk": 0.022005208333333335,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 7680
+        },
+        "paired": {
+          "abstain": 0,
+          "brier": 0.40453125,
+          "cell_brier": {
+            "00": 0.022005208333333335,
+            "01": 0.020833333333333332,
+            "10": 0.97890625
+          },
+          "decided": 19200,
+          "ece": 0.40453125,
+          "false_review": 80,
+          "false_yes": 7687,
+          "missing": 0,
+          "no_label": 0,
+          "reliable": 15360,
+          "risk": 0.5004557291666667,
+          "scored": 19200,
+          "total": 19200,
+          "unseen": 0,
+          "unsupported_decisions": 0,
+          "unverified": 0,
+          "unverified_yes": 0,
+          "verified_yes": 15360
+        }
+      },
+      "primary_pass": null,
+      "wins": 0
+    },
+    "unsupported": {
+      "actions": {
+        "retain": 12
+      },
+      "brier_gains": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "by_time": {
+        "4": {
+          "adaptive": {
+            "abstain": 3840,
+            "brier": 0.017931172688802056,
+            "cell_brier": {
+              "00": 0.018314933572860976,
+              "01": 0.01874555386178859,
+              "10": 0.017199466843088353
+            },
+            "decided": 5760,
+            "ece": 0.008304036458333337,
+            "false_review": 21,
+            "false_yes": 14,
+            "missing": 1920,
+            "no_label": 3840,
+            "reliable": 2290,
+            "risk": 0.01871657754010695,
+            "scored": 1920,
+            "total": 9600,
+            "unseen": 1920,
+            "unsupported_decisions": 0,
+            "unverified": 3840,
+            "unverified_yes": 1542,
+            "verified_yes": 748
+          },
+          "frozen": {
+            "abstain": 3840,
+            "brier": 0.017931172688802056,
+            "cell_brier": {
+              "00": 0.018314933572860976,
+              "01": 0.01874555386178859,
+              "10": 0.017199466843088353
+            },
+            "decided": 5760,
+            "ece": 0.008304036458333337,
+            "false_review": 21,
+            "false_yes": 14,
+            "missing": 1920,
+            "no_label": 3840,
+            "reliable": 2290,
+            "risk": 0.01871657754010695,
+            "scored": 1920,
+            "total": 9600,
+            "unseen": 1920,
+            "unsupported_decisions": 0,
+            "unverified": 3840,
+            "unverified_yes": 1542,
+            "verified_yes": 748
+          },
+          "paired": {
+            "abstain": 3840,
+            "brier": 0.421875,
+            "cell_brier": {
+              "00": 0.01871657754010695,
+              "01": 0.018970189701897018,
+              "10": 0.9825653798256538
+            },
+            "decided": 5760,
+            "ece": 0.421875,
+            "false_review": 7,
+            "false_yes": 803,
+            "missing": 1920,
+            "no_label": 3840,
+            "reliable": 4649,
+            "risk": 0.5177304964539007,
+            "scored": 1920,
+            "total": 9600,
+            "unseen": 1920,
+            "unsupported_decisions": 0,
+            "unverified": 3840,
+            "unverified_yes": 3098,
+            "verified_yes": 1551
+          }
+        },
+        "5": {
+          "adaptive": {
+            "abstain": 3840,
+            "brier": 0.023971857706705773,
+            "cell_brier": {
+              "00": 0.026637252958694502,
+              "01": 0.029862310082872972,
+              "10": 0.01825721354166655
+            },
+            "decided": 5760,
+            "ece": 0.013487955729166667,
+            "false_review": 25,
+            "false_yes": 22,
+            "missing": 1920,
+            "no_label": 3840,
+            "reliable": 2339,
+            "risk": 0.027227722772277228,
+            "scored": 1920,
+            "total": 9600,
+            "unseen": 1920,
+            "unsupported_decisions": 0,
+            "unverified": 3840,
+            "unverified_yes": 1531,
+            "verified_yes": 808
+          },
+          "frozen": {
+            "abstain": 3840,
+            "brier": 0.023971857706705773,
+            "cell_brier": {
+              "00": 0.026637252958694502,
+              "01": 0.029862310082872972,
+              "10": 0.01825721354166655
+            },
+            "decided": 5760,
+            "ece": 0.013487955729166667,
+            "false_review": 25,
+            "false_yes": 22,
+            "missing": 1920,
+            "no_label": 3840,
+            "reliable": 2339,
+            "risk": 0.027227722772277228,
+            "scored": 1920,
+            "total": 9600,
+            "unseen": 1920,
+            "unsupported_decisions": 0,
+            "unverified": 3840,
+            "unverified_yes": 1531,
+            "verified_yes": 808
+          },
+          "paired": {
+            "abstain": 3840,
+            "brier": 0.4005208333333333,
+            "cell_brier": {
+              "00": 0.027227722772277228,
+              "01": 0.03038674033149171,
+              "10": 0.9813333333333333
+            },
+            "decided": 5760,
+            "ece": 0.4005208333333333,
+            "false_review": 11,
+            "false_yes": 758,
+            "missing": 1920,
+            "no_label": 3840,
+            "reliable": 4621,
+            "risk": 0.4865211810012837,
+            "scored": 1920,
+            "total": 9600,
+            "unseen": 1920,
+            "unsupported_decisions": 0,
+            "unverified": 3840,
+            "unverified_yes": 3063,
+            "verified_yes": 1558
+          }
+        }
+      },
+      "composition_alarms": 0,
+      "conditional_alarms": 0,
+      "held_out": {
+        "adaptive": {
+          "abstain": 7680,
+          "brier": 0.020951515197754133,
+          "cell_brier": {
+            "00": 0.022636549295067795,
+            "01": 0.024250705369357133,
+            "10": 0.017710291069704006
+          },
+          "decided": 11520,
+          "ece": 0.007378743489583341,
+          "false_review": 46,
+          "false_yes": 36,
+          "missing": 3840,
+          "no_label": 7680,
+          "reliable": 4629,
+          "risk": 0.02313624678663239,
+          "scored": 3840,
+          "total": 19200,
+          "unseen": 3840,
+          "unsupported_decisions": 0,
+          "unverified": 7680,
+          "unverified_yes": 3073,
+          "verified_yes": 1556
+        },
+        "frozen": {
+          "abstain": 7680,
+          "brier": 0.020951515197754133,
+          "cell_brier": {
+            "00": 0.022636549295067795,
+            "01": 0.024250705369357133,
+            "10": 0.017710291069704006
+          },
+          "decided": 11520,
+          "ece": 0.007378743489583341,
+          "false_review": 46,
+          "false_yes": 36,
+          "missing": 3840,
+          "no_label": 7680,
+          "reliable": 4629,
+          "risk": 0.02313624678663239,
+          "scored": 3840,
+          "total": 19200,
+          "unseen": 3840,
+          "unsupported_decisions": 0,
+          "unverified": 7680,
+          "unverified_yes": 3073,
+          "verified_yes": 1556
+        },
+        "paired": {
+          "abstain": 7680,
+          "brier": 0.41119791666666666,
+          "cell_brier": {
+            "00": 0.02313624678663239,
+            "01": 0.024623803009575923,
+            "10": 0.9819703799098519
+          },
+          "decided": 11520,
+          "ece": 0.41119791666666666,
+          "false_review": 18,
+          "false_yes": 1561,
+          "missing": 3840,
+          "no_label": 7680,
+          "reliable": 9270,
+          "risk": 0.5020907044065616,
+          "scored": 3840,
+          "total": 19200,
+          "unseen": 3840,
+          "unsupported_decisions": 0,
+          "unverified": 7680,
+          "unverified_yes": 6161,
+          "verified_yes": 3109
+        }
+      },
+      "primary_pass": null,
+      "wins": 0
+    }
+  },
+  "synthetic_pass": true
+}
