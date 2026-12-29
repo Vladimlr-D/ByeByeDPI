@@ -255,7 +255,11 @@ class LabDashboardActivity : BaseActivity() {
         if (currentSection == R.id.lab_home) refreshHome()
     }
 
+    private var timingDialog: AlertDialog? = null
+
     override fun onStop() {
+        timingDialog?.dismiss()
+        timingDialog = null
         networkManager.unregisterNetworkCallback(networkCallback)
         super.onStop()
     }
@@ -710,6 +714,10 @@ class LabDashboardActivity : BaseActivity() {
                 ui.optionalText(getText(R.string.ne_ready_intro))) {
                 startActivity(Intent(this@LabDashboardActivity, DeviceReadinessActivity::class.java))
             }.apply { tag = "ne-device-readiness" }, 6)
+            ui.add(this, ui.actionRow(R.drawable.ic_speed, getText(R.string.local_timing_title),
+                ui.optionalText(getText(R.string.local_timing_hint))) {
+                if (timingDialog?.isShowing != true) timingDialog = showLocalTiming()
+            }.apply { tag = "ne-local-timing" }, 6)
             ui.add(this, ui.actionRow(R.drawable.r2_database, getText(R.string.r7_diagnostic_sessions),
                 ui.optionalText(getText(R.string.r7_diagnostic_sessions_hint))) {
                 startActivity(Intent(this@LabDashboardActivity, DiagnosticSessionsActivity::class.java))

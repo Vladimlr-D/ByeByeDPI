@@ -46,6 +46,7 @@ internal object FullDiagnostics {
         if (runId != null) require(sessions.isNotEmpty()) { "Requested run has no readable diagnostic sessions" }
         val state = TestService.research.value.let { if (runId == null || it.report?.id == runId) it else ResearchStatus() }
         val crashSnapshot = if (runId == null) ReliabilityRuntime.evidence(context).capture() else null
+        val timing = if (runId == null && baseline == null) LocalTiming.read(context) else null
         return prepare(DiagnosticRuntime.build(), DiagnosticRuntime.snapshot(context), state,
             sessions, omittedSessions.size, System.currentTimeMillis(), Process.myPid(), runtime.totalMemory() - runtime.freeMemory(),
             context.filesDir.usableSpace, if (runId == null) DiagnosticExport.journal() else "",
@@ -55,7 +56,8 @@ internal object FullDiagnostics {
             omittedSessions, baseline, RecoveryMode.enabled(context), journalStatus, writer, runId, excludedEvents,
             if (runId == null && baseline == null) runCatching { ReadinessReportCapture.capture(context, readinessTextContext) }.getOrNull() else null,
             readinessRequested = runId == null && baseline == null, coverageTextContext = readinessTextContext,
-            crashStoreCoverage = crashSnapshot?.coverage)
+            crashStoreCoverage = crashSnapshot?.coverage,
+            localTiming = timing?.let { it to it.summary(readinessTextContext) })
     }
 
     fun write(target: OutputStream, build: DiagnosticBuild, device: DiagnosticSnapshot, state: ResearchStatus,
@@ -78,7 +80,8 @@ internal object FullDiagnostics {
               scopedRunId: String? = null, excludedEvents: Map<String, Int> = emptyMap(),
               readiness: ReadinessArchiveReport? = null, readinessRequested: Boolean = readiness != null,
               coverageTextContext: Context? = null,
-              crashStoreCoverage: CrashStoreCoverage? = null): PreparedDiagnosticArchive {
+              crashStoreCoverage: CrashStoreCoverage? = null,
+              localTiming: Pair<TimingSnapshot, String>? = null): PreparedDiagnosticArchive {
         val reportId = UUID.randomUUID().toString()
         val captured = benchmarkUtc(capturedAt)
         val entries = linkedMapOf<String, ByteArray>()
@@ -267,6 +270,13 @@ internal object FullDiagnostics {
                 sources["deviceReadiness"] = source("PARTIAL", "LOCAL_READINESS_NOT_SERVICE_FUNCTION", ReadinessArchiveReport.PATH)
             } else sources["deviceReadiness"] = source("UNAVAILABLE", "LOCAL_READINESS_CAPTURE_UNAVAILABLE")
         }
+        val timing = localTiming.takeIf { scopedRunId == null && baseline == null }
+        if (timing != null) {
+            val (snapshot, summary) = timing
+            json(LocalTiming.PATH, snapshot.payload(summary))
+            sources["localTiming"] = source(if (snapshot.status == "MEASURED") "PARTIAL" else "UNAVAILABLE",
+                "LOCAL_CALLBACK_TIMING_ONLY", LocalTiming.PATH)
+        }
         val previewSources = sources.map { (name, value) ->
             DiagnosticPreviewSource(name, value.getValue("status").orEmpty(),
                 value.getValue("reason").orEmpty(), value["path"])
@@ -283,6 +293,10 @@ internal object FullDiagnostics {
             appendLine("# NetEvolve diagnostics")
             appendLine()
             appendLine("Report $reportId · $captured · Build ${build.versionCode}")
+            timing?.let {
+                appendLine()
+                appendLine(it.second)
+            }
             if (coverageSummary != null) {
                 appendLine()
                 appendLine(coverageSummary)
@@ -393,12 +407,16 @@ internal object FullDiagnostics {
             "omittedSessionDetails" to omittedDetails.take(128), "omittedSessionDetailsTruncated" to (omittedDetails.size > 128),
             "sources" to sources, "files" to files) +
             (if (coverage != null && coverageSummary != null) mapOf("evidenceCoverage" to coverage.payload(coverageSummary))
+                else emptyMap()) +
+            (if (timing != null) mapOf("localTiming" to mapOf("summary" to timing.second,
+                "status" to timing.first.status, "freshness" to timing.first.freshness,
+                "captureId" to timing.first.captureId, "path" to LocalTiming.PATH))
                 else emptyMap()))
         entries["SHA256SUMS.txt"] = entries.entries.joinToString("\n", postfix = "\n") { (name, data) ->
             "${data.benchmarkHash()}  $name"
         }.toByteArray(Charsets.UTF_8)
         return PreparedDiagnosticArchive(entries, captured, sessions.size, omittedSessions, exportedEvents.size,
-            previewSources, localReadiness?.summary.takeIf { readinessRequested }, coverageSummary)
+            previewSources, localReadiness?.summary.takeIf { readinessRequested }, coverageSummary, timing?.second)
     }
 
 

@@ -60,4 +60,17 @@
     <string name="diagnostic_evidence_limit">Это ограниченный снимок. Отсутствие данных или капсул сбоев не доказывает, что сбоев не было. Счётчики не являются рейтингом или выводом о первопричине.</string>
     <string name="diagnostic_evidence_capture_time">Снимок %1$s.</string>
     <string name="diagnostic_evidence_crash_store">Перечень капсул: %1$s. Найдено файлов: %2$s; проверено: %3$s; повреждено/не читается: %4$s; читаемых сверх лимита: %5$s; не проверено: %6$s; временных файлов: %7$s.</string>
+    <string name="local_timing_title">Локальные события</string>
+    <string name="local_timing_hint">Интервалы и расхождение часов устройства</string>
+    <string name="local_timing_start">Измерить</string>
+    <string name="local_timing_loading">Чтение последней записи…</string>
+    <string name="local_timing_running">Измеряем интервалы. Закройте окно, чтобы отменить.</string>
+    <string name="local_timing_absent">Записей пока нет. Нажмите «Измерить» для проверки без сети.</string>
+    <string name="local_timing_incomplete">Запись неполная или не сохранена. Повторите измерение.</string>
+    <string name="local_timing_invalid">Данные не согласуются. Повторите измерение.</string>
+    <string name="local_timing_result">Измерено событий: %1$d. Самый длинный интервал: %2$d мкс. Наибольшее расхождение: %3$d нс. Окно чтения до %4$d нс.</string>
+    <string name="local_timing_fresh">Возраст первого события на момент проверки: %1$d мс.</string>
+    <string name="local_timing_stale">Запись устарела. Возраст первого события: %1$d мс.</string>
+    <string name="local_timing_unknown">После перезапуска возраст неизвестен.</string>
+    <string name="local_timing_limit">Часы могут иметь общий источник. Абсолютная точность не проверена.</string>
 </resources>

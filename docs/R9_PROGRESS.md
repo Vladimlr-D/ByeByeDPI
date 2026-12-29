@@ -1154,3 +1154,18 @@ R11 · WIP 1912: Exact host CI 52149750900 (job 161257662394), SHA `dc39d5deaba6
 ## Физическая проверка 1913
 
 29.12.2026 05:15 МСК: на OnePlus OPD2514/API37/arm64 владелец предоставил FULL ZIP R11.1913 `NetEvolve_Full_Diagnostics(9).zip`, captured 2026-12-29T02:14:39.673Z, 16 896 байт, SHA-256 `df9c59c5b3fb3316278bf1acd42e3c55052c2b8ce2658f4036cb03d22130819c`, reportId 7818ba42-7b16-4ecc-a482-fb65092042ea; source bf75f48ad726cf2e22ac9e7e2b34f9673daf058e. CRC, 21/21 SHA256SUMS, 20/20 manifest entries (размер и SHA), уникальность файлов, FULL schema3 проверены. `evidenceCoverage`: journal READABLE, 1 сеанс/1 событие, 0 omitted/missing/retention/writerFailures, writer scope CURRENT_PROCESS; 0 checkpoint/capsules; research inactive; 10 PARTIAL / 5 UNAVAILABLE; счётчики сверены с timeline/journal/snapshot/sources. crashStore READABLE/BOUNDED_STORE_SCAN, все 6 счётчиков 0, согласуются с пустым экспортом капсул и уравнениями покрытия. Manifest summary побайтно соответствует тексту ANALYSIS; readiness summary также совпадает, Wi-Fi 4 OK, MOBILE NOT_RECORDED. В отчёте 20 исторических OS exit metadata records, не атрибутированы текущему запуску. Приёмка содержимого/экспорта на реальном устройстве PASS для наблюдённого пустого хранилища; порядок preview до picker на данной сборке отдельно не наблюдался, повреждение/переполнение проверены host-тестами, реальные сбои не воспроизводились. Никаких новых функциональных сетевых результатов, причин остановки, подтверждения автообучения или изменений рейтинга. Глобальные критерии R11 без повышения. Запросить повтор этого экспорта без новой гипотезы не требуется.
+
+## R11.1914 · WIP локальных событий
+
+Ветка `netevolve/local-measurement-diagnostics-1914`, без PR и слияния, от
+`80600e05835bd7774a0802fe10c5849abaf9fc93`. [Контракт](updates/NE-R11-001/NETEVOLVE_LOCAL_MEASUREMENT_1914_WIP.md).
+Точка до реализации `be2ca4bf8cead7a801111f47208f7ba986aa031d`, [Android Lab 52439751811](https://github.com/Vladimlr-D/ByeByeDPI/actions/runs/52439751811).
+RED подтверждён, 498 тестов, упали только два новых (нет входа и файла).
+Ручной захват в Инструментах, последняя целая запись и замороженный снимок
+только FULL. Прежняя контрольная точка продукта и выданный APK 1913.
+Публичный сертификат сверён по APK 1913. Ветка добавлена к сборке после
+host-тестов на том же SHA. Проверить Android Lab, затем отдельно совместимую
+подпись и на устройстве захват, отмену, повторное открытие и полный ZIP.
+Сеть, рейтинг, допуски, память и N.A.E. 11 без изменений. Нет аппаратного
+эталона. MASTER_01 без повышения, полностью реализовано 0/24 (0%),
+принято 0/24 (0%). Ниже исторические записи.
