@@ -1,0 +1,32 @@
+{
+  "absolute_accuracy": "UNKNOWN",
+  "authorship": "UNKNOWN",
+  "current_freshness": "UNKNOWN",
+  "distinct_capture_ids": 1,
+  "external_reference": "NOT_MEASURED",
+  "independent_sample_count": null,
+  "per_event_capture_binding": "NOT_EXPORTED",
+  "physical_independence": "UNKNOWN",
+  "reports": [
+    {
+      "checksum_entries": 21,
+      "declared_source": "MATCHES_1914",
+      "events": 9,
+      "external_digest": "MATCH",
+      "freshness_at_capture": "FRESH",
+      "integrity": "CONSISTENT",
+      "intervals": 8,
+      "manifest_entries": 20,
+      "matching_previous_series": false,
+      "max_abs_difference_ns": 442,
+      "max_bracket_ns": 3958,
+      "max_ns": 40913542,
+      "min_ns": 39838541,
+      "oldest_age_ms": 29507,
+      "reason": "COMPLETE",
+      "repeat": false,
+      "status": "MEASURED",
+      "total_ns": 322424844
+    }
+  ]
+}
