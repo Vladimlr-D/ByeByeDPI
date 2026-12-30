@@ -46,6 +46,7 @@ internal object FullDiagnostics {
         if (runId != null) require(sessions.isNotEmpty()) { "Requested run has no readable diagnostic sessions" }
         val state = TestService.research.value.let { if (runId == null || it.report?.id == runId) it else ResearchStatus() }
         val crashSnapshot = if (runId == null) ReliabilityRuntime.evidence(context).capture() else null
+        val optical = if (runId == null && baseline == null) OpticalEvents.read(context) else null
         val timing = if (runId == null && baseline == null) LocalTiming.read(context) else null
         return prepare(DiagnosticRuntime.build(), DiagnosticRuntime.snapshot(context), state,
             sessions, omittedSessions.size, System.currentTimeMillis(), Process.myPid(), runtime.totalMemory() - runtime.freeMemory(),
@@ -57,7 +58,8 @@ internal object FullDiagnostics {
             if (runId == null && baseline == null) runCatching { ReadinessReportCapture.capture(context, readinessTextContext) }.getOrNull() else null,
             readinessRequested = runId == null && baseline == null, coverageTextContext = readinessTextContext,
             crashStoreCoverage = crashSnapshot?.coverage,
-            localTiming = timing?.let { it to it.summary(readinessTextContext) })
+            localTiming = timing?.let { it to it.summary(readinessTextContext) },
+            opticalEvents = optical?.let { it to it.summary(readinessTextContext) })
     }
 
     fun write(target: OutputStream, build: DiagnosticBuild, device: DiagnosticSnapshot, state: ResearchStatus,
@@ -81,7 +83,8 @@ internal object FullDiagnostics {
               readiness: ReadinessArchiveReport? = null, readinessRequested: Boolean = readiness != null,
               coverageTextContext: Context? = null,
               crashStoreCoverage: CrashStoreCoverage? = null,
-              localTiming: Pair<TimingSnapshot, String>? = null): PreparedDiagnosticArchive {
+              localTiming: Pair<TimingSnapshot, String>? = null,
+              opticalEvents: Pair<OpticalSnapshot, String>? = null): PreparedDiagnosticArchive {
         val reportId = UUID.randomUUID().toString()
         val captured = benchmarkUtc(capturedAt)
         val entries = linkedMapOf<String, ByteArray>()
@@ -277,6 +280,13 @@ internal object FullDiagnostics {
             sources["localTiming"] = source(if (snapshot.status == "MEASURED") "PARTIAL" else "UNAVAILABLE",
                 "LOCAL_CALLBACK_TIMING_ONLY", LocalTiming.PATH)
         }
+        val optical = opticalEvents.takeIf { scopedRunId == null && baseline == null }
+        if (optical != null) {
+            val (snapshot, summary) = optical
+            json(OpticalEvents.PATH, snapshot.payload(summary))
+            sources["opticalEvents"] = source(if (snapshot.status == "MEASURED") "PARTIAL" else "UNAVAILABLE",
+                "LOCAL_DRAW_CALLS_ONLY", OpticalEvents.PATH)
+        }
         val previewSources = sources.map { (name, value) ->
             DiagnosticPreviewSource(name, value.getValue("status").orEmpty(),
                 value.getValue("reason").orEmpty(), value["path"])
@@ -294,6 +304,10 @@ internal object FullDiagnostics {
             appendLine()
             appendLine("Report $reportId · $captured · Build ${build.versionCode}")
             timing?.let {
+                appendLine()
+                appendLine(it.second)
+            }
+            optical?.let {
                 appendLine()
                 appendLine(it.second)
             }
@@ -411,12 +425,14 @@ internal object FullDiagnostics {
             (if (timing != null) mapOf("localTiming" to mapOf("summary" to timing.second,
                 "status" to timing.first.status, "freshness" to timing.first.freshness,
                 "captureId" to timing.first.captureId, "path" to LocalTiming.PATH))
+                else emptyMap()) +
+            (if (optical != null) mapOf("opticalEvents" to optical.first.metadata(optical.second))
                 else emptyMap()))
         entries["SHA256SUMS.txt"] = entries.entries.joinToString("\n", postfix = "\n") { (name, data) ->
             "${data.benchmarkHash()}  $name"
         }.toByteArray(Charsets.UTF_8)
         return PreparedDiagnosticArchive(entries, captured, sessions.size, omittedSessions, exportedEvents.size,
-            previewSources, localReadiness?.summary.takeIf { readinessRequested }, coverageSummary, timing?.second)
+            previewSources, localReadiness?.summary.takeIf { readinessRequested }, coverageSummary, timing?.second, optical?.second)
     }
 
 

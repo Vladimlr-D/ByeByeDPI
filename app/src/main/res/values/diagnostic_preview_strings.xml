@@ -73,4 +73,21 @@
     <string name="local_timing_stale">Запись устарела. Возраст первого события: %1$d мс.</string>
     <string name="local_timing_unknown">После перезапуска возраст неизвестен.</string>
     <string name="local_timing_limit">Часы могут иметь общий источник. Абсолютная точность не проверена.</string>
+    <string name="optical_title">Оптические события</string>
+    <string name="optical_hint">Крупные метки для съёмки другой камерой</string>
+    <string name="optical_instructions">Если есть вторая камера, начните запись заранее и держите её неподвижно. Снимите код и все номера от 00 до 06. Сама проверка займёт около 7 секунд.</string>
+    <string name="optical_start">Начать проверку</string>
+    <string name="optical_begin">НАЧАЛО</string>
+    <string name="optical_end">КОНЕЦ</string>
+    <string name="optical_step">ШАГ</string>
+    <string name="optical_saving">Сохранение…</string>
+    <string name="optical_cancelled">Проверка отменена. Новый ряд не сохранён.</string>
+    <string name="optical_incomplete">Проверка не завершена или не сохранена.</string>
+    <string name="optical_invalid">Данные серии не согласуются.</string>
+    <string name="optical_absent">Завершённых серий пока нет.</string>
+    <string name="optical_age">при чтении прошло %1$d с</string>
+    <string name="optical_stale">серия устарела</string>
+    <string name="optical_unknown">возраст неизвестен</string>
+    <string name="optical_result">Серия %1$s · меток %2$d · %3$s.</string>
+    <string name="optical_limit">Измеряются вызовы рисования. Момент появления света и точность часов неизвестны.</string>
 </resources>

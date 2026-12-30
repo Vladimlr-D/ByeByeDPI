@@ -73,4 +73,21 @@
     <string name="local_timing_stale">Stale recording. First event age: %1$d ms.</string>
     <string name="local_timing_unknown">Age unknown after restart.</string>
     <string name="local_timing_limit">Clocks may share a source. Absolute accuracy is unverified.</string>
+    <string name="optical_title">Optical events</string>
+    <string name="optical_hint">Large markers for an external camera</string>
+    <string name="optical_instructions">If you have another camera, start recording first and hold it steady. Capture the code and all numbers from 00 to 06. The test takes about 7 seconds.</string>
+    <string name="optical_start">Start test</string>
+    <string name="optical_begin">START</string>
+    <string name="optical_end">END</string>
+    <string name="optical_step">STEP</string>
+    <string name="optical_saving">Saving…</string>
+    <string name="optical_cancelled">Test cancelled. No new series saved.</string>
+    <string name="optical_incomplete">Test incomplete or not saved.</string>
+    <string name="optical_invalid">Inconsistent series data.</string>
+    <string name="optical_absent">No completed series yet.</string>
+    <string name="optical_age">%1$d s old when read</string>
+    <string name="optical_stale">stale series</string>
+    <string name="optical_unknown">age unknown</string>
+    <string name="optical_result">Series %1$s · %2$d markers · %3$s.</string>
+    <string name="optical_limit">Draw calls only. The time light appears and clock accuracy are unknown.</string>
 </resources>

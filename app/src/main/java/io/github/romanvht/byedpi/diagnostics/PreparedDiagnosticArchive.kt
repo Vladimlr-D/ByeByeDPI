@@ -18,6 +18,7 @@ internal class PreparedDiagnosticArchive(
     val readinessSummary: String? = null,
     val evidenceSummary: String? = null,
     val timingSummary: String? = null,
+    val opticalSummary: String? = null,
 ) {
     private val entries = entries.toMap()
     val files: List<DiagnosticPreviewFile> = this.entries.map { (path, data) -> DiagnosticPreviewFile(path, data.size) }

@@ -255,6 +255,10 @@ class DiagnosticSessionsActivity : BaseActivity() {
                 appendLine(it)
                 appendLine()
             }
+            prepared.opticalSummary?.let {
+                appendLine(it)
+                appendLine()
+            }
             prepared.timingSummary?.let {
                 appendLine(it)
                 appendLine()
@@ -316,12 +320,14 @@ class DiagnosticSessionsActivity : BaseActivity() {
         "performance" -> R.string.diagnostic_preview_resources
         "storagePermissions" -> R.string.diagnostic_preview_storage
         "deviceReadiness" -> R.string.diagnostic_preview_readiness
+        "opticalEvents" -> R.string.optical_title
         "localTiming" -> R.string.local_timing_title
         "uiNavigation" -> R.string.diagnostic_preview_ui
         else -> R.string.diagnostic_preview_other
     })
 
     private fun diagnosticSourceReason(reason: String): String = getString(when (reason) {
+        "LOCAL_DRAW_CALLS_ONLY" -> R.string.optical_limit
         "LOCAL_CALLBACK_TIMING_ONLY" -> R.string.local_timing_hint
         "LIVE_STATE_AND_SESSION_WINDOW" -> R.string.diagnostic_preview_reason_live
         "JOURNAL_BOUNDARIES_NOT_ROOT_CAUSE" -> R.string.diagnostic_preview_reason_stops

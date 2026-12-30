@@ -718,6 +718,10 @@ class LabDashboardActivity : BaseActivity() {
                 ui.optionalText(getText(R.string.local_timing_hint))) {
                 if (timingDialog?.isShowing != true) timingDialog = showLocalTiming()
             }.apply { tag = "ne-local-timing" }, 6)
+            ui.add(this, ui.actionRow(R.drawable.ic_speed, getText(R.string.optical_title),
+                ui.optionalText(getText(R.string.optical_hint))) {
+                startActivity(Intent(this@LabDashboardActivity, OpticalEventsActivity::class.java))
+            }.apply { tag = "ne-optical-events" }, 6)
             ui.add(this, ui.actionRow(R.drawable.r2_database, getText(R.string.r7_diagnostic_sessions),
                 ui.optionalText(getText(R.string.r7_diagnostic_sessions_hint))) {
                 startActivity(Intent(this@LabDashboardActivity, DiagnosticSessionsActivity::class.java))
