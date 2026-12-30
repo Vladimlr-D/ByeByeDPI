@@ -150,7 +150,7 @@ internal object FullDiagnostics {
         // move backwards; only compare UTC across the latest rows of separate journals.
         val terminal = sessions.mapNotNull { session ->
             session.events.asSequence()
-                .filter { it.kind == DiagnosticKind.CHECKPOINT && it.details.runId != null && it.details.decision != null }
+                .filter(session::acceptsCheckpoint)
                 .maxByOrNull { it.seq }?.let { session.sessionId to it }
         }.maxWithOrNull(compareBy({ it.second.timestampUtc }, { it.first }, { it.second.seq }))
         val recordedReason = checkpointDiagnosticCode(terminal?.second?.details?.reason)
@@ -206,7 +206,7 @@ internal object FullDiagnostics {
             "lastTerminalInSelectedSessions" to terminal?.let { (sessionId, event) ->
                 mapOf("sessionId" to sessionId, "eventId" to event.eventId, "build" to event.build,
                     "capturedAtUtc" to event.timestampUtc, "runId" to event.details.runId, "outcome" to event.details.decision,
-                    "measuredProbes" to event.details.completed, "checkpointSaved" to event.details.checkpointSaved,
+                    "measuredProbes" to event.details.completed, "checkpointSaved" to event.reportedProgress,
                     "probeAccounting" to event.details.probeAccounting,
                     "workerStopped" to event.details.workerStopped, "recordedReason" to recordedReason,
                     "outcomeSource" to outcomeSource,
@@ -294,8 +294,6 @@ internal object FullDiagnostics {
         // Scope this new summary to FULL, not a historical RUN or a differential window.
         val coverage = if (scopedRunId == null && baseline == null) DiagnosticEvidenceCoverage.capture(
             sessions, omittedSessions, exportedEvents.size,
-            exportedEvents.count { (_, event) -> event.kind == DiagnosticKind.CHECKPOINT &&
-                event.details.runId != null && event.details.decision != null },
             exportedCrashes.size, state.running, journalStatus, writer, previewSources, crashStoreCoverage) else null
         val coverageSummary = coverage?.summary(coverageTextContext)
         val omissions = omittedDetails.groupingBy(OmittedDiagnosticSession::reason).eachCount()
@@ -326,11 +324,13 @@ internal object FullDiagnostics {
             appendLine("Route attestation: ${device.routeUnknownReason ?: "SEE_DEVICE_SNAPSHOT"}.")
             val lastCheckpoint = terminal?.second?.details
             if (lastCheckpoint == null) {
-                appendLine("Run outcome: no checkpoint recorded in selected sessions.")
+                if (sessionEvents.any { it.second.kind == DiagnosticKind.CHECKPOINT }) {
+                    appendLine("Run outcome and progress: UNKNOWN. No attributable checkpoint in selected sessions.")
+                } else appendLine("Run outcome: no checkpoint recorded in selected sessions.")
             } else {
                 appendLine("Run outcome at last checkpoint: " +
                     (checkpointDiagnosticCode(lastCheckpoint.decision) ?: "unavailable") + ".")
-                val progress = when (lastCheckpoint.checkpointSaved) {
+                val progress = when (terminal?.second?.reportedProgress) {
                     true -> "saved"
                     false -> "not saved"
                     null -> "not recorded"

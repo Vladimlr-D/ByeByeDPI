@@ -13,7 +13,7 @@ internal data class DiagnosticEvidenceCoverage(
     val missingSequenceSlots: Long,
     val retentionOmissions: Long,
     val writerFailures: Long?,
-    val terminalCheckpointCount: Int,
+    val progress: CheckpointProgress,
     val crashCapsuleCount: Int,
     val researchRunning: Boolean,
     val includedSources: Int,
@@ -45,7 +45,10 @@ internal data class DiagnosticEvidenceCoverage(
                 missingSequenceSlots, retentionOmissions),
             text(R.string.diagnostic_evidence_writer, "Current writer failures: %1\$s.", errors),
             text(R.string.diagnostic_evidence_run, "Research at capture: %1\$s. Recorded terminal checkpoints: %2\$d; exported Java/Kotlin crash capsules: %3\$d.",
-                run, terminalCheckpointCount, crashCapsuleCount),
+                run, progress.count, crashCapsuleCount),
+            text(R.string.diagnostic_evidence_progress,
+                "Progress flags by record — saved %1\$d, not saved %2\$d, unknown %3\$d. Excluded %4\$d. Recovery unverified.",
+                progress.saved, progress.notSaved, progress.unknown, progress.excluded),
             text(R.string.diagnostic_evidence_crash_store,
                 "Crash store listing: %1\$s. Indexed files: %2\$s; inspected: %3\$s; invalid/unreadable: %4\$s; readable omitted: %5\$s; uninspected: %6\$s; pending files: %7\$s.",
                 storeStatus(crashStore.status), count(crashStore.indexedCapsuleFiles),
@@ -65,7 +68,8 @@ internal data class DiagnosticEvidenceCoverage(
         "omittedSessions" to omittedSessions, "eventCount" to eventCount,
         "missingSequenceSlots" to missingSequenceSlots, "retentionOmissions" to retentionOmissions,
         "writerFailureScope" to "CURRENT_PROCESS", "writerFailures" to writerFailures,
-        "terminalCheckpointCount" to terminalCheckpointCount, "crashCapsuleCount" to crashCapsuleCount,
+        "terminalCheckpointCount" to progress.count, "checkpointProgress" to progress.payload(),
+        "crashCapsuleCount" to crashCapsuleCount,
         "researchRunning" to researchRunning, "sourceCounts" to mapOf(
             "included" to includedSources, "partial" to partialSources,
             "unavailable" to unavailableSources, "unknown" to unknownSources),
@@ -75,7 +79,7 @@ internal data class DiagnosticEvidenceCoverage(
 
     companion object {
         fun capture(sessions: List<DiagnosticSession>, omittedSessions: Int, exportedEvents: Int,
-                    terminalCheckpointCount: Int, crashCapsuleCount: Int, researchRunning: Boolean,
+                    crashCapsuleCount: Int, researchRunning: Boolean,
                     journalStatus: String?, writer: DiagnosticWriterStatus?,
                     sources: List<DiagnosticPreviewSource>,
                     crashStoreCoverage: CrashStoreCoverage? = null): DiagnosticEvidenceCoverage {
@@ -87,7 +91,7 @@ internal data class DiagnosticEvidenceCoverage(
                 sessions.size, omittedSessions, exportedEvents,
                 sessions.sumOf { (it.nextSeq.toLong() - 1L - it.events.size).coerceAtLeast(0L) },
                 sessions.sumOf { it.omittedEvents.toLong() },
-                writer?.failures?.values?.sum(), terminalCheckpointCount, crashCapsuleCount,
+                writer?.failures?.values?.sum(), CheckpointProgress.capture(sessions), crashCapsuleCount,
                 researchRunning, included, partial, unavailable,
                 sources.size - included - partial - unavailable,
                 crashStoreCoverage ?: CrashStoreCoverage("UNKNOWN"))

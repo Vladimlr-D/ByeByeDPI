@@ -18,7 +18,7 @@ internal object StopAnalysis {
         val run = session.relatedRunId?.takeIf { it.isNotBlank() }
         val scoped = rows.filter { run != null && it.details.runId == run &&
             (it.segmentId == null || it.segmentId == session.ownerSegment) }
-        val checkpoint = scoped.singleOrNull { it.kind == DiagnosticKind.CHECKPOINT }?.takeIf { ordered }
+        val checkpoint = scoped.singleOrNull { it.kind == DiagnosticKind.CHECKPOINT }?.takeIf { ordered && session.acceptsCheckpoint(it) }
         val d = checkpoint?.details
         val outcome = ResearchOutcome.entries.firstOrNull { it.name == d?.decision }?.name ?: UNKNOWN
         val infrastructure = outcome == "INFRASTRUCTURE"
@@ -48,7 +48,7 @@ internal object StopAnalysis {
             "exportChecksum" to "INCLUDED_NOT_INDEPENDENTLY_VERIFIED",
             "measurementQuality" to "NOT_ASSESSED",
             "checkpointSeq" to checkpoint?.seq, "outcome" to outcome, "source" to source,
-            "completed" to d?.completed, "saved" to d?.checkpointSaved,
+            "completed" to d?.completed, "saved" to checkpoint?.reportedProgress,
             "confirmedDecisionCause" to UNKNOWN, "rootCause" to UNKNOWN, "boundary" to UNKNOWN)
         val local = d?.localControl
         val control = d?.standardControl

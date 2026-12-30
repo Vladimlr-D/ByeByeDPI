@@ -55,10 +55,11 @@
     <string name="diagnostic_evidence_journal">Журнал: %1$s. Сеансов: %2$d; пропущено: %3$d; событий: %4$d.</string>
     <string name="diagnostic_evidence_loss">Пропущенные позиции журнала: %1$d; исключено при хранении: %2$d. Эти числа могут пересекаться.</string>
     <string name="diagnostic_evidence_writer">Ошибок записи текущего процесса: %1$s.</string>
-    <string name="diagnostic_evidence_run">Исследование на момент сбора: %1$s. Сохранённых финальных контрольных точек: %2$d; выгружено капсул Java/Kotlin сбоев: %3$d.</string>
+    <string name="diagnostic_evidence_run">Исследование на момент сбора — %1$s. Записей об итогах — %2$d. Выгружено отчётов о сбоях Java/Kotlin — %3$d.</string>
     <string name="diagnostic_evidence_sources">Источники: включено %1$d; частично %2$d; нет данных %3$d; неизвестно %4$d.</string>
     <string name="diagnostic_evidence_limit">Это ограниченный снимок. Отсутствие данных или капсул сбоев не доказывает, что сбоев не было. Счётчики не являются рейтингом или выводом о первопричине.</string>
     <string name="diagnostic_evidence_capture_time">Снимок %1$s.</string>
+    <string name="diagnostic_evidence_progress">Прогресс по записям — сохранён %1$d, не сохранён %2$d, неизвестно %3$d. Исключено %4$d. Восстановление не проверялось.</string>
     <string name="diagnostic_evidence_crash_store">Перечень капсул: %1$s. Найдено файлов: %2$s; проверено: %3$s; повреждено/не читается: %4$s; читаемых сверх лимита: %5$s; не проверено: %6$s; временных файлов: %7$s.</string>
     <string name="local_timing_title">Локальные события</string>
     <string name="local_timing_hint">Интервалы и расхождение часов устройства</string>

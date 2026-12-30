@@ -19,7 +19,7 @@ internal object ResearchStopEvidence {
         val runEvents = session.events.filter {
             it.details.runId == session.relatedRunId && (it.segmentId == null || it.segmentId == session.ownerSegment)
         }
-        val checkpoint = runEvents.filter { it.kind == DiagnosticKind.CHECKPOINT && it.details.decision != null }
+        val checkpoint = runEvents.filter(session::acceptsCheckpoint)
             .maxByOrNull { it.seq }
         val phase = runEvents.filter { it.kind == DiagnosticKind.RUN_STATE &&
             it.details.stage == "FINALIZATION" }.maxByOrNull { it.seq }
@@ -54,7 +54,7 @@ internal object ResearchStopEvidence {
             "checkpoint" to checkpoint?.let {
                 mapOf("seq" to it.seq, "outcome" to checkpointDiagnosticCode(it.details.decision),
                     "recordedReason" to checkpointDiagnosticCode(it.details.reason),
-                    "progressSaved" to it.details.checkpointSaved, "workerStopped" to it.details.workerStopped,
+                    "progressSaved" to it.reportedProgress, "workerStopped" to it.details.workerStopped,
                     "completedMeasurements" to it.details.completed)
             },
             "recordedRetentionOmissions" to session.omittedEvents,
