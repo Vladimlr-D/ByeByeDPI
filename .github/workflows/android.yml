@@ -92,6 +92,12 @@ jobs:
         run: |
           test "${{ steps.ui_batch.outputs.package_apk }}" = false
           ./gradlew --no-daemon -PnetevolveSourceCommit="$(git rev-parse HEAD)" -PnetevolveUiSnapshots :app:testDebugUnitTest \
+            --tests '*.PreparedDiagnosticArchiveTest.coverageMatchesManifestJournalAndFrozenAnalysis' \
+            --tests '*.PreparedDiagnosticArchiveTest.coverageUnknownAndAbsentAreNotRepresentedAsSuccessfulChecks' \
+            --tests '*.AndroidAuditFlowsTest.toolsFullDiagnosticsOpensPreviewScreenRatherThanAnExportPicker' \
+            --tests '*.AndroidAuditFlowsTest.recoveryScreenPreviewsTheExactFullArchiveBeforeChoosingDestination' \
+            --tests '*.OpticalEventsFlowTest.previewAndExportStayFrozenWhenNewSeriesIsSaved' \
+            --tests '*.LocalTimingFlowTest.fullPreviewAndZipKeepOriginalCaptureAcrossLaterSave' \
             --tests '*.CheckpointReportFlowTest' \
             --tests '*.DiagnosticSessionsTest.analysisSeparatesOutcomeFromProgressAndExplicitReason' \
             --tests '*.DiagnosticSessionsTest.stopEvidenceSeparatesMissingEndFromKnownOutcome' \

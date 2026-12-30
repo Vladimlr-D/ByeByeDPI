@@ -18,6 +18,8 @@ import java.util.UUID
 import java.util.zip.ZipFile
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.Before
+import org.junit.After
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -35,6 +37,19 @@ class CheckpointReportFlowTest {
     private val store get() = DiagnosticRuntime.get(app)
     private val run = UUID.randomUUID().toString()
     private val directory get() = File(app.noBackupFilesDir, "diagnostic-sessions-v1")
+    // The sandbox may reuse static objects across different temporary app directories.
+    // Install a fresh real store per method, then restore the previous singleton.
+    private val field = DiagnosticRuntime::class.java.getDeclaredField("sessions").apply { isAccessible = true }
+    private var previous: Any? = null
+    @Before fun isolate() {
+        previous = field.get(DiagnosticRuntime)
+        field.set(DiagnosticRuntime, DiagnosticSessions(directory, DiagnosticRuntime.build(),
+            System::currentTimeMillis, android.os.SystemClock::elapsedRealtime,
+            { DiagnosticSnapshot("unknown", null, null, false) }))
+    }
+
+    @After fun restore() { field.set(DiagnosticRuntime, previous) }
+
     private fun begin() = store.begin(DiagnosticOrigin.RESEARCH, run).sessionId
     private fun record(id: String, saved: Boolean?, owner: String = run) {
         assertTrue(store.append(id, DiagnosticCategory.GENERAL, DiagnosticKind.CHECKPOINT,
@@ -115,7 +130,58 @@ class CheckpointReportFlowTest {
         val text = files.coverage().get("summary").asString
         assertTrue("Expected Russian preview", text.contains("Исследование"))
         assertFalse("A recorded checkpoint does not prove progress was saved",
-            text.contains("Сохранённых финальных контрольных точек: 1"))
+            text.contains("Сохранённых финальных контрольных точек"))
+    }
+
+    private fun changeSegment(id: String, value: String?) {
+        val file = File(directory, "$id.json")
+        val json = JsonParser.parseString(file.readText()).asJsonObject
+        val checkpoint = json.getAsJsonArray("events")[1].asJsonObject
+        if (value == null) checkpoint.remove("segmentId") else checkpoint.addProperty("segmentId", value)
+        file.writeText(json.toString())
+        assertNotNull(store.read(id))
+    }
+
+    @Test fun wrongWriterCannotContributeAProgressFlag() {
+        val id = begin()
+        record(id, true)
+        changeSegment(id, "other-writer")
+        val files = export()
+        assertTrue(files.terminal().isJsonNull)
+        assertEquals(0, files.coverage().get("terminalCheckpointCount").asInt)
+        assertEquals(1, files.coverage().getAsJsonObject("checkpointProgress").get("excluded").asInt)
+        assertTrue(files.json("nae/stop-evidence.json").getAsJsonObject("stopAnalysis").get("saved").isJsonNull)
+    }
+
+    @Test fun legacyRowStillCountedButMissingWriterIsNotProofOfSave() {
+        val id = begin()
+        record(id, true)
+        changeSegment(id, null)
+        val files = export()
+        assertEquals(1, files.coverage().get("terminalCheckpointCount").asInt)
+        assertTrue(files.terminal().asJsonObject.get("checkpointSaved").isJsonNull)
+        val evidence = files.json("nae/stop-evidence.json")
+        assertTrue(evidence.getAsJsonArray("journals")[0].asJsonObject.getAsJsonObject("checkpoint")
+            .get("progressSaved").isJsonNull)
+        assertTrue(evidence.getAsJsonObject("stopAnalysis").get("saved").isJsonNull)
+        assertEquals(1, files.coverage().getAsJsonObject("checkpointProgress").get("unknown").asInt)
+        assertTrue(files.getValue("ANALYSIS.md").contains("Progress at last checkpoint: not recorded."))
+    }
+
+    @Test fun progressFlagsAreCountsOfRecordsAndNeverProofOfRecovery() {
+        val id = begin()
+        for (flag in listOf(true, false, null)) record(id, flag)
+        val files = export()
+        val coverage = files.coverage()
+        assertEquals(3, coverage.get("terminalCheckpointCount").asInt)
+        assertTrue("Progress breakdown missing", coverage.has("checkpointProgress"))
+        val flags = coverage.getAsJsonObject("checkpointProgress")
+        for (key in listOf("saved", "notSaved", "unknown")) assertEquals(key, 1, flags.get(key).asInt)
+        assertEquals(0, flags.get("excluded").asInt)
+        assertEquals("UNKNOWN", flags.get("restorability").asString)
+        assertTrue(files.terminal().asJsonObject.get("checkpointSaved").isJsonNull)
+        assertEquals("UNKNOWN", files.json("nae/stop-evidence.json").getAsJsonObject("stopAnalysis").get("outcome").asString)
+        assertTrue(coverage.get("summary").asString.contains("неизвестно"))
     }
 
     @Test fun failedAtomicWriteAndReopenNeverInventSavedProgress() {
