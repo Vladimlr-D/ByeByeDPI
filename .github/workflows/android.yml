@@ -23,7 +23,7 @@ jobs:
       - name: Determine batch packaging policy
         id: ui_batch
         run: |
-          if [[ "$GITHUB_REF" == 'refs/heads/netevolve/checkpoint-report-audit-1915' ]]; then
+          if [[ "$GITHUB_REF" == 'refs/heads/netevolve/checkpoint-report-audit-1915' || "$GITHUB_REF" == 'refs/heads/netevolve/full-lifecycle-history-1916' ]]; then
             echo "package_apk=false" >> "$GITHUB_OUTPUT"
             echo "Isolated journal audit only. No release or full-suite claim." >> "$GITHUB_STEP_SUMMARY"
           elif [[ ( "$GITHUB_REF" == 'refs/heads/netevolve/ui-diagnostics-1892' || "$GITHUB_REF" == 'refs/heads/netevolve/ui-diagnostics-1907' || "$GITHUB_REF" == 'refs/heads/netevolve/readiness-diagnostics-1908' || "$GITHUB_REF" == 'refs/heads/netevolve/diagnostic-reports-1909' || "$GITHUB_REF" == 'refs/heads/netevolve/readiness-explanations-1910' || "$GITHUB_REF" == 'refs/heads/netevolve/readiness-report-1911' || "$GITHUB_REF" == 'refs/heads/netevolve/report-evidence-1912' || "$GITHUB_REF" == 'refs/heads/netevolve/diagnostic-integrity-1913' || "$GITHUB_REF" == 'refs/heads/netevolve/local-measurement-diagnostics-1914' || "$GITHUB_REF" == 'refs/heads/netevolve/optical-events-1915' || "$GITHUB_REF" == 'refs/heads/netevolve/checkpoint-report-package-1916' ) && "$GITHUB_EVENT_NAME" == push ]]; then
@@ -88,7 +88,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Isolated diagnostic export regressions (no packaging)
-        if: github.ref == 'refs/heads/netevolve/checkpoint-report-audit-1915'
+        if: github.ref == 'refs/heads/netevolve/checkpoint-report-audit-1915' || github.ref == 'refs/heads/netevolve/full-lifecycle-history-1916'
         run: |
           test "${{ steps.ui_batch.outputs.package_apk }}" = false
           ./gradlew --no-daemon -PnetevolveSourceCommit="$(git rev-parse HEAD)" -PnetevolveUiSnapshots :app:testDebugUnitTest \
@@ -98,6 +98,7 @@ jobs:
             --tests '*.AndroidAuditFlowsTest.recoveryScreenPreviewsTheExactFullArchiveBeforeChoosingDestination' \
             --tests '*.OpticalEventsFlowTest.previewAndExportStayFrozenWhenNewSeriesIsSaved' \
             --tests '*.LocalTimingFlowTest.fullPreviewAndZipKeepOriginalCaptureAcrossLaterSave' \
+            --tests '*.FullPreviewLifecycleTest' \
             --tests '*.CheckpointReportFlowTest' \
             --tests '*.DiagnosticSessionsTest.analysisSeparatesOutcomeFromProgressAndExplicitReason' \
             --tests '*.DiagnosticSessionsTest.stopEvidenceSeparatesMissingEndFromKnownOutcome' \
@@ -113,7 +114,7 @@ jobs:
             --tests '*.DiagnosticSessionsTest.differentialArchiveOmitsOnlyIdenticalEventsAndPreservesCurrentSourceSnapshots' \
             --tests '*.DiagnosticSessionsTest.runExportFindsAllMatchingSessionsAndFiltersUnrelatedEvents'
       - name: Run host tests before APK packaging
-        if: github.ref != 'refs/heads/netevolve/checkpoint-report-audit-1915'
+        if: github.ref != 'refs/heads/netevolve/checkpoint-report-audit-1915' && github.ref != 'refs/heads/netevolve/full-lifecycle-history-1916'
         run: |
           set -euo pipefail
           filters=()
