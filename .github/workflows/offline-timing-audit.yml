@@ -1,0 +1,17 @@
+name: Offline timing audit
+on:
+  push:
+    branches: [netevolve/offline-timing-audit-1914]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - name: Verify offline CLI on anonymous fixtures
+        working-directory: scripts
+        run: python3 -B -m unittest -v test_audit_local_timing
