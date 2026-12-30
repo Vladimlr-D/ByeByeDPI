@@ -1,5 +1,7 @@
 package io.github.romanvht.byedpi.activities
 
+import android.content.Context
+import android.content.res.Configuration
 import android.os.Bundle
 import android.net.Uri
 import android.widget.LinearLayout
@@ -10,6 +12,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewModelScope
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import io.github.romanvht.byedpi.R
@@ -23,7 +26,9 @@ import io.github.romanvht.byedpi.ui.AdaptivePaneGroup
 import io.github.romanvht.byedpi.utility.DiagnosticExport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -39,7 +44,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
     private lateinit var feedback: InlineOperationFeedback
     private lateinit var exportState: DiagnosticExportState
     private var refreshJob: Job? = null
-    private var preparingFull = false
+    private var previewWaiter: Job? = null
     private var fullPreviewDialog: AlertDialog? = null
     private val output = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip"), ::save)
     private val fullDocument = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
@@ -106,6 +111,7 @@ class DiagnosticSessionsActivity : BaseActivity() {
         refresh()
         val pending = exportState.fullArchive
         if (pending != null && !exportState.fullDocumentPending) showFullPreview(pending)
+        else if (exportState.preparation != null) requestFullPreview()
         else if (savedInstanceState == null && !exportState.fullDocumentPending &&
             intent.getBooleanExtra(EXTRA_PREVIEW_FULL, false)) requestFullPreview()
     }
@@ -227,15 +233,21 @@ class DiagnosticSessionsActivity : BaseActivity() {
     }
 
     private fun requestFullPreview() {
-        if (preparingFull || exportState.fullArchive != null || exportState.fullDocumentPending) return
-        preparingFull = true
-        work {
-            try {
-                val prepared = withContext(Dispatchers.IO) { FullDiagnostics.prepare(applicationContext, readinessTextContext = this@DiagnosticSessionsActivity) }
-                exportState.fullArchive = prepared
+        if (previewWaiter?.isActive == true || exportState.fullArchive != null || exportState.fullDocumentPending) return
+        val task = exportState.prepareOnce(applicationContext, Configuration(resources.configuration))
+        previewWaiter = work {
+            val prepared = try {
+                task.await()
+            } catch (cancelled: CancellationException) {
+                // Losing this Activity cancels only its waiter. The replacement joins the same capture.
+                throw cancelled
+            } catch (error: Exception) {
+                if (exportState.preparation === task) exportState.discardFullArchive()
+                throw error
+            }
+            if (exportState.preparation === task) {
+                exportState.publish(prepared)
                 showFullPreview(prepared)
-            } finally {
-                preparingFull = false
             }
         }
     }
@@ -525,7 +537,23 @@ internal class DiagnosticExportState : ViewModel() {
     var fullArchive: PreparedDiagnosticArchive? = null
     var fullDocumentPending = false
 
+    // One in-memory capture per request. Never hold an Activity or persist a pending action.
+    var preparation: Deferred<PreparedDiagnosticArchive>? = null
+        private set
+
+    fun prepareOnce(app: Context, configuration: Configuration): Deferred<PreparedDiagnosticArchive> =
+        preparation ?: viewModelScope.async(Dispatchers.IO) {
+            FullDiagnostics.prepare(app, readinessTextContext = app.createConfigurationContext(configuration))
+        }.also { preparation = it }
+
+    fun publish(archive: PreparedDiagnosticArchive) {
+        preparation = null
+        fullArchive = archive
+    }
+
     fun discardFullArchive() {
+        preparation?.cancel()
+        preparation = null
         fullArchive = null
         fullDocumentPending = false
     }

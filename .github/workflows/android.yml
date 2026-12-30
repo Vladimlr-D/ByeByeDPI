@@ -98,6 +98,7 @@ jobs:
             --tests '*.AndroidAuditFlowsTest.recoveryScreenPreviewsTheExactFullArchiveBeforeChoosingDestination' \
             --tests '*.OpticalEventsFlowTest.previewAndExportStayFrozenWhenNewSeriesIsSaved' \
             --tests '*.LocalTimingFlowTest.fullPreviewAndZipKeepOriginalCaptureAcrossLaterSave' \
+            --tests '*.NoticeIsolationTest' \
             --tests '*.FullPreviewLifecycleTest' \
             --tests '*.CheckpointReportFlowTest' \
             --tests '*.DiagnosticSessionsTest.analysisSeparatesOutcomeFromProgressAndExplicitReason' \
@@ -186,3 +187,159 @@ jobs:
             app/build/round2-snapshots/
             app/build/test-results/testDebugUnitTest/TEST-*.xml
           if-no-files-found: warn
+
+  process_boundary:
+    if: github.ref == 'refs/heads/netevolve/full-lifecycle-history-1916' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    env:
+      NETEVOLVE_CI_MAVEN_MIRROR: google
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Use hosted runner JDK 21 (WIP, no Adoptium API request)
+        run: |
+          set -euo pipefail
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          runtime=$("$JAVA_HOME_21_X64/bin/java" -version 2>&1)
+          printf '%s\n' "$runtime"
+          grep -Eq 'version "21\.0\.13\.1"' <<< "$runtime"
+          printf 'JAVA_HOME=%s\n' "$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          printf '%s/bin\n' "$JAVA_HOME_21_X64" >> "$GITHUB_PATH"
+      - name: Install Android toolchain
+        run: |
+          set -e
+          export ANDROID_HOME="$RUNNER_TEMP/netevolve-android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/byedpi-lab-android"
+          mkdir -p "$ANDROID_HOME/cmdline-tools" "$ANDROID_USER_HOME"
+          printf '%s\n' "ANDROID_HOME=$ANDROID_HOME" "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
+          tools_zip="$RUNNER_TEMP/android-commandline-tools.zip"
+          # Official Android Developers Linux command-line tools, verified before use.
+          curl --fail --location --retry 3 --silent --show-error \
+            https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip -o "$tools_zip"
+          printf '%s  %s\n' '4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583' "$tools_zip" | sha256sum --check
+          unzip -q "$tools_zip" -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --version
+          # yes may receive SIGPIPE when sdkmanager finishes; preserve sdkmanager's exit status.
+          set +o pipefail
+          yes | "$sdkmanager" --sdk_root="$ANDROID_HOME" --licenses > "$RUNNER_TEMP/android-sdk-licenses.log"
+          set -o pipefail
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+      - name: Prepare disposable Android 14 sandbox
+        run: |
+          test -c /dev/kvm
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          sdkmanager --sdk_root="$ANDROID_HOME" 'emulator' 'platform-tools' 'system-images;android-34;default;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Compile disposable debug instrumentation only
+        run: ./gradlew --no-daemon -PnetevolveSourceCommit="$(git rev-parse HEAD)" :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Read journal after force-stop in offline emulator
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/journal-boundary-evidence"
+          mkdir -p "$output"
+          git rev-parse HEAD > "$output/source.txt"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/journal-boundary-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf '%s\n' no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --name Journal34 --package 'system-images;android-34;default;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee "$output/avds.txt"
+          grep -Fxq Journal34 "$output/avds.txt"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/emulator/emulator" @Journal34 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader > "$output/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap '"$adb" emu kill >/dev/null 2>&1 || kill "$emulator_pid" 2>/dev/null || true' EXIT
+          check_emulator() {
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              tail -100 "$output/emulator.log"
+              exit 1
+            fi
+          }
+          "$adb" start-server
+          deadline=$((SECONDS + 180))
+          until timeout 3 "$adb" get-state 2>/dev/null | grep -qx device; do
+            check_emulator
+            if (( SECONDS >= deadline )); then
+              tail -100 "$output/emulator.log"
+              exit 1
+            fi
+            sleep 2
+          done
+          for i in {1..120}; do
+            check_emulator
+            if [[ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1
+          "$adb" shell getprop ro.build.fingerprint > "$output/device.txt"
+          "$adb" shell cmd connectivity airplane-mode enable
+          "$adb" shell svc wifi disable
+          "$adb" shell svc data disable
+          main="$(find app/build/outputs/apk/debug -name 'app-x86_64-debug.apk' -print -quit)"
+          test_apk="$(find app/build/outputs/apk/androidTest/debug -name '*.apk' -print -quit)"
+          test -n "$main"; test -n "$test_apk"
+          "$adb" install "$main"
+          "$adb" install "$test_apk"
+          app=io.github.romanvht.byedpi.lab
+          test "$("$adb" shell settings get global airplane_mode_on | tr -d '\r')" = 1
+          fixture=io.github.romanvht.byedpi.diagnostics.JournalProcessBoundaryTest
+          runner="$app.test/androidx.test.runner.AndroidJUnitRunner"
+          dir=files/fixture-journal
+          file="$dir/00000000-0000-4000-8000-000000000001.json"
+          timeout 115 "$adb" shell am instrument -w -r -e journalFixture isolated -e class "$fixture#writer" "$runner" > "$output/writer.log" 2>&1 &
+          writer=$!
+          for i in {1..45}; do
+            if "$adb" exec-out run-as "$app" cat "$dir/ready" | grep -Eq '^[0-9]+; then break; fi
+            if ! kill -0 "$writer" 2>/dev/null; then cat "$output/writer.log"; exit 1; fi
+            sleep 1
+          done
+          "$adb" shell run-as "$app" test -s "$dir/ready"
+          test "$("$adb" shell pidof "$app" | tr -d '\r')" = "$("$adb" exec-out run-as "$app" cat "$dir/ready")"
+          "$adb" exec-out run-as "$app" cat "$file" > "$output/before"
+          test -s "$output/before"
+          "$adb" shell am force-stop "$app"
+          wait "$writer" || true
+          test -z "$("$adb" shell pidof "$app" || true)"
+          timeout 60 "$adb" shell am instrument -w -r -e journalFixture isolated -e class "$fixture#reader" "$runner" | tee "$output/reader.log"
+          grep -Eq '^OK \(1 test\)' "$output/reader.log"
+          test "$("$adb" exec-out run-as "$app" cat "$dir/read-ok")" = 17
+          "$adb" exec-out run-as "$app" cat "$file" > "$output/after"
+          cmp "$output/before" "$output/after"
+          echo "PASS forced stop, new process, previous checkpoint 17, byte equality"
+; then break; fi
+            if ! kill -0 "$writer" 2>/dev/null; then cat "$output/writer.log"; exit 1; fi
+            sleep 1
+          done
+          "$adb" exec-out run-as "$app" cat "$dir/ready" | grep -Eq '^[0-9]+
+          test "$("$adb" shell pidof "$app" | tr -d '\r')" = "$("$adb" exec-out run-as "$app" cat "$dir/ready")"
+          "$adb" exec-out run-as "$app" cat "$file" > "$output/before"
+          test -s "$output/before"
+          "$adb" shell am force-stop "$app"
+          wait "$writer" || true
+          test -z "$("$adb" shell pidof "$app" || true)"
+          timeout 60 "$adb" shell am instrument -w -r -e journalFixture isolated -e class "$fixture#reader" "$runner" | tee "$output/reader.log"
+          grep -Eq '^OK \(1 test\)' "$output/reader.log"
+          test "$("$adb" exec-out run-as "$app" cat "$dir/read-ok")" = 17
+          "$adb" exec-out run-as "$app" cat "$file" > "$output/after"
+          cmp "$output/before" "$output/after"
+          echo "PASS forced stop, new process, previous checkpoint 17, byte equality"
+
+          test "$("$adb" shell pidof "$app" | tr -d '\r')" = "$("$adb" exec-out run-as "$app" cat "$dir/ready")"
+          "$adb" exec-out run-as "$app" cat "$file" > "$output/before"
+          test -s "$output/before"
+          "$adb" shell am force-stop "$app"
+          wait "$writer" || true
+          test -z "$("$adb" shell pidof "$app" || true)"
+          timeout 60 "$adb" shell am instrument -w -r -e journalFixture isolated -e class "$fixture#reader" "$runner" | tee "$output/reader.log"
+          grep -Eq '^OK \(1 test\)' "$output/reader.log"
+          test "$("$adb" exec-out run-as "$app" cat "$dir/read-ok")" = 17
+          "$adb" exec-out run-as "$app" cat "$file" > "$output/after"
+          cmp "$output/before" "$output/after"
+          echo "PASS forced stop, new process, previous checkpoint 17, byte equality"
